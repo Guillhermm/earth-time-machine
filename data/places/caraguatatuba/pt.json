@@ -1,0 +1,40 @@
+{
+  "magma": {
+    "title": "Caraguatatuba ainda não existe",
+    "text": "Nem o chão existe. A superfície é rocha derretida, e uma Lua recém-nascida de uma colisão toma conta do céu.",
+    "facts": [["Superfície", "mais de 1.000 °C", "model"], ["O dia dura", "cerca de 5 horas", "model"], ["Ar", "vapor e CO₂", "model"], ["Lua", "6 vezes maior, ou mais", "model"]],
+    "survival": "Você sobreviveria? Nem um segundo.",
+    "how": "Nenhuma rocha dessa época sobreviveu, então a cena se apoia em modelos. Zahnle e colegas (2015) partem de uma Lua a cerca de 2,9 raios da Terra, com um dia de 5 horas, e a mantêm a até uns 10 raios enquanto a superfície endurecia. Hoje ela está a 60 raios."
+  },
+  "oceans": { "title": "Chove, e o mar fica", "text": "A crosta esfriou o bastante para haver água. Cristais de zircão de até 4,4 bilhões de anos, achados na Austrália, são a pista." },
+  "microbes": { "title": "Vida, e ela é um limo", "text": "Montinhos em rochas australianas dessa idade parecem obra de micróbios, embora haja quem discorde. O planeta será só deles durante a maior parte desta viagem." },
+  "oxygen": { "title": "O ar começa a mudar", "text": "Micróbios que vivem de luz vinham soltando oxigênio. Agora ele começa a se acumular no ar." },
+  "snowball": { "title": "Gelo em quase tudo", "text": "As geleiras chegam ao nível do mar nos trópicos. Talvez o planeta inteiro estivesse assim." },
+  "basement": { "title": "A rocha sob os seus pés", "text": "Continentes colidem e formam Gondwana. Bem abaixo das montanhas nascem as rochas da Serra do Mar de hoje." },
+  "gondwanaIce": { "title": "São Paulo debaixo de geleiras", "text": "Esta terra está perto do Polo Sul. O gelo deixa rochas riscadas que ainda se veem no interior, em Salto e Itu." },
+  "pangaea": {
+    "title": "Nenhuma praia por perto",
+    "text": "A África está logo ao lado e o Atlântico não existe. A pior extinção já registrada acaba de esvaziar o mundo.",
+    "facts": [["Média anual aqui", "32 °C", "model"], ["O dia dura", "cerca de 22h30", "model"], ["Mar", "nenhum à vista", "model"], ["Serra do Mar", "ainda não", "measured"]],
+    "survival": "Você sobreviveria? Alguns dias, se achasse água.",
+    "how": "A posição e o relevo vêm do modelo PALEOMAP, que põe este ponto a 44° S, uns 500 m acima do mar. A temperatura vem dos mapas climáticos de Scotese. Dunas e pegadas de mais ou menos essa idade estão preservadas no interior, na Formação Pirambóia, cuja idade exata é debatida. As dunas neste ponto exato são uma inferência."
+  },
+  "atlantic": { "title": "O continente se rasga", "text": "A lava cobre o sul do Brasil enquanto a África começa a se afastar. O vão entre as duas será o Atlântico." },
+  "saoSebastiao": { "title": "O magma faz o coração de uma ilha", "text": "Rocha derretida sobe e esfria debaixo da terra, bem aqui ao lado. Vai virar os picos de Ilhabela." },
+  "chicxulub": {
+    "title": "Uma manhã comum, a última",
+    "text": "O Atlântico já abriu e montanhas jovens se erguem atrás da costa. Um asteroide está para cair a 7.200 km daqui.",
+    "facts": [["Média anual aqui", "23 °C", "model"], ["O dia dura", "23h30", "measured"], ["Distância do impacto", "7.200 km", "model"], ["Depois do impacto", "14 °C", "model"]],
+    "survival": "Você sobreviveria? À manhã, sim.",
+    "how": "A distância é medida entre os dois lugares onde eles estavam na época, no modelo PALEOMAP. O ano de 372 dias vem das linhas de crescimento de uma concha fóssil (de Winter e colegas, 2020). As temperaturas são dos mapas de Scotese para 70 e 65 milhões de anos atrás, e o segundo representa o inverno de impacto. Gigantes herbívoros como o do horizonte são conhecidos por fósseis do interior paulista.",
+    "moments": [
+      ["Impacto", "Aqui não acontece nada. O clarão está escondido muito abaixo do horizonte.", "model"],
+      ["+11 min", "O chão treme. As primeiras ondas sísmicas atravessaram o planeta.", "model"],
+      ["+1 hora", "Os destroços lançados ao espaço caem de volta e o céu inteiro brilha. O calor que isso gerou ainda é debatido.", "hypothesis"],
+      ["Meses depois", "Poeira e fuligem escondem o Sol. As plantas param de crescer e os grandes animais morrem de fome.", "model"]
+    ]
+  },
+  "iceAge": { "title": "O mar foi embora", "text": "Há tanta água presa em gelo que o mar está 120 m mais baixo. Daria para andar longe sobre o fundo do mar de hoje." },
+  "highSea": { "title": "O mar passa do ponto", "text": "Agora ele está de 2 a 4 m acima do nível atual. Boa parte da planície onde será a cidade está debaixo d'água." },
+  "tupi": { "title": "Já tem gente em casa", "text": "Povos de língua tupi vivem nesta costa. O nome Caraguatatuba vem da língua deles." }
+}

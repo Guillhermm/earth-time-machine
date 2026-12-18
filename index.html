@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#1d4f3f">
+  <title>Here, Before</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles/main.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <canvas id="silhouettes" aria-hidden="true"></canvas>
+
+  <header>
+    <h1 id="wordmark"></h1>
+    <p id="place"></p>
+    <div class="switches">
+      <button id="language" type="button"></button>
+      <button id="sound" type="button" aria-pressed="false"></button>
+    </div>
+  </header>
+
+  <button id="porthole" type="button" hidden></button>
+  <div id="marker" hidden><span></span></div>
+
+  <main id="card"></main>
+
+  <aside id="core">
+    <p id="scale-note"></p>
+    <div id="slot">
+      <div id="bands" aria-hidden="true"></div>
+      <div id="ticks"></div>
+      <div id="knob" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+    </div>
+  </aside>
+
+  <p id="toast" role="status"></p>
+</body>
+</html>
