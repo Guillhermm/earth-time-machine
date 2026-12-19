@@ -181,7 +181,7 @@ export const EVIDENCE = {
     today: [
       claim('evidence', 'O relevo, a cor do chão, as ruas e a planta dos prédios.', 'The relief, the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
       claim('reconstruction', 'A altura dos prédios.', 'The height of the buildings.', ['satellite'], ['Open Buildings', 'https://sites.research.google/gr/open-buildings/temporal']),
-      claim('illustration', 'Fachadas, árvores e palmeiras.', 'Walls, trees and palms.'),
+      claim('illustration', 'As fachadas, com portas, janelas, sacadas, lojas e cores, os telhados, as calçadas, as árvores, as palmeiras e o chão visto de perto dentro da mata.', 'The fronts, with their doors, windows, balconies, shops and colors, the roofs, the sidewalks, the trees, the palms and the forest floor seen up close.'),
       waves,
       breeze,
     ],

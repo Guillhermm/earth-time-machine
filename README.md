@@ -65,9 +65,11 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 
 `python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py` runs after it. Each script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
 
+Up close, fronts are worked out per pixel from the size of each building: windows, doors, shops and balconies are holes the view goes into, so they have depth without extra triangles or images. Buildings within 500 m also get eaves, parapets, machine rooms and water tanks. Shadows on the ground are the same shapes flattened along the sunlight, and they do not climb walls. None of this copies a real front.
+
 One wind moves the city: the same gusts cross the trees, ruffle the water and go with the clouds, whose shadows fall on the ground. Waves follow the eikonal equation over the measured seabed, so their crests turn toward each beach and wrap around islands. The wave height is shading, not geometry. With reduced motion on, everything stands still.
 
-Known limits: the ground has one point every 28 m; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; walls, trees and palms are illustration. From 66 million years back the relief is invented and the card says so.
+Known limits: the ground has one point every 28 m; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; fronts, sidewalks, trees, palms and the forest floor up close are illustration. From 66 million years back the relief is invented and the card says so.
 
 ## Adding a place to search
 
