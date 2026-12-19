@@ -1,0 +1,41 @@
+{
+  "magma": {
+    "title": "Campinas ainda não existe",
+    "text": "Nem o chão existe. A superfície é rocha derretida, e uma Lua recém-nascida de uma colisão toma conta do céu.",
+    "facts": [["Superfície", "mais de 1.000 °C", "model"], ["O dia dura", "cerca de 5 horas", "model"], ["Ar", "vapor e CO₂", "model"], ["Lua", "6 vezes maior, ou mais", "model"]],
+    "survival": "Você sobreviveria? Nem um segundo.",
+    "how": "Nenhuma rocha dessa época sobreviveu, então a cena se apoia em modelos. Zahnle e colegas (2015) partem de uma Lua a cerca de 2,9 raios da Terra, com um dia de 5 horas, e a mantêm a até uns 10 raios enquanto a superfície endurecia. Hoje ela está a 60 raios."
+  },
+  "oceans": { "title": "Chove, e o mar fica", "text": "A crosta esfriou o bastante para haver água. Cristais de zircão de até 4,4 bilhões de anos, achados na Austrália, são a pista." },
+  "microbes": { "title": "Vida, e ela é um limo", "text": "Montinhos em rochas australianas dessa idade parecem obra de micróbios, embora haja quem discorde. O planeta será só deles durante a maior parte desta viagem." },
+  "oxygen": { "title": "O ar começa a mudar", "text": "Micróbios que vivem de luz vinham soltando oxigênio. Agora ele começa a se acumular no ar." },
+  "oldestRock": { "title": "A rocha mais antiga da cidade", "text": "O magma endurece no fundo da crosta. Espremido e aquecido de novo muito depois, vira o gnaisse que hoje atravessa Campinas." },
+  "snowball": { "title": "Gelo em quase tudo", "text": "As geleiras chegam ao nível do mar nos trópicos. Talvez o planeta inteiro estivesse assim." },
+  "granite": { "title": "Granito para os morros de Sousas", "text": "Continentes colidiram e formaram Gondwana. Debaixo das montanhas, o magma esfria e vira o granito de Sousas e Joaquim Egídio." },
+  "gondwanaIce": { "title": "Musgo na beira do gelo", "text": "As geleiras avançam e recuam sobre esta terra. O musgo que crescia perto delas virou fóssil, achado à beira da Rodovia dos Bandeirantes, em Campinas." },
+  "iratiSea": { "title": "Um mar no meio da terra", "text": "Água rasa cobre boa parte do sul do Brasil. Nela vivem os mesossauros, pequenos répteis nadadores que deixam esqueletos perto de Rio Claro." },
+  "pangaea": {
+    "title": "O mar se foi, e quase todo mundo também",
+    "text": "África e América do Sul são uma terra só, sem Atlântico no meio. A pior extinção já registrada acaba de esvaziar o mundo.",
+    "facts": [["Média anual aqui", "32 °C", "model"], ["O dia dura", "cerca de 22h30", "model"], ["Mar", "nenhum à vista", "model"], ["Latitude", "43° S", "model"]],
+    "survival": "Você sobreviveria? Alguns dias, se achasse água.",
+    "how": "A posição e o relevo vêm do modelo PALEOMAP, que põe este ponto a 43° S, uns 700 m acima do mar. A temperatura vem dos mapas climáticos de Scotese. Dunas e pegadas de mais ou menos essa idade estão preservadas mais para o interior, na Formação Pirambóia, cuja idade exata é debatida. As dunas neste ponto exato são uma inferência."
+  },
+  "lava": { "title": "A lava afoga o deserto", "text": "A lava se derrama sobre um mar de dunas enquanto a África começa a se afastar. Parte do magma fica debaixo de Campinas e endurece como diabásio." },
+  "chicxulub": {
+    "title": "Uma manhã comum, a última",
+    "text": "O Atlântico já abriu, bem longe da vista, a leste. Um asteroide está para cair a 7.000 km daqui.",
+    "facts": [["Média anual aqui", "22 °C", "model"], ["O dia dura", "23h30", "measured"], ["Distância do impacto", "7.000 km", "model"], ["Depois do impacto", "14 °C", "model"]],
+    "survival": "Você sobreviveria? À manhã, sim.",
+    "how": "A distância é medida entre os dois lugares onde eles estavam na época, no modelo PALEOMAP. O ano de 372 dias vem das linhas de crescimento de uma concha fóssil (de Winter e colegas, 2020). As temperaturas são dos mapas de Scotese para 70 e 65 milhões de anos atrás, e o segundo representa o inverno de impacto. Gigantes herbívoros como o do horizonte são conhecidos por fósseis achados mais para o interior paulista.",
+    "moments": [
+      ["Impacto", "Aqui não acontece nada. O clarão está escondido muito abaixo do horizonte.", "model"],
+      ["+11 min", "O chão treme. As primeiras ondas sísmicas atravessaram o planeta.", "model"],
+      ["+1 hora", "Os destroços lançados ao espaço caem de volta e o céu inteiro brilha. O calor que isso gerou ainda é debatido.", "hypothesis"],
+      ["Meses depois", "Poeira e fuligem escondem o Sol. As plantas param de crescer e os grandes animais morrem de fome.", "model"]
+    ]
+  },
+  "iceAge": { "title": "Uma terra mais fria e mais aberta", "text": "O gelo cobre o extremo norte do planeta. Pólen antigo de Botucatu, mais para o interior, indica frio por aqui também. Quanta mata restava ainda se discute." },
+  "hunters": { "title": "Já tem gente em casa", "text": "Grupos que caçam e coletam vivem nesta região. Um sítio na vizinha Santa Bárbara d'Oeste tem essa idade, e em Sousas já se achou uma ponta de flecha de sílex." },
+  "clearings": { "title": "Clareiras na mata", "text": "Uma trilha para as minas de ouro de Goiás está sendo aberta na mata fechada. Os viajantes vão descansar em pequenas clareiras, os campinhos que dão nome à cidade." }
+}

@@ -13,6 +13,8 @@ The elevation maps are reduced to 720 by 360 and 8 bits. The globe adds invented
 
 ## Checked claims
 
+### Caraguatatuba and shared
+
 | Claim | Support |
 |---|---|
 | 7,200 km from the impact | Great circle between both PALEOMAP positions at 66 Ma: 7,179 km |
@@ -27,13 +29,33 @@ The elevation maps are reduced to 720 by 360 and 8 bits. The globe adds invented
 | Photosynthesis stopped by dust | [Nature Geoscience 2023](https://www.nature.com/articles/s41561-023-01290-4) |
 | Name from Tupi | [IBGE](https://biblioteca.ibge.gov.br/visualizacao/dtb/saopaulo/caraguatatuba.pdf) |
 
+### Campinas
+
+| Claim | Support |
+|---|---|
+| 7,000 km from the impact | Great circle between both PALEOMAP positions at 66 Ma: 7,022 km |
+| 22 °C before, 14 °C after the impact, 32 °C in Pangaea | Scotese maps for 70, 65 and 250 Ma, at the place |
+| 43° S and some 700 m up at 250 Ma | PALEOMAP position and elevation: 42.8° S, about 690 m |
+| Gneiss from about 2.1 Ga, granite of Sousas and Joaquim Egídio from 555 Ma | [Atlas Petrográfico do Município de Campinas, Unicamp](https://jornal.unicamp.br/wp-content/uploads/sites/32/2025/11/Atlas-Petrografico-de-Campinas.pdf), section 4.2 |
+| Moss fossils by the Bandeirantes highway, near glaciers | Same atlas, section 5.1.4, and the [Itararé bryophyte papers](https://repositorio.unesp.br/handle/11449/162233?show=full) |
+| Irati sea, about 276 Ma | [U-Pb age of 275.75 Ma](https://experts.boisestate.edu/en/publications/new-high-precision-u-pb-zircon-age-of-the-irati-formation-paran%C3%A1-/), from the south of the basin |
+| Mesosaurs | [Mesosauridae of the Irati Formation, Geologia USP](https://revistas.usp.br/guspsc/en/article/view/240031) |
+| Diabase under Campinas, about 132 Ma | [Campinas Sill, U-Pb in zircon, USP abstract](https://repositorio.usp.br/directbitstream/04a15bd0-9dc1-4d24-bd30-950925a1e47a/3285266.pdf) |
+| Cold ice age | [Serra de Botucatu peat, Radiocarbon](https://cambridge.org/core/journals/radiocarbon/article/late-quaternary-vegetational-changes-in-a-marsh-forest-in-southeastern-brazil-with-comments-on-prehistoric-human-occupation/D6B6498C1BDE4C392E187BE18CFF3F20) |
+| Hunter-gatherers 2,900 to 2,700 years ago in Santa Bárbara d'Oeste, arrowhead in Sousas | [Tópos 2008](https://revista.fct.unesp.br/index.php/topos/article/download/2205/2018/6457), citing Caldarelli 2001 and Faccio 2005 |
+| Trail opened between 1721 and 1730, name from the "campinhos" | [IBGE](https://biblioteca.ibge.gov.br/visualizacao/dtb/saopaulo/campinas.pdf) |
+
 Most of these were checked against abstracts and search extracts, not the full papers.
 
 ## To check before publishing
 
 - Day length at 250 Ma, about 22½ hours: no primary source yet.
-- Arrival of seismic waves, about 11 minutes: estimated from the distance (64.6 degrees), not from a travel-time table.
+- Arrival of seismic waves, about 11 minutes: estimated from the distance (64.6 degrees from Caraguatatuba, 63.1 from Campinas), not from a travel-time table.
 - Debris falling back within about an hour: estimate. The heat it caused is debated.
 - Sea level 120 m lower and then 2 to 4 m higher: figures for southern Brazil and the South American Atlantic coast, not for Caraguatatuba.
+- Irati sea over Campinas: the rocks are found further west, and the PALEOMAP map shows land here at 275 and 280 Ma. That the water reached this spot is an inference.
+- Lava and dunes over Campinas: the magma that hardened underground is there, but no lava or dune sandstone is reported in the city itself.
+- Mesosaur skeletons near Rio Claro: seen in a search extract only.
+- Name of Campinas: a Unicamp archive text ties it to the dense forest instead of the clearings.
 - Plants and animals in each scene: illustrative. Giant plant-eaters are known from inland São Paulo, not from this coast.
 - How people lived on this coast 500 years ago, including the canoe.

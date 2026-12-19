@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { ERAS, sceneAt, withMoment, IMPACT_MOMENTS } from '../src/eras.js';
+import { createLandscape, withMoment, IMPACT_MOMENTS } from '../src/eras.js';
+import { PLACES, choosePlace } from '../src/places.js';
 import { strings } from '../src/strings.js';
 
 const root = new URL('../data/', import.meta.url);
@@ -32,6 +33,19 @@ readdirSync(new URL('places/', root)).forEach((id) => {
     });
   });
 
+  test(`${id}: the landscape is ordered, covers every stop and blends without gaps`, () => {
+    const eras = read(`places/${id}/landscape.json`);
+    assert.equal(eras[0].age, 0);
+    assert.ok(eras.at(-1).age >= place.stops[0].age);
+    eras.slice(1).forEach((e, i) => assert.ok(e.age > eras[i].age));
+    eras.forEach(({ inks }) => assert.match(inks, /^#[0-9a-f]{6}( #[0-9a-f]{6}){7}$/));
+    const sceneAt = createLandscape(eras);
+    [0, 0.001, 40, 251, ...place.stops.map((s) => s.age)].forEach((age) => {
+      const { flora, age: _, ...values } = withMoment(sceneAt(age), 2);
+      [...Object.values(values).flat(), ...Object.values(flora)].forEach((v) => assert.ok(Number.isFinite(v)));
+    });
+  });
+
   test(`${id}: temperatures on the cards match the climate model`, () => {
     const at = (age) => read(`places/${id}/climate.json`).find((row) => row[0] === age);
     const copy = read(`places/${id}/en.json`);
@@ -51,10 +65,11 @@ test('every interface language has the same strings', () => {
   Object.values(strings).forEach((s) => assert.deepEqual(shape(s), shape(strings.en)));
 });
 
-test('eras are ordered and blend without gaps', () => {
-  ERAS.slice(1).forEach((e, i) => assert.ok(e.age > ERAS[i].age));
-  [0, 0.001, 40, 66, 251, 4500].forEach((age) => {
-    const scene = withMoment(sceneAt(age), 2);
-    [...scene.skyTop, ...scene.sun, scene.relief, scene.ejecta].forEach((v) => assert.ok(Number.isFinite(v)));
-  });
+test('the list of places matches the folders, and an unknown place falls back to the first', () => {
+  const folders = readdirSync(new URL('places/', root)).sort();
+  assert.deepEqual(PLACES.map(({ id }) => id).sort(), folders);
+  PLACES.forEach(({ id, name }) => assert.equal(read(`places/${id}/place.json`).name, name));
+  assert.equal(choosePlace('?place=campinas'), 'campinas');
+  assert.equal(choosePlace(''), PLACES[0].id);
+  assert.equal(choosePlace('?place=../secret'), PLACES[0].id);
 });

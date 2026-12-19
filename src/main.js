@@ -3,7 +3,8 @@ import { ageBetween, clamp, mix, secondsInOneDay, smooth } from './scale.js';
 import { positionAt } from './track.js';
 import { describeAge, describePosition, describeSpeed } from './format.js';
 import { loadLanguage, saveLanguage, strings } from './strings.js';
-import { blend, sceneAt, withMoment } from './eras.js';
+import { blend, createLandscape, withMoment } from './eras.js';
+import { PLACES, choosePlace } from './places.js';
 import { createRenderer, projectPoint } from './renderer.js';
 import { drawSilhouettes } from './silhouettes.js';
 import { createSound } from './sound.js';
@@ -11,7 +12,6 @@ import { createCore } from './core.js';
 import { renderCard } from './card.js';
 
 const $ = (selector) => document.querySelector(selector);
-const PLACE = 'caraguatatuba';
 const TRAVEL_SECONDS = 5;
 const READ_SECONDS = 11;
 const OUR_SPECIES = 0.3;
@@ -45,13 +45,14 @@ const start = async () => {
     $('#core').hidden = true;
     return;
   }
-  const folder = `data/places/${PLACE}`;
-  const [place, track, ...texts] = await Promise.all(
-    ['place', 'track', ...Object.keys(strings)].map((name) => readJson(`${folder}/${name}.json`)),
+  const folder = `data/places/${choosePlace(location.search)}`;
+  const [place, track, eras, ...texts] = await Promise.all(
+    ['place', 'track', 'landscape', ...Object.keys(strings)].map((name) => readJson(`${folder}/${name}.json`)),
   );
   const copies = Object.fromEntries(Object.keys(strings).map((key, i) => [key, texts[i]]));
   const stopById = (id) => place.stops.find((stop) => stop.id === id);
   const notches = place.destinations.map((id) => stopById(id).age);
+  const sceneAt = createLandscape(eras);
   const brush = $('#silhouettes').getContext('2d');
   const sound = createSound();
 
@@ -185,6 +186,7 @@ const start = async () => {
     $('#language').lang = lang === 'pt' ? 'en' : 'pt-BR';
     $('#sound').textContent = soundOn ? t.soundOn : t.soundOff;
     $('#sound').setAttribute('aria-label', t.sound);
+    $('#places').setAttribute('aria-label', t.places);
     core.setStrings(t);
     show();
   };
@@ -314,6 +316,8 @@ const start = async () => {
     requestAnimationFrame(frame);
   };
 
+  $('#places').append(...PLACES.filter(({ id }) => id !== place.id).map(({ id, name }) =>
+    Object.assign(document.createElement('a'), { href: `?place=${id}`, textContent: name })));
   applyLanguage();
   renderer.loadAges([0, ...notches.flatMap((age) => [Math.min(age, 540), Math.min(age + 5, 540)])])
     .then(renderer.loadAll)

@@ -1,0 +1,24 @@
+{
+  "id": "campinas",
+  "name": "Campinas",
+  "lon": -47.06,
+  "lat": -22.91,
+  "destinations": ["chicxulub", "pangaea", "magma"],
+  "stops": [
+    { "id": "magma", "age": 4500, "evidence": "hypothesis" },
+    { "id": "oceans", "age": 4300, "evidence": "model" },
+    { "id": "microbes", "age": 3480, "evidence": "measured" },
+    { "id": "oxygen", "age": 2400, "evidence": "measured" },
+    { "id": "oldestRock", "age": 2100, "evidence": "measured" },
+    { "id": "snowball", "age": 700, "evidence": "measured" },
+    { "id": "granite", "age": 555, "evidence": "measured" },
+    { "id": "gondwanaIce", "age": 300, "evidence": "measured" },
+    { "id": "iratiSea", "age": 276, "evidence": "measured" },
+    { "id": "pangaea", "age": 250, "evidence": "model" },
+    { "id": "lava", "age": 132, "evidence": "measured" },
+    { "id": "chicxulub", "age": 66, "evidence": "model" },
+    { "id": "iceAge", "age": 0.021, "evidence": "hypothesis" },
+    { "id": "hunters", "age": 0.0028, "evidence": "measured" },
+    { "id": "clearings", "age": 0.0003, "evidence": "measured" }
+  ]
+}
