@@ -9,6 +9,15 @@
 | Position through time | [GPlates Web Service](https://gws.gplates.org), PALEOMAP model | to check |
 | Fonts | Young Serif, Schibsted Grotesk | SIL Open Font License |
 
+| City ground | Copernicus DEM GLO-30, [AWS open data](https://registry.opendata.aws/copernicus-dem/) | free with credit; wording to check |
+| City colors | Copernicus Sentinel-2, 19 July 2026, tile 23KMP | free with credit |
+| Seabed | [GMRT](https://www.gmrt.org), GridServer | to check |
+| Buildings | [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) | ODbL |
+| Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |
+| City growth, 1975 to 2020 | [GHS-BUILT-S R2023A](https://human-settlement.emergency.copernicus.eu/), European Commission | to check |
+
+Google Maps, Street View and Google Elevation are not used: their [terms](https://cloud.google.com/maps-platform/terms), section 3.2.3, forbid building content and terrain models from them.
+
 The elevation maps are reduced to 720 by 360 and 8 bits. The globe adds invented fine texture to the coastlines.
 
 ## Checked claims
@@ -47,7 +56,19 @@ The elevation maps are reduced to 720 by 360 and 8 bits. The globe adds invented
 
 Most of these were checked against abstracts and search extracts, not the full papers.
 
+### City model
+
+| Claim | Support |
+|---|---|
+| The ground is the real one | Skyline computed from the DEM against a [2009 photo of Indaiá beach](https://commons.wikimedia.org/wiki/File%3AIndai%C3%A1_-_panoramio_-_Silvio_Emanuel_Ferna%E2%80%A6.jpg): median error of 2 pixels in 1,000, after fitting heading, tilt and a position 280 m from the geotag. One photo only |
+| Built share in 1975, 1990, 2000 and 2010 | GHS-BUILT-S, 100 m cells. Which building stood in each cell is drawn by lot |
+
 ## To check before publishing
+
+- City model, building heights: the DEM smooths towers away, so they are guesses, at most 10 m.
+- City model, forest over the whole plain in 1500, and open vegetation at 21,000 years: assumptions.
+- City model, sea 3 m higher: floods today's ground, which has changed since.
+- City model: the Paraibuna reservoir is drawn in 1975 and gone in 1500; its filling date and the valley under it are not checked.
 
 - Day length at 250 Ma, about 22½ hours: no primary source yet.
 - Arrival of seismic waves, about 11 minutes: estimated from the distance (64.6 degrees from Caraguatatuba, 63.1 from Campinas), not from a travel-time table.

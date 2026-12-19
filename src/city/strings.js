@@ -1,0 +1,61 @@
+const pt = {
+  title: 'Caraguatatuba',
+  brand: 'Aqui, Antes',
+  journey: 'A viagem no tempo',
+  other: 'English',
+  loading: 'Montando a cidade…',
+  failed: 'Não deu para abrir a maquete. Ela precisa de um navegador com WebGL 2.',
+  places: 'Lugares',
+  time: 'Época',
+  above: 'Ver do alto',
+  below: 'Ver do chão',
+  help: 'Arraste para andar. Botão direito ou dois dedos para girar. Role para aproximar. Dois cliques levam até o ponto.',
+  credits: 'Contém dados Copernicus modificados (2026) e Copernicus DEM. Prédios: Microsoft, ODbL. Ruas: © colaboradores do OpenStreetMap, ODbL. Crescimento: GHSL, Comissão Europeia. Fundo do mar: GMRT.',
+  evidence: { measured: 'Medido', model: 'Modelo', hypothesis: 'Hipótese' },
+  names: {
+    all: 'A cidade inteira', centro: 'Centro', indaia: 'Praia do Indaiá', santoAntonio: 'Morro Santo Antônio', martim: 'Martim de Sá', brava: 'Praia Brava',
+    massaguacu: 'Massaguaçu', cocanha: 'Cocanha', tabatinga: 'Tabatinga', portoNovo: 'Porto Novo', serra: 'Serra do Mar',
+  },
+  stops: {
+    iceAge: ['21 mil anos', 'A baía é terra firme', 'O mar está uns 120 m mais baixo e a praia ficou muito longe daqui. O fundo da baía é o de hoje, e a vegetação aberta é uma estimativa.'],
+    highSea: ['5.500 anos', 'O mar invade a planície', 'O mar chega a ficar de 2 a 4 m acima do atual; aqui ele sobe 3 m. O relevo é o de hoje, então o contorno da água é aproximado.'],
+    tupi: ['1500', 'Antes da cidade', 'Sem prédios nem ruas, com mata da serra até a areia. A mata cobrindo a planície é uma hipótese.'],
+    y1975: ['1975', 'A cidade é pequena', 'A área construída vem de uma estimativa por satélite. Quais prédios já existiam é sorteio dentro de cada quadra.'],
+    y1990: ['1990', 'A cidade se espalha', 'A área construída vem de uma estimativa por satélite. Quais prédios já existiam é sorteio dentro de cada quadra.'],
+    y2000: ['2000', 'A orla se fecha', 'A área construída vem de uma estimativa por satélite. Quais prédios já existiam é sorteio dentro de cada quadra.'],
+    y2010: ['2010', 'Quase a cidade de hoje', 'A área construída vem de uma estimativa por satélite. Quais prédios já existiam é sorteio dentro de cada quadra.'],
+    today: ['Hoje', 'A cidade como ela é', 'Relevo, ruas, plantas dos prédios e cor do chão são dados reais. A altura é estimada, e os prédios altos saem baixos demais. Fachadas e árvores são ilustração.'],
+  },
+};
+
+const en = {
+  title: 'Caraguatatuba',
+  brand: 'Here, Before',
+  journey: 'The trip through time',
+  other: 'Português',
+  loading: 'Building the city…',
+  failed: 'The model could not open. It needs a browser with WebGL 2.',
+  places: 'Places',
+  time: 'Time',
+  above: 'See from above',
+  below: 'See from the ground',
+  help: 'Drag to move. Right button or two fingers to turn. Scroll to zoom. Double click to go to a point.',
+  credits: 'Contains modified Copernicus Sentinel data (2026) and Copernicus DEM. Buildings: Microsoft, ODbL. Streets: © OpenStreetMap contributors, ODbL. Growth: GHSL, European Commission. Seabed: GMRT.',
+  evidence: { measured: 'Measured', model: 'Model', hypothesis: 'Hypothesis' },
+  names: {
+    all: 'The whole city', centro: 'Downtown', indaia: 'Indaiá beach', santoAntonio: 'Santo Antônio hill', martim: 'Martim de Sá', brava: 'Brava beach',
+    massaguacu: 'Massaguaçu', cocanha: 'Cocanha', tabatinga: 'Tabatinga', portoNovo: 'Porto Novo', serra: 'Serra do Mar',
+  },
+  stops: {
+    iceAge: ['21,000 years ago', 'The bay is dry land', 'The sea is some 120 m lower and the beach is far from here. The floor of the bay is today\'s, and the open vegetation is an estimate.'],
+    highSea: ['5,500 years ago', 'The sea takes the plain', 'The sea reached 2 to 4 m above today; here it rises 3 m. The ground is today\'s, so the waterline is approximate.'],
+    tupi: ['1500', 'Before the city', 'No buildings or streets, and forest from the mountains to the sand. Forest over the whole plain is a hypothesis.'],
+    y1975: ['1975', 'The city is small', 'The built area comes from a satellite estimate. Which buildings already stood is drawn by lot inside each block.'],
+    y1990: ['1990', 'The city spreads', 'The built area comes from a satellite estimate. Which buildings already stood is drawn by lot inside each block.'],
+    y2000: ['2000', 'The shore fills up', 'The built area comes from a satellite estimate. Which buildings already stood is drawn by lot inside each block.'],
+    y2010: ['2010', 'Almost today\'s city', 'The built area comes from a satellite estimate. Which buildings already stood is drawn by lot inside each block.'],
+    today: ['Today', 'The city as it is', 'Relief, streets, building footprints and ground color are real data. Heights are estimated, and tall buildings come out too low. Walls and trees are illustration.'],
+  },
+};
+
+export const strings = { pt, en };

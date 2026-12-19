@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+import { STOPS, growthWeights, momentAt } from '../src/city/timeline.js';
+import { EYE, LIMITS, eyeOf, flight, project, settle, toWorld, viewMatrix } from '../src/city/camera.js';
+import { strings } from '../src/city/strings.js';
+
+const root = new URL('../data/city/caraguatatuba/', import.meta.url);
+const json = (name) => JSON.parse(readFileSync(new URL(name, root)));
+const raw = (name, Type) => { const b = readFileSync(new URL(name, root)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+const city = json('city.json');
+const views = json('views.json');
+const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack, `${a} is not ${b}`);
+
+test('stops run forward in time and blend into each other', () => {
+  STOPS.slice(1).forEach((s, i) => assert.ok(s.year > STOPS[i].year));
+  STOPS.forEach((s, i) => ['year', 'natural', 'sea', 'dry'].forEach((f) => near(momentAt(i)[f], s[f])));
+  near(momentAt(0.5).sea, (STOPS[0].sea + STOPS[1].sea) / 2);
+  assert.deepEqual(momentAt(99), momentAt(STOPS.length - 1));
+});
+
+test('growth weights add up to one and land on the map years', () => {
+  const { years } = city.growth;
+  [-19000, 1975, 1982, 1999, 2010, 2017, 2026].forEach((y) => near(growthWeights(y, years).reduce((a, b) => a + b), 1));
+  years.forEach((y, i) => near(growthWeights(y, years)[i], 1));
+});
+
+test('the target sits in the middle of the screen', () => {
+  const view = { x: 9000, z: 8000, distance: 1500, yaw: 130, pitch: 30 };
+  const p = project(viewMatrix(view, eyeOf(view, () => 0), 1.6), [view.x, EYE, view.z]);
+  near(p.x, 0, 1e-3);
+  near(p.y, 0, 1e-3);
+  near(p.w, view.distance, 0.1);
+});
+
+test('east is to the right when looking north', () => {
+  const view = { x: 9000, z: 8000, distance: 1500, yaw: 0, pitch: 30 };
+  assert.ok(project(viewMatrix(view, eyeOf(view, () => 0), 1.6), [9200, 0, 8000]).x > 0);
+});
+
+test('the eye never goes under the ground', () => {
+  const hill = (x, z) => (z > 8000 ? 400 : 0);
+  assert.equal(eyeOf({ x: 9000, z: 8000, distance: 800, yaw: 0, pitch: 2 }, hill)[1], 400 + EYE);
+});
+
+test('a flight starts and ends where asked, by the short way round', () => {
+  const [a, b] = [{ x: 0, z: 0, distance: 900, yaw: 350, pitch: 10 }, { x: 8000, z: 100, distance: 1200, yaw: 10, pitch: 30 }];
+  const { at } = flight(a, b);
+  Object.keys(a).forEach((k) => near(at(0)[k], a[k], 1e-6));
+  ['x', 'z', 'distance', 'pitch'].forEach((k) => near(at(1)[k], b[k], 1e-6));
+  near(settle(at(1), city).yaw, 10, 1e-6);
+  near(settle(at(0.5), city).yaw, 0, 1e-6);
+  assert.ok(at(0.5).distance > b.distance);
+});
+
+test('every place is inside the model and within the camera limits', () => {
+  views.forEach((v) => {
+    const at = toWorld(city, v);
+    const { id, lon, lat, ...rest } = v;
+    assert.deepEqual(settle({ ...rest, ...at }, city), { ...rest, ...at });
+    assert.ok(v.distance >= LIMITS.near);
+  });
+});
+
+test('both languages name every place and stop', () => {
+  Object.values(strings).forEach((t) => {
+    assert.deepEqual(Object.keys(t.names), views.map((v) => v.id));
+    assert.deepEqual(Object.keys(t.stops), STOPS.map((s) => s.id));
+    STOPS.forEach((s) => assert.ok(t.evidence[s.evidence]));
+  });
+  assert.deepEqual(Object.keys(strings.pt), Object.keys(strings.en));
+});
+
+test('data files match their description', () => {
+  assert.equal(raw('ground.bin', Int16Array).length, city.ground.cols * city.ground.rows);
+  assert.equal(raw('growth.bin', Uint8Array).length, city.growth.cols * city.growth.rows * (city.growth.years.length - 1));
+  assert.equal(raw('buildings.bin', Uint16Array).length, city.buildings * 8);
+  assert.equal(raw('roads.bin', Uint16Array).length, city.roads * 5);
+  ['today.webp', 'before.webp'].forEach((f) => assert.ok(statSync(new URL(f, root)).size > 1e5));
+});
+
+test('the ground knows its landmarks', () => {
+  const ground = raw('ground.bin', Int16Array);
+  const at = (lon, lat) => {
+    const p = toWorld(city, { lon, lat });
+    return ground[Math.floor((p.z / city.depth) * city.ground.rows) * city.ground.cols + Math.floor((p.x / city.width) * city.ground.cols)] / 10;
+  };
+  assert.ok(at(-45.4014, -23.609) > 280, 'Morro Santo Antônio');
+  assert.ok(at(-45.4113, -23.6217) > 0 && at(-45.4113, -23.6217) < 15, 'downtown');
+  assert.ok(at(-45.36, -23.68) < -5, 'the bay');
+});
+
+test('the city only grows', () => {
+  const b = raw('buildings.bin', Uint16Array);
+  const born = Array.from({ length: city.buildings }, (_, i) => b[i * 8 + 6]);
+  const standing = city.growth.years.map((y) => born.filter((v) => v <= y).length);
+  standing.slice(1).forEach((n, i) => assert.ok(n > standing[i]));
+  assert.equal(standing.at(-1), city.buildings);
+});

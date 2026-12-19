@@ -1,0 +1,73 @@
+@font-face { font-family: 'Young Serif'; src: url('../fonts/young-serif.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Schibsted Grotesk'; src: url('../fonts/schibsted-grotesk.woff2') format('woff2'); font-weight: 400 900; font-display: swap; }
+
+:root {
+  --paper: #f6ecd6;
+  --ink: #24211c;
+  --soft-ink: #5d5344;
+  --signal: #c93a22;
+  --gap: clamp(0.75rem, 2vw, 1.5rem);
+  --serif: 'Young Serif', Georgia, serif;
+  --sans: 'Schibsted Grotesk', system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { font: 400 1rem/1.45 var(--sans); color: var(--ink); background: #c9dbe3; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+
+#city { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+#city:active { cursor: grabbing; }
+
+header { position: fixed; top: var(--gap); left: var(--gap); color: #fff; text-shadow: 0 0 1rem rgb(0 0 0 / 0.6), 0 0 0.2rem rgb(0 0 0 / 0.5); }
+header h1 { font: 400 clamp(1.5rem, 3.4vw, 2.4rem)/1.1 var(--serif); }
+#brand { font-weight: 600; }
+header nav { display: flex; gap: 1rem; margin-top: 0.3rem; }
+header a, header button { padding: 0.25rem 0; border: 0; background: none; color: #fff; text-decoration: underline; text-underline-offset: 0.2em; text-shadow: inherit; }
+
+#places { position: fixed; top: var(--gap); right: var(--gap); display: grid; gap: 0.25rem; }
+#places button { padding: 0.35rem 0.8rem; border: 0; border-radius: 0.4rem; background: rgb(246 236 214 / 0.88); text-align: left; }
+#places button:hover { background: var(--paper); }
+#places button[aria-current='true'] { background: var(--ink); color: var(--paper); }
+
+#labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#labels span { position: absolute; left: 0; top: 0; padding: 0.1rem 0.5rem; border-radius: 0.3rem; background: rgb(36 33 28 / 0.72); color: #fff; font-size: 0.8125rem; white-space: nowrap; }
+
+#panel { position: fixed; left: 50%; bottom: 2.6rem; transform: translateX(-50%); width: min(58rem, calc(100vw - 2 * var(--gap))); display: grid; grid-template-columns: 1fr auto; gap: 0.5rem 1rem; align-items: end; padding: 0.9rem 1.2rem 0.7rem; border-radius: 0.7rem; background: rgb(246 236 214 / 0.95); }
+#card h2 { font: 400 1.35rem/1.2 var(--serif); }
+#text { max-width: 62ch; font-size: 0.9375rem; color: var(--soft-ink); }
+#evidence { font-size: 0.8125rem; font-weight: 700; color: var(--signal); }
+#level { padding: 0.5rem 0.9rem; border: 0; border-radius: 0.4rem; background: var(--ink); color: var(--paper); }
+#time { grid-column: 1 / -1; }
+#slider { display: block; width: calc(100% - 4rem); margin: 0 2rem; accent-color: var(--signal); }
+#stops { display: flex; justify-content: space-between; }
+#stops button { width: 4.6rem; padding: 0.2rem 0; border: 0; background: none; font-size: 0.8125rem; line-height: 1.15; color: var(--soft-ink); }
+#stops button[aria-current='true'] { color: var(--ink); font-weight: 700; }
+
+footer { position: fixed; left: var(--gap); right: var(--gap); bottom: 0.35rem; display: flex; justify-content: space-between; gap: 1.5rem; font-size: 0.6875rem; line-height: 1.3; color: #fff; text-shadow: 0 0 0.3rem rgb(0 0 0 / 0.9), 0 0 0.1rem #000; }
+#credits { text-align: right; }
+
+#status { position: fixed; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; font: 400 1.5rem/1.3 var(--serif); background: #c9dbe3; transition: opacity 0.6s; }
+#status:empty { opacity: 0; pointer-events: none; }
+
+@media (max-width: 48rem) {
+  #places { top: auto; bottom: 15.2rem; left: 0; right: 0; display: flex; gap: 0.4rem; overflow-x: auto; padding: 0 var(--gap); scrollbar-width: none; }
+  #places button { flex: none; }
+  #panel { bottom: 3.2rem; padding: 0.7rem 0.8rem 0.5rem; grid-template-columns: 1fr; gap: 0.35rem; height: 11.5rem; align-content: space-between; }
+  #card h2 { font-size: 1.15rem; }
+  #text { font-size: 0.8125rem; line-height: 1.35; }
+  #level { position: absolute; top: 0.6rem; right: 0.7rem; padding: 0.3rem 0.6rem; font-size: 0.8125rem; }
+  #slider { width: 100%; margin: 0; }
+  #stops button { width: auto; font-size: 0.6875rem; max-width: 3rem; }
+  #help { display: none; }
+  #credits { text-align: left; font-size: 0.5625rem; }
+}
+@media (max-height: 30rem) {
+  #text { display: none; }
+  #places { bottom: auto; top: 0; left: auto; right: 0; width: 60vw; padding: 0.5rem; display: flex; overflow-x: auto; }
+  #places button { flex: none; }
+  #panel { height: auto; bottom: 1.6rem; }
+}
+@media (prefers-reduced-motion: reduce) { #status { transition: none; } }
+#labels span[hidden] { display: none; }
