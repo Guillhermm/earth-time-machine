@@ -53,14 +53,14 @@ button, summary { cursor: pointer; }
 .filters button[aria-pressed='true'] { background: var(--text); border-color: var(--text); color: var(--night); }
 #results { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #results h3 { padding: 0.9rem 0.6rem 0.3rem; font: 600 0.8125rem/1 var(--sans); color: var(--dim); }
-#results [role='row'] { display: flex; align-items: center; gap: 0.3rem; min-height: 3rem; padding: 0.1rem 0.6rem; border-radius: 0.75rem; cursor: pointer; }
-#results [role='gridcell']:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.8rem; }
+#results [role='row'] { display: flex; align-items: center; min-height: 3rem; padding: 0.1rem 0.6rem; border-radius: 0.75rem; cursor: pointer; }
+#results .words { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.8rem; }
 #results [role='row']:hover, #results [aria-selected='true'] { background: rgb(255 255 255 / 0.11); }
 #results .icon { color: var(--dim); }
-#results .tack { display: grid; place-items: center; width: var(--hit); height: var(--hit); margin-right: -0.5rem; padding: 0; border: 0; border-radius: 50%; background: none; }
-#results .tack:hover { background: rgb(255 255 255 / 0.12); }
+/* The icon keeps its place in the row, with a wider area around it to press. */
+#results .tack { display: grid; place-items: center; width: var(--hit); height: var(--hit); margin: 0 0.05rem 0 -0.75rem; padding: 0; border: 0; background: none; }
 #results .tack:hover .icon { color: var(--text); }
-#results .tack[aria-pressed='true'] .icon { color: var(--text); fill: currentColor; }
+#results .tack[aria-pressed='true'] .icon { --hole: rgb(15 20 31); color: var(--signal); fill: currentColor; }
 .tally { display: flex; flex: none; align-items: center; gap: 0.3rem; min-height: var(--hit); padding: 0.2rem 0 0 0.6rem; font-size: 0.875rem; color: var(--dim); }
 .tally span { margin-right: auto; }
 .tally button { min-height: var(--hit); padding: 0 0.6rem; border: 0; border-radius: 2rem; background: none; font-weight: 600; white-space: nowrap; color: var(--text); }

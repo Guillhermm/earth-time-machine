@@ -150,19 +150,21 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
   const tack = (item) => make('div', { role: 'gridcell' }, make('button', {
     type: 'button', class: 'tack', tabindex: '-1', 'aria-pressed': String(isPinned(item)), 'aria-label': words[lang].pins.pin(item.title), title: words[lang].pins.pin(item.title),
     onpointerdown: (e) => e.preventDefault(), onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.stopPropagation(); pin(item); },
-  }, icon('tack')));
+  }, icon('pin')));
+  // Where the pin is a control, what cannot be pinned needs another icon.
+  const picture = ({ kind }) => icon(kind === 'moment' ? 'clock' : !pins ? 'pin' : kind === 'continent' ? 'globe' : 'ground');
   const list = () => {
     const t = words[lang];
     const typed = input.value.trim();
     const all = typed || filter !== 'all' ? search([...items.filter(isPinned), ...items.filter((i) => !isPinned(i))], typed, filter) : FAMOUS[page].map((key) => items.find((i) => i.key === key));
     const lead = typed ? [] : items.filter((i) => isPinned(i) && FILTERS[filter](i));
-    const places = all.filter((i) => i.kind !== 'moment' && !lead.includes(i));
+    const places = [...lead, ...all.filter((i) => i.kind !== 'moment' && !lead.includes(i))];
     const moments = all.filter((i) => i.kind === 'moment');
-    const groups = [['pinned', lead], ['places', places], ['moments', moments]];
+    const groups = [['places', places], ['moments', moments]];
     if (typed && moments.length && all[0] === moments[0]) groups.reverse();
     shown = groups.flatMap(([, list]) => list);
     results.replaceChildren(...groups.filter(([, list]) => list.length).map(([name, list]) => make('div', { role: 'rowgroup', 'aria-label': t.groups[name] }, make('h3', { 'aria-hidden': 'true' }, t.groups[name]),
-      ...list.map((item) => make('div', { role: 'row', id: `found-${shown.indexOf(item)}`, 'aria-selected': 'false', onclick: () => choose(item) }, make('div', { role: 'gridcell' }, icon(item.kind === 'moment' ? 'clock' : 'pin'), make('span', {}, make('b', {}, item.title), item.detail && make('small', {}, item.detail)), item.model ? make('em', {}, '3D') : null), canPin(item) ? tack(item) : null)))));
+      ...list.map((item) => make('div', { role: 'row', id: `found-${shown.indexOf(item)}`, 'aria-selected': 'false', onclick: () => choose(item) }, canPin(item) ? tack(item) : null, make('div', { role: 'gridcell', class: 'words' }, canPin(item) ? null : picture(item), make('span', {}, make('b', {}, item.title), item.detail && make('small', {}, item.detail)), item.model ? make('em', {}, '3D') : null))))));
     nothing.textContent = shown.length ? '' : t.nothing;
     clear.hidden = !input.value;
     filters.replaceChildren(...Object.keys(FILTERS).map((id) => make('button', { type: 'button', 'aria-pressed': String(id === filter), onclick: (e) => { e.stopPropagation(); filter = id; list(); input.focus(); } }, t.filters[id])));

@@ -5,7 +5,7 @@ const pt = {
   clear: 'Limpar busca',
   nothing: 'Nenhum resultado. Tente uma cidade, um continente ou um momento, como Pangeia.',
   filters: { all: 'Tudo', places: 'Lugares', moments: 'Épocas', model: 'Em 3D' },
-  groups: { pinned: 'Fixados', places: 'Lugares', moments: 'Épocas' },
+  groups: { places: 'Lugares', moments: 'Épocas' },
   pins: {
     pin: (name) => `Fixar ${name} no globo`,
     count: (n) => (n ? `${n} ${n === 1 ? 'cidade fixada' : 'cidades fixadas'}` : 'Nenhuma cidade fixada'),
@@ -35,7 +35,7 @@ const en = {
   clear: 'Clear search',
   nothing: 'No results. Try a city, a continent or a moment, such as Pangaea.',
   filters: { all: 'All', places: 'Places', moments: 'Times', model: 'In 3D' },
-  groups: { pinned: 'Pinned', places: 'Places', moments: 'Times' },
+  groups: { places: 'Places', moments: 'Times' },
   pins: {
     pin: (name) => `Pin ${name} to the globe`,
     count: (n) => (n ? `${n} ${n === 1 ? 'city pinned' : 'cities pinned'}` : 'No cities pinned'),
