@@ -1,23 +1,23 @@
 # Here, Before
 
-A time machine that never leaves one spot. You stand in Caraguatatuba, on the coast of São Paulo, or in Campinas, inland, pull a lever down through a core of rock, and land in the deep past of that same place. From there the machine only goes forward, stopping along the way, until it reaches today.
+Caraguatatuba, on the coast of São Paulo, in 3D and through time. Fly over the whole city or stand on its beaches, and take it from today back to 4.5 billion years ago: the city shrinks, the forest returns, the sea leaves, and then mountains, lava, desert and ice take its place.
+
+The earlier idea is still here as the trip: a time machine that never leaves one spot. You pull a lever down through a core of rock, land in the deep past, and can only go forward until today.
 
 Status: prototype, two places, English and Portuguese. Spanish, German and French are planned.
 
-Caraguatatuba opens by default. `?place=campinas` opens Campinas, and so does the link under the place name before a trip starts.
-
-The whole of Caraguatatuba is also a 3D model at `/city.html`: fly between places, stand on the ground, and move the city from today to 21,000 years ago.
+`/` opens the city. `/trip.html` opens the trip, in Caraguatatuba by default and in Campinas with `?place=campinas`. Each page links to the other.
 
 ## Run
 
 ```sh
-npm start   # http://127.0.0.1:8444 and http://127.0.0.1:8444/city.html
+npm start   # http://127.0.0.1:8444
 npm test
 ```
 
 No build step and no dependencies. It needs Node 24 for the tests, Python 3 for the local server and a browser with WebGL 2.
 
-## How it works
+## The trip
 
 | File | Job |
 |---|---|
@@ -36,16 +36,17 @@ No build step and no dependencies. It needs Node 24 for the tests, Python 3 for 
 | File | Job |
 |---|---|
 | `src/city/timeline.js` | The times on offer and the blend between them |
+| `src/city/relief.js` | Invented ground for the times whose relief nobody has measured |
 | `src/city/camera.js` | Gaze, limits and flights between places |
-| `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets and trees in WebGL 2 |
+| `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |
 | `src/city/main.js`, `src/city/strings.js` | Controls and text, in Portuguese and English |
 | `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`; `views.json` is written by hand |
 
 `python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. The script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
 
-Known limits: the ground has one point every 28 m, towers come out far too low, merged footprints turn some blocks into one big roof, and the model stops at 21,000 years. Older times need a relief that nobody has measured.
+Known limits: the ground has one point every 28 m; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; walls, trees and palms are illustration. From 66 million years back the relief is invented and the card says so.
 
-## Adding a place
+## Adding a place to the trip
 
 ```sh
 node tools/build-track.mjs <lon> <lat> > data/places/<id>/track.json

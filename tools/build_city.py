@@ -2,7 +2,8 @@
 
 The source folder holds: dem.npy (Copernicus GLO-30, rows from 23 S, columns from 46 W, 1 arc second),
 tci.npy (Sentinel-2 true color, 10 m, UTM 23S, west edge 440000, north edge 7397000),
-buildings.json (Microsoft footprints, list of rings), roads.json (Overpass, out geom),
+buildings.json (Microsoft footprints, list of rings), height.npy and presence.npy (Open Buildings 2.5D Temporal,
+2023, 2 m, UTM 23S, west edge 442500, north edge 7395700), roads.json (Overpass, out geom),
 depth.asc (GMRT GridServer, esriascii) and ghsl/ (GHS-BUILT-S 100 m tiles, R12 C14, unzipped).
 """
 import json, math, sys
@@ -124,6 +125,25 @@ def local(p):
     return (p[:, 0] - WEST) * MX, (NORTH - p[:, 1]) * MY
 
 
+high = np.load(src / 'height.npy', mmap_mode='r')
+there = np.load(src / 'presence.npy', mmap_mode='r')
+
+
+def survey(cx, cz, w, d, turn):
+    """Height and share of roof inside a rotated rectangle, from the 2 m rasters."""
+    u, v = np.meshgrid(np.linspace(-w / 2, w / 2, max(3, int(w / 2))), np.linspace(-d / 2, d / 2, max(3, int(d / 2))))
+    px, pz = cx + u * math.cos(turn) - v * math.sin(turn), cz + u * math.sin(turn) + v * math.cos(turn)
+    ux, uy = utm(WEST + px / MX, NORTH - pz / MY)
+    row, col = ((7395700 - uy) / 2).astype(int), ((ux - 442500) / 2).astype(int)
+    if row.min() < 0 or col.min() < 0 or row.max() >= high.shape[0] or col.max() >= high.shape[1]:
+        return 3.2, 1.0, 0.0
+    roof = there[row, col] > 0.4
+    if not roof.any():
+        return 3.2, 0.0, 0.0
+    values = high[row, col][roof]
+    return float(np.percentile(values, 75)), float(roof.mean()), float(np.percentile(values, 90) - np.percentile(values, 10))
+
+
 boxes = []
 for ring in json.loads((src / 'buildings.json').read_text()):
     px, pz = local(np.array(ring[:-1]))
@@ -133,16 +153,27 @@ for ring in json.loads((src / 'buildings.json').read_text()):
     u, v = px * math.cos(turn) + pz * math.sin(turn), -px * math.sin(turn) + pz * math.cos(turn)
     w, d, cu, cv = np.ptp(u), np.ptp(v), (u.max() + u.min()) / 2, (v.max() + v.min()) / 2
     cx, cz = cu * math.cos(turn) - cv * math.sin(turn), cu * math.sin(turn) + cv * math.cos(turn)
-    if 2 < w < 250 and 2 < d < 250 and 0 < cx < WIDTH and 0 < cz < DEPTH:
-        boxes.append((cx, cz, w, d, turn))
+    if not (2 < w < 250 and 2 < d < 250 and 0 < cx < WIDTH and 0 < cz < DEPTH):
+        continue
+    tall, cover, spread = survey(cx, cz, w, d, turn)
+    if w * d < 420 or (cover > 0.85 and spread < 4):
+        boxes.append((cx, cz, w, d, turn, tall))
+        continue
+    # A footprint this big and uneven is a block of neighbors merged into one: cut it into lots.
+    nu, nv = max(1, round(w / 13)), max(1, round(d / 15))
+    for i in range(nu):
+        for j in range(nv):
+            lu, lv = cu + (i + 0.5 - nu / 2) * w / nu, cv + (j + 0.5 - nv / 2) * d / nv
+            at = lu * math.cos(turn) - lv * math.sin(turn), lu * math.sin(turn) + lv * math.cos(turn)
+            tall, cover, _ = survey(*at, w / nu, d / nv, turn)
+            if cover > 0.35:
+                boxes.append((*at, w / nu * 0.94, d / nv * 0.9, turn, tall))
 boxes = np.array(boxes)
 row, col = boxes[:, 1] / DEPTH * ROWS - 0.5, boxes[:, 0] / WIDTH * COLS - 0.5
-rise = pick(surface - ground, row, col) * 1.25
-area = boxes[:, 2] * boxes[:, 3]
-tall = np.where(area < 60, 3.0, np.clip(rise, 3.2, 60))
-tall = np.where((area < 250) & (tall > 9), 6.5, tall)
 g = pick(ground, row, col)
-tall = np.where(g > 25, np.minimum(tall, 6), tall)
+tall = np.clip(boxes[:, 5], 2.8, 60)
+# Very high readings on the slopes are trees and cliffs, not towers.
+tall = np.where(g > 40, np.minimum(tall, 9), tall)
 
 # Each building gets a year so that the share standing in its 100 m cell follows the GHSL curve.
 luck = rng.random(len(boxes))

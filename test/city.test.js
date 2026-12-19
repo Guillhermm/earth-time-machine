@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { STOPS, growthWeights, momentAt } from '../src/city/timeline.js';
 import { EYE, LIMITS, eyeOf, flight, project, settle, toWorld, viewMatrix } from '../src/city/camera.js';
+import { RELIEFS, shapeGround } from '../src/city/relief.js';
 import { strings } from '../src/city/strings.js';
 
 const root = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -14,8 +15,9 @@ const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack, `${a} i
 
 test('stops run forward in time and blend into each other', () => {
   STOPS.slice(1).forEach((s, i) => assert.ok(s.year > STOPS[i].year));
-  STOPS.forEach((s, i) => ['year', 'natural', 'sea', 'dry'].forEach((f) => near(momentAt(i)[f], s[f])));
-  near(momentAt(0.5).sea, (STOPS[0].sea + STOPS[1].sea) / 2);
+  STOPS.forEach((s, i) => ['year', 'natural', 'sea', 'dry', 'wild', 'sand', 'ice', 'lava'].forEach((f) => near(momentAt(i)[f], s[f])));
+  const ice = STOPS.findIndex((s) => s.id === 'iceAge');
+  near(momentAt(ice + 0.5).sea, (STOPS[ice].sea + STOPS[ice + 1].sea) / 2);
   assert.deepEqual(momentAt(99), momentAt(STOPS.length - 1));
 });
 
@@ -27,7 +29,7 @@ test('growth weights add up to one and land on the map years', () => {
 
 test('the target sits in the middle of the screen', () => {
   const view = { x: 9000, z: 8000, distance: 1500, yaw: 130, pitch: 30 };
-  const p = project(viewMatrix(view, eyeOf(view, () => 0), 1.6), [view.x, EYE, view.z]);
+  const p = project(viewMatrix(view, eyeOf(view, () => 0), 1.6, 700), [view.x, EYE, view.z]);
   near(p.x, 0, 1e-3);
   near(p.y, 0, 1e-3);
   near(p.w, view.distance, 0.1);
@@ -35,7 +37,7 @@ test('the target sits in the middle of the screen', () => {
 
 test('east is to the right when looking north', () => {
   const view = { x: 9000, z: 8000, distance: 1500, yaw: 0, pitch: 30 };
-  assert.ok(project(viewMatrix(view, eyeOf(view, () => 0), 1.6), [9200, 0, 8000]).x > 0);
+  assert.ok(project(viewMatrix(view, eyeOf(view, () => 0), 1.6, 700), [9200, 0, 8000]).x > 0);
 });
 
 test('the eye never goes under the ground', () => {
@@ -96,4 +98,40 @@ test('the city only grows', () => {
   const standing = city.growth.years.map((y) => born.filter((v) => v <= y).length);
   standing.slice(1).forEach((n, i) => assert.ok(n > standing[i]));
   assert.equal(standing.at(-1), city.buildings);
+});
+
+test('a point close to the eye is drawn even on high ground', () => {
+  const high = () => 900;
+  const view = { x: 9000, z: 8000, distance: 14, yaw: 0, pitch: -4 };
+  const eye = eyeOf(view, high);
+  const m = viewMatrix(view, eye, 1.6, eye[1] - 900);
+  const [x, y, z] = [eye[0], eye[1], eye[2] - 2];
+  const depth = m[2] * x + m[6] * y + m[10] * z + m[14];
+  const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+  assert.ok(depth > -w && depth < w);
+});
+
+test('invented ground is only used before today\'s relief, always as a hypothesis, and is the same every time', () => {
+  const grid = { cols: 96, rows: 64, width: city.width, depth: city.depth };
+  const used = STOPS.filter((s) => s.relief);
+  used.forEach((s) => { assert.ok(s.year < -1e6); assert.equal(s.evidence, 'hypothesis'); });
+  assert.deepEqual(used.map((s) => s.relief).sort(), Object.keys(RELIEFS).sort());
+  Object.keys(RELIEFS).forEach((id) => {
+    const ground = shapeGround(id, grid);
+    assert.ok(ground.every((h) => h > -100 && h < 3000));
+    assert.deepEqual(ground, shapeGround(id, grid));
+  });
+});
+
+test('the young range leaves sea to the southeast and mountains over the bay', () => {
+  assert.ok(RELIEFS.youngRange(32, 22.5) < 0);
+  const bay = Array.from({ length: 40 }, (_, i) => RELIEFS.youngRange(17 + i / 10, 11));
+  assert.ok(Math.max(...bay) > 100);
+});
+
+test('the shore has towers and the city behind it stays low', () => {
+  const b = raw('buildings.bin', Uint16Array);
+  const tall = Array.from({ length: city.buildings }, (_, i) => b[i * 8 + 5] / 100).sort((x, y) => x - y);
+  assert.ok(tall.at(-1) > 40 && tall.filter((h) => h > 25).length > 100);
+  assert.ok(tall[Math.floor(tall.length / 2)] < 8);
 });

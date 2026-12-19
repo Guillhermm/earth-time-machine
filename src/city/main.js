@@ -64,7 +64,7 @@ const start = async () => {
     const stop = STOPS[Math.round(goal)];
     const [, headline, text] = t.stops[stop.id];
     const show = (node, value) => { if (node.textContent !== value) node.textContent = value; };
-    show($('evidence'), t.evidence[stop.evidence]);
+    show($('evidence'), `${t.stops[stop.id][0]} · ${t.evidence[stop.evidence]}`);
     show($('headline'), headline);
     show($('text'), text);
     show($('level'), low() ? t.above : t.below);
@@ -176,6 +176,13 @@ const start = async () => {
   translate();
   requestAnimationFrame(frame);
   $('status').textContent = '';
+  // Each invented ground takes a moment to shape, so they are made one at a time once the city is on screen.
+  for (const { relief } of STOPS.toReversed()) {
+    if (relief) {
+      await new Promise((done) => setTimeout(done, 400));
+      scene.prepare(relief);
+    }
+  }
 };
 
 start().catch((error) => {

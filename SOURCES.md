@@ -13,6 +13,7 @@
 | City colors | Copernicus Sentinel-2, 19 July 2026, tile 23KMP | free with credit |
 | Seabed | [GMRT](https://www.gmrt.org), GridServer | to check |
 | Buildings | [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) | ODbL |
+| Building heights | [Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal), Google Research, 2023. Not Google Maps content | CC BY 4.0 or ODbL |
 | Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |
 | City growth, 1975 to 2020 | [GHS-BUILT-S R2023A](https://human-settlement.emergency.copernicus.eu/), European Commission | to check |
 
@@ -62,10 +63,15 @@ Most of these were checked against abstracts and search extracts, not the full p
 |---|---|
 | The ground is the real one | Skyline computed from the DEM against a [2009 photo of Indaiá beach](https://commons.wikimedia.org/wiki/File%3AIndai%C3%A1_-_panoramio_-_Silvio_Emanuel_Ferna%E2%80%A6.jpg): median error of 2 pixels in 1,000, after fitting heading, tilt and a position 280 m from the geotag. One photo only |
 | Built share in 1975, 1990, 2000 and 2010 | GHS-BUILT-S, 100 m cells. Which building stood in each cell is drawn by lot |
+| Mountains over the bay, 66 Ma | Hypothesis: the range rose at the Santos fault, on today's shelf, and wore back. Almeida and Carneiro 1998, Revista Brasileira de Geociências 28(2), known here through search extracts only. Uplift between the Late Cretaceous and the Paleocene: [Siqueira Ribeiro et al. 2011](https://rbgeomorfologia.org.br/rbg/article/download/254/188/1009), abstract |
+| Lava, desert and ice at 133, 250 and 300 Ma | Same support as the trip's cards. The relief is invented |
 
 ## To check before publishing
 
-- City model, building heights: the DEM smooths towers away, so they are guesses, at most 10 m.
+- City model, building heights: in the 2009 photo of Indaiá, one of the two towers agrees in heading and apparent size (82 pixels against 89 computed); the other has no clear match. Readings above 60 m are cut, and those on slopes above 40 m are treated as trees.
+- City model, 66 Ma: where the shore stood, how high the range was, and how open the vegetation was.
+- City model, 66 Ma: the dinosaurs' shape, size and numbers are illustration; long-necked plant-eaters are known from the interior of São Paulo, not from this coast.
+- City model: coconut palms are placed by rule along the beach, not mapped.
 - City model, forest over the whole plain in 1500, and open vegetation at 21,000 years: assumptions.
 - City model, sea 3 m higher: floods today's ground, which has changed since.
 - City model: the Paraibuna reservoir is drawn in 1975 and gone in 1500; its filling date and the valley under it are not checked.

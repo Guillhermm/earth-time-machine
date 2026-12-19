@@ -1,9 +1,13 @@
 import * as source from './shaders.js';
 import { growthWeights } from './timeline.js';
+import { shapeGround } from './relief.js';
 import { eyeOf, viewMatrix } from './camera.js';
 
 const TILE = 64;
 const GROVE = { step: 8, side: 230, reach: 2600 };
+const THICKET = { step: 8, side: 30 };
+const PALMS = { step: 13, side: 150 };
+const HERD = { step: 55, side: 40 };
 const SUN = [0.52, 0.66, -0.54];
 
 const invert = (m) => {
@@ -77,7 +81,62 @@ const treeMesh = () => {
   ]).flat());
 };
 
-export const createScene = (canvas, { city, ground, growth, buildings, roads, today, before }) => {
+const tube = (path, sides) => {
+  const ring = ([x, y, z, r], i) => Array.from({ length: sides + 1 }, (_, k) => {
+    const a = (k / sides) * Math.PI * 2;
+    const [px, py] = path[Math.max(0, i - 1)];
+    const [qx, qy] = path[Math.min(path.length - 1, i + 1)];
+    const l = Math.hypot(qx - px, qy - py) || 1;
+    const n = [(-(qy - py) / l) * Math.cos(a), ((qx - px) / l) * Math.cos(a), Math.sin(a)];
+    return [x + n[0] * r, y + n[1] * r, z + n[2] * r, ...n];
+  });
+  const rings = path.map(ring);
+  return rings.slice(1).flatMap((b, i) => Array.from({ length: sides }, (_, k) => [rings[i][k], b[k], rings[i][k + 1], rings[i][k + 1], b[k], b[k + 1]]).flat(2));
+};
+
+const ball = ([x, y, z], r, squash) => {
+  const point = (i, j) => {
+    const [a, b] = [(i / 10) * Math.PI * 2, (j / 6) * Math.PI];
+    const n = [Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)];
+    return [x + n[0] * r, y + n[1] * r * squash, z + n[2] * r, ...n];
+  };
+  return Array.from({ length: 60 }, (_, k) => {
+    const [i, j] = [k % 10, Math.floor(k / 10)];
+    return [point(i, j), point(i, j + 1), point(i + 1, j), point(i + 1, j), point(i, j + 1), point(i + 1, j + 1)];
+  }).flat(2);
+};
+
+// The same tree as treeMesh for the ones next to the viewer: a trunk under a crown of several clumps.
+const nearTreeMesh = () => new Float32Array([
+  ...tube([[0, 0, 0, 0.09], [0.03, 0.3, 0, 0.06], [0, 0.6, 0, 0.04]], 6),
+  ...ball([0, 0.78, 0], 0.58, 0.38),
+  ...[0, 1, 2, 3, 4].flatMap((k) => ball([Math.cos(k * 1.257) * 0.5, 0.58 + (k % 2) * 0.1, Math.sin(k * 1.257) * 0.5], 0.5, 0.4)),
+]);
+
+// A long-necked plant-eater some 20 m long, built from a spine and four legs.
+const beastMesh = () => new Float32Array([
+  ...tube([[-11, 2.2, 0, 0.05], [-7, 2.9, 0, 0.35], [-3.6, 3.6, 0, 1], [-1.8, 3.8, 0, 1.45], [0.2, 3.9, 0, 1.6], [2.2, 4.1, 0, 1.3], [3.8, 5.2, 0, 0.75], [5.6, 7.2, 0, 0.45], [7, 9, 0, 0.36], [8, 10, 0, 0.36], [8.8, 10.2, 0, 0.44], [9.7, 9.9, 0, 0.24], [10.1, 9.8, 0, 0.02]], 10),
+  ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
+]);
+
+const palmMesh = () => {
+  const trunk = [0, 1, 2].flatMap((k) => {
+    const [a, b] = [k, k + 1].map((v) => (v / 3) * Math.PI * 2);
+    const at = (t, y, r) => [Math.cos(t) * r, y, Math.sin(t) * r, 0];
+    return [at(a, 0, 0.08), at(b, 0, 0.08), at(a, 0.9, 0.05), at(b, 0, 0.08), at(b, 0.9, 0.05), at(a, 0.9, 0.05)].flat();
+  });
+  const fronds = Array.from({ length: 11 }, (_, k) => {
+    const a = (k / 11) * Math.PI * 2 + (k % 2) * 0.2;
+    const rise = k % 2 ? 0.14 : 0.04;
+    const at = (d, y, w, leaf) => [Math.cos(a) * d - Math.sin(a) * w, 0.9 + y, Math.sin(a) * d + Math.cos(a) * w, leaf];
+    const [o, l, r, e] = [at(0, 0, 0, 0.2), at(0.6, rise, 0.17, 0.6), at(0.6, rise, -0.17, 0.6), at(1.25, rise - 0.3, 0, 1)];
+    return [o, l, r, l, e, r].flat();
+  }).flat();
+  return new Float32Array([...trunk, ...fronds]);
+};
+
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, today, before }) => {
+  let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const { cols, rows } = city.ground;
@@ -133,6 +192,47 @@ export const createScene = (canvas, { city, ground, growth, buildings, roads, to
     box: build(gl, source.BUILDING_VERTEX, source.BUILDING_FRAGMENT),
     road: build(gl, source.ROAD_VERTEX, source.ROAD_FRAGMENT),
     tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
+    palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
+    beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
+  };
+
+  const woven = (points, parts) => {
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+    const each = parts.reduce((a, b) => a + b);
+    parts.forEach((size, i) => {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, each * 4, i ? parts[0] * 4 : 0);
+    });
+    return { array, count: points.length / each };
+  };
+  const palm = woven(palmMesh(), [3, 1]);
+  const nearTree = woven(nearTreeMesh(), [3, 3]);
+  const beast = woven(beastMesh(), [3, 3]);
+
+  const grounds = new Map([[null, measured]]);
+  const groundOf = (id) => {
+    if (!grounds.has(id)) grounds.set(id, shapeGround(id, { cols, rows, width: city.width, depth: city.depth }));
+    return grounds.get(id);
+  };
+  const mixed = new Float32Array(measured.length);
+  let shown = 'null';
+  // The ground itself changes between eras, so the blend lives here and both the shaders and heightAt read it.
+  const morph = ({ from, to, blend }) => {
+    const key = from === to ? `${from}` : `${from} ${to} ${blend}`;
+    if (key === shown) return;
+    shown = key;
+    const a = groundOf(blend === 1 ? to : from);
+    const b = groundOf(blend === 0 ? from : to);
+    if (a === b) ground = a;
+    else {
+      ground = mixed;
+      for (let i = 0; i < a.length; i++) ground[i] = a[i] + (b[i] - a[i]) * blend;
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, ground);
   };
 
   const heightAt = (x, z, sea = 0) => {
@@ -147,11 +247,13 @@ export const createScene = (canvas, { city, ground, growth, buildings, roads, to
 
   const cell = city.width / cols;
   const draw = (view, moment, time) => {
+    morph(moment);
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
     const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
-    const camera = viewMatrix(view, eye, w / h);
+    const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
+    const camera = viewMatrix(view, eye, w / h, clearance);
     gl.viewport(0, 0, w, h);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
@@ -163,6 +265,10 @@ export const createScene = (canvas, { city, ground, growth, buildings, roads, to
       gl.uniform2f(at('span'), city.width, city.depth);
       gl.uniform2f(at('cells'), cols, rows);
       gl.uniform4f(at('moment'), moment.year, moment.natural, moment.sea, moment.dry);
+      gl.uniform4f(at('cover'), moment.wild, moment.sand, moment.ice, moment.lava);
+      gl.uniform3fv(at('haze'), moment.haze);
+      gl.uniform3fv(at('zenith'), moment.sky);
+      gl.uniform1f(at('beasts'), moment.beasts);
       gl.uniform1fv(at('shares'), growthWeights(moment.year, city.growth.years));
       gl.uniform1f(at('time'), time);
       ['ground', 'today', 'before', 'growth'].forEach((name, i) => gl.uniform1i(at(name), i));
@@ -183,7 +289,7 @@ export const createScene = (canvas, { city, ground, growth, buildings, roads, to
       const wide = size * cell;
       const dx = Math.max(x * cell - eye[0], 0, eye[0] - x * cell - wide);
       const dz = Math.max(y * cell - eye[2], 0, eye[2] - y * cell - wide);
-      const near = Math.hypot(dx, dz, eye[1] * 0.6);
+      const near = Math.hypot(dx, dz, clearance * 0.6);
       if (size > TILE && near < wide * 2.4) {
         [0, size / 2].forEach((b) => [0, size / 2].forEach((a) => paint(x + a, y + b, size / 2)));
       } else if (x < cols && y < rows) {
@@ -198,14 +304,23 @@ export const createScene = (canvas, { city, ground, growth, buildings, roads, to
       gl.bindVertexArray(box.array);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, box.count, city.buildings);
     }
-    if (eye[1] < GROVE.reach) {
-      at = use(programs.tree);
+    if (clearance < GROVE.reach) {
       const ahead = Math.min(view.distance, GROVE.step * GROVE.side * 0.3);
       const back = view.distance > ahead ? view.distance - ahead : 0;
       const a = (view.yaw * Math.PI) / 180;
-      gl.uniform4f(at('grove'), view.x - Math.sin(a) * back, view.z + Math.cos(a) * back, GROVE.step, GROVE.side);
-      gl.bindVertexArray(tree.array);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, tree.count, GROVE.side ** 2);
+      const plant = (kind, shape, { step, side }, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back]) => {
+        at = use(kind);
+        gl.uniform4f(at('grove'), x, z, step, side);
+        gl.uniform1f(at('detail'), shape === nearTree ? 1 : 0);
+        gl.bindVertexArray(shape.array);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, shape.count, side ** 2);
+      };
+      if (moment.sand + moment.ice + moment.lava < 0.05) {
+        plant(programs.tree, tree, GROVE);
+        if (clearance < 90) plant(programs.tree, nearTree, THICKET, [eye[0], eye[2]]);
+      }
+      if (moment.natural < 1) plant(programs.palm, palm, PALMS);
+      if (moment.beasts > 0.6) plant(programs.beast, beast, HERD);
     }
     if (moment.natural < 1) {
       use(programs.road);
@@ -220,5 +335,5 @@ export const createScene = (canvas, { city, ground, growth, buildings, roads, to
     return { camera, eye };
   };
 
-  return { draw, heightAt };
+  return { draw, heightAt, prepare: groundOf };
 };

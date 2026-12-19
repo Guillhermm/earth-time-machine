@@ -1,22 +1,34 @@
-// natural: 1 puts back the land cover before the city, sea: meters above today's level, dry: cool, open vegetation.
+// relief: the ground to use, today's when absent. natural: 1 puts back the land cover before the city.
+// sea: meters above today's level. dry: cool, open vegetation. wild, sand, ice, lava: what covers invented ground.
+// beasts: plant-eating dinosaurs. haze, sky: colors of the air.
+const DAY = { haze: [0.79, 0.86, 0.89], sky: [0.36, 0.6, 0.8] };
+const stop = (id, year, evidence, rest = {}) => ({ id, year, evidence, natural: 1, sea: 0, dry: 0, wild: 0, sand: 0, ice: 0, lava: 0, beasts: 0, ...DAY, ...rest });
+const MA = -1e6;
+const DRAINED = -500;
+
 export const STOPS = [
-  { id: 'iceAge', year: -19000, natural: 1, sea: -120, dry: 1, evidence: 'model' },
-  { id: 'highSea', year: -3500, natural: 1, sea: 3, dry: 0, evidence: 'model' },
-  { id: 'tupi', year: 1500, natural: 1, sea: 0, dry: 0, evidence: 'hypothesis' },
-  { id: 'y1975', year: 1975, natural: 0, sea: 0, dry: 0, evidence: 'model' },
-  { id: 'y1990', year: 1990, natural: 0, sea: 0, dry: 0, evidence: 'model' },
-  { id: 'y2000', year: 2000, natural: 0, sea: 0, dry: 0, evidence: 'model' },
-  { id: 'y2010', year: 2010, natural: 0, sea: 0, dry: 0, evidence: 'model' },
-  { id: 'today', year: 2026, natural: 0, sea: 0, dry: 0, evidence: 'measured' },
+  stop('magma', 4500 * MA, 'hypothesis', { relief: 'moltenSea', sea: DRAINED, lava: 1, haze: [0.42, 0.16, 0.1], sky: [0.1, 0.04, 0.06] }),
+  stop('gondwanaIce', 300 * MA, 'hypothesis', { relief: 'iceSheet', sea: DRAINED, ice: 1, haze: [0.85, 0.9, 0.93], sky: [0.45, 0.63, 0.78] }),
+  stop('pangaea', 250 * MA, 'hypothesis', { relief: 'dunes', sea: DRAINED, sand: 1, haze: [0.93, 0.82, 0.66], sky: [0.5, 0.65, 0.74] }),
+  stop('atlantic', 133 * MA, 'hypothesis', { relief: 'lavaPlain', sea: DRAINED, lava: 0.45, haze: [0.63, 0.5, 0.45], sky: [0.35, 0.33, 0.38] }),
+  stop('chicxulub', 66 * MA, 'hypothesis', { relief: 'youngRange', wild: 1, beasts: 1, haze: [0.84, 0.86, 0.83], sky: [0.35, 0.6, 0.76] }),
+  stop('iceAge', -19000, 'model', { sea: -120, dry: 1 }),
+  stop('highSea', -3500, 'model', { sea: 3 }),
+  stop('tupi', 1500, 'hypothesis'),
+  stop('y1975', 1975, 'model', { natural: 0 }),
+  stop('y2000', 2000, 'model', { natural: 0 }),
+  stop('today', 2026, 'measured', { natural: 0 }),
 ];
 
-const FIELDS = ['year', 'natural', 'sea', 'dry'];
+const FIELDS = ['year', 'natural', 'sea', 'dry', 'wild', 'sand', 'ice', 'lava', 'beasts', 'haze', 'sky'];
 
 export const momentAt = (position) => {
   const p = Math.min(STOPS.length - 1, Math.max(0, position));
   const i = Math.min(STOPS.length - 2, Math.floor(p));
   const t = p - i;
-  return Object.fromEntries(FIELDS.map((f) => [f, STOPS[i][f] + (STOPS[i + 1][f] - STOPS[i][f]) * t]));
+  const [a, b] = [STOPS[i], STOPS[i + 1]];
+  const mix = (u, v) => (Array.isArray(u) ? u.map((n, k) => mix(n, v[k])) : u + (v - u) * t);
+  return { ...Object.fromEntries(FIELDS.map((f) => [f, mix(a[f], b[f])])), from: a.relief ?? null, to: b.relief ?? null, blend: t };
 };
 
 // Weights that read the built share of a year out of the growth map, whose channels hold every year but the last.

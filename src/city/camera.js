@@ -31,7 +31,8 @@ export const eyeOf = (view, heightAt) => {
   return [x, Math.max(heightAt(view.x, view.z) + EYE - dy * view.distance, heightAt(x, z) + EYE), z];
 };
 
-export const viewMatrix = (view, eye, aspect) => {
+// clearance is how high the eye is above the ground under it, not above the sea.
+export const viewMatrix = (view, eye, aspect, clearance) => {
   const f = gaze(view);
   const a = view.yaw * RAD;
   const r = [Math.cos(a), 0, Math.sin(a)];
@@ -39,7 +40,7 @@ export const viewMatrix = (view, eye, aspect) => {
   const fov = aspect < 1 ? FOV * 1.25 : FOV;
   const sy = 1 / Math.tan(fov / 2);
   const sx = sy / aspect;
-  const near = clamp(eye[1] * 0.12, 0.8, 400);
+  const near = clamp(clearance * 0.12, 0.25, 400);
   const far = 60000;
   const [c, d] = [(far + near) / (far - near), (2 * far * near) / (far - near)];
   const dot = (v) => v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2];
