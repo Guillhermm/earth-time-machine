@@ -108,7 +108,8 @@ export const EVIDENCE = {
       claim('reconstruction', 'A nova linha da costa é o relevo de hoje com o mar 120 m mais baixo.', 'The new coastline is today\'s relief with the sea 120 m lower.', [], PALEOMAP),
       claim('reconstruction', 'O contorno do gelo na América do Norte e na Eurásia, traçado a partir de milhares de datas das marcas que ele deixou.', 'The outline of the ice in North America and Eurasia, drawn from thousands of dates on the marks it left.', ['carbon'], doi('Dalton 2023', '10.1016/j.quascirev.2023.108345')),
       claim('reconstruction', 'A parte da Eurásia vem de outro estudo.', 'The Eurasian part comes from another study.', ['carbon'], ['DATED-1, Hughes 2016', 'https://doi.org/10.1594/PANGAEA.848117']),
-      claim('illustration', 'O gelo da Groenlândia e da Islândia é um traço aproximado.', 'The ice of Greenland and Iceland is a rough outline.'),
+      claim('reconstruction', 'O gelo da Groenlândia e da Islândia vem de um terceiro estudo e vai até a borda da plataforma submersa. Mostra o avanço máximo, há cerca de 26.500 anos, um pouco antes do resto.', 'The ice of Greenland and Iceland comes from a third study and reaches the edge of the submerged shelf. It shows the furthest advance, about 26,500 years ago, a little before the rest.', [], doi('Batchelor 2019', '10.1038/s41467-019-11601-2')),
+      claim('illustration', 'As manchas de gelo no meio do oceano Ártico e as nuvens.', 'The patches of ice in the middle of the Arctic Ocean, and the clouds.'),
     ],
     today: [
       claim('evidence', 'A cor da terra e do mar, em setembro de 2004.', 'The color of land and sea, in September 2004.', ['satellite'], ['NASA, Blue Marble', 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/']),

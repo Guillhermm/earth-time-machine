@@ -19,6 +19,7 @@
 | City ground in 2000 | Landsat 7, 26 June 2000, [LE07_L2SP_218076_20000626_02_T1](https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l2/items/LE07_L2SP_218076_20000626_02_T1), U.S. Geological Survey | public domain, credit asked |
 | Ice of 21,000 years ago, North America | [NADI-1](https://doi.org/10.5281/zenodo.8161764), Dalton 2023, optimal outline | CC BY 4.0 |
 | Ice of 21,000 years ago, Eurasia | [DATED-1](https://doi.org/10.1594/PANGAEA.848117), Hughes 2016, most credible outline | CC BY 3.0 |
+| Ice at its furthest, about 26,500 years ago, Greenland and Iceland | [Batchelor 2019](https://doi.org/10.1038/s41467-019-11601-2), best estimate for the Last Glacial Maximum, [shapefiles](https://osf.io/7jen3/) | CC BY 4.0 (article; the file repository states no license of its own) |
 
 Google Maps, Street View and Google Elevation are not used: their [terms](https://cloud.google.com/maps-platform/terms), section 3.2.3, forbid building content and terrain models from them.
 
@@ -79,7 +80,8 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 
 ## To check before publishing
 
-- Planet: the ice of 21,000 years ago over Greenland and Iceland is a rough circle, because the published outlines used leave them out. The ice of 300 Ma is a ragged cap around the pole.
+- Planet: the ice over Greenland and Iceland is drawn at its furthest, about 26,500 years ago, while the rest is of 21,000 years ago. The outline is generalized, Iceland's most of all (32 points). Before the site goes public, ask the authors to confirm that CC BY 4.0 covers the shapefiles, which derive mainly from Ehlers and Gibbard.
+- Planet: the ice of 300 Ma is a ragged cap around the pole.
 - Planet: deserts and forests of the past come from a rule (latitude and distance from the sea), not from a climate model.
 
 - City model, building heights: in the 2009 photo of Indaiá, one of the two towers agrees in heading and apparent size (82 pixels against 89 computed); the other has no clear match. Readings above 60 m are cut, and those on slopes above 40 m are treated as trees.

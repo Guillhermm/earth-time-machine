@@ -5,7 +5,7 @@ import { readAddress, writeAddress } from '../src/address.js';
 import { STOPS as CITY_STOPS, approach } from '../src/city/timeline.js';
 import { NEAREST, degreesApart, flight, homeDistance, pick, project, settle } from '../src/planet/camera.js';
 import { mapsAround } from '../src/planet/scene.js';
-import { LEVELS } from '../src/evidence.js';
+import { EVIDENCE, LEVELS } from '../src/evidence.js';
 import { strings } from '../src/planet/strings.js';
 import { strings as cityStrings } from '../src/city/strings.js';
 import { STOPS, momentAt, toCityStop, toPlanetStop } from '../src/planet/timeline.js';
@@ -81,6 +81,14 @@ test('both planet languages cover every stop', () => {
   Object.values(strings).forEach((t) => {
     assert.deepEqual(Object.keys(t.stops), STOPS.map((s) => s.id));
     STOPS.forEach((s) => assert.ok(LEVELS[s.evidence] && t.tags[s.id]));
+  });
+});
+
+test('every published ice outline is credited in both languages and cited in the panel', () => {
+  const cited = JSON.stringify(EVIDENCE.planet.iceAge);
+  ['Dalton 2023', 'Hughes 2016', 'Batchelor 2019'].forEach((study) => {
+    assert.ok(cited.includes(study));
+    Object.values(strings).forEach((t) => assert.ok(t.credits.includes(study)));
   });
 });
 

@@ -103,9 +103,6 @@ void main() {
   float cap = w.z < 0.0 ? southCap : northCap;
   float ice = smoothstep(0.0, 0.03, lat + ragged * step(0.001, cap) - (1.0 - cap) + land * 0.04) * step(0.001, cap);
   float glacial = w.z > 0.5736 ? smoothstep(0.35, 0.65, textureLod(frozen, vec2(uv.x, (1.0 - asin(min(w.z, 1.0)) / (PI * 0.5)) * 90.0 / 55.0), 0.0).r) : 0.0;
-  // The published outlines leave out Greenland and Iceland.
-  float islands = max(sheet(w, -42.0, 72.0, 15.0), sheet(w, -19.0, 65.0, 4.0));
-  glacial = max(glacial, smoothstep(0.0, 0.05, islands + ragged) * smoothstep(0.2, 0.8, land + 0.35 * smoothstep(0.35, 0.0, level - e)));
   ice = max(ice * (1.0 - photo * (1.0 - sheets)), glacial * sheets);
   c = mix(c, vec3(0.84, 0.89, 0.94) * (0.93 + fine * 0.5 + patches * 0.12), ice);
   water *= 1.0 - ice;

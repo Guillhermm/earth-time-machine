@@ -1,7 +1,9 @@
 """Build data/planet/ice.webp: where northern ice stood 21,000 years ago, longitude by latitude, 35 N to the pole.
 
-Usage: python tools/build_ice.py <NADI-1 shapefile> <DATED-1 shapefile> <output file>
+Usage: python tools/build_ice.py <NADI-1 shapefile> <DATED-1 shapefile> <Batchelor 2019 shapefile> <output file>
 NADI-1 (21ka_cal_OPTIMAL, degrees) covers North America and DATED-1 (TS21_mc, polar equal area) Eurasia.
+Batchelor 2019 (LGM_best_estimate, degrees) covers Greenland and Iceland, which the other two leave out.
+It shows the largest extent, around 26,500 years ago.
 """
 import struct, sys
 from pathlib import Path
@@ -42,7 +44,14 @@ def paint(path, size, place):
 
 
 big = (WIDE * FINE, TALL * FINE)
-america = paint(sys.argv[1], big, lambda p: np.column_stack([(p[:, 0] + 180) / 360 * big[0], (90 - p[:, 1]) / (90 - SOUTH) * big[1]]))
+degrees = lambda p: np.column_stack([(p[:, 0] + 180) / 360 * big[0], (90 - p[:, 1]) / (90 - SOUTH) * big[1]])
+america = paint(sys.argv[1], big, degrees)
+
+# Greenland and Iceland's side of Baffin Bay and Nares Strait.
+SIDE_OF_ISLANDS = np.array([(-55, 55), (-60, 62), (-60.5, 68), (-66, 72), (-74, 75.5), (-74, 79), (-62, 82), (-62, 86), (-3, 86), (-9.5, 70), (-9.5, 62), (-30, 58)])
+side = Image.new('L', big)
+ImageDraw.Draw(side).polygon([tuple(p) for p in degrees(SIDE_OF_ISLANDS)], fill=255)
+islands = np.minimum(paint(sys.argv[3], big, degrees), np.asarray(side))
 
 REACH, SIDE = 6.2e6, 6200
 eurasia = paint(sys.argv[2], (SIDE, SIDE), lambda p: np.column_stack([(p[:, 0] + REACH) / (2 * REACH) * SIDE, (REACH - p[:, 1]) / (2 * REACH) * SIDE]))
@@ -54,6 +63,6 @@ q = lambda s: (1 - e2) * (s / (1 - e2 * s * s) - np.log((1 - e * s) / (1 + e * s
 away = a * np.sqrt(np.maximum(q(1.0) - q(s), 0))
 col = np.clip((away * np.sin(lon) + REACH) / (2 * REACH) * SIDE, 0, SIDE - 1).astype(int)
 row = np.clip((REACH + away * np.cos(lon)) / (2 * REACH) * SIDE, 0, SIDE - 1).astype(int)
-both = np.maximum(america, eurasia[row, col])
-Image.fromarray(both).resize((WIDE, TALL), Image.BOX).save(sys.argv[3], quality=90, method=6)
+both = np.maximum(np.maximum(america, islands), eurasia[row, col])
+Image.fromarray(both).resize((WIDE, TALL), Image.BOX).save(sys.argv[4], quality=90, method=6)
 print('share of the map', round(float((both > 0).mean()), 3), 'million km2', round(float(((both > 0) * np.cos(lat)).sum() * (np.pi * 2 / big[0]) * (np.radians(90 - SOUTH) / big[1]) * 6371 ** 2 / 1e6), 1))
