@@ -95,7 +95,10 @@ tsea = nd.zoom(sea.astype('f4'), zoom, order=1) > 0.5
 shore = nd.distance_transform_edt(~tsea) * 10
 r, g, b = np.moveaxis(nd.gaussian_filter(today, (1, 1, 0)), 2, 0)
 height = nd.zoom(ground, zoom, order=1)
-forest = (g > r * 1.12) & (g > b * 1.05) & (r < 0.24) & ~tsea
+# The Paraibuna reservoir did not exist. The elevation model draws still water perfectly flat.
+still = (nd.maximum_filter(surface, 3) - nd.minimum_filter(surface, 3) < 0.01) & ~sea & (surface > 100)
+lake = nd.zoom(nd.binary_dilation(still, iterations=3).astype('f4'), zoom, order=1) > 0.3
+forest = (g > r * 1.12) & (g > b * 1.05) & (r < 0.24) & ~tsea & ~lake
 keep = nd.gaussian_filter(nd.binary_opening(forest, iterations=2).astype('f4'), 1.2)[..., None]
 colors = today[forest & (height < 150)]
 rng = np.random.default_rng(7)

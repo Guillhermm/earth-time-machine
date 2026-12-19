@@ -30,6 +30,11 @@ float cityAt(vec2 uv) {
   vec4 s = textureLod(growth, uv, 0.0);
   return clamp(dot(s, vec4(shares[0], shares[1], shares[2], shares[3])) + shares[4], 0.0, 1.0) * (1.0 - moment.y);
 }
+// The Paraibuna reservoir was still filling in February 1975, and only its tips reached this far south.
+float nowAt(vec2 uv) {
+  float lake = smoothstep(0.34, 0.31, uv.x) * smoothstep(0.25, 0.22, uv.y) * smoothstep(0.018, 0.026, uv.y);
+  return cityAt(uv) * (1.0 - lake * smoothstep(1978.0, 1975.0, moment.x));
+}
 vec3 hazed(vec3 c, vec3 p) {
   float far = distance(p, eye);
   vec2 edge = min(p.xz, span - p.xz);
@@ -62,14 +67,13 @@ void main() {
   vec3 n = normalize(vec3(heightAt(spot.xz - e.xy) - heightAt(spot.xz + e.xy), 2.0 * e.x, heightAt(spot.xz - e.yx) - heightAt(spot.xz + e.yx)));
   float light = 0.62 + 0.55 * max(dot(n, sun), 0.0);
   vec3 now = texture(today, uv).rgb, then = texture(before, uv).rgb;
-  vec3 land = mix(then, now, cityAt(uv));
+  vec3 land = mix(then, now, nowAt(uv));
   float close = exp(-far / 900.0);
   float grain = noise(spot.xz * 0.9) * 0.6 + noise(spot.xz * 4.0) * 0.4;
   land *= 1.0 + (grain - 0.5) * 0.5 * close;
   float patches = noise(spot.xz / 260.0) * 0.6 + noise(spot.xz / 70.0) * 0.4;
-  vec3 open = mix(vec3(0.60, 0.55, 0.36), vec3(0.36, 0.42, 0.24), patches) * (0.9 + 0.2 * grain);
-  land = mix(land, mix(land, open, 0.35 + 0.4 * smoothstep(0.35, 0.65, patches)), moment.w * smoothstep(60.0, 10.0, raw));
-  land = mix(land, open, smoothstep(0.2, -0.6, raw) * step(sea, -5.0));
+  land = mix(land, jungle(spot.xz), moment.w * smoothstep(60.0, 8.0, raw));
+  land *= mix(vec3(1.0), vec3(0.86, 0.95, 1.0), moment.w);
   float steep = 1.0 - n.y;
   vec3 rock = mix(vec3(0.42, 0.38, 0.34), vec3(0.55, 0.49, 0.42), patches);
   vec3 meadow = mix(vec3(0.37, 0.43, 0.19), vec3(0.28, 0.37, 0.15), grain);
@@ -209,13 +213,12 @@ void main() {
   vec2 luck = vec2(hash(cell), hash(cell + 71.0));
   vec2 p = (cell + 0.15 + 0.7 * luck) * grove.z;
   vec2 uv = p / span;
-  float h = heightAt(p), city = cityAt(uv);
+  float h = heightAt(p), city = nowAt(uv);
   vec3 c = mix(textureLod(before, uv, 0.0).rgb, textureLod(today, uv, 0.0).rgb, city);
-  c = mix(c, jungle(p), cover.x);
+  c = mix(c, jungle(p), max(cover.x, moment.w * smoothstep(60.0, 8.0, h)));
   float green = smoothstep(1.02, 1.14, c.g / max(c.r, 0.01)) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * smoothstep(0.40, 0.28, c.g);
-  float grow = green * step(0.6, h) * step(moment.z + 0.3, h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  float grow = green * step(0.6 - 120.0 * moment.w, h) * step(moment.z + 0.3, h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
   grow *= 1.0 - smoothstep(0.75, 1.0, distance(p, grove.xy) / (side * 0.5 * grove.z));
-  grow *= 1.0 - step(fract(luck.x * 9.1), moment.w * 0.75);
   grow *= (1.0 - cover.x * clearing(p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w))
     * step(9.0, distance(p, eye.xz));
   // Within 85 m the detailed tree stands in for the simple one.

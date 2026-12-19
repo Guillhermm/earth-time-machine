@@ -94,6 +94,7 @@ void main() {
   float wet = smoothstep(0.0, 0.05, seen.b - max(seen.r, seen.g));
   seen = pow(seen, vec3(0.82)) * 1.06;
   vec3 shelf = mix(vec3(0.42, 0.40, 0.24), vec3(0.58, 0.50, 0.34), patches + 0.5);
+  shelf = mix(shelf, vec3(0.16, 0.25, 0.11), smoothstep(0.0, 0.05, sheet(w, -46.0, -24.0, 9.0)));
   seen = mix(seen, shelf, wet * land * smoothstep(0.0, 40.0, -sea));
   c = mix(c, seen, photo);
   float water = mix(1.0 - land, wet * (1.0 - land * smoothstep(0.0, 40.0, -sea)), photo);

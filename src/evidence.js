@@ -130,7 +130,9 @@ export const EVIDENCE = {
     iceAge: [
       lowSea,
       claim('reconstruction', 'A baía seca é o fundo do mar de hoje, sem a lama que chegou depois.', 'The dry bay is today\'s seabed, without allowing for the mud that came later.'),
-      claim('hypothesis', 'A vegetação aberta. O pólen guardado na cratera de Colônia, em São Paulo, indica que a mata resistiu, com outras espécies, então este desenho pode estar errado.', 'The open vegetation. Pollen kept in the Colônia crater, in São Paulo, suggests the forest held on, with other species, so this drawing may be wrong.', ['fossils', 'carbon'], ['Colônia, 2020, USP', 'https://repositorio.usp.br/bitstreams/0a9ee186-a3bd-4c51-8807-5d2b2eb0fd53']),
+      claim('evidence', 'A Serra do Mar paulista tinha mata. O pólen mostra uma mata com coníferas, de clima frio e úmido, alguns milhares de anos antes desta época, e o carbono do solo indica plantas típicas de mata depois.', 'The Serra do Mar in São Paulo was forested. Pollen shows a cool, humid forest with conifers some thousands of years before this time, and carbon in the soil points to plants typical of forest later.', ['fossils', 'carbon'], doi('Pessenda 2009', '10.1016/j.yqres.2009.01.008')),
+      claim('hypothesis', 'A mata sobre a baía seca. Modelos de clima e pólen de lugares próximos apontam para isso, mas nenhum resto dela neste fundo de mar foi encontrado nas fontes usadas aqui.', 'The forest on the dry bay. Climate models and pollen from nearby places point to it, but the sources used here report no remains of it from this seabed.', ['fossils'], doi('Pinaya 2024', '10.1038/s41598-024-51763-8')),
+      claim('illustration', 'O formato das árvores. As espécies eram outras, e pode ter havido trechos de campo.', 'The shape of the trees. The species were different, and there may have been patches of grassland.'),
     ],
     highSea: [
       claim('evidence', 'Conchas que viviam na linha da água ficaram acima dela, na costa do Brasil.', 'Shells that lived at the waterline were left above it, along the coast of Brazil.', ['carbon'], doi('Angulo 2006', '10.1016/j.quascirev.2005.03.008')),
@@ -143,8 +145,10 @@ export const EVIDENCE = {
       claim('illustration', 'As cores e as árvores. O relevo é o de hoje.', 'The colors and the trees. The relief is today\'s.'),
     ],
     y1975: [
+      claim('evidence', 'A represa de Paraibuna ainda enchia. Em fevereiro de 1975, só as pontas do lago chegavam aqui.', 'The Paraibuna reservoir was still filling. In February 1975 only the tips of the lake reached here.', ['satellite'], ['Landsat 2, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2']),
       claim('reconstruction', 'Quanto de cada quadra estava construído, estimado em imagens de satélite.', 'How much of each block was built, estimated from satellite images.', ['satellite'], ['GHSL, Comissão Europeia', 'https://human-settlement.emergency.copernicus.eu/']),
       claim('illustration', 'Quais prédios já existiam: é um sorteio.', 'Which buildings already stood: it is drawn by lot.'),
+      claim('illustration', 'Fora da área urbana, campos, estradas e instalações são os de hoje. Alguns podem não existir ainda.', 'Outside the built area, fields, roads and facilities are today\'s. Some may not exist yet.'),
     ],
     today: [
       claim('evidence', 'O relevo, a cor do chão, as ruas e a planta dos prédios.', 'The relief, the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
@@ -153,4 +157,4 @@ export const EVIDENCE = {
     ],
   },
 };
-EVIDENCE.city.y2000 = EVIDENCE.city.y1975;
+EVIDENCE.city.y2000 = EVIDENCE.city.y1975.slice(1);

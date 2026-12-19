@@ -16,7 +16,7 @@ const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack, `${a} i
 
 test('stops run forward in time and blend into each other', () => {
   STOPS.slice(1).forEach((s, i) => assert.ok(s.year > STOPS[i].year));
-  STOPS.forEach((s, i) => ['year', 'natural', 'sea', 'dry', 'wild', 'sand', 'ice', 'lava'].forEach((f) => near(momentAt(i)[f], s[f])));
+  STOPS.forEach((s, i) => ['year', 'natural', 'sea', 'cool', 'wild', 'sand', 'ice', 'lava'].forEach((f) => near(momentAt(i)[f], s[f])));
   const ice = STOPS.findIndex((s) => s.id === 'iceAge');
   near(momentAt(ice + 0.5).sea, (STOPS[ice].sea + STOPS[ice + 1].sea) / 2);
   assert.deepEqual(momentAt(99), momentAt(STOPS.length - 1));

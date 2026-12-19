@@ -191,5 +191,5 @@ const start = async () => {
 
 start().catch((error) => {
   console.error(error);
-  $('status').textContent = strings[lang].failed;
+  $('status').textContent = strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken'];
 });

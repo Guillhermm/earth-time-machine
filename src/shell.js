@@ -106,7 +106,9 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     };
     const carbonless = stop.years > CARBON_LIMIT && make('details', { class: 'aside' }, make('summary', {}, t.noCarbon), make('p', {}, METHODS.carbon[lang][1]));
     const legend = make('details', { class: 'aside' }, make('summary', {}, t.levels), ...Object.entries(LEVELS).map(([level, names]) => make('p', {}, symbol(level), make('span', {}, make('b', {}, `${names[lang][0]}. `), names[lang][1]))));
-    sheets.evidence.node.replaceChildren(heading('evidence', t.how, `${strings[lang].tags[stop.id]}, ${stop.years ? t.ago(strings[lang].stops[stop.id][0]) : t.now}`), ...claims.map(row), ...(carbonless ? [carbonless] : []), legend);
+    const age = strings[lang].stops[stop.id][0];
+    const moment = [strings[lang].tags[stop.id], stop.years ? (stop.years > 1000 ? t.ago(age) : age) : t.now].filter((part, i, all) => part !== all[i - 1]).join(', ');
+    sheets.evidence.node.replaceChildren(heading('evidence', t.how, moment), ...claims.map(row), ...(carbonless ? [carbonless] : []), legend);
   };
 
   const describe = () => {

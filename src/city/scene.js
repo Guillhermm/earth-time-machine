@@ -264,7 +264,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform3fv(at('sun'), SUN);
       gl.uniform2f(at('span'), city.width, city.depth);
       gl.uniform2f(at('cells'), cols, rows);
-      gl.uniform4f(at('moment'), moment.year, moment.natural, moment.sea, moment.dry);
+      gl.uniform4f(at('moment'), moment.year, moment.natural, moment.sea, moment.cool);
       gl.uniform4f(at('cover'), moment.wild, moment.sand, moment.ice, moment.lava);
       gl.uniform3fv(at('haze'), moment.haze);
       gl.uniform3fv(at('zenith'), moment.sky);

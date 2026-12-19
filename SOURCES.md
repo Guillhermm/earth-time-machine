@@ -44,7 +44,9 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 | India's speed, 15 to 4 cm a year | [Copley 2010](https://doi.org/10.1029/2009JB006634), abstract |
 | India meets Asia at about 50 Ma, debated | [Meng 2012](https://doi.org/10.1038/srep00925), abstract |
 | Sea 120 to 135 m lower | [Lambeck 2014](https://doi.org/10.1073/pnas.1411762111) gives 134 m; other estimates start at 115 to 121 m |
-| Forest in São Paulo during the ice age | [Colônia crater pollen, 2020](https://repositorio.usp.br/bitstreams/0a9ee186-a3bd-4c51-8807-5d2b2eb0fd53), search extract. It goes against the open vegetation drawn in the city |
+| Forest in the Serra do Mar, São Paulo, in the ice age | [Pessenda 2009](https://doi.org/10.1016/j.yqres.2009.01.008), abstract: conifer forest from 28,000 to 22,000 radiocarbon years ago, mostly forest-type (C3) plants in the soil from 19,000 on, and perhaps some grasses before that |
+| Forest on the dry bay | Hypothesis: [Pinaya 2024](https://doi.org/10.1038/s41598-024-51763-8), from climate models and pollen of sites on today's coast |
+| The reservoir still filling in 1975 | [Landsat 2, 16 February 1975](https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2), near infrared. The plant started in 1978, [Oliveira 2021](https://bdta.abcd.usp.br/directbitstream/6d5a4387-a31e-40e9-8e34-ac115e56f4ed/2021_MatheusdeSouzaPintoOliveira_.pdf) |
 | Shells above today's waterline | [Angulo 2006](https://doi.org/10.1016/j.quascirev.2005.03.008), known through papers that cite it |
 | Radiocarbon reaches 50,000 to 55,000 years | [IntCal20](https://doi.org/10.1017/RDC.2020.41) |
 | Name from Tupi | [IBGE](https://biblioteca.ibge.gov.br/visualizacao/dtb/saopaulo/caraguatatuba.pdf) |
@@ -78,11 +80,11 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 - City model, 66 Ma: where the shore stood, how high the range was, and how open the vegetation was.
 - City model, 66 Ma: the dinosaurs' shape, size and numbers are illustration; long-necked plant-eaters are known from the interior of São Paulo, not from this coast.
 - City model: coconut palms are placed by rule along the beach, not mapped.
-- City model, forest over the whole plain in 1500, and open vegetation at 21,000 years: assumptions.
+- City model, forest over the whole plain in 1500: an assumption.
 - City model, sea 3 m higher: floods today's ground, which has changed since.
-- City model: the Paraibuna reservoir is drawn in 1975 and gone in 1500; its filling date and the valley under it are not checked.
-
-- City model, open vegetation at 21,000 years: pollen suggests forest; consider redrawing.
+- City model: the valley under the Paraibuna reservoir is not known, so before the lake its flat surface is drawn as forest.
+- City model, 1975 and 2000: fields, roads and facilities outside the built area are today's. Highways and industrial sites newer than that are still drawn.
+- City model, 21,000 years: tree shapes are today's; conifers and patches of grassland are not drawn.
 - Sea level 2 to 4 m higher: figures for southern Brazil, not for Caraguatatuba. [Work from 2026](https://eprints.whiterose.ac.uk/id/eprint/237046) asks for the curves based on shells to be revised.
 - Lava and ice over Caraguatatuba itself: an inference from layers found inland and further south.
 - Most papers were read as abstracts, not in full.
