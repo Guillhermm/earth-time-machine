@@ -1,5 +1,4 @@
-import { program, viewAxes } from '../renderer.js';
-import { VERTEX } from '../shaders.js';
+import { program, viewAxes } from '../globe.js';
 import { FOCAL } from './camera.js';
 import { PLANET } from './shaders.js';
 

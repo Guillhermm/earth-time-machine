@@ -4,11 +4,11 @@ The Earth in 3D, through time, with one real place you can go into: Caraguatatub
 
 Inside, fly over the whole city or stand on its beaches, and take the city back as well: it shrinks, the forest returns, the sea leaves, and then mountains, lava, desert and ice take its place.
 
-The earlier idea is still here as the trip: a time machine that never leaves one spot. You pull a lever down through a core of rock, land in the deep past, and can only go forward until today.
+Search finds cities, continents, neighborhoods and moments. A city with no 3D model yet is still shown on the globe, where it was at each time. At every time, "How we know" lists each claim on screen as evidence, reconstruction, hypothesis or illustration, with how it was dated and the source.
 
-Status: prototype, two places, English and Portuguese. Spanish, German and French are planned.
+Status: prototype, one city in 3D, English and Portuguese. Spanish, German and French are planned.
 
-`/` opens the planet and `/city.html` the city. They pass each other the time and the language in the address: `?time=pangaea&lang=pt`. `/trip.html` opens the trip, in Caraguatatuba by default and in Campinas with `?place=campinas`. The pages link to each other.
+`/` opens the planet and `/city.html` the city. They pass each other the time, the language and the destination in the address: `?time=pangaea&lang=pt`, plus `place` or `continent` for the planet and `spot` for the city.
 
 ## Run
 
@@ -19,6 +19,17 @@ npm test
 
 No build step and no dependencies. It needs Node 24 for the tests, Python 3 for the local server and a browser with WebGL 2.
 
+## What both pages share
+
+| File | Job |
+|---|---|
+| `src/shell.js`, `src/shell-strings.js`, `styles/app.css` | Search, timeline, evidence panel, help and buttons |
+| `src/search.js` | What can be found, and how it is matched. Nothing is sent anywhere |
+| `src/evidence.js` | The claims behind each time, their level, how they were dated and their source |
+| `src/places.js`, `data/places.json` | The cities on offer, and where each one was every 5 million years, made by `tools/build-places.mjs` |
+| `src/address.js` | What the planet and the city hand each other |
+| `icons.svg` | Icons |
+
 ## The planet
 
 | File | Job |
@@ -26,25 +37,12 @@ No build step and no dependencies. It needs Node 24 for the tests, Python 3 for 
 | `src/planet/timeline.js` | The times on offer, and which city time each one opens |
 | `src/planet/camera.js` | Turning, zooming, flying and finding the point under the cursor |
 | `src/planet/scene.js`, `src/planet/shaders.js` | The globe in WebGL 2: today's image, the maps of the past, ice, lava, clouds and air |
-| `src/planet/main.js`, `src/planet/strings.js` | Controls and text, in Portuguese and English |
-| `src/address.js` | What the planet and the city hand each other |
+| `src/planet/main.js`, `src/planet/strings.js` | Movement and text, in Portuguese and English |
+| `src/globe.js`, `src/track.js` | Shader helpers, and a position through time |
+| `data/elevation/` | One elevation map every 5 million years, back to 540 million |
 | `data/planet/` | Today's images, made by `tools/build_planet.py`, and the path of each continent, made by `tools/build-continents.mjs` |
 
 Known limits: the maps of the past have one point every 28 km or so and one map every 5 million years, with a blend in between; before 540 million years ago there is no map and the globe is invented. Plants, deserts, clouds and the outline of the ice are illustration.
-
-## The trip
-
-| File | Job |
-|---|---|
-| `src/journey.js` | The rule of the trip: back only from today, forward only from the past |
-| `src/scale.js` | Lever scale, true scale, pace of the return |
-| `src/places.js` | The places on offer and the one in the address |
-| `src/eras.js` | Blends a place's landscape between eras, and changes it during the impact |
-| `src/shaders.js`, `src/renderer.js` | Landscape and globe, drawn in WebGL 2 |
-| `src/silhouettes.js` | Plants, animals and canoe |
-| `src/core.js`, `src/card.js`, `src/main.js` | Lever, card, and the loop that ties them together |
-| `data/elevation/` | One elevation map every 5 million years, back to 540 million; the planet uses them too |
-| `data/places/<id>/` | Everything about one place: stops, text, landscape, position and temperature through time |
 
 ## The city model
 
@@ -61,17 +59,12 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 
 Known limits: the ground has one point every 28 m; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; walls, trees and palms are illustration. From 66 million years back the relief is invented and the card says so.
 
-## Adding a place to the trip
+## Adding a place to search
 
-```sh
-node tools/build-track.mjs <lon> <lat> > data/places/<id>/track.json
-python tools/build_climate.py <gmst_csv-grid.zip> data/places/<id>/track.json > data/places/<id>/climate.json
-```
-
-Then write `place.json`, `landscape.json` and one text file per language, and add the place to `src/places.js`. `src/eras.js` explains the landscape fields. The tests check structure, order, languages, landscape and temperatures.
+Add it to `src/places.js`, then run `node tools/build-places.mjs > data/places.json`, which asks the GPlates Web Service for its positions.
 
 `tools/build_elevation.py` rebuilds the maps from the 6-minute archive. The Python tools need `numpy`, `h5py` and `pillow`.
 
 ## What is real and what is not
 
-Every card says whether it rests on direct evidence, a model or a hypothesis. Landscapes of the trip are illustrations; the city model starts from measured ground. Sources and open checks are in [SOURCES.md](SOURCES.md).
+`src/evidence.js` answers that claim by claim, and the tests require a source for everything called evidence. Radiocarbon is never cited beyond 50,000 years. The city model starts from measured ground. Data sources, wider support and open checks are in [SOURCES.md](SOURCES.md).

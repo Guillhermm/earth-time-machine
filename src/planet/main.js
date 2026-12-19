@@ -1,6 +1,7 @@
 import { readAddress, writeAddress } from '../address.js';
 import { approach } from '../city/timeline.js';
-import { strings as cityStrings } from '../city/strings.js';
+import { PLACES } from '../places.js';
+import { createShell } from '../shell.js';
 import { positionAt } from '../track.js';
 import { FOCAL, NEAREST, degreesApart, flight, homeDistance, pick, project, settle } from './camera.js';
 import { MAP_STEP, OLDEST_MAP, createPlanet, mapsAround } from './scene.js';
@@ -11,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const IMPACT = { lon: -71.08, lat: 25.39 };
 const ARRIVAL = 1.035;
+const HOME = 'caraguatatuba';
 const address = readAddress(location.search, navigator.language);
 let { lang } = address;
 $('status').textContent = strings[lang].loading;
@@ -24,10 +26,10 @@ const json = (path) => load(path).then((r) => r.json());
 const image = (path) => load(path).then((r) => r.blob()).then((b) => createImageBitmap(b));
 
 const start = async () => {
-  const [bounds, track, continents, world, region] = await Promise.all([
-    json('planet/region.json'), json('places/caraguatatuba/track.json'), json('planet/continents.json'), image('planet/world.webp'), image('planet/region.webp'),
+  const [bounds, tracks, continents, world, region] = await Promise.all([
+    json('planet/region.json'), json('places.json'), json('planet/continents.json'), image('planet/world.webp'), image('planet/region.webp'),
   ]);
-  const canvas = $('planet');
+  const canvas = $('scene');
   const planet = createPlanet(canvas, { world, region, bounds });
   if (!planet) throw new Error('no WebGL 2');
 
@@ -37,10 +39,14 @@ const start = async () => {
   let goal = position;
   await Promise.all(Object.values(mapsAround(momentAt(position).age)).slice(0, 2).map(planet.load));
 
-  const placeAt = (age) => positionAt(track, age);
+  const placeAt = (age) => positionAt(tracks[HOME], age);
+  // What the globe keeps in front: the home city, or the place or continent the visitor searched for.
+  const visiting = PLACES.find((p) => p.id === address.place && p.id !== HOME);
+  let focus = visiting ? { place: visiting, track: tracks[visiting.id] } : Object.hasOwn(continents, address.continent ?? '') ? { track: continents[address.continent] } : null;
   // Before the oldest map nobody knows where the place was, so the view stays where the maps end.
   // From afar it takes in more of the globe, and up close it settles on the place.
   const gaze = (moment, distance) => {
+    if (focus) return positionAt(focus.track, moment.age) ?? { lon: view.lon, lat: view.lat };
     const here = placeAt(Math.min(moment.age, OLDEST_MAP));
     const far = Math.min(1, (distance - 1) / (homeDistance(aspect()) - 1));
     return { lon: here.lon + moment.eastward * far, lat: here.lat * (1 - 0.5 * far) + moment.northward * far };
@@ -49,7 +55,8 @@ const start = async () => {
     const distance = homeDistance(aspect());
     return settle({ ...gaze(momentAt(position), distance), distance }, aspect());
   };
-  let view = opening();
+  let view = { lon: 0, lat: 0, distance: homeDistance(aspect()) };
+  view = opening();
   let trip = null;
   let leaving = null;
   // Until the visitor turns the globe, it keeps the place in front while the continents move.
@@ -63,72 +70,87 @@ const start = async () => {
     trip = null;
     view = settle({ ...view, ...change }, aspect());
   };
-  const travel = (to) => { goal = to; if (still.matches) position = to; mark(); };
+  const travel = (to) => { if (leaving) return; goal = to; if (still.matches) position = to; mark(); };
 
-  const cityLink = () => writeAddress('city.html', { time: toCityStop(STOPS[Math.round(goal)].id), lang, from: 'planet' });
-  const enter = () => {
+  const cityLink = (extra) => writeAddress('city.html', { time: toCityStop(STOPS[Math.round(goal)].id), lang, from: 'planet', ...extra });
+  const enter = (extra) => {
     if (leaving) return;
-    leaving = cityLink();
+    leaving = cityLink(extra);
     position = goal = Math.round(goal);
     const here = placeAt(momentAt(position).age) ?? view;
     fly({ lon: here.lon, lat: here.lat, distance: ARRIVAL }, 2.6, () => { location.href = leaving; });
   };
-  [$('enter'), $('here')].forEach((a) => a.addEventListener('click', (e) => {
+  $('here').addEventListener('click', (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
     enter();
-  }));
+  });
+  const home = () => { if (!leaving) { focus = null; following = true; fly(opening(), 1.4); mark(); } };
+  const visit = (next, distance) => {
+    if (leaving) return;
+    focus = next;
+    following = true;
+    fly(settle({ ...gaze(momentAt(goal), distance), distance }, aspect()), 1.8);
+    mark();
+  };
+  const pickUp = (item) => {
+    if (item.id === HOME) enter();
+    else if (item.kind === 'spot') enter({ spot: item.id });
+    else if (item.kind === 'place') visit({ place: PLACES.find((p) => p.id === item.id), track: tracks[item.id] }, 2.2);
+    else if (item.kind === 'continent') visit({ track: continents[item.id] }, 2.6);
+    else if (item.on === 'city') enter({ time: item.id });
+    else {
+      travel(STOPS.findIndex((s) => s.id === item.id));
+      focus = null;
+      following = true;
+      fly(settle({ ...gaze(momentAt(goal), homeDistance(aspect())), distance: homeDistance(aspect()) }, aspect()), 1.6);
+      mark();
+    }
+  };
   // Coming back with the browser button shows this page as it was left, down by the ground.
   addEventListener('pageshow', (e) => { if (e.persisted) { leaving = null; trip = null; view = { ...view, distance: ARRIVAL }; fly(opening(), 2.2); } });
 
   const labels = Object.keys(continents).map((id) => ({ id, node: document.createElement('span') }));
   $('labels').prepend(...labels.map((l) => l.node));
 
+  const shell = createShell({
+    page: 'planet', lang, strings,
+    stops: STOPS.map((s) => ({ id: s.id, evidence: s.evidence, years: s.age * 1e6 })),
+    on: {
+      time: travel,
+      scrub: (to) => { if (!leaving) { position = goal = to; mark(); } },
+      pick: pickUp,
+      home,
+      language: (next) => { lang = next; translate(); },
+    },
+  });
+
   const mark = () => {
-    const t = strings[lang];
-    const stop = STOPS[Math.round(goal)];
-    const [when, headline, text] = t.stops[stop.id];
-    const show = (node, value) => { if (node.textContent !== value) node.textContent = value; };
-    show($('evidence'), `${when} · ${t.evidence[stop.evidence]}`);
-    show($('headline'), headline);
-    show($('text'), text);
-    const arrival = toCityStop(stop.id);
-    show($('arrival'), arrival === stop.id ? '' : cityStrings[lang].stops[arrival][0]);
-    [$('enter'), $('here')].forEach((a) => { a.href = cityLink(); });
-    [...$('stops').children].forEach((b) => b.setAttribute('aria-current', b.dataset.id === stop.id));
-    $('slider').setAttribute('aria-valuetext', when);
+    const index = Math.round(goal);
+    shell.show(index);
+    $('here').href = cityLink();
+    const lost = focus?.place && !positionAt(focus.track, STOPS[index].age);
+    const notice = lost ? strings[lang].unknown(focus.place.names[lang]) : '';
+    if ($('notice').textContent !== notice) $('notice').textContent = notice;
+    if (focus?.place) {
+      $('visit').querySelector('b').textContent = focus.place.names[lang];
+      $('visit').querySelector('small').textContent = strings[lang].flat;
+    }
   };
 
   const translate = () => {
     const t = strings[lang];
-    document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
     document.title = t.brand;
-    [['brand', t.brand], ['tagline', t.tagline], ['journey', t.journey], ['language', t.other], ['help', t.help], ['credits', t.credits], ['enter-text', t.enter], ['home', t.home]].forEach(([id, text]) => { $(id).textContent = text; });
     $('here').setAttribute('aria-label', t.enter);
-    $('slider').setAttribute('aria-label', t.time);
     canvas.setAttribute('aria-label', t.title);
-    $('stops').replaceChildren(...STOPS.map((s, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.id = s.id;
-      b.textContent = t.stops[s.id][0];
-      b.addEventListener('click', () => travel(i));
-      return b;
-    }));
     labels.forEach(({ id, node }) => { node.textContent = t.continents[id]; });
     mark();
   };
 
-  $('language').addEventListener('click', () => { lang = lang === 'pt' ? 'en' : 'pt'; translate(); });
-  $('home').addEventListener('click', () => { if (!leaving) { following = true; fly(opening(), 1.4); } });
-  $('slider').max = STOPS.length - 1;
-  $('slider').addEventListener('input', (e) => { position = goal = Number(e.target.value); mark(); });
-  $('slider').addEventListener('change', () => travel(Math.round(goal)));
-
-  // The panel covers the bottom of the screen, so the globe sits above the middle and slides back as the eye gets close.
+  // The globe sits in the middle of what search and timeline leave free, and slides to the center of the screen as the eye gets close.
   const middle = () => {
-    const covered = 1 - $('panel').getBoundingClientRect().top / canvas.clientHeight;
-    return Math.min(0.5, covered * 0.85) * Math.min(1, Math.max(0, (view.distance - 1.1) / 1.2));
+    const [top, bottom] = shell.free();
+    return Math.min(0.5, 1 - (top + bottom) / canvas.clientHeight) * Math.min(1, Math.max(0, (view.distance - 1.1) / 1.2));
   };
   const toScreen = ({ x, y }) => [canvas.clientWidth / 2 + (x * canvas.clientHeight) / 2, canvas.clientHeight / 2 - ((y + middle()) * canvas.clientHeight) / 2];
   const under = (px, py) => pick(view, { x: (px - canvas.clientWidth / 2) / (canvas.clientHeight / 2), y: (canvas.clientHeight / 2 - py) / (canvas.clientHeight / 2) - middle() });
@@ -191,7 +213,7 @@ const start = async () => {
     last = now;
     planet.watchSpeed(elapsed);
     position = approach(position, goal, Math.min(0.1, elapsed / 1000));
-    if (document.activeElement !== $('slider') || position !== goal) $('slider').value = position;
+    shell.follow(position);
     const moment = momentAt(position);
     const here = placeAt(moment.age);
     if (trip) {
@@ -210,6 +232,7 @@ const start = async () => {
       if (p) { const [x, y] = toScreen(p); node.style.transform = `translate(${x}px, ${y}px)`; }
     };
     put($('here'), here);
+    put($('visit'), focus?.place ? positionAt(focus.track, moment.age) : null);
     labels.forEach(({ id, node }) => put(node, view.distance > 1.6 && moment.age < OLDEST_MAP ? positionAt(continents[id], moment.age) : null));
     requestAnimationFrame(frame);
   };

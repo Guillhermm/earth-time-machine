@@ -4,6 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { STOPS, growthWeights, momentAt } from '../src/city/timeline.js';
 import { EYE, LIMITS, eyeOf, flight, project, settle, toWorld, viewMatrix } from '../src/city/camera.js';
 import { RELIEFS, shapeGround } from '../src/city/relief.js';
+import { LEVELS } from '../src/evidence.js';
 import { strings } from '../src/city/strings.js';
 
 const root = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -68,7 +69,7 @@ test('both languages name every place and stop', () => {
   Object.values(strings).forEach((t) => {
     assert.deepEqual(Object.keys(t.names), views.map((v) => v.id));
     assert.deepEqual(Object.keys(t.stops), STOPS.map((s) => s.id));
-    STOPS.forEach((s) => assert.ok(t.evidence[s.evidence]));
+    STOPS.forEach((s) => assert.ok(LEVELS[s.evidence] && t.tags[s.id]));
   });
   assert.deepEqual(Object.keys(strings.pt), Object.keys(strings.en));
 });

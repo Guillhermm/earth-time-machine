@@ -1,0 +1,156 @@
+// How each time is known, one claim at a time, because a single time mixes solid dates with guesses.
+// evidence: something was found or measured. reconstruction: a model fitted to the evidence.
+// hypothesis: accepted or debated, without direct proof. illustration: drawn for this app.
+export const LEVELS = {
+  evidence: { pt: ['Evidência', 'Algo encontrado, medido ou datado.'], en: ['Evidence', 'Something found, measured or dated.'] },
+  reconstruction: { pt: ['Reconstrução', 'Um modelo ajustado às evidências.'], en: ['Reconstruction', 'A model fitted to the evidence.'] },
+  hypothesis: { pt: ['Hipótese', 'Explicação aceita ou em debate, sem prova direta.'], en: ['Hypothesis', 'An accepted or debated explanation, without direct proof.'] },
+  illustration: { pt: ['Ilustração', 'Desenhado para este app.'], en: ['Illustration', 'Drawn for this app.'] },
+};
+
+export const METHODS = {
+  uranium: {
+    pt: ['Urânio-chumbo', 'O urânio preso num cristal de zircão vira chumbo em ritmo conhecido: metade do urânio-238 em 4,47 bilhões de anos. Medir os dois dá a idade do cristal.'],
+    en: ['Uranium-lead', 'Uranium locked in a zircon crystal turns into lead at a known pace: half of the uranium-238 in 4.47 billion years. Measuring both gives the age of the crystal.'],
+  },
+  lead: {
+    pt: ['Isótopos de chumbo', 'Dois tipos de urânio viram dois tipos de chumbo em ritmos diferentes. A proporção entre eles em meteoritos dá a idade do Sistema Solar.'],
+    en: ['Lead isotopes', 'Two kinds of uranium turn into two kinds of lead at different paces. The ratio between them in meteorites gives the age of the Solar System.'],
+  },
+  argon: {
+    pt: ['Argônio-argônio', 'O potássio-40 vira argônio, metade em 1,25 bilhão de anos. O gás começa a se acumular quando a lava ou o vidro esfria, e isso marca a hora zero.'],
+    en: ['Argon-argon', 'Potassium-40 turns into argon, half of it in 1.25 billion years. The gas starts to build up when lava or glass cools, and that marks hour zero.'],
+  },
+  thorium: {
+    pt: ['Urânio-tório', 'O coral guarda urânio da água do mar, que vira tório aos poucos. Serve até uns 500 mil anos.'],
+    en: ['Uranium-thorium', 'Coral keeps uranium from seawater, which slowly turns into thorium. It works back to some 500,000 years.'],
+  },
+  carbon: {
+    pt: ['Carbono-14', 'Todo ser vivo tem carbono-14. Depois da morte, metade some a cada 5.700 anos. Passados uns 50 mil anos resta pouco demais para medir, então ele não data dinossauros nem rochas antigas.'],
+    en: ['Carbon-14', 'Every living thing holds carbon-14. After death, half is gone every 5,700 years. Beyond some 50,000 years too little is left to measure, so it cannot date dinosaurs or ancient rocks.'],
+  },
+  magnetism: {
+    pt: ['Magnetismo das rochas', 'Minerais de ferro se alinham ao campo da Terra quando a rocha se forma. A inclinação deles diz a que distância do equador ela estava. Não diz a longitude.'],
+    en: ['Magnetism in rocks', 'Iron minerals line up with the Earth\'s field when a rock forms. Their tilt tells how far from the equator it was. It does not tell the longitude.'],
+  },
+  seafloor: {
+    pt: ['Faixas do fundo do mar', 'O fundo do oceano nasce em faixas, e cada uma guarda a direção do campo magnético da época. Elas mostram quando dois continentes se afastaram e em que ritmo. As mais antigas têm uns 180 milhões de anos.'],
+    en: ['Stripes on the seafloor', 'The ocean floor is born in stripes, each keeping the direction of the magnetic field of its time. They show when two continents parted and how fast. The oldest are some 180 million years old.'],
+  },
+  rocks: {
+    pt: ['Marcas nas rochas', 'Riscos de geleira, dunas viradas em pedra, crateras e camadas mostram como era o lugar. A idade vem de outro método ou das camadas vizinhas.'],
+    en: ['Marks in the rocks', 'Glacier scratches, dunes turned to stone, craters and layers show what a place was like. Their age comes from another method or from the layers around them.'],
+  },
+  fossils: {
+    pt: ['Fósseis e pólen', 'Restos de seres vivos dizem quem vivia ali e em que clima. Espécies que duraram pouco ajudam a ordenar as camadas no tempo.'],
+    en: ['Fossils and pollen', 'Remains of living things tell who lived there and in what climate. Species that lasted a short time help put the layers in order.'],
+  },
+  satellite: {
+    pt: ['Satélites', 'Medida direta, feita do espaço.'],
+    en: ['Satellites', 'Direct measurement, made from space.'],
+  },
+};
+
+const doi = (label, id) => [label, `https://doi.org/${id}`];
+const PALEOMAP = doi('Scotese e Wright 2018, PALEOMAP', '10.5281/zenodo.5460860');
+const claim = (level, pt, en, methods = [], source = null) => ({ level, text: { pt, en }, methods, source });
+
+const oldEarth = claim('evidence', 'A Terra e os meteoritos têm a mesma idade: cerca de 4,54 bilhões de anos.', 'The Earth and the meteorites share one age: about 4.54 billion years.', ['lead'], ['USGS, Age of the Earth', 'https://pubs.usgs.gov/gip/geotime/age.html']);
+const oldestCrystal = claim('evidence', 'Nenhuma rocha desta época sobreviveu. O cristal mais antigo da Terra, achado na Austrália, tem 4,4 bilhões de anos e já é de uma crosta sólida.', 'No rock of this time survives. The oldest crystal on Earth, found in Australia, is 4.4 billion years old and already belongs to solid crust.', ['uranium'], doi('Valley 2014', '10.1038/ngeo2075'));
+const moltenEarth = claim('hypothesis', 'A superfície derretida. É a explicação mais aceita, apoiada em modelos da colisão que formou a Lua, mas não há rocha que a comprove.', 'The molten surface. It is the most accepted explanation, resting on models of the collision that made the Moon, but no rock proves it.', [], doi('Elkins-Tanton 2012', '10.1146/annurev-earth-042711-105503'));
+const iceMarks = claim('evidence', 'Geleiras passaram por São Paulo: deixaram rochas riscadas em Salto e camadas de lago gelado em Itu.', 'Glaciers crossed São Paulo: they left scratched rocks in Salto and icy lake layers in Itu.', ['rocks'], ['Terræ Didatica 2016', 'https://periodicos.sbu.unicamp.br/ojs/index.php/td/article/view/8647898']);
+const iceDates = claim('evidence', 'Cinzas vulcânicas datam as últimas camadas de gelo da Bacia do Paraná em cerca de 308 milhões de anos, e as primeiras sem gelo em 299. Esta época está perto do fim do gelo por aqui.', 'Volcanic ash dates the last ice layers of the Paraná Basin to about 308 million years, and the first ones without ice to 299. This time is close to the end of the ice here.', ['uranium'], doi('Cagliari 2016', '10.1144/jgs2015-161'));
+const extinction = claim('evidence', 'A maior extinção conhecida aconteceu há 251,9 milhões de anos, datada em cinzas vulcânicas na China.', 'The largest known extinction happened 251.9 million years ago, dated in volcanic ash in China.', ['uranium', 'fossils'], doi('Burgess 2014', '10.1073/pnas.1317692111'));
+const lava = claim('evidence', 'A lava do sul do Brasil saiu há cerca de 133 milhões de anos, pela datação de cristais.', 'The lava of southern Brazil poured out about 133 million years ago, as dated in crystals.', ['uranium', 'argon'], doi('Rocha 2020', '10.1130/G47766.1'));
+const impactDate = claim('evidence', 'O impacto e a extinção caem na mesma data, há 66,04 milhões de anos, com diferença menor que 33 mil anos.', 'The impact and the extinction fall on the same date, 66.04 million years ago, less than 33,000 years apart.', ['argon'], doi('Renne 2013', '10.1126/science.1230492'));
+const lowSea = claim('evidence', 'O mar estava entre 120 e 135 m mais baixo. Corais e restos da antiga costa, hoje no fundo do mar, guardam essa marca.', 'The sea was 120 to 135 m lower. Corals and remains of the old shore, now deep under water, keep the mark.', ['carbon', 'thorium'], doi('Lambeck 2014', '10.1073/pnas.1411762111'));
+const mapOf = (pt, en) => claim('reconstruction', pt, en, ['magnetism', 'rocks', 'fossils'], PALEOMAP);
+
+export const EVIDENCE = {
+  planet: {
+    magma: [oldEarth, oldestCrystal, moltenEarth, claim('illustration', 'O desenho da lava e das placas escuras.', 'The pattern of the lava and the dark plates.')],
+    snowball: [
+      claim('evidence', 'Houve gelo ao nível do mar perto do equador. Uma camada de cinza no meio dos restos de geleira tem 716,5 milhões de anos.', 'There was ice at sea level near the equator. A layer of ash among the glacier remains is 716.5 million years old.', ['uranium', 'magnetism', 'rocks'], doi('Macdonald 2010', '10.1126/science.1183325')),
+      claim('hypothesis', 'O planeta inteiro congelado. A ideia é forte, mas ainda se discute se sobrou mar aberto.', 'The whole planet frozen. The idea is strong, but whether some open sea remained is still debated.'),
+      claim('illustration', 'Os continentes sob o gelo: os mapas usados aqui não chegam a esta época.', 'The continents under the ice: the maps used here do not reach this time.'),
+    ],
+    gondwanaIce: [iceMarks, iceDates, mapOf('A posição dos continentes, juntos no sul.', 'The position of the continents, together in the south.'), claim('illustration', 'O contorno do gelo, as florestas e os desertos.', 'The outline of the ice, the forests and the deserts.')],
+    pangaea: [
+      extinction,
+      claim('evidence', 'Rochas e fósseis iguais aparecem dos dois lados do Atlântico: os continentes estiveram juntos.', 'The same rocks and fossils turn up on both sides of the Atlantic: the continents were once joined.', ['fossils', 'rocks'], ['USGS, This Dynamic Earth', 'https://pubs.usgs.gov/gip/dynamic/continents.html']),
+      mapOf('A forma de Pangeia e a altura das montanhas. A longitude é a parte mais incerta.', 'The shape of Pangaea and the height of its mountains. Longitude is the least certain part.'),
+      claim('illustration', 'As cores de deserto e floresta seguem uma regra simples, sem modelo de clima.', 'The colors of desert and forest follow a simple rule, with no climate model.'),
+    ],
+    atlantic: [
+      lava,
+      claim('evidence', 'As faixas do fundo do Atlântico registram a América do Sul e a África se afastando.', 'The stripes on the Atlantic floor record South America and Africa moving apart.', ['seafloor'], ['USGS, This Dynamic Earth', 'https://pubs.usgs.gov/gip/dynamic/developing.html']),
+      mapOf('O contorno das costas nesta data.', 'The outline of the coasts at this date.'),
+      claim('illustration', 'As cores da terra e as nuvens.', 'The colors of the land and the clouds.'),
+    ],
+    chicxulub: [
+      impactDate,
+      claim('evidence', 'A cratera existe, enterrada sob o México.', 'The crater exists, buried under Mexico.', ['rocks'], doi('Hildebrand 1991', '10.1130/0091-7613(1991)019%3C0867:CCAPCT%3E2.3.CO;2')),
+      claim('hypothesis', 'O asteroide como causa principal da extinção. É a explicação mais aceita; o peso dos vulcões da Índia ainda se discute.', 'The asteroid as the main cause of the extinction. It is the most accepted explanation; how much India\'s volcanoes counted is still debated.'),
+      mapOf('Onde cada continente estava, e a distância até o impacto.', 'Where each continent was, and the distance to the impact.'),
+      claim('illustration', 'O tamanho e a cor do clarão.', 'The size and color of the flash.'),
+    ],
+    india: [
+      claim('evidence', 'A Índia se aproximava da Ásia a uns 15 cm por ano, e entre 50 e 35 milhões de anos atrás caiu para 4.', 'India was closing in on Asia at some 15 cm a year, and between 50 and 35 million years ago it fell to 4.', ['seafloor'], doi('Copley 2010', '10.1029/2009JB006634')),
+      claim('hypothesis', 'Quando as duas se tocaram. Muitos estudos dizem cerca de 50 milhões de anos; o mapa usado aqui ainda mostra mar entre elas.', 'When the two touched. Many studies say about 50 million years ago; the map used here still shows sea between them.', ['magnetism'], doi('Meng 2012', '10.1038/srep00925')),
+      mapOf('A posição da Índia no meio do oceano.', 'The position of India in the middle of the ocean.'),
+      claim('illustration', 'As cores da terra e as nuvens.', 'The colors of the land and the clouds.'),
+    ],
+    iceAge: [
+      lowSea,
+      claim('reconstruction', 'A nova linha da costa é o relevo de hoje com o mar 120 m mais baixo.', 'The new coastline is today\'s relief with the sea 120 m lower.', [], PALEOMAP),
+      claim('illustration', 'O contorno do gelo no norte é aproximado.', 'The outline of the northern ice is approximate.'),
+    ],
+    today: [
+      claim('evidence', 'A cor da terra e do mar, em setembro de 2004.', 'The color of land and sea, in September 2004.', ['satellite'], ['NASA, Blue Marble', 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/']),
+      claim('illustration', 'As nuvens.', 'The clouds.'),
+    ],
+  },
+  city: {
+    magma: [oldEarth, oldestCrystal, moltenEarth, claim('illustration', 'Todo o relevo e a lava que você vê.', 'All the relief and lava you see.')],
+    gondwanaIce: [iceMarks, iceDates, claim('hypothesis', 'Que o gelo cobria este ponto exato. As marcas conhecidas ficam no interior.', 'That the ice covered this exact spot. The known marks are inland.'), claim('illustration', 'O relevo e a forma da geleira.', 'The relief and the shape of the glacier.')],
+    pangaea: [
+      extinction,
+      claim('evidence', 'Dunas viradas em pedra existem no interior paulista. A idade delas é debatida, do Permiano ao Jurássico.', 'Dunes turned to stone exist in inland São Paulo. Their age is debated, from the Permian to the Jurassic.', ['rocks', 'fossils'], ['PeerJ 2018', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5961629']),
+      claim('hypothesis', 'O deserto neste ponto exato.', 'The desert at this exact spot.'),
+      claim('illustration', 'O relevo e o desenho das dunas.', 'The relief and the pattern of the dunes.'),
+    ],
+    atlantic: [lava, claim('hypothesis', 'Lava cobrindo este ponto exato. As camadas conhecidas ficam no interior e no sul.', 'Lava covering this exact spot. The known layers are inland and in the south.'), claim('illustration', 'O relevo e o caminho dos rios de lava.', 'The relief and the course of the rivers of lava.')],
+    chicxulub: [
+      impactDate,
+      claim('evidence', 'Gigantes de pescoço longo viviam no interior do Brasil. Não há fóssil deles neste litoral.', 'Long-necked giants lived inland in Brazil. No fossil of them comes from this coast.', ['fossils'], ['Salgado e Carvalho 2008', 'https://doi.org/10.1111/j.1475-4983.2008.00781.x']),
+      claim('evidence', 'A serra subiu entre o fim do Cretáceo e o Paleoceno, pelas marcas do resfriamento das rochas.', 'The range rose between the end of the Cretaceous and the Paleocene, from the marks rocks keep as they cool.', ['rocks'], ['Siqueira Ribeiro 2011', 'https://rbgeomorfologia.org.br/rbg/article/download/254/188/1009']),
+      claim('hypothesis', 'Que ela nasceu onde hoje é mar e recuou até aqui.', 'That it rose where the sea is today and wore back to here.'),
+      claim('illustration', 'O relevo, a mata e os animais.', 'The relief, the forest and the animals.'),
+    ],
+    iceAge: [
+      lowSea,
+      claim('reconstruction', 'A baía seca é o fundo do mar de hoje, sem a lama que chegou depois.', 'The dry bay is today\'s seabed, without allowing for the mud that came later.'),
+      claim('hypothesis', 'A vegetação aberta. O pólen guardado na cratera de Colônia, em São Paulo, indica que a mata resistiu, com outras espécies, então este desenho pode estar errado.', 'The open vegetation. Pollen kept in the Colônia crater, in São Paulo, suggests the forest held on, with other species, so this drawing may be wrong.', ['fossils', 'carbon'], ['Colônia, 2020, USP', 'https://repositorio.usp.br/bitstreams/0a9ee186-a3bd-4c51-8807-5d2b2eb0fd53']),
+    ],
+    highSea: [
+      claim('evidence', 'Conchas que viviam na linha da água ficaram acima dela, na costa do Brasil.', 'Shells that lived at the waterline were left above it, along the coast of Brazil.', ['carbon'], doi('Angulo 2006', '10.1016/j.quascirev.2005.03.008')),
+      claim('reconstruction', 'O mar 3 m mais alto aqui. A medida vem de outras partes da costa, e a altura exata ainda é revista.', 'The sea 3 m higher here. The figure comes from other parts of the coast, and the exact height is still being revised.'),
+      claim('illustration', 'O contorno da água, porque a planície mudou desde então.', 'The outline of the water, because the plain has changed since.'),
+    ],
+    tupi: [
+      claim('evidence', 'O nome Caraguatatuba vem do tupi.', 'The name Caraguatatuba comes from Tupi.', [], ['IBGE', 'https://biblioteca.ibge.gov.br/visualizacao/dtb/saopaulo/caraguatatuba.pdf']),
+      claim('hypothesis', 'Mata cobrindo toda a planície.', 'Forest over the whole plain.'),
+      claim('illustration', 'As cores e as árvores. O relevo é o de hoje.', 'The colors and the trees. The relief is today\'s.'),
+    ],
+    y1975: [
+      claim('reconstruction', 'Quanto de cada quadra estava construído, estimado em imagens de satélite.', 'How much of each block was built, estimated from satellite images.', ['satellite'], ['GHSL, Comissão Europeia', 'https://human-settlement.emergency.copernicus.eu/']),
+      claim('illustration', 'Quais prédios já existiam: é um sorteio.', 'Which buildings already stood: it is drawn by lot.'),
+    ],
+    today: [
+      claim('evidence', 'O relevo, a cor do chão, as ruas e a planta dos prédios.', 'The relief, the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
+      claim('reconstruction', 'A altura dos prédios.', 'The height of the buildings.', ['satellite'], ['Open Buildings', 'https://sites.research.google/gr/open-buildings/temporal']),
+      claim('illustration', 'Fachadas, árvores e palmeiras.', 'Walls, trees and palms.'),
+    ],
+  },
+};
+EVIDENCE.city.y2000 = EVIDENCE.city.y1975;

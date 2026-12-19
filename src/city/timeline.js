@@ -12,12 +12,12 @@ export const STOPS = [
   stop('pangaea', 250 * MA, 'hypothesis', { relief: 'dunes', sea: DRAINED, sand: 1, haze: [0.93, 0.82, 0.66], sky: [0.5, 0.65, 0.74] }),
   stop('atlantic', 133 * MA, 'hypothesis', { relief: 'lavaPlain', sea: DRAINED, lava: 0.45, haze: [0.63, 0.5, 0.45], sky: [0.35, 0.33, 0.38] }),
   stop('chicxulub', 66 * MA, 'hypothesis', { relief: 'youngRange', wild: 1, beasts: 1, haze: [0.84, 0.86, 0.83], sky: [0.35, 0.6, 0.76] }),
-  stop('iceAge', -19000, 'model', { sea: -120, dry: 1 }),
-  stop('highSea', -3500, 'model', { sea: 3 }),
+  stop('iceAge', -19000, 'reconstruction', { sea: -120, dry: 1 }),
+  stop('highSea', -3500, 'reconstruction', { sea: 3 }),
   stop('tupi', 1500, 'hypothesis'),
-  stop('y1975', 1975, 'model', { natural: 0 }),
-  stop('y2000', 2000, 'model', { natural: 0 }),
-  stop('today', 2026, 'measured', { natural: 0 }),
+  stop('y1975', 1975, 'reconstruction', { natural: 0 }),
+  stop('y2000', 2000, 'reconstruction', { natural: 0 }),
+  stop('today', 2026, 'evidence', { natural: 0 }),
 ];
 
 const FIELDS = ['year', 'natural', 'sea', 'dry', 'wild', 'sand', 'ice', 'lava', 'beasts', 'haze', 'sky'];

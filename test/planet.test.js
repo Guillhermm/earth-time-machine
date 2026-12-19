@@ -5,9 +5,9 @@ import { readAddress, writeAddress } from '../src/address.js';
 import { STOPS as CITY_STOPS, approach } from '../src/city/timeline.js';
 import { NEAREST, degreesApart, flight, homeDistance, pick, project, settle } from '../src/planet/camera.js';
 import { mapsAround } from '../src/planet/scene.js';
+import { LEVELS } from '../src/evidence.js';
 import { strings } from '../src/planet/strings.js';
 import { strings as cityStrings } from '../src/city/strings.js';
-import { strings as tripStrings } from '../src/strings.js';
 import { STOPS, momentAt, toCityStop, toPlanetStop } from '../src/planet/timeline.js';
 import { positionAt } from '../src/track.js';
 
@@ -80,7 +80,7 @@ test('both planet languages cover every stop', () => {
   assert.deepEqual(Object.keys(strings.pt), Object.keys(strings.en));
   Object.values(strings).forEach((t) => {
     assert.deepEqual(Object.keys(t.stops), STOPS.map((s) => s.id));
-    STOPS.forEach((s) => assert.ok(t.evidence[s.evidence]));
+    STOPS.forEach((s) => assert.ok(LEVELS[s.evidence] && t.tags[s.id]));
   });
 });
 
@@ -90,9 +90,11 @@ test('the detailed image holds the place', () => {
   ['world.webp', 'region.webp'].forEach((f) => assert.ok(statSync(data(`planet/${f}`)).size > 1e5));
 });
 
-test('the address carries time and language and ignores unknown ones', () => {
-  const link = writeAddress('city.html', { time: 'pangaea', lang: 'pt', from: 'planet' });
-  assert.deepEqual(readAddress(link.split('?')[1], 'en-US'), { time: 'pangaea', lang: 'pt', from: 'planet' });
+test('the address carries time, language and destination and ignores unknown ones', () => {
+  const sent = { time: 'pangaea', lang: 'pt', from: 'planet', place: null, continent: null, spot: 'martim' };
+  const link = writeAddress('city.html', sent);
+  assert.equal(link, 'city.html?time=pangaea&lang=pt&from=planet&spot=martim');
+  assert.deepEqual(readAddress(link.split('?')[1], 'en-US'), sent);
   assert.equal(readAddress('?lang=xx', 'pt-BR').lang, 'pt');
   assert.equal(readAddress('').lang, 'en');
 });
@@ -103,9 +105,8 @@ test('time approaches its goal and never passes it', () => {
   assert.equal(p, 5);
 });
 
-test('planet, city and trip carry the same name', () => {
+test('planet and city carry the same name', () => {
   Object.keys(strings).forEach((lang) => {
     assert.equal(cityStrings[lang].brand, strings[lang].brand);
-    assert.equal(tripStrings[lang].title, strings[lang].brand);
   });
 });

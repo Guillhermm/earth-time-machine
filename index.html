@@ -8,24 +8,13 @@
   <meta name="theme-color" content="#05070d">
   <title>Máquina do Tempo da Terra</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles/city.css">
-  <link rel="stylesheet" href="styles/planet.css">
+  <link rel="stylesheet" href="styles/app.css">
   <script type="module" src="src/planet/main.js"></script>
 </head>
-<body>
-  <canvas id="planet" tabindex="0"></canvas>
-  <div id="labels"><a id="here" href="city.html">Caraguatatuba</a></div>
-  <header>
-    <h1 id="brand"></h1>
-    <p id="tagline"></p>
-    <nav><button id="home" type="button"></button><a id="journey" href="trip.html"></a><button id="language" type="button"></button></nav>
-  </header>
-  <section id="panel">
-    <div id="card" aria-live="polite"><p id="evidence"></p><h2 id="headline"></h2><p id="text"></p></div>
-    <a id="enter" href="city.html"><span id="enter-text"></span><small id="arrival"></small></a>
-    <div id="time"><input id="slider" type="range" min="0" step="0.01"><div id="stops"></div></div>
-  </section>
-  <footer><p id="help"></p><p id="credits"></p></footer>
+<body data-page="planet">
+  <canvas id="scene" tabindex="0"></canvas>
+  <div id="labels"><a id="here" class="pin" href="city.html"><b>Caraguatatuba</b><em>3D</em></a><p id="visit" class="pin" hidden><b></b><small></small></p></div>
+  <p id="notice" role="status"></p>
   <p id="status" role="status"></p>
 </body>
 </html>

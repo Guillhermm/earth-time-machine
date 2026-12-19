@@ -1,4 +1,4 @@
-import { viewAxes } from '../renderer.js';
+import { viewAxes } from '../globe.js';
 
 const RAD = Math.PI / 180;
 export const FOCAL = 2.2;
@@ -6,7 +6,7 @@ export const NEAREST = 1.05;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // Distances are in Earth radii from the center. Screen positions are in half screen heights from the middle of the globe.
-export const homeDistance = (aspect) => Math.hypot(1, FOCAL / Math.min(0.65, aspect * 0.88));
+export const homeDistance = (aspect) => Math.hypot(1, FOCAL / Math.min(0.57, aspect * 0.88));
 
 export const settle = ({ lon, lat, distance }, aspect) => ({
   lon: ((((lon + 180) % 360) + 360) % 360) - 180,

@@ -1,4 +1,4 @@
-import { NOISE } from '../shaders.js';
+import { NOISE } from '../globe.js';
 
 export const PLANET = `#version 300 es
 precision highp float;

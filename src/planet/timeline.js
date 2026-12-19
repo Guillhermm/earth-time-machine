@@ -8,13 +8,13 @@ const stop = (id, age, evidence, rest = {}) => ({ id, age, evidence, south: 0, n
 export const STOPS = [
   stop('magma', 4500, 'hypothesis', { lava: 1 }),
   stop('snowball', 700, 'hypothesis', { south: 1.1, north: 1.1 }),
-  stop('gondwanaIce', 300, 'model', { south: 0.3 }),
-  stop('pangaea', 250, 'model'),
-  stop('atlantic', 133, 'model'),
-  stop('chicxulub', 66, 'model', { impact: 1, eastward: -15, northward: 16 }),
-  stop('india', 50, 'model', { eastward: 64, northward: 8 }),
-  stop('iceAge', 0.021, 'model', { south: 0.1, north: 0.04, sheets: 1, sea: -120, eastward: -10, northward: 42 }),
-  stop('today', 0, 'measured', { south: 0.08, north: 0.02 }),
+  stop('gondwanaIce', 300, 'reconstruction', { south: 0.3 }),
+  stop('pangaea', 250, 'reconstruction'),
+  stop('atlantic', 133, 'reconstruction'),
+  stop('chicxulub', 66, 'reconstruction', { impact: 1, eastward: -15, northward: 16 }),
+  stop('india', 50, 'reconstruction', { eastward: 64, northward: 8 }),
+  stop('iceAge', 0.021, 'reconstruction', { south: 0.1, north: 0.04, sheets: 1, sea: -120, eastward: -10, northward: 42 }),
+  stop('today', 0, 'evidence', { south: 0.08, north: 0.02 }),
 ];
 
 const FIELDS = ['age', 'south', 'north', 'sheets', 'sea', 'lava', 'impact', 'eastward', 'northward'];

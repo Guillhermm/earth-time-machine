@@ -1,0 +1,235 @@
+import { EVIDENCE, LEVELS, METHODS } from './evidence.js';
+import { FAMOUS, FILTERS, everything, search } from './search.js';
+import { strings as words } from './shell-strings.js';
+
+const CARBON_LIMIT = 50000;
+
+const make = (tag, props = {}, ...children) => {
+  const node = document.createElement(tag);
+  Object.entries(props).forEach(([name, value]) => {
+    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    else if (value !== undefined && value !== false) node.setAttribute(name, value === true ? '' : value);
+  });
+  node.append(...children.filter((c) => c !== null && c !== undefined));
+  return node;
+};
+
+const icon = (name) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+};
+const symbol = (level) => make('i', { class: `symbol ${level}`, 'aria-hidden': 'true' });
+export const round = (name, act, ...rest) => make('button', { type: 'button', class: 'round glass', onclick: act, ...rest[0] }, icon(name), make('span', { class: 'tip', 'aria-hidden': 'true' }));
+const label = (button, text) => { button.setAttribute('aria-label', text); button.querySelector('.tip').textContent = text; };
+
+// Years as short as the language allows, or the date itself once there are calendars.
+export const shortAge = (years, year, lang) => (years > 1000 ? new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en', { notation: 'compact', maximumFractionDigits: 1 }).format(years) : String(Math.round(year)));
+
+// What the planet and the city share: search, timeline, evidence, help, and the buttons around them.
+// stops: [{ id, evidence, years }]. on: time, scrub, pick, home and language.
+export const createShell = ({ page, lang: first, stops, strings, crumb = null, extra = null, on }) => {
+  let lang = first;
+  let current = stops.length - 1;
+  let filter = 'all';
+  let items = [];
+  let shown = [];
+  let marked = -1;
+
+  const brand = make('h1', { id: 'brand' });
+  const earth = make('a', { href: './', onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); on.home(); } } });
+  const path = crumb && make('nav', { id: 'crumb', class: 'glass' }, earth, make('span', { 'aria-hidden': 'true' }, '/'), make('b', { 'aria-current': 'page' }, crumb));
+
+  const input = make('input', { id: 'query', type: 'text', role: 'combobox', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'results' });
+  const clear = make('button', { type: 'button', id: 'clear', hidden: true, onclick: () => { input.value = ''; list(); input.focus(); } }, icon('close'));
+  const field = make('div', { id: 'field', class: 'glass', onclick: () => input.focus() }, icon('search'), input, clear);
+  const filters = make('div', { class: 'filters', role: 'group' });
+  const results = make('div', { id: 'results', role: 'listbox' });
+  const nothing = make('p', { class: 'nothing', role: 'status' });
+  const found = make('div', { id: 'found', class: 'glass', hidden: true }, filters, results, nothing);
+  const finder = make('div', { id: 'finder', role: 'search' }, field, found);
+
+  const globe = round('globe', () => on.home(), { id: 'globe' });
+  const language = make('button', { type: 'button', id: 'language', class: 'round glass', onclick: () => change() }, make('b'), make('span', { class: 'tip', 'aria-hidden': 'true' }));
+  const about = round('info', () => toggle('about'), { 'aria-expanded': 'false', 'aria-controls': 'about' });
+  const rail = make('div', { id: 'rail' }, globe, extra, language, about);
+
+  const headline = make('h2');
+  const when = make('span', { class: 'when' });
+  const tag = make('span', { class: 'level' });
+  const text = make('p');
+  const how = make('button', { type: 'button', id: 'how', 'aria-expanded': 'false', 'aria-controls': 'evidence', onclick: () => toggle('evidence') }, icon('flask'), make('span'));
+  const slider = make('input', { id: 'slider', type: 'range', min: 0, max: stops.length - 1, step: 0.01 });
+  const marks = make('div', { id: 'marks' });
+  const timeline = make('div', { id: 'timeline' }, slider, marks);
+  timeline.style.setProperty('--stops', stops.length);
+  const dock = make('section', { id: 'dock', class: 'glass' }, make('div', { id: 'card', 'aria-live': 'polite' }, make('div', { class: 'title' }, headline, when, tag), text), how, timeline);
+
+  const sheet = (id, opener) => ({ opener, node: make('section', { id, class: 'sheet glass', role: 'dialog', tabindex: '-1', hidden: true, 'aria-labelledby': `${id}-title` }) });
+  const sheets = { evidence: sheet('evidence', how), about: sheet('about', about) };
+  document.body.append(brand, ...(path ? [path] : []), finder, rail, ...Object.values(sheets).map((s) => s.node), dock);
+  document.body.dataset.page = page;
+
+  const closeSheets = (refocus = false) => Object.values(sheets).forEach(({ node, opener }) => {
+    if (node.hidden) return;
+    node.hidden = true;
+    opener.setAttribute('aria-expanded', 'false');
+    if (refocus) opener.focus();
+  });
+  const toggle = (id) => {
+    const { node, opener } = sheets[id];
+    const opening = node.hidden;
+    closeSheets(!opening);
+    closeSearch();
+    if (!opening) return;
+    node.hidden = false;
+    node.scrollTop = 0;
+    opener.setAttribute('aria-expanded', 'true');
+    node.focus({ preventScroll: true });
+  };
+  const heading = (id, title, detail) => make('header', {}, make('div', {}, make('h2', { id: `${id}-title` }, title), detail && make('p', {}, detail)), make('button', { type: 'button', 'aria-label': words[lang].close, onclick: () => closeSheets(true) }, icon('close')));
+
+  const explain = () => {
+    const t = words[lang];
+    const stop = stops[current];
+    const claims = EVIDENCE[page][stop.id];
+    const row = ({ level, text: said, methods, source }) => {
+      const face = [symbol(level), make('span', {}, make('small', { class: level }, LEVELS[level][lang][0]), said[lang])];
+      if (!methods.length && !source) return make('div', { class: 'claim' }, make('div', { class: 'face' }, ...face));
+      return make('details', { class: 'claim' }, make('summary', { class: 'face' }, ...face), make('div', { class: 'more' },
+        ...methods.map((m) => make('p', {}, make('b', {}, `${METHODS[m][lang][0]}. `), METHODS[m][lang][1])),
+        source && make('p', {}, `${t.source}: `, make('a', { href: source[1], target: '_blank', rel: 'noopener noreferrer' }, source[0]))));
+    };
+    const carbonless = stop.years > CARBON_LIMIT && make('details', { class: 'aside' }, make('summary', {}, t.noCarbon), make('p', {}, METHODS.carbon[lang][1]));
+    const legend = make('details', { class: 'aside' }, make('summary', {}, t.levels), ...Object.entries(LEVELS).map(([level, names]) => make('p', {}, symbol(level), make('span', {}, make('b', {}, `${names[lang][0]}. `), names[lang][1]))));
+    sheets.evidence.node.replaceChildren(heading('evidence', t.how, `${strings[lang].tags[stop.id]}, ${stop.years ? t.ago(strings[lang].stops[stop.id][0]) : t.now}`), ...claims.map(row), ...(carbonless ? [carbonless] : []), legend);
+  };
+
+  const describe = () => {
+    const t = words[lang];
+    const other = make('button', { type: 'button', class: 'plain', lang: lang === 'pt' ? 'en' : 'pt-BR', onclick: () => change() }, t.language[1]);
+    sheets.about.node.replaceChildren(heading('about', t.about), make('p', {}, strings[lang].help), make('p', {}, t.scale), make('p', {}, strings[lang].credits), other);
+  };
+
+  const mark = (i) => {
+    marked = i;
+    const options = [...results.querySelectorAll('[role=option]')];
+    options.forEach((o, k) => o.setAttribute('aria-selected', k === i));
+    if (options[i]) { input.setAttribute('aria-activedescendant', options[i].id); options[i].scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
+  };
+  const choose = (item) => { input.value = ''; closeSearch(); input.blur(); on.pick(item); };
+  const list = () => {
+    const t = words[lang];
+    const typed = input.value.trim();
+    const all = typed || filter !== 'all' ? search(items, typed, filter) : FAMOUS[page].map((key) => items.find((i) => i.key === key));
+    const places = all.filter((i) => i.kind !== 'moment');
+    const moments = all.filter((i) => i.kind === 'moment');
+    const groups = [['places', places], ['moments', moments]];
+    if (typed && moments.length && all[0] === moments[0]) groups.reverse();
+    shown = groups.flatMap(([, list]) => list);
+    results.replaceChildren(...groups.filter(([, list]) => list.length).map(([name, list]) => make('div', { role: 'group', 'aria-label': t.groups[name] }, make('h3', { 'aria-hidden': 'true' }, t.groups[name]),
+      ...list.map((item) => make('div', { role: 'option', id: `found-${shown.indexOf(item)}`, 'aria-selected': 'false', onclick: () => choose(item) }, icon(item.kind === 'moment' ? 'clock' : 'pin'), make('span', {}, make('b', {}, item.title), item.detail && make('small', {}, item.detail)), item.model ? make('em', {}, '3D') : null)))));
+    nothing.textContent = shown.length ? '' : t.nothing;
+    clear.hidden = !input.value;
+    filters.replaceChildren(...Object.keys(FILTERS).map((id) => make('button', { type: 'button', 'aria-pressed': String(id === filter), onclick: (e) => { e.stopPropagation(); filter = id; list(); input.focus(); } }, t.filters[id])));
+    results.scrollTop = 0;
+    mark(typed && shown.length ? 0 : -1);
+  };
+  const openSearch = () => { if (found.hidden) { closeSheets(); found.hidden = false; input.setAttribute('aria-expanded', 'true'); document.body.dataset.searching = ''; list(); } };
+  const closeSearch = () => { found.hidden = true; filter = 'all'; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); clear.hidden = !input.value; delete document.body.dataset.searching; };
+  input.addEventListener('focus', openSearch);
+  input.addEventListener('click', openSearch);
+  input.addEventListener('input', () => { openSearch(); list(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (found.hidden) openSearch();
+      if (shown.length) mark((marked + (e.key === 'ArrowDown' ? 1 : marked < 0 ? 0 : -1) + shown.length) % shown.length);
+    } else if (e.key === 'Enter' && shown[marked]) { e.preventDefault(); choose(shown[marked]); }
+  });
+  finder.addEventListener('focusout', (e) => { if (e.relatedTarget && !finder.contains(e.relatedTarget)) closeSearch(); });
+  document.addEventListener('pointerdown', (e) => {
+    if (!finder.contains(e.target)) { closeSearch(); input.blur(); }
+    if (e.target.tagName === 'CANVAS' && matchMedia('(max-width: 48rem)').matches) closeSheets();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (!found.hidden) closeSearch(); else closeSheets(true); }
+    else if (e.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) { e.preventDefault(); input.focus(); }
+  });
+
+  const show = (index) => {
+    const changed = index !== current;
+    current = index;
+    const t = words[lang];
+    const stop = stops[current];
+    const [age, title, said] = strings[lang].stops[stop.id];
+    headline.textContent = title;
+    when.textContent = stop.years ? (stop.years > 1000 ? t.ago(age) : age) : t.now;
+    tag.className = `level ${stop.evidence}`;
+    tag.title = t.scene;
+    tag.replaceChildren(symbol(stop.evidence), LEVELS[stop.evidence][lang][0]);
+    text.textContent = said;
+    slider.setAttribute('aria-valuetext', `${strings[lang].tags[stop.id]}, ${age}`);
+    [...marks.children].forEach((b, i) => b.setAttribute('aria-current', i === current));
+    const chosen = marks.children[current];
+    if (marks.scrollWidth > marks.clientWidth) marks.scrollTo({ left: chosen.offsetLeft - (marks.clientWidth - chosen.offsetWidth) / 2, behavior: changed && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+    if (changed || !sheets.evidence.node.childElementCount) explain();
+  };
+
+  const translate = () => {
+    const t = words[lang];
+    document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
+    brand.textContent = strings[lang].brand;
+    earth.textContent = t.earth;
+    input.placeholder = t.search;
+    input.setAttribute('aria-label', t.search);
+    results.setAttribute('aria-label', t.results);
+    clear.setAttribute('aria-label', t.clear);
+    label(globe, t.globe[page]);
+    label(about, t.about);
+    label(language, t.language[1]);
+    language.querySelector('b').textContent = t.language[0];
+    how.querySelector('span').textContent = t.how;
+    how.setAttribute('aria-label', t.how);
+    slider.setAttribute('aria-label', t.time);
+    dock.setAttribute('aria-label', t.time);
+    items = everything(lang);
+    if (page === 'city') items.sort((a, b) => (b.kind === 'spot') - (a.kind === 'spot'));
+    marks.replaceChildren(...stops.map((s, i) => {
+      const name = strings[lang].tags[s.id];
+      const short = s.years ? shortAge(s.years, s.year, lang) : '';
+      return make('button', { type: 'button', onclick: () => on.time(i) }, symbol(s.evidence), make('b', {}, name), short !== name && short ? make('small', {}, short) : null);
+    }));
+    if (!found.hidden) list();
+    describe();
+    explain();
+    show(current);
+  };
+  const change = () => { lang = lang === 'pt' ? 'en' : 'pt'; on.language(lang); translate(); };
+
+  slider.addEventListener('input', () => on.scrub(Number(slider.value)));
+  slider.addEventListener('change', () => on.time(Math.round(Number(slider.value))));
+  // A step of 0.01 is right for dragging but far too small for the keyboard.
+  slider.addEventListener('keydown', (e) => {
+    const to = { ArrowRight: current + 1, ArrowUp: current + 1, ArrowLeft: current - 1, ArrowDown: current - 1, Home: 0, End: stops.length - 1, PageUp: current + 1, PageDown: current - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    on.time(Math.min(stops.length - 1, Math.max(0, to)));
+  });
+  let dragging = false;
+  slider.addEventListener('pointerdown', () => { dragging = true; });
+  ['pointerup', 'pointercancel'].forEach((type) => addEventListener(type, () => { dragging = false; }));
+
+  translate();
+  return {
+    show,
+    label,
+    follow: (position) => { if (!dragging) slider.value = position; },
+    // The part of the screen left free for the scene, from top to bottom.
+    free: () => [field.getBoundingClientRect().bottom, dock.getBoundingClientRect().top],
+  };
+};
