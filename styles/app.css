@@ -60,7 +60,7 @@ button, summary { cursor: pointer; }
 /* The icon keeps its place in the row, with a wider area around it to press. */
 #results .tack { display: grid; place-items: center; width: var(--hit); height: var(--hit); margin: 0 0.05rem 0 -0.75rem; padding: 0; border: 0; background: none; }
 #results .tack:hover .icon { color: var(--text); }
-#results .tack[aria-pressed='true'] .icon { --hole: rgb(15 20 31); color: var(--signal); fill: currentColor; }
+#results .tack[aria-pressed='true'] .icon { color: #fff; fill: var(--signal); stroke-width: 1.5; }
 .tally { display: flex; flex: none; align-items: center; gap: 0.3rem; min-height: var(--hit); padding: 0.2rem 0 0 0.6rem; font-size: 0.875rem; color: var(--dim); }
 .tally span { margin-right: auto; }
 .tally button { min-height: var(--hit); padding: 0 0.6rem; border: 0; border-radius: 2rem; background: none; font-weight: 600; white-space: nowrap; color: var(--text); }
@@ -176,6 +176,8 @@ summary.face:hover { background: rgb(255 255 255 / 0.06); }
   #crumb { top: 5.9rem; }
   #finder { top: 2.6rem; left: var(--gap); right: calc(var(--gap) + 2 * var(--hit) + 1rem); width: auto; }
   #query { font-size: 1rem; }
+  .tally { gap: 0; font-size: 0.8125rem; }
+  .tally button { padding: 0 0.45rem; }
   #found { position: fixed; top: 5.7rem; left: 0.5rem; right: 0.5rem; margin: 0; max-height: calc(100dvh - 6.2rem); }
   #rail { top: 2.6rem; display: flex; }
   #language, .tip { display: none; }
