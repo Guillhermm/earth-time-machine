@@ -1,5 +1,6 @@
 import { readAddress, writeAddress } from '../address.js';
 import { approach } from '../city/timeline.js';
+import { createPins, uncrowd } from '../pins.js';
 import { PLACES } from '../places.js';
 import { createShell } from '../shell.js';
 import { positionAt } from '../track.js';
@@ -80,11 +81,6 @@ const start = async () => {
     const here = placeAt(momentAt(position).age) ?? view;
     fly({ lon: here.lon, lat: here.lat, distance: ARRIVAL }, 2.6, () => { location.href = leaving; });
   };
-  $('here').addEventListener('click', (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-    e.preventDefault();
-    enter();
-  });
   const home = () => { if (!leaving) { focus = null; following = true; fly(opening(), 1.4); mark(); } };
   const visit = (next, distance) => {
     if (leaving) return;
@@ -93,10 +89,11 @@ const start = async () => {
     fly(settle({ ...gaze(momentAt(goal), distance), distance }, aspect()), 1.8);
     mark();
   };
+  const visitCity = (id) => visit({ place: PLACES.find((p) => p.id === id), track: tracks[id] }, 2.2);
   const pickUp = (item) => {
     if (item.id === HOME) enter();
     else if (item.kind === 'spot') enter({ spot: item.id });
-    else if (item.kind === 'place') visit({ place: PLACES.find((p) => p.id === item.id), track: tracks[item.id] }, 2.2);
+    else if (item.kind === 'place') visitCity(item.id);
     else if (item.kind === 'continent') visit({ track: continents[item.id] }, 2.6);
     else if (item.on === 'city') enter({ time: item.id });
     else {
@@ -111,10 +108,45 @@ const start = async () => {
   addEventListener('pageshow', (e) => { if (e.persisted) { leaving = null; trip = null; view = { ...view, distance: ARRIVAL }; fly(opening(), 2.2); } });
 
   const labels = Object.keys(continents).map((id) => ({ id, node: document.createElement('span') }));
-  $('labels').prepend(...labels.map((l) => l.node));
+  // localStorage itself throws where the browser blocks it. createPins then starts from the default.
+  const stored = { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) };
+  const pins = createPins(PLACES.map((p) => p.id), stored);
+  const cityPin = (place) => {
+    const enters = place.id === HOME;
+    const node = document.createElement(enters ? 'a' : 'button');
+    node.className = enters ? 'pin' : 'pin flat';
+    node.hidden = true;
+    const name = document.createElement('b');
+    node.append(name);
+    if (enters) { const badge = document.createElement('em'); badge.textContent = '3D'; node.append(badge); } else node.type = 'button';
+    node.addEventListener('click', (e) => {
+      if (enters && (e.metaKey || e.ctrlKey || e.shiftKey)) return;
+      e.preventDefault();
+      if (enters) enter(); else visitCity(place.id);
+    });
+    return { place, node, name, enters };
+  };
+  const marks = PLACES.map(cityPin).sort((a, b) => b.enters - a.enters);
+  $('labels').prepend(...labels.map((l) => l.node), ...marks.map((m) => m.node));
+  // Names are measured once per language and size of text, so that no frame has to ask for layout.
+  const measure = () => {
+    const pen = document.createElement('canvas').getContext('2d');
+    const { fontFamily, fontSize } = getComputedStyle($('visit'));
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const width = (text, size, weight) => { pen.font = `${weight} ${size}px ${fontFamily}`; return pen.measureText(text).width; };
+    const size = parseFloat(fontSize);
+    marks.forEach((m) => { m.width = width(m.name.textContent, size, 700) + rem * (m.enters ? 4 : 1.5); });
+    labels.forEach((l) => { l.width = width(l.node.textContent, 0.8125 * rem, 400); });
+    visitWidth = Math.max(width($('visit').querySelector('b').textContent, size, 700), width($('visit').querySelector('small').textContent, 0.75 * rem, 400)) + rem * 1.5;
+    line = rem * 1.4;
+  };
+  let visitWidth = 0;
+  let line = 0;
+  addEventListener('resize', () => measure());
+  document.fonts.ready.then(() => measure());
 
   const shell = createShell({
-    page: 'planet', lang, strings,
+    page: 'planet', lang, strings, pins,
     stops: STOPS.map((s) => ({ id: s.id, evidence: s.evidence, years: s.age * 1e6 })),
     on: {
       time: travel,
@@ -128,22 +160,24 @@ const start = async () => {
   const mark = () => {
     const index = Math.round(goal);
     shell.show(index);
-    $('here').href = cityLink();
+    marks.filter((m) => m.enters).forEach((m) => { m.node.href = cityLink(); });
     const lost = focus?.place && !positionAt(focus.track, STOPS[index].age);
     const notice = lost ? strings[lang].unknown(focus.place.names[lang]) : '';
     if ($('notice').textContent !== notice) $('notice').textContent = notice;
     if (focus?.place) {
       $('visit').querySelector('b').textContent = focus.place.names[lang];
       $('visit').querySelector('small').textContent = strings[lang].flat;
+      measure();
     }
   };
 
   const translate = () => {
     const t = strings[lang];
     document.title = t.brand;
-    $('here').setAttribute('aria-label', t.enter);
+    marks.forEach(({ place, node, name, enters }) => { name.textContent = place.names[lang]; node.setAttribute('aria-label', enters ? t.enter : `${place.names[lang]}. ${t.flat}`); });
     canvas.setAttribute('aria-label', t.title);
     labels.forEach(({ id, node }) => { node.textContent = t.continents[id]; });
+    measure();
     mark();
   };
 
@@ -163,7 +197,7 @@ const start = async () => {
   const zoomBy = (factor, point) => {
     const here = placeAt(momentAt(position).age);
     const distance = 1 + (view.distance - 1) * factor;
-    if (distance < NEAREST && factor < 1 && here && degreesApart(here, view) < 2) enter();
+    if (distance < NEAREST && factor < 1 && here && !focus && degreesApart(here, view) < 2) enter();
     else {
       const held = !following && point && under(...point);
       move({ distance });
@@ -180,7 +214,7 @@ const start = async () => {
     const clicked = fingers.size === 1 && drift < 6;
     fingers.delete(e.pointerId);
     const [at, here] = [under(e.clientX, e.clientY), placeAt(momentAt(position).age)];
-    if (clicked && at && here && degreesApart(at, here) < 4) enter();
+    if (clicked && at && here && pins.has(HOME) && degreesApart(at, here) < 4) enter();
   });
   canvas.addEventListener('pointermove', (e) => {
     const was = fingers.get(e.pointerId);
@@ -194,7 +228,8 @@ const start = async () => {
       zoomBy(Math.hypot(was.x - other.x, was.y - other.y) / Math.max(1, Math.hypot(e.clientX - other.x, e.clientY - other.y)));
     } else if (drift > 5) turnBy(dx, dy);
   });
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.002), [e.clientX, e.clientY]); }, { passive: false });
+  // Pins lie over the globe, and the wheel has to work on them too.
+  [canvas, $('labels')].forEach((layer) => layer.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.002), [e.clientX, e.clientY]); }, { passive: false }));
   canvas.addEventListener('dblclick', (e) => {
     const at = under(e.clientX, e.clientY);
     if (at && !leaving) { following = false; fly(settle({ ...at, distance: 1 + (view.distance - 1) * 0.45 }, aspect()), 1); }
@@ -229,11 +264,21 @@ const start = async () => {
     const put = (node, point) => {
       const p = point && veil < 0.3 && project(view, point);
       node.hidden = !p;
-      if (p) { const [x, y] = toScreen(p); node.style.transform = `translate(${x}px, ${y}px)`; }
+      if (!p) return null;
+      const [x, y] = toScreen(p);
+      node.style.transform = `translate(${x}px, ${y}px)`;
+      return { x, y };
     };
-    put($('here'), here);
-    put($('visit'), focus?.place ? positionAt(focus.track, moment.age) : null);
-    labels.forEach(({ id, node }) => put(node, view.distance > 1.6 && moment.age < OLDEST_MAP ? positionAt(continents[id], moment.age) : null));
+    const visited = put($('visit'), focus?.place ? positionAt(focus.track, moment.age) : null);
+    const seen = marks.map((m) => ({ m, at: put(m.node, pins.has(m.place.id) && focus?.place !== m.place ? positionAt(tracks[m.place.id], moment.age) : null) })).filter(({ at }) => at);
+    const lands = labels.map((l) => ({ l, at: put(l.node, view.distance > 1.6 && moment.age < OLDEST_MAP ? positionAt(continents[l.id], moment.age) : null) })).filter(({ at }) => at);
+    const fits = uncrowd([
+      ...(visited ? [{ ...visited, width: visitWidth, height: line * 1.6 }] : []),
+      ...seen.map(({ m, at }) => ({ ...at, width: m.width, height: line })),
+      ...lands.map(({ l, at }) => ({ x: at.x - l.width / 2, y: at.y, width: l.width, height: line })),
+    ], canvas.clientWidth).slice(visited ? 1 : 0);
+    seen.forEach(({ m }, i) => m.node.classList.toggle('dot', !fits[i]));
+    lands.forEach(({ l }, i) => { l.node.hidden = !fits[seen.length + i]; });
     requestAnimationFrame(frame);
   };
   translate();

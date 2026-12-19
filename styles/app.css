@@ -47,15 +47,25 @@ button, summary { cursor: pointer; }
 #query::placeholder { color: var(--dim); opacity: 1; }
 #clear { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border: 0; border-radius: 50%; background: none; }
 #clear:hover { background: rgb(255 255 255 / 0.12); }
-#found { display: flex; flex-direction: column; margin-top: 0.5rem; max-height: calc(100vh - 2 * var(--gap) - var(--hit) - 1rem); max-height: calc(100dvh - 2 * var(--gap) - var(--hit) - 1rem); padding: 0.75rem 0.75rem 0.5rem; border-radius: 1.25rem; background: var(--deep); }
+#found { display: flex; flex-direction: column; margin-top: 0.5rem; max-height: calc(100vh - 2 * var(--gap) - var(--hit) - 1rem); max-height: calc(100dvh - 2 * var(--gap) - var(--hit) - 1rem); padding: 0.75rem 0.75rem 0.5rem; border-radius: 1.25rem; background: rgb(15 20 31); }
 .filters { display: flex; flex: none; gap: 0.4rem; overflow-x: auto; scrollbar-width: none; padding: 0.2rem; }
 .filters button { flex: none; min-height: 2.25rem; padding: 0 0.95rem; border: 1px solid var(--line); border-radius: 2rem; background: none; font-size: 0.875rem; font-weight: 600; color: var(--dim); }
 .filters button[aria-pressed='true'] { background: var(--text); border-color: var(--text); color: var(--night); }
 #results { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #results h3 { padding: 0.9rem 0.6rem 0.3rem; font: 600 0.8125rem/1 var(--sans); color: var(--dim); }
-#results [role='option'] { display: flex; align-items: center; gap: 0.8rem; min-height: 3rem; padding: 0.3rem 0.6rem; border-radius: 0.75rem; cursor: pointer; }
-#results [role='option']:hover, #results [aria-selected='true'] { background: rgb(255 255 255 / 0.11); }
+#results [role='row'] { display: flex; align-items: center; gap: 0.3rem; min-height: 3rem; padding: 0.1rem 0.6rem; border-radius: 0.75rem; cursor: pointer; }
+#results [role='gridcell']:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.8rem; }
+#results [role='row']:hover, #results [aria-selected='true'] { background: rgb(255 255 255 / 0.11); }
 #results .icon { color: var(--dim); }
+#results .tack { display: grid; place-items: center; width: var(--hit); height: var(--hit); margin-right: -0.5rem; padding: 0; border: 0; border-radius: 50%; background: none; }
+#results .tack:hover { background: rgb(255 255 255 / 0.12); }
+#results .tack:hover .icon { color: var(--text); }
+#results .tack[aria-pressed='true'] .icon { color: var(--text); fill: currentColor; }
+.tally { display: flex; flex: none; align-items: center; gap: 0.3rem; min-height: var(--hit); padding: 0.2rem 0 0 0.6rem; font-size: 0.875rem; color: var(--dim); }
+.tally span { margin-right: auto; }
+.tally button { min-height: var(--hit); padding: 0 0.6rem; border: 0; border-radius: 2rem; background: none; font-weight: 600; white-space: nowrap; color: var(--text); }
+.tally button:hover { background: rgb(255 255 255 / 0.12); }
+.heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #results span { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
 #results b { font-weight: 600; }
 #results small { font-size: 0.8125rem; color: var(--dim); }
@@ -77,8 +87,13 @@ em { flex: none; padding: 0.15rem 0.5rem; border-radius: 1rem; background: var(-
 .pin { position: absolute; left: 0; top: 0; translate: -0.5rem -50%; display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 0 0.5rem; min-height: var(--hit); color: #fff; white-space: nowrap; text-decoration: none; text-shadow: 0 0 0.3rem #000, 0 0 0.6rem #000; }
 .pin::before { content: ''; width: 1rem; height: 1rem; border: 2px solid #fff; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.6); }
 .pin em { text-shadow: none; }
-#here { pointer-events: auto; }
-#here:hover b { text-decoration: underline; text-underline-offset: 0.2em; }
+a.pin, button.pin { pointer-events: auto; touch-action: none; z-index: 1; }
+button.pin { z-index: 0; min-height: 1.75rem; padding: 0; border: 0; background: none; cursor: pointer; }
+:is(a, button).pin:hover b { text-decoration: underline; text-underline-offset: 0.2em; }
+.pin.flat::before { width: 0.625rem; height: 0.625rem; margin: 0 0.1875rem; background: var(--night); }
+/* A name with no room leaves only its dot, and comes back when pointed at. */
+.pin.dot:not(:hover, :focus-visible) :is(b, em) { display: none; }
+.pin.dot:is(:hover, :focus-visible) { z-index: 2; }
 #visit::before { background: var(--night); }
 #visit small { grid-column: 2; font-size: 0.75rem; line-height: 1.1; color: var(--dim); }
 #visit:has(small:not(:empty)) b { line-height: 1.1; padding-top: 0.9rem; }

@@ -8,6 +8,8 @@ Search finds cities, continents, neighborhoods and moments. A city with no 3D mo
 
 Status: prototype, one city in 3D, English and Portuguese. Spanish, German and French are planned.
 
+Cities can be pinned to the globe from search, one by one or all at once. Pinned cities lead the list, and when names would cover each other only the more important one is written. Caraguatatuba starts pinned; while it is unpinned, clicking its region does not enter the city. Pins stay in this browser's local storage and are not part of shared links.
+
 `/` opens the planet and `/city.html` the city. They pass each other the time, the language and the destination in the address: `?time=pangaea&lang=pt`, plus `place` or `continent` for the planet and `spot` for the city.
 
 ## Run
@@ -26,6 +28,7 @@ No build step and no dependencies. It needs Node 24 for the tests, Python 3 for 
 | `src/shell.js`, `src/shell-strings.js`, `styles/app.css` | Search, timeline, evidence panel, help and buttons |
 | `src/search.js` | What can be found, and how it is matched. Nothing is sent anywhere |
 | `src/evidence.js` | The claims behind each time, their level, how they were dated and their source |
+| `src/pins.js` | Which cities are pinned to the globe, and which names fit. The city page does not use it |
 | `src/places.js`, `data/places.json` | The cities on offer, and where each one was every 5 million years, made by `tools/build-places.mjs` |
 | `src/address.js` | What the planet and the city hand each other |
 | `icons.svg` | Icons |

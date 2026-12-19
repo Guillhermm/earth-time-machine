@@ -31,26 +31,30 @@ const label = (button, text) => { button.setAttribute('aria-label', text); butto
 export const shortAge = (years, year, lang) => (years > 1000 ? new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en', { notation: 'compact', maximumFractionDigits: 1 }).format(years) : String(Math.round(year)));
 
 // What the planet and the city share: search, timeline, evidence, help, and the buttons around them.
-// stops: [{ id, evidence, years }]. on: time, scrub, pick, home and language.
-export const createShell = ({ page, lang: first, stops, strings, crumb = null, extra = null, on }) => {
+// stops: [{ id, evidence, years }]. pins: the cities marked on the globe, for the page that shows them. on: time, scrub, pick, home and language.
+export const createShell = ({ page, lang: first, stops, strings, crumb = null, extra = null, pins = null, on }) => {
   let lang = first;
   let current = stops.length - 1;
   let filter = 'all';
   let items = [];
   let shown = [];
   let marked = -1;
+  let undo = null;
 
   const brand = make('h1', { id: 'brand' });
   const earth = make('a', { href: './', onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); on.home(); } } });
   const path = crumb && make('nav', { id: 'crumb', class: 'glass' }, earth, make('span', { 'aria-hidden': 'true' }, '/'), make('b', { 'aria-current': 'page' }, crumb));
 
-  const input = make('input', { id: 'query', type: 'text', role: 'combobox', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'results' });
+  const input = make('input', { id: 'query', type: 'text', role: 'combobox', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search', 'aria-autocomplete': 'list', 'aria-haspopup': 'grid', 'aria-describedby': pins ? 'pin-keys' : undefined, 'aria-expanded': 'false', 'aria-controls': 'results' });
   const clear = make('button', { type: 'button', id: 'clear', hidden: true, onclick: () => { input.value = ''; list(); input.focus(); } }, icon('close'));
   const field = make('div', { id: 'field', class: 'glass', onclick: () => input.focus() }, icon('search'), input, clear);
   const filters = make('div', { class: 'filters', role: 'group' });
-  const results = make('div', { id: 'results', role: 'listbox' });
+  const results = make('div', { id: 'results', role: 'grid' });
+  const tally = make('div', { class: 'tally' });
+  const heard = make('p', { class: 'heard', role: 'status' });
+  const keys = make('p', { id: 'pin-keys', hidden: true });
   const nothing = make('p', { class: 'nothing', role: 'status' });
-  const found = make('div', { id: 'found', class: 'glass', hidden: true }, filters, results, nothing);
+  const found = make('div', { id: 'found', class: 'glass', hidden: true }, filters, tally, results, nothing, heard, keys);
   const finder = make('div', { id: 'finder', role: 'search' }, field, found);
 
   const globe = round('globe', () => on.home(), { id: 'globe' });
@@ -119,30 +123,56 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
 
   const mark = (i) => {
     marked = i;
-    const options = [...results.querySelectorAll('[role=option]')];
+    const options = [...results.querySelectorAll('[role=row]')];
     options.forEach((o, k) => o.setAttribute('aria-selected', k === i));
     if (options[i]) { input.setAttribute('aria-activedescendant', options[i].id); options[i].scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
   };
   const choose = (item) => { input.value = ''; closeSearch(); input.blur(); on.pick(item); };
+  const canPin = (item) => Boolean(pins) && item?.kind === 'place';
+  const isPinned = (item) => canPin(item) && pins.has(item.id);
+  const count = () => {
+    const t = words[lang].pins;
+    tally.hidden = !pins || Boolean(input.value.trim()) || !['all', 'places'].includes(filter);
+    if (tally.hidden) return;
+    const n = pins.all().length;
+    const act = (text, change) => make('button', { type: 'button', onclick: () => { change(); list(); heard.textContent = t.count(pins.all().length); input.focus(); } }, text);
+    const whole = (change) => () => { const before = pins.all(); change(); undo = () => { pins.set(before); undo = null; }; };
+    tally.replaceChildren(make('span', {}, t.count(n)), ...(undo ? [act(t.undo, undo)] : []), ...(n < pins.total ? [act(t.all, whole(pins.fill))] : []), ...(n ? [act(t.none, whole(() => pins.set([])))] : []));
+  };
+  // The row stays where it is, under the pointer. The order changes the next time the list is made.
+  const pin = (item) => {
+    pins.toggle(item.id);
+    undo = null;
+    results.querySelector(`#found-${shown.indexOf(item)} .tack`).setAttribute('aria-pressed', String(pins.has(item.id)));
+    heard.textContent = words[lang].pins.changed(item.title, pins.has(item.id));
+    count();
+  };
+  const tack = (item) => make('div', { role: 'gridcell' }, make('button', {
+    type: 'button', class: 'tack', tabindex: '-1', 'aria-pressed': String(isPinned(item)), 'aria-label': words[lang].pins.pin(item.title), title: words[lang].pins.pin(item.title),
+    onpointerdown: (e) => e.preventDefault(), onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.stopPropagation(); pin(item); },
+  }, icon('tack')));
   const list = () => {
     const t = words[lang];
     const typed = input.value.trim();
-    const all = typed || filter !== 'all' ? search(items, typed, filter) : FAMOUS[page].map((key) => items.find((i) => i.key === key));
-    const places = all.filter((i) => i.kind !== 'moment');
+    const all = typed || filter !== 'all' ? search([...items.filter(isPinned), ...items.filter((i) => !isPinned(i))], typed, filter) : FAMOUS[page].map((key) => items.find((i) => i.key === key));
+    const lead = typed ? [] : items.filter((i) => isPinned(i) && FILTERS[filter](i));
+    const places = all.filter((i) => i.kind !== 'moment' && !lead.includes(i));
     const moments = all.filter((i) => i.kind === 'moment');
-    const groups = [['places', places], ['moments', moments]];
+    const groups = [['pinned', lead], ['places', places], ['moments', moments]];
     if (typed && moments.length && all[0] === moments[0]) groups.reverse();
     shown = groups.flatMap(([, list]) => list);
-    results.replaceChildren(...groups.filter(([, list]) => list.length).map(([name, list]) => make('div', { role: 'group', 'aria-label': t.groups[name] }, make('h3', { 'aria-hidden': 'true' }, t.groups[name]),
-      ...list.map((item) => make('div', { role: 'option', id: `found-${shown.indexOf(item)}`, 'aria-selected': 'false', onclick: () => choose(item) }, icon(item.kind === 'moment' ? 'clock' : 'pin'), make('span', {}, make('b', {}, item.title), item.detail && make('small', {}, item.detail)), item.model ? make('em', {}, '3D') : null)))));
+    results.replaceChildren(...groups.filter(([, list]) => list.length).map(([name, list]) => make('div', { role: 'rowgroup', 'aria-label': t.groups[name] }, make('h3', { 'aria-hidden': 'true' }, t.groups[name]),
+      ...list.map((item) => make('div', { role: 'row', id: `found-${shown.indexOf(item)}`, 'aria-selected': 'false', onclick: () => choose(item) }, make('div', { role: 'gridcell' }, icon(item.kind === 'moment' ? 'clock' : 'pin'), make('span', {}, make('b', {}, item.title), item.detail && make('small', {}, item.detail)), item.model ? make('em', {}, '3D') : null), canPin(item) ? tack(item) : null)))));
     nothing.textContent = shown.length ? '' : t.nothing;
     clear.hidden = !input.value;
     filters.replaceChildren(...Object.keys(FILTERS).map((id) => make('button', { type: 'button', 'aria-pressed': String(id === filter), onclick: (e) => { e.stopPropagation(); filter = id; list(); input.focus(); } }, t.filters[id])));
+    count();
+    heard.textContent = '';
     results.scrollTop = 0;
     mark(typed && shown.length ? 0 : -1);
   };
   const openSearch = () => { if (found.hidden) { closeSheets(); found.hidden = false; input.setAttribute('aria-expanded', 'true'); document.body.dataset.searching = ''; list(); } };
-  const closeSearch = () => { found.hidden = true; filter = 'all'; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); clear.hidden = !input.value; delete document.body.dataset.searching; };
+  const closeSearch = () => { found.hidden = true; filter = 'all'; undo = null; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); clear.hidden = !input.value; delete document.body.dataset.searching; };
   input.addEventListener('focus', openSearch);
   input.addEventListener('click', openSearch);
   input.addEventListener('input', () => { openSearch(); list(); });
@@ -151,7 +181,8 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
       e.preventDefault();
       if (found.hidden) openSearch();
       if (shown.length) mark((marked + (e.key === 'ArrowDown' ? 1 : marked < 0 ? 0 : -1) + shown.length) % shown.length);
-    } else if (e.key === 'Enter' && shown[marked]) { e.preventDefault(); choose(shown[marked]); }
+    } else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); if (canPin(shown[marked])) pin(shown[marked]); }
+    else if (e.key === 'Enter' && shown[marked]) { e.preventDefault(); choose(shown[marked]); }
   });
   finder.addEventListener('focusout', (e) => { if (e.relatedTarget && !finder.contains(e.relatedTarget)) closeSearch(); });
   document.addEventListener('pointerdown', (e) => {
@@ -191,6 +222,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     input.setAttribute('aria-label', t.search);
     results.setAttribute('aria-label', t.results);
     clear.setAttribute('aria-label', t.clear);
+    keys.textContent = t.pins.keys;
     label(globe, t.globe[page]);
     label(about, t.about);
     label(language, t.language[1]);
