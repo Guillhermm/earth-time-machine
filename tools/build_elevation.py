@@ -1,6 +1,6 @@
 """Turn the PALEOMAP elevation archive into one small grayscale image per age.
 
-Usage: python build_elevation.py <PaleoDEMS_nc.zip> <output_dir>
+Usage: python build_elevation.py <6minX6min_PaleoDEMS_nc.zip> <output_dir>
 
 Elevation is stored as 128 + sign * 127 * sqrt(|meters| / 6000), which spends
 most of the 8 bits near sea level, where the coastlines are.
@@ -15,7 +15,7 @@ import h5py
 import numpy as np
 from PIL import Image
 
-SIZE = (720, 360)
+SIZE = (1440, 720)
 
 
 def encode(meters):

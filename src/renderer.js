@@ -11,7 +11,7 @@ const compile = (gl, type, source) => {
   return shader;
 };
 
-const program = (gl, fragment) => {
+export const program = (gl, fragment) => {
   const handle = gl.createProgram();
   gl.attachShader(handle, compile(gl, gl.VERTEX_SHADER, VERTEX));
   gl.attachShader(handle, compile(gl, gl.FRAGMENT_SHADER, fragment));
@@ -67,7 +67,7 @@ export const createRenderer = (canvas, onError) => {
       pending.set(index, (async () => {
         const response = await fetch(`data/elevation/${index * SLICE.step}.webp`);
         if (!response.ok) throw new Error(`Elevation map ${index * SLICE.step} Ma: HTTP ${response.status}`);
-        const image = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+        const image = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: SLICE.width, resizeHeight: SLICE.height, resizeQuality: 'medium' });
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index, SLICE.width, SLICE.height, 1, gl.RED, gl.UNSIGNED_BYTE, image);
         loaded.add(index);
       })().catch((error) => { pending.delete(index); throw error; }));

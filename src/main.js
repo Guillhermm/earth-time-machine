@@ -319,7 +319,7 @@ const start = async () => {
 
   $('#places').append(...PLACES.filter(({ id }) => id !== place.id).map(({ id, name }) =>
     Object.assign(document.createElement('a'), { href: `?place=${id}`, textContent: name })),
-    Object.assign(document.createElement('a'), { id: 'city-link', href: './' }));
+    Object.assign(document.createElement('a'), { id: 'city-link', href: 'city.html' }));
   applyLanguage();
   renderer.loadAges([0, ...notches.flatMap((age) => [Math.min(age, 540), Math.min(age + 5, 540)])])
     .then(renderer.loadAll)

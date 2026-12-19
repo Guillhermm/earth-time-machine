@@ -7,8 +7,8 @@
 | Elevation, 0 to 540 Ma | Scotese and Wright 2018, PALEOMAP PaleoDEMs, [zenodo.5460860](https://doi.org/10.5281/zenodo.5460860) | CC BY 4.0 |
 | Temperature | Scotese 2021, [zenodo.5718392](https://doi.org/10.5281/zenodo.5718392) | CC BY 4.0 |
 | Position through time | [GPlates Web Service](https://gws.gplates.org), PALEOMAP model | to check |
+| Today's planet | [Blue Marble: Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/), topography and bathymetry, September 2004, NASA Earth Observatory, by Reto Stöckli | credit asked; NASA content is [generally not under copyright in the US](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
 | Fonts | Young Serif, Schibsted Grotesk | SIL Open Font License |
-
 | City ground | Copernicus DEM GLO-30, [AWS open data](https://registry.opendata.aws/copernicus-dem/) | free with credit; wording to check |
 | City colors | Copernicus Sentinel-2, 19 July 2026, tile 23KMP | free with credit |
 | Seabed | [GMRT](https://www.gmrt.org), GridServer | to check |
@@ -19,7 +19,7 @@
 
 Google Maps, Street View and Google Elevation are not used: their [terms](https://cloud.google.com/maps-platform/terms), section 3.2.3, forbid building content and terrain models from them.
 
-The elevation maps are reduced to 720 by 360 and 8 bits. The globe adds invented fine texture to the coastlines.
+The elevation maps are reduced to 1440 by 720 and 8 bits. The globes add invented fine texture to the coastlines.
 
 ## Checked claims
 
@@ -66,7 +66,19 @@ Most of these were checked against abstracts and search extracts, not the full p
 | Mountains over the bay, 66 Ma | Hypothesis: the range rose at the Santos fault, on today's shelf, and wore back. Almeida and Carneiro 1998, Revista Brasileira de Geociências 28(2), known here through search extracts only. Uplift between the Late Cretaceous and the Paleocene: [Siqueira Ribeiro et al. 2011](https://rbgeomorfologia.org.br/rbg/article/download/254/188/1009), abstract |
 | Lava, desert and ice at 133, 250 and 300 Ma | Same support as the trip's cards. The relief is invented |
 
+### Planet
+
+| Claim | Support |
+|---|---|
+| Where the continents and Caraguatatuba were | PALEOMAP, through the GPlates Web Service, one point per continent |
+| India still crossing the ocean at 50 Ma | Same model: the point in central India is at 4° S. When the collision began is debated |
+| The impact's place | Position of Chicxulub at 66 Ma in the same model |
+| Snowball Earth, ice over Gondwana, molten Earth | Same support as the trip's cards |
+
 ## To check before publishing
+
+- Planet: the ice of 21,000 years ago is drawn as circles over North America, Greenland and northern Europe, and the ice of 300 Ma as a ragged cap around the pole. Neither follows a published outline yet.
+- Planet: deserts and forests of the past come from a rule (latitude and distance from the sea), not from a climate model.
 
 - City model, building heights: in the 2009 photo of Indaiá, one of the two towers agrees in heading and apparent size (82 pixels against 89 computed); the other has no clear match. Readings above 60 m are cut, and those on slopes above 40 m are treated as trees.
 - City model, 66 Ma: where the shore stood, how high the range was, and how open the vegetation was.

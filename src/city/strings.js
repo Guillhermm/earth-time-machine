@@ -1,6 +1,7 @@
 const pt = {
   title: 'Caraguatatuba',
   brand: 'Aqui, Antes',
+  planet: 'O planeta',
   journey: 'A viagem no tempo',
   other: 'English',
   loading: 'Montando a cidade…',
@@ -34,6 +35,7 @@ const pt = {
 const en = {
   title: 'Caraguatatuba',
   brand: 'Here, Before',
+  planet: 'The planet',
   journey: 'The trip through time',
   other: 'Português',
   loading: 'Building the city…',

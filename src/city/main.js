@@ -1,12 +1,14 @@
 import { createScene } from './scene.js';
-import { STOPS, momentAt } from './timeline.js';
-import { eyeOf, flight, gaze, project, settle, toWorld } from './camera.js';
+import { readAddress, writeAddress } from '../address.js';
+import { STOPS, approach, momentAt } from './timeline.js';
+import { LIMITS, eyeOf, flight, gaze, project, settle, toWorld } from './camera.js';
 import { strings } from './strings.js';
 
 const $ = (id) => document.getElementById(id);
 const ROOT = 'data/city/caraguatatuba/';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-let lang = navigator.language?.startsWith('pt') ? 'pt' : 'en';
+const address = readAddress(location.search, navigator.language);
+let { lang } = address;
 $('status').textContent = strings[lang].loading;
 
 const load = async (name) => {
@@ -33,7 +35,8 @@ const start = async () => {
   let view = settle(spots[0], city);
   let place = 'all';
   let trip = null;
-  let position = STOPS.length - 1;
+  const arrivedAt = STOPS.findIndex((s) => s.id === address.time);
+  let position = arrivedAt < 0 ? STOPS.length - 1 : arrivedAt;
   let goal = position;
   let camera = null;
   const low = () => view.distance < 120;
@@ -71,13 +74,14 @@ const start = async () => {
     [...$('places').children].forEach((b) => b.setAttribute('aria-current', b.dataset.id === place));
     [...$('stops').children].forEach((b) => b.setAttribute('aria-current', b.dataset.id === stop.id));
     $('slider').setAttribute('aria-valuetext', t.stops[stop.id][0]);
+    $('planet-link').href = writeAddress('./', { time: stop.id, lang, from: 'city' });
   };
 
   const translate = () => {
     const t = strings[lang];
     document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
     document.title = `${t.title} · ${t.brand}`;
-    [['brand', t.brand], ['title', t.title], ['journey', t.journey], ['language', t.other], ['help', t.help], ['credits', t.credits]].forEach(([id, text]) => { $(id).textContent = text; });
+    [['brand', t.brand], ['title', t.title], ['planet-link', t.planet], ['journey', t.journey], ['language', t.other], ['help', t.help], ['credits', t.credits]].forEach(([id, text]) => { $(id).textContent = text; });
     $('places').setAttribute('aria-label', t.places);
     $('slider').setAttribute('aria-label', t.time);
     canvas.setAttribute('aria-label', t.title);
@@ -161,7 +165,7 @@ const start = async () => {
       view = settle(trip.at(t), city);
       if (t >= 1) { trip = null; mark(); }
     }
-    if (position !== goal) position = Math.abs(goal - position) < 0.004 ? goal : position + Math.sign(goal - position) * Math.min(Math.abs(goal - position), step * Math.max(0.45, Math.abs(goal - position) * 1.2));
+    position = approach(position, goal, step);
     if (document.activeElement !== $('slider') || position !== goal) $('slider').value = position;
     const moment = momentAt(position);
     ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000));
@@ -174,6 +178,11 @@ const start = async () => {
     requestAnimationFrame(frame);
   };
   translate();
+  if (address.from === 'planet' && !still.matches) {
+    const end = view;
+    view = settle({ ...view, distance: LIMITS.far, pitch: LIMITS.steep }, city);
+    trip = { ...flight(view, end), seconds: 3.2, began: performance.now() };
+  }
   requestAnimationFrame(frame);
   $('status').textContent = '';
   // Each invented ground takes a moment to shape, so they are made one at a time once the city is on screen.

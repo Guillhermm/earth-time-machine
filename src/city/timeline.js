@@ -31,6 +31,12 @@ export const momentAt = (position) => {
   return { ...Object.fromEntries(FIELDS.map((f) => [f, mix(a[f], b[f])])), from: a.relief ?? null, to: b.relief ?? null, blend: t };
 };
 
+// One step of the way to the chosen time, faster when it is far.
+export const approach = (position, goal, seconds) => {
+  const left = Math.abs(goal - position);
+  return left < 0.004 ? goal : position + Math.sign(goal - position) * Math.min(left, seconds * Math.max(0.45, left * 1.2));
+};
+
 // Weights that read the built share of a year out of the growth map, whose channels hold every year but the last.
 export const growthWeights = (year, years) => {
   const y = Math.min(years.at(-1), Math.max(years[0], year));

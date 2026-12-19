@@ -1,12 +1,14 @@
 # Here, Before
 
-Caraguatatuba, on the coast of São Paulo, in 3D and through time. Fly over the whole city or stand on its beaches, and take it from today back to 4.5 billion years ago: the city shrinks, the forest returns, the sea leaves, and then mountains, lava, desert and ice take its place.
+The Earth in 3D, through time, with one real place you can go into: Caraguatatuba, on the coast of São Paulo. Turn the planet, take it from today back to 4.5 billion years ago and watch the continents move, then click Caraguatatuba to land there at that same time.
+
+Inside, fly over the whole city or stand on its beaches, and take the city back as well: it shrinks, the forest returns, the sea leaves, and then mountains, lava, desert and ice take its place.
 
 The earlier idea is still here as the trip: a time machine that never leaves one spot. You pull a lever down through a core of rock, land in the deep past, and can only go forward until today.
 
 Status: prototype, two places, English and Portuguese. Spanish, German and French are planned.
 
-`/` opens the city. `/trip.html` opens the trip, in Caraguatatuba by default and in Campinas with `?place=campinas`. Each page links to the other.
+`/` opens the planet and `/city.html` the city. They pass each other the time and the language in the address: `?time=pangaea&lang=pt`. `/trip.html` opens the trip, in Caraguatatuba by default and in Campinas with `?place=campinas`. The pages link to each other.
 
 ## Run
 
@@ -16,6 +18,19 @@ npm test
 ```
 
 No build step and no dependencies. It needs Node 24 for the tests, Python 3 for the local server and a browser with WebGL 2.
+
+## The planet
+
+| File | Job |
+|---|---|
+| `src/planet/timeline.js` | The times on offer, and which city time each one opens |
+| `src/planet/camera.js` | Turning, zooming, flying and finding the point under the cursor |
+| `src/planet/scene.js`, `src/planet/shaders.js` | The globe in WebGL 2: today's image, the maps of the past, ice, lava, clouds and air |
+| `src/planet/main.js`, `src/planet/strings.js` | Controls and text, in Portuguese and English |
+| `src/address.js` | What the planet and the city hand each other |
+| `data/planet/` | Today's images, made by `tools/build_planet.py`, and the path of each continent, made by `tools/build-continents.mjs` |
+
+Known limits: the maps of the past have one point every 28 km or so and one map every 5 million years, with a blend in between; before 540 million years ago there is no map and the globe is invented. Plants, deserts, clouds and the outline of the ice are illustration.
 
 ## The trip
 
@@ -28,7 +43,7 @@ No build step and no dependencies. It needs Node 24 for the tests, Python 3 for 
 | `src/shaders.js`, `src/renderer.js` | Landscape and globe, drawn in WebGL 2 |
 | `src/silhouettes.js` | Plants, animals and canoe |
 | `src/core.js`, `src/card.js`, `src/main.js` | Lever, card, and the loop that ties them together |
-| `data/elevation/` | One elevation map every 5 million years, back to 540 million |
+| `data/elevation/` | One elevation map every 5 million years, back to 540 million; the planet uses them too |
 | `data/places/<id>/` | Everything about one place: stops, text, landscape, position and temperature through time |
 
 ## The city model
@@ -55,7 +70,7 @@ python tools/build_climate.py <gmst_csv-grid.zip> data/places/<id>/track.json > 
 
 Then write `place.json`, `landscape.json` and one text file per language, and add the place to `src/places.js`. `src/eras.js` explains the landscape fields. The tests check structure, order, languages, landscape and temperatures.
 
-`tools/build_elevation.py` rebuilds the maps. The Python tools need `numpy`, `h5py` and `pillow`.
+`tools/build_elevation.py` rebuilds the maps from the 6-minute archive. The Python tools need `numpy`, `h5py` and `pillow`.
 
 ## What is real and what is not
 
