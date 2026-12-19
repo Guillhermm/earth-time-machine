@@ -26,11 +26,11 @@ const json = (path) => load(path).then((r) => r.json());
 const image = (path) => load(path).then((r) => r.blob()).then((b) => createImageBitmap(b));
 
 const start = async () => {
-  const [bounds, tracks, continents, world, region] = await Promise.all([
-    json('planet/region.json'), json('places.json'), json('planet/continents.json'), image('planet/world.webp'), image('planet/region.webp'),
+  const [bounds, tracks, continents, world, region, ice] = await Promise.all([
+    json('planet/region.json'), json('places.json'), json('planet/continents.json'), image('planet/world.webp'), image('planet/region.webp'), image('planet/ice.webp'),
   ]);
   const canvas = $('scene');
-  const planet = createPlanet(canvas, { world, region, bounds });
+  const planet = createPlanet(canvas, { world, region, ice, bounds });
   if (!planet) throw new Error('no WebGL 2');
 
   const aspect = () => canvas.clientWidth / canvas.clientHeight;

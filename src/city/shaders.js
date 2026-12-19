@@ -9,7 +9,7 @@ uniform vec3 haze, zenith;
 uniform float beasts;
 uniform float shares[5];
 uniform float time;
-uniform sampler2D ground, today, before, growth;
+uniform sampler2D ground, today, before, growth, y1975, y2000;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -30,10 +30,19 @@ float cityAt(vec2 uv) {
   vec4 s = textureLod(growth, uv, 0.0);
   return clamp(dot(s, vec4(shares[0], shares[1], shares[2], shares[3])) + shares[4], 0.0, 1.0) * (1.0 - moment.y);
 }
-// The Paraibuna reservoir was still filling in February 1975, and only its tips reached this far south.
-float nowAt(vec2 uv) {
-  float lake = smoothstep(0.34, 0.31, uv.x) * smoothstep(0.25, 0.22, uv.y) * smoothstep(0.018, 0.026, uv.y);
-  return cityAt(uv) * (1.0 - lake * smoothstep(1978.0, 1975.0, moment.x));
+// Only the pictures in use are read: the trees run this for millions of corners.
+vec3 groundNow(vec2 uv, vec2 dx, vec2 dy) {
+  float y = moment.x;
+  if (y <= 1975.0) return textureGrad(y1975, uv, dx, dy).rgb;
+  if (y >= 2026.0) return textureGrad(today, uv, dx, dy).rgb;
+  vec3 middle = textureGrad(y2000, uv, dx, dy).rgb;
+  if (y == 2000.0) return middle;
+  return y < 2000.0 ? mix(textureGrad(y1975, uv, dx, dy).rgb, middle, (y - 1975.0) / 25.0) : mix(middle, textureGrad(today, uv, dx, dy).rgb, (y - 2000.0) / 26.0);
+}
+vec3 groundAt(vec2 uv, vec2 dx, vec2 dy) {
+  if (moment.y >= 1.0) return textureGrad(before, uv, dx, dy).rgb;
+  vec3 now = groundNow(uv, dx, dy);
+  return moment.y > 0.0 ? mix(now, textureGrad(before, uv, dx, dy).rgb, moment.y) : now;
 }
 vec3 hazed(vec3 c, vec3 p) {
   float far = distance(p, eye);
@@ -66,8 +75,9 @@ void main() {
   vec2 e = vec2(span.x / cells.x, 0.0);
   vec3 n = normalize(vec3(heightAt(spot.xz - e.xy) - heightAt(spot.xz + e.xy), 2.0 * e.x, heightAt(spot.xz - e.yx) - heightAt(spot.xz + e.yx)));
   float light = 0.62 + 0.55 * max(dot(n, sun), 0.0);
-  vec3 now = texture(today, uv).rgb, then = texture(before, uv).rgb;
-  vec3 land = mix(then, now, nowAt(uv));
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  vec3 now = moment.y < 1.0 ? groundNow(uv, dx, dy) : vec3(0.0);
+  vec3 land = groundAt(uv, dx, dy);
   float close = exp(-far / 900.0);
   float grain = noise(spot.xz * 0.9) * 0.6 + noise(spot.xz * 4.0) * 0.4;
   land *= 1.0 + (grain - 0.5) * 0.5 * close;
@@ -174,17 +184,17 @@ void main() {
 export const ROAD_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 ends;
-layout(location = 2) in float wide;
+layout(location = 2) in vec2 wideOpen;
 out vec3 spot;
 out float alpha;
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
   vec2 d = b - a;
   vec2 along = d / max(length(d), 0.01);
-  vec2 p = mix(a, b, corner.x) + vec2(-along.y, along.x) * corner.z * wide * 655.35;
+  vec2 p = mix(a, b, corner.x) + vec2(-along.y, along.x) * corner.z * wideOpen.x * 655.35;
   float h = heightAt(p);
   spot = vec3(p.x, h + 0.25, p.y);
-  alpha = cityAt((a + b) * 0.5 / span) * step(moment.z - 0.2, h);
+  alpha = cityAt((a + b) * 0.5 / span) * step(moment.z - 0.2, h) * clamp(moment.x - wideOpen.y * 65535.0 + 1.0, 0.0, 1.0);
   gl_Position = camera * vec4(spot, 1.0);
   gl_Position.z -= 0.0006 * gl_Position.w;
 }`;
@@ -202,7 +212,7 @@ export const TREE_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 uniform vec4 grove;
-uniform float detail;
+uniform float detail, pine;
 out vec3 spot;
 out vec3 tint;
 out vec3 facing;
@@ -213,8 +223,8 @@ void main() {
   vec2 luck = vec2(hash(cell), hash(cell + 71.0));
   vec2 p = (cell + 0.15 + 0.7 * luck) * grove.z;
   vec2 uv = p / span;
-  float h = heightAt(p), city = nowAt(uv);
-  vec3 c = mix(textureLod(before, uv, 0.0).rgb, textureLod(today, uv, 0.0).rgb, city);
+  float h = heightAt(p);
+  vec3 c = groundAt(uv, vec2(0.0), vec2(0.0));
   c = mix(c, jungle(p), max(cover.x, moment.w * smoothstep(60.0, 8.0, h)));
   float green = smoothstep(1.02, 1.14, c.g / max(c.r, 0.01)) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * smoothstep(0.40, 0.28, c.g);
   float grow = green * step(0.6 - 120.0 * moment.w, h) * step(moment.z + 0.3, h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
@@ -222,15 +232,15 @@ void main() {
   grow *= (1.0 - cover.x * clearing(p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w))
     * step(9.0, distance(p, eye.xz));
   // Within 85 m the detailed tree stands in for the simple one.
-  grow *= abs(1.0 - detail - step(distance(vec3(p.x, h, p.y), eye), 85.0));
-  float size = (3.6 + 3.2 * luck.y) * grow;
-  float tall = (9.0 + 7.0 * luck.x) * grow;
+  grow *= pine > 0.5 ? step(0.5, moment.w) : abs(1.0 - detail - step(distance(vec3(p.x, h, p.y), eye), 85.0));
+  float size = (3.6 + 3.2 * luck.y + pine * 1.6) * grow;
+  float tall = (9.0 + 7.0 * luck.x + pine * 16.0) * grow;
   up = corner.y;
   float lump = 0.78 + 0.5 * hash(cell + corner.xz * 7.0 + corner.y);
   lump = mix(lump, 1.0, detail);
   facing = detail > 0.5 ? normal : normalize(vec3(corner.x, (corner.y - 0.45) * 0.9, corner.z));
   spot = vec3(p.x + corner.x * size * lump, h - 0.5 + corner.y * tall, p.y + corner.z * size * lump);
-  tint = mix(c, vec3(0.20, 0.34, 0.15), 0.45) * (0.8 + 0.5 * luck.y);
+  tint = mix(c, vec3(0.20, 0.34, 0.15), 0.45) * (0.8 + 0.5 * luck.y) * mix(vec3(1.0), vec3(0.62, 0.78, 0.86), pine);
   gl_Position = grow < 0.25 ? vec4(2.0, 2.0, 2.0, 1.0) : camera * vec4(spot, 1.0);
 }`;
 
@@ -239,10 +249,10 @@ in vec3 spot;
 in vec3 tint;
 in vec3 facing;
 in float up;
-uniform float detail;
+uniform float detail, pine;
 out vec4 color;
 void main() {
-  bool bark = detail > 0.5 && up < 0.37;
+  bool bark = detail > 0.5 && up < mix(0.37, 0.79, pine);
   // Ragged edges, so a crown reads as leaves.
   if (detail > 0.5 && !bark && abs(dot(normalize(facing), normalize(eye - spot))) < 0.75 * noise(spot.xz * 5.0 + spot.y * 6.0)) discard;
   vec3 bump = vec3(noise(spot.xy * 1.9), noise(spot.yz * 1.9 + 7.0), noise(spot.xz * 1.9 + 3.0)) - 0.5;

@@ -78,8 +78,15 @@ test('data files match their description', () => {
   assert.equal(raw('ground.bin', Int16Array).length, city.ground.cols * city.ground.rows);
   assert.equal(raw('growth.bin', Uint8Array).length, city.growth.cols * city.growth.rows * (city.growth.years.length - 1));
   assert.equal(raw('buildings.bin', Uint16Array).length, city.buildings * 8);
-  assert.equal(raw('roads.bin', Uint16Array).length, city.roads * 5);
-  ['today.webp', 'before.webp'].forEach((f) => assert.ok(statSync(new URL(f, root)).size > 1e5));
+  assert.equal(raw('roads.bin', Uint16Array).length, city.roads * 6);
+  ['today.webp', 'before.webp', 'y1975.webp', 'y2000.webp'].forEach((f) => assert.ok(statSync(new URL(f, root)).size > 1e5));
+});
+
+test('roads opened after 2000 are dated', () => {
+  const r = raw('roads.bin', Uint16Array);
+  const opened = Array.from({ length: city.roads }, (_, i) => r[i * 6 + 5]);
+  assert.deepEqual([...new Set(opened)].sort(), [0, 2010, 2022, 2023]);
+  assert.ok(opened.filter((y) => !y).length > city.roads / 2);
 });
 
 test('the ground knows its landmarks', () => {

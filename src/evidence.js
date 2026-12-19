@@ -66,6 +66,9 @@ const impactDate = claim('evidence', 'O impacto e a extinção caem na mesma dat
 const lowSea = claim('evidence', 'O mar estava entre 120 e 135 m mais baixo. Corais e restos da antiga costa, hoje no fundo do mar, guardam essa marca.', 'The sea was 120 to 135 m lower. Corals and remains of the old shore, now deep under water, keep the mark.', ['carbon', 'thorium'], doi('Lambeck 2014', '10.1073/pnas.1411762111'));
 const mapOf = (pt, en) => claim('reconstruction', pt, en, ['magnetism', 'rocks', 'fossils'], PALEOMAP);
 
+const ground1975 = claim('reconstruction', 'Matas, campos e clareiras vêm de uma imagem de fevereiro de 1975. As cores foram ajustadas às de hoje, porque o sensor não via o azul.', 'Woods, fields and clearings come from an image of February 1975. The colors were fitted to today\'s, because the sensor did not see blue.', ['satellite'], ['Landsat 2, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2']);
+const ground2000 = claim('reconstruction', 'Matas, campos e clareiras vêm de uma imagem de junho de 2000, com as cores ajustadas às de hoje.', 'Woods, fields and clearings come from an image of June 2000, with colors fitted to today\'s.', ['satellite'], ['Landsat 7, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l2/items/LE07_L2SP_218076_20000626_02_T1']);
+
 export const EVIDENCE = {
   planet: {
     magma: [oldEarth, oldestCrystal, moltenEarth, claim('illustration', 'O desenho da lava e das placas escuras.', 'The pattern of the lava and the dark plates.')],
@@ -103,7 +106,9 @@ export const EVIDENCE = {
     iceAge: [
       lowSea,
       claim('reconstruction', 'A nova linha da costa é o relevo de hoje com o mar 120 m mais baixo.', 'The new coastline is today\'s relief with the sea 120 m lower.', [], PALEOMAP),
-      claim('illustration', 'O contorno do gelo no norte é aproximado.', 'The outline of the northern ice is approximate.'),
+      claim('reconstruction', 'O contorno do gelo na América do Norte e na Eurásia, traçado a partir de milhares de datas das marcas que ele deixou.', 'The outline of the ice in North America and Eurasia, drawn from thousands of dates on the marks it left.', ['carbon'], doi('Dalton 2023', '10.1016/j.quascirev.2023.108345')),
+      claim('reconstruction', 'A parte da Eurásia vem de outro estudo.', 'The Eurasian part comes from another study.', ['carbon'], ['DATED-1, Hughes 2016', 'https://doi.org/10.1594/PANGAEA.848117']),
+      claim('illustration', 'O gelo da Groenlândia e da Islândia é um traço aproximado.', 'The ice of Greenland and Iceland is a rough outline.'),
     ],
     today: [
       claim('evidence', 'A cor da terra e do mar, em setembro de 2004.', 'The color of land and sea, in September 2004.', ['satellite'], ['NASA, Blue Marble', 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/']),
@@ -132,7 +137,7 @@ export const EVIDENCE = {
       claim('reconstruction', 'A baía seca é o fundo do mar de hoje, sem a lama que chegou depois.', 'The dry bay is today\'s seabed, without allowing for the mud that came later.'),
       claim('evidence', 'A Serra do Mar paulista tinha mata. O pólen mostra uma mata com coníferas, de clima frio e úmido, alguns milhares de anos antes desta época, e o carbono do solo indica plantas típicas de mata depois.', 'The Serra do Mar in São Paulo was forested. Pollen shows a cool, humid forest with conifers some thousands of years before this time, and carbon in the soil points to plants typical of forest later.', ['fossils', 'carbon'], doi('Pessenda 2009', '10.1016/j.yqres.2009.01.008')),
       claim('hypothesis', 'A mata sobre a baía seca. Modelos de clima e pólen de lugares próximos apontam para isso, mas nenhum resto dela neste fundo de mar foi encontrado nas fontes usadas aqui.', 'The forest on the dry bay. Climate models and pollen from nearby places point to it, but the sources used here report no remains of it from this seabed.', ['fossils'], doi('Pinaya 2024', '10.1038/s41598-024-51763-8')),
-      claim('illustration', 'O formato das árvores. As espécies eram outras, e pode ter havido trechos de campo.', 'The shape of the trees. The species were different, and there may have been patches of grassland.'),
+      claim('illustration', 'O formato e a mistura das árvores. As mais altas imitam araucárias: elas são prováveis aqui, mas não confirmadas. Também pode ter havido trechos de campo.', 'The shape and the mix of the trees. The tallest ones imitate araucarias, which are likely here but not confirmed. There may also have been patches of grassland.'),
     ],
     highSea: [
       claim('evidence', 'Conchas que viviam na linha da água ficaram acima dela, na costa do Brasil.', 'Shells that lived at the waterline were left above it, along the coast of Brazil.', ['carbon'], doi('Angulo 2006', '10.1016/j.quascirev.2005.03.008')),
@@ -148,7 +153,9 @@ export const EVIDENCE = {
       claim('evidence', 'A represa de Paraibuna ainda enchia. Em fevereiro de 1975, só as pontas do lago chegavam aqui.', 'The Paraibuna reservoir was still filling. In February 1975 only the tips of the lake reached here.', ['satellite'], ['Landsat 2, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2']),
       claim('reconstruction', 'Quanto de cada quadra estava construído, estimado em imagens de satélite.', 'How much of each block was built, estimated from satellite images.', ['satellite'], ['GHSL, Comissão Europeia', 'https://human-settlement.emergency.copernicus.eu/']),
       claim('illustration', 'Quais prédios já existiam: é um sorteio.', 'Which buildings already stood: it is drawn by lot.'),
-      claim('illustration', 'Fora da área urbana, campos, estradas e instalações são os de hoje. Alguns podem não existir ainda.', 'Outside the built area, fields, roads and facilities are today\'s. Some may not exist yet.'),
+      ground1975,
+      claim('evidence', 'Os contornos da Tamoios abriram em 2023 e 2024, e a nova subida da serra em 2022. Nenhum deles aparece aqui.', 'The Tamoios bypasses opened in 2023 and 2024, and the new climb of the range in 2022. None of them is drawn here.', [], ['Concessionária Tamoios', 'https://www23.concessionariatamoios.com.br/noticias/show/1283/nova-serra-da-tamoios-e-inaugurada']),
+      claim('illustration', 'O traçado das ruas pequenas é o de hoje. Algumas podem não existir ainda.', 'The layout of small streets is today\'s. Some may not exist yet.'),
     ],
     today: [
       claim('evidence', 'O relevo, a cor do chão, as ruas e a planta dos prédios.', 'The relief, the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
@@ -157,4 +164,4 @@ export const EVIDENCE = {
     ],
   },
 };
-EVIDENCE.city.y2000 = EVIDENCE.city.y1975.slice(1);
+EVIDENCE.city.y2000 = EVIDENCE.city.y1975.slice(1).map((c) => (c === ground1975 ? ground2000 : c));

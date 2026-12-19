@@ -191,8 +191,35 @@ table = np.column_stack([boxes[:, 0] / WIDTH * 65535, boxes[:, 1] / DEPTH * 6553
 np.clip(table, 0, 65535).astype('<u2').tofile(out / 'buildings.bin')
 
 WIDE = {'motorway': 14, 'trunk': 12, 'primary': 11, 'secondary': 10, 'tertiary': 9, 'residential': 7, 'unclassified': 6, 'service': 4}
+ways = json.loads((src / 'roads.json').read_text())['elements']
+
+
+def highway(tags):
+    # The bypasses opened in 2023 and 2024, the new climb of the Tamoios in 2022.
+    if '097/055' in tags.get('ref', '') or tags.get('name') == 'Rodovia Pelerson Soares Penido':
+        return 2023
+    return 2022 if '065/099' in tags.get('ref', '') else 0
+
+
+touching = {}
+for way in ways:
+    for p in way['geometry']:
+        touching[p['lat'], p['lon']] = max(touching.get((p['lat'], p['lon']), 0), highway(way['tags']))
+
+
+def opened(way, x, z):
+    tags = way['tags']
+    if highway(tags):
+        return highway(tags)
+    if tags['highway'].endswith('_link') or (tags['highway'] == 'trunk' and not tags.get('name')):
+        return max(touching[p['lat'], p['lon']] for p in way['geometry'])
+    # Small roads away from the built area have no date; most serve recent works, so they wait until 2010.
+    away = built[-1][min(int(z / DEPTH * grows), grows - 1), min(int(x / WIDTH * gcols), gcols - 1)] < 50
+    return 2010 if away and tags['highway'] in ('service', 'residential', 'unclassified') else 0
+
+
 roads = []
-for way in json.loads((src / 'roads.json').read_text())['elements']:
+for way in ways:
     if way['tags'].get('tunnel') == 'yes':
         continue
     px, pz = local(np.array([[p['lon'], p['lat']] for p in way['geometry']]))
@@ -204,8 +231,8 @@ for way in json.loads((src / 'roads.json').read_text())['elements']:
         for j in range(n):
             at = [px[i] + (px[i + 1] - px[i]) * k / n for k in (j, j + 1)], [pz[i] + (pz[i + 1] - pz[i]) * k / n for k in (j, j + 1)]
             if all(0 < v < WIDTH for v in at[0]) and all(0 < v < DEPTH for v in at[1]):
-                roads.append((at[0][0] / WIDTH, at[1][0] / DEPTH, at[0][1] / WIDTH, at[1][1] / DEPTH, wide / 655.35))
-(np.array(roads) * 65535).astype('<u2').tofile(out / 'roads.bin')
+                roads.append((at[0][0] / WIDTH, at[1][0] / DEPTH, at[0][1] / WIDTH, at[1][1] / DEPTH, wide / 655.35, opened(way, at[0][0], at[1][0]) / 65535))
+np.round(np.array(roads) * 65535).astype('<u2').tofile(out / 'roads.bin')
 
 meta = {'west': WEST, 'east': EAST, 'south': SOUTH, 'north': NORTH, 'width': round(WIDTH, 1), 'depth': round(DEPTH, 1),
         'ground': {'cols': COLS, 'rows': ROWS}, 'growth': {'cols': gcols, 'rows': grows, 'years': YEARS},

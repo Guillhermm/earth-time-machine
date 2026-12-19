@@ -15,6 +15,10 @@
 | Building heights | [Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal), Google Research, 2023. Not Google Maps content | CC BY 4.0 or ODbL |
 | Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |
 | City growth, 1975 to 2020 | [GHS-BUILT-S R2023A](https://human-settlement.emergency.copernicus.eu/), European Commission | to check |
+| City ground in 1975 | Landsat 2, 16 February 1975, [LM02_L1TP_234076_19750216_02_T2](https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2), U.S. Geological Survey | public domain, credit asked |
+| City ground in 2000 | Landsat 7, 26 June 2000, [LE07_L2SP_218076_20000626_02_T1](https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l2/items/LE07_L2SP_218076_20000626_02_T1), U.S. Geological Survey | public domain, credit asked |
+| Ice of 21,000 years ago, North America | [NADI-1](https://doi.org/10.5281/zenodo.8161764), Dalton 2023, optimal outline | CC BY 4.0 |
+| Ice of 21,000 years ago, Eurasia | [DATED-1](https://doi.org/10.1594/PANGAEA.848117), Hughes 2016, most credible outline | CC BY 3.0 |
 
 Google Maps, Street View and Google Elevation are not used: their [terms](https://cloud.google.com/maps-platform/terms), section 3.2.3, forbid building content and terrain models from them.
 
@@ -50,6 +54,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 | Shells above today's waterline | [Angulo 2006](https://doi.org/10.1016/j.quascirev.2005.03.008), known through papers that cite it |
 | Radiocarbon reaches 50,000 to 55,000 years | [IntCal20](https://doi.org/10.1017/RDC.2020.41) |
 | Name from Tupi | [IBGE](https://biblioteca.ibge.gov.br/visualizacao/dtb/saopaulo/caraguatatuba.pdf) |
+| When the new roads opened | New climb of the Tamoios, [March 2022](https://www23.concessionariatamoios.com.br/noticias/show/1283/nova-serra-da-tamoios-e-inaugurada); south bypass, [November 2024](https://www.ilhabela.com.br/noticias/inaugurado-contorno-sul-da-rodovia-dos-tamoios-viagem-para-ilhabela-esta-mais-rapida-com-nova-rodovia/); north bypass, December 2023, from search extracts |
 
 ### City model
 
@@ -57,6 +62,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 |---|---|
 | The ground is the real one | Skyline computed from the DEM against a [2009 photo of Indaiá beach](https://commons.wikimedia.org/wiki/File%3AIndai%C3%A1_-_panoramio_-_Silvio_Emanuel_Ferna%E2%80%A6.jpg): median error of 2 pixels in 1,000, after fitting heading, tilt and a position 280 m from the geotag. One photo only |
 | Built share in 1975, 1990, 2000 and 2010 | GHS-BUILT-S, 100 m cells. Which building stood in each cell is drawn by lot |
+| Built area of 1975 | Checked against Landsat 2 on ground below 60 m: the vegetation index (NDVI) has a median of 0.36 where the model has buildings and 0.47 where it has none yet |
 | Mountains over the bay, 66 Ma | Hypothesis: the range rose at the Santos fault, on today's shelf, and wore back. Almeida and Carneiro 1998, Revista Brasileira de Geociências 28(2), known here through search extracts only. Uplift between the Late Cretaceous and the Paleocene: [Siqueira Ribeiro et al. 2011](https://rbgeomorfologia.org.br/rbg/article/download/254/188/1009), abstract |
 | Lava, desert and ice at 133, 250 and 300 Ma | See the evidence panel. The relief is invented |
 
@@ -73,7 +79,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 
 ## To check before publishing
 
-- Planet: the ice of 21,000 years ago is drawn as circles over North America, Greenland and northern Europe, and the ice of 300 Ma as a ragged cap around the pole. Neither follows a published outline yet.
+- Planet: the ice of 21,000 years ago over Greenland and Iceland is a rough circle, because the published outlines used leave them out. The ice of 300 Ma is a ragged cap around the pole.
 - Planet: deserts and forests of the past come from a rule (latitude and distance from the sea), not from a climate model.
 
 - City model, building heights: in the 2009 photo of Indaiá, one of the two towers agrees in heading and apparent size (82 pixels against 89 computed); the other has no clear match. Readings above 60 m are cut, and those on slopes above 40 m are treated as trees.
@@ -83,8 +89,8 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 - City model, forest over the whole plain in 1500: an assumption.
 - City model, sea 3 m higher: floods today's ground, which has changed since.
 - City model: the valley under the Paraibuna reservoir is not known, so before the lake its flat surface is drawn as forest.
-- City model, 1975 and 2000: fields, roads and facilities outside the built area are today's. Highways and industrial sites newer than that are still drawn.
-- City model, 21,000 years: tree shapes are today's; conifers and patches of grassland are not drawn.
+- City model, 1975 and 2000: the ground has 60 m and 30 m of detail, with colors fitted to today's. Small streets keep today's layout, and those away from the built area wait until 2010, a rule with no date behind it.
+- City model, 21,000 years: the mix of trees is invented. The tall ones imitate araucarias, which Pinaya 2024 infers for this coast; patches of grassland are not drawn.
 - Sea level 2 to 4 m higher: figures for southern Brazil, not for Caraguatatuba. [Work from 2026](https://eprints.whiterose.ac.uk/id/eprint/237046) asks for the curves based on shells to be revised.
 - Lava and ice over Caraguatatuba itself: an inference from layers found inland and further south.
 - Most papers were read as abstracts, not in full.

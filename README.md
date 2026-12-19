@@ -40,9 +40,9 @@ No build step and no dependencies. It needs Node 24 for the tests, Python 3 for 
 | `src/planet/main.js`, `src/planet/strings.js` | Movement and text, in Portuguese and English |
 | `src/globe.js`, `src/track.js` | Shader helpers, and a position through time |
 | `data/elevation/` | One elevation map every 5 million years, back to 540 million |
-| `data/planet/` | Today's images, made by `tools/build_planet.py`, and the path of each continent, made by `tools/build-continents.mjs` |
+| `data/planet/` | Today's images, made by `tools/build_planet.py`, the northern ice of 21,000 years ago, made by `tools/build_ice.py`, and the path of each continent, made by `tools/build-continents.mjs` |
 
-Known limits: the maps of the past have one point every 28 km or so and one map every 5 million years, with a blend in between; before 540 million years ago there is no map and the globe is invented. Plants, deserts, clouds and the outline of the ice are illustration.
+Known limits: the maps of the past have one point every 28 km or so and one map every 5 million years, with a blend in between; before 540 million years ago there is no map and the globe is invented. Plants, deserts, clouds and the outline of the older ice are illustration.
 
 ## The city model
 
@@ -53,9 +53,9 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/camera.js` | Gaze, limits and flights between places |
 | `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |
 | `src/city/main.js`, `src/city/strings.js` | Controls and text, in Portuguese and English |
-| `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`; `views.json` is written by hand |
+| `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`, and the ground of 1975 and 2000, made by `tools/build_years.py`; `views.json` is written by hand |
 
-`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. The script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
+`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py` runs after it. Each script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
 
 Known limits: the ground has one point every 28 m; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; walls, trees and palms are illustration. From 66 million years back the relief is invented and the card says so.
 

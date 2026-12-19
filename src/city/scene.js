@@ -6,6 +6,7 @@ import { eyeOf, viewMatrix } from './camera.js';
 const TILE = 64;
 const GROVE = { step: 8, side: 230, reach: 2600 };
 const THICKET = { step: 8, side: 30 };
+const PINES = { step: 30, side: 62 };
 const PALMS = { step: 13, side: 150 };
 const HERD = { step: 55, side: 40 };
 const SUN = [0.52, 0.66, -0.54];
@@ -81,6 +82,13 @@ const treeMesh = () => {
   ]).flat());
 };
 
+// A tall bare trunk under a flat, open crown, as araucarias have.
+const pineMesh = () => new Float32Array([
+  ...tube([[0, 0, 0, 0.1], [0, 0.45, 0, 0.07], [0, 0.96, 0, 0.03]], 5),
+  ...tube([[0, 0.8, 0, 0.1], [0, 0.85, 0, 0.8], [0, 0.89, 0, 0.75], [0, 0.9, 0, 0.1]], 9),
+  ...tube([[0, 0.9, 0, 0.1], [0, 0.96, 0, 1], [0, 1, 0, 0.9], [0, 0.985, 0, 0.05]], 9),
+]);
+
 const tube = (path, sides) => {
   const ring = ([x, y, z, r], i) => Array.from({ length: sides + 1 }, (_, k) => {
     const a = (k / sides) * Math.PI * 2;
@@ -135,7 +143,7 @@ const palmMesh = () => {
   return new Float32Array([...trunk, ...fronds]);
 };
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, today, before }) => {
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, today, before, y1975, y2000 }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -156,6 +164,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   texture(0, () => gl.texImage2D(gl.TEXTURE_2D, 0, smooth ? gl.R32F : gl.R16F, cols, rows, 0, gl.RED, gl.FLOAT, ground));
   texture(1, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, today), true);
   texture(2, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, before), true);
+  [y1975, y2000].forEach((image, i) => texture(4 + i, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, image), true));
   texture(3, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, city.growth.cols, city.growth.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, growth));
 
   const mesh = (points, instances, layout, stride) => {
@@ -182,7 +191,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tile.faces, gl.STATIC_DRAW);
   const box = mesh(boxMesh(), buildings, [[2, 0], [2, 4], [2, 8], [2, 12]], 16);
-  const road = mesh(new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]), roads, [[4, 0], [1, 8]], 10);
+  const road = mesh(new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]), roads, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
 
@@ -210,6 +219,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   };
   const palm = woven(palmMesh(), [3, 1]);
   const nearTree = woven(nearTreeMesh(), [3, 3]);
+  const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
 
   const grounds = new Map([[null, measured]]);
@@ -271,7 +281,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform1f(at('beasts'), moment.beasts);
       gl.uniform1fv(at('shares'), growthWeights(moment.year, city.growth.years));
       gl.uniform1f(at('time'), time);
-      ['ground', 'today', 'before', 'growth'].forEach((name, i) => gl.uniform1i(at(name), i));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };
 
@@ -311,12 +321,14 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       const plant = (kind, shape, { step, side }, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back]) => {
         at = use(kind);
         gl.uniform4f(at('grove'), x, z, step, side);
-        gl.uniform1f(at('detail'), shape === nearTree ? 1 : 0);
+        gl.uniform1f(at('detail'), shape === nearTree || shape === pine ? 1 : 0);
+        gl.uniform1f(at('pine'), shape === pine ? 1 : 0);
         gl.bindVertexArray(shape.array);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, shape.count, side ** 2);
       };
       if (moment.sand + moment.ice + moment.lava < 0.05) {
         plant(programs.tree, tree, GROVE);
+        if (moment.cool > 0.5) plant(programs.tree, pine, PINES);
         if (clearance < 90) plant(programs.tree, nearTree, THICKET, [eye[0], eye[2]]);
       }
       if (moment.natural < 1) plant(programs.palm, palm, PALMS);

@@ -87,6 +87,7 @@ test('both planet languages cover every stop', () => {
 test('the detailed image holds the place', () => {
   const { west, east, south, north } = json('planet/region.json');
   assert.ok(west < caragua.lon && caragua.lon < east && south < caragua.lat && caragua.lat < north);
+  assert.ok(existsSync(data('planet/ice.webp')));
   ['world.webp', 'region.webp'].forEach((f) => assert.ok(statSync(data(`planet/${f}`)).size > 1e5));
 });
 
