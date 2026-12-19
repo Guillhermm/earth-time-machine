@@ -69,6 +69,9 @@ const mapOf = (pt, en) => claim('reconstruction', pt, en, ['magnetism', 'rocks',
 const ground1975 = claim('reconstruction', 'Matas, campos e clareiras vêm de uma imagem de fevereiro de 1975. As cores foram ajustadas às de hoje, porque o sensor não via o azul.', 'Woods, fields and clearings come from an image of February 1975. The colors were fitted to today\'s, because the sensor did not see blue.', ['satellite'], ['Landsat 2, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2']);
 const ground2000 = claim('reconstruction', 'Matas, campos e clareiras vêm de uma imagem de junho de 2000, com as cores ajustadas às de hoje.', 'Woods, fields and clearings come from an image of June 2000, with colors fitted to today\'s.', ['satellite'], ['Landsat 7, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l2/items/LE07_L2SP_218076_20000626_02_T1']);
 
+const PSL = ['NCEP/NCAR Reanalysis, NOAA PSL', 'https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html'];
+const windPast = claim('illustration', 'O vento que leva as nuvens. São as faixas de vento de hoje, porque ninguém mediu as de antes.', 'The wind that carries the clouds. These are today\'s wind belts, because nobody measured the older ones.', [], PSL);
+
 export const EVIDENCE = {
   planet: {
     magma: [oldEarth, oldestCrystal, moltenEarth, claim('illustration', 'O desenho da lava e das placas escuras.', 'The pattern of the lava and the dark plates.')],
@@ -76,19 +79,22 @@ export const EVIDENCE = {
       claim('evidence', 'Houve gelo ao nível do mar perto do equador. Uma camada de cinza no meio dos restos de geleira tem 716,5 milhões de anos.', 'There was ice at sea level near the equator. A layer of ash among the glacier remains is 716.5 million years old.', ['uranium', 'magnetism', 'rocks'], doi('Macdonald 2010', '10.1126/science.1183325')),
       claim('hypothesis', 'O planeta inteiro congelado. A ideia é forte, mas ainda se discute se sobrou mar aberto.', 'The whole planet frozen. The idea is strong, but whether some open sea remained is still debated.'),
       claim('illustration', 'Os continentes sob o gelo: os mapas usados aqui não chegam a esta época.', 'The continents under the ice: the maps used here do not reach this time.'),
+      windPast,
     ],
-    gondwanaIce: [iceMarks, iceDates, mapOf('A posição dos continentes, juntos no sul.', 'The position of the continents, together in the south.'), claim('illustration', 'O contorno do gelo, as florestas e os desertos.', 'The outline of the ice, the forests and the deserts.')],
+    gondwanaIce: [iceMarks, iceDates, mapOf('A posição dos continentes, juntos no sul.', 'The position of the continents, together in the south.'), claim('illustration', 'O contorno do gelo, as florestas e os desertos.', 'The outline of the ice, the forests and the deserts.'), windPast],
     pangaea: [
       extinction,
       claim('evidence', 'Rochas e fósseis iguais aparecem dos dois lados do Atlântico: os continentes estiveram juntos.', 'The same rocks and fossils turn up on both sides of the Atlantic: the continents were once joined.', ['fossils', 'rocks'], ['USGS, This Dynamic Earth', 'https://pubs.usgs.gov/gip/dynamic/continents.html']),
       mapOf('A forma de Pangeia e a altura das montanhas. A longitude é a parte mais incerta.', 'The shape of Pangaea and the height of its mountains. Longitude is the least certain part.'),
       claim('illustration', 'As cores de deserto e floresta seguem uma regra simples, sem modelo de clima.', 'The colors of desert and forest follow a simple rule, with no climate model.'),
+      windPast,
     ],
     atlantic: [
       lava,
       claim('evidence', 'As faixas do fundo do Atlântico registram a América do Sul e a África se afastando.', 'The stripes on the Atlantic floor record South America and Africa moving apart.', ['seafloor'], ['USGS, This Dynamic Earth', 'https://pubs.usgs.gov/gip/dynamic/developing.html']),
       mapOf('O contorno das costas nesta data.', 'The outline of the coasts at this date.'),
       claim('illustration', 'As cores da terra e as nuvens.', 'The colors of the land and the clouds.'),
+      windPast,
     ],
     chicxulub: [
       impactDate,
@@ -96,12 +102,14 @@ export const EVIDENCE = {
       claim('hypothesis', 'O asteroide como causa principal da extinção. É a explicação mais aceita; o peso dos vulcões da Índia ainda se discute.', 'The asteroid as the main cause of the extinction. It is the most accepted explanation; how much India\'s volcanoes counted is still debated.'),
       mapOf('Onde cada continente estava, e a distância até o impacto.', 'Where each continent was, and the distance to the impact.'),
       claim('illustration', 'O tamanho e a cor do clarão.', 'The size and color of the flash.'),
+      windPast,
     ],
     india: [
       claim('evidence', 'A Índia se aproximava da Ásia a uns 15 cm por ano, e entre 50 e 35 milhões de anos atrás caiu para 4.', 'India was closing in on Asia at some 15 cm a year, and between 50 and 35 million years ago it fell to 4.', ['seafloor'], doi('Copley 2010', '10.1029/2009JB006634')),
       claim('hypothesis', 'Quando as duas se tocaram. Muitos estudos dizem cerca de 50 milhões de anos; o mapa usado aqui ainda mostra mar entre elas.', 'When the two touched. Many studies say about 50 million years ago; the map used here still shows sea between them.', ['magnetism'], doi('Meng 2012', '10.1038/srep00925')),
       mapOf('A posição da Índia no meio do oceano.', 'The position of India in the middle of the ocean.'),
       claim('illustration', 'As cores da terra e as nuvens.', 'The colors of the land and the clouds.'),
+      windPast,
     ],
     iceAge: [
       lowSea,
@@ -110,10 +118,12 @@ export const EVIDENCE = {
       claim('reconstruction', 'A parte da Eurásia vem de outro estudo.', 'The Eurasian part comes from another study.', ['carbon'], ['DATED-1, Hughes 2016', 'https://doi.org/10.1594/PANGAEA.848117']),
       claim('reconstruction', 'O gelo da Groenlândia e da Islândia vem de um terceiro estudo e vai até a borda da plataforma submersa. Mostra o avanço máximo, há cerca de 26.500 anos, um pouco antes do resto.', 'The ice of Greenland and Iceland comes from a third study and reaches the edge of the submerged shelf. It shows the furthest advance, about 26,500 years ago, a little before the rest.', [], doi('Batchelor 2019', '10.1038/s41467-019-11601-2')),
       claim('illustration', 'As manchas de gelo no meio do oceano Ártico e as nuvens.', 'The patches of ice in the middle of the Arctic Ocean, and the clouds.'),
+      windPast,
     ],
     today: [
       claim('evidence', 'A cor da terra e do mar, em setembro de 2004.', 'The color of land and sea, in September 2004.', ['satellite'], ['NASA, Blue Marble', 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/']),
-      claim('illustration', 'As nuvens.', 'The clouds.'),
+      claim('reconstruction', 'O vento que leva as nuvens é a média de 1991 a 2020, a uns 1.500 m de altura. Um segundo na tela vale uma hora.', 'The wind that carries the clouds is the average of 1991 to 2020, some 1,500 m up. One second on screen is one hour.', [], PSL),
+      claim('illustration', 'As nuvens e as tempestades.', 'The clouds and the storms.'),
     ],
   },
   city: {

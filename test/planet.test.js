@@ -119,3 +119,9 @@ test('planet and city carry the same name', () => {
     assert.equal(cityStrings[lang].brand, strings[lang].brand);
   });
 });
+
+test('every time with clouds says where their wind comes from', () => {
+  Object.entries(EVIDENCE.planet).filter(([id]) => id !== 'magma').forEach(([id, claims]) => assert.ok(claims.some(({ source }) => source?.[0].includes('NCEP')), id));
+  Object.values(strings).forEach((t) => assert.ok(t.credits.includes('NOAA PSL')));
+  assert.ok(existsSync(data('planet/wind.webp')));
+});

@@ -6,7 +6,7 @@ out vec4 color;
 uniform vec2 resolution, center;
 uniform float range, focal, time;
 uniform vec3 east, north, outward, impactAt;
-uniform sampler2D older, newer, world, region, frozen;
+uniform sampler2D older, newer, world, region, frozen, winds;
 uniform vec4 bounds;
 uniform float mixed, known, photo, plants, southCap, northCap, sheets, sea, lava, impact, veil;
 ${NOISE}
@@ -33,6 +33,41 @@ float meters(vec3 w) { float e = stored(w, 0.0); return e * abs(e) * 6000.0; }
 vec3 toward(float lon, float lat) { return vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat)); }
 float sheet(vec3 w, float lon, float lat, float reach) {
   return 1.0 - acos(clamp(dot(w, toward(radians(lon), radians(lat))), -1.0, 1.0)) / radians(reach);
+}
+
+// One second on screen is one hour of wind. The map has the wind in its top half and storms in the bottom one.
+const float HOUR = 3600.0 / 6371000.0;
+vec2 blowing(vec3 w, float turn) {
+  vec2 uv = unroll(w);
+  float row = uv.y * 72.0 + 0.5;
+  vec3 wind = textureLod(winds, vec2(uv.x + 0.5 / 144.0, row / 146.0), 0.0).rgb;
+  vec2 storm = textureLod(winds, vec2(uv.x + turn, (row + 73.0) / 146.0), 0.0).rg;
+  return ((mix(wind.bg * vec2(1.0, 0.0) + vec2(0.0, 128.0 / 255.0), wind.rg, photo) + storm) * 255.0 - 256.0) / 4.0;
+}
+// Where the air over a point was some hours ago, and the cloud it brought from there.
+float carried(vec3 w, float hours, float turn) {
+  vec3 lately = w;
+  for (int i = 0; i < 4; i++) {
+    vec2 v = blowing(w, turn) * hours * 0.25 * HOUR;
+    vec3 a = normalize(cross(vec3(0.0, 0.0, 1.0), w) + 1e-5);
+    w = normalize(w - a * v.x - cross(w, a) * v.y);
+    if (i == 0) lately = w;
+  }
+  // Small puffs form and vanish on the way, so they follow only the last hours and never stretch into threads.
+  float fluff = bumps(lately * 5.0 + turn * 3.0, 5) - 0.5;
+  w += turn * 7.0;
+  vec3 swirl = vec3(bumps(w * 0.7 + 9.0, 2), bumps(w.yzx * 0.7 + 21.0, 2), 0.0);
+  swirl.z = swirl.x - swirl.y;
+  return bumps(w * vec3(1.1, 1.1, 1.8) + swirl * 1.1, 4) - 0.5 + fluff * 0.42;
+}
+// Winds would tear one pattern apart, so two of them take turns: each is replaced while the other is the one seen.
+const float SPELL = 40.0;
+float clouds(vec3 w) {
+  float at = time / SPELL + 0.5, other = at + 0.5;
+  float share = 0.5 - 0.5 * cos(2.0 * PI * fract(at));
+  float one = carried(w, fract(at) * SPELL, hash(vec2(floor(at), 3.0)));
+  float two = carried(w, fract(other) * SPELL, hash(vec2(floor(other), 8.0)));
+  return 0.5 + (one * share + two * (1.0 - share)) / sqrt(share * share + (1.0 - share) * (1.0 - share));
 }
 
 void main() {
@@ -117,14 +152,10 @@ void main() {
   float shade = clamp(dot(n, sun), 0.0, 1.0) - clamp(dot(w, sun), 0.0, 1.0);
   c *= mix(0.06 + 0.94 * day + shade * 1.3, 0.8 + 0.3 * day, lava);
   vec3 between = normalize(sun - ray);
-  c += vec3(1.0, 0.92, 0.78) * pow(max(dot(w, between), 0.0), 90.0) * 0.28 * water * (1.0 - lava);
+  c += vec3(1.0, 0.92, 0.78) * pow(max(dot(w, between), 0.0), 90.0) * (0.2 + 0.16 * noise3(w * 60.0 + time * 0.25)) * water * (1.0 - lava);
 
-  vec3 drift = w + vec3(0.0, 0.0, 1.0) * 0.06 * sin(w.x * 4.0);
-  drift.xy += vec2(-w.y, w.x) * time * 0.0012;
-  vec3 swirl = vec3(bumps(drift * 0.7 + 9.0, 3), bumps(drift.yzx * 0.7 + 21.0, 3), 0.0);
-  swirl.z = swirl.x - swirl.y;
-  float puff = bumps(drift * vec3(1.1, 1.1, 2.3) + swirl * 1.3, 6);
-  float cloud = smoothstep(0.54, 0.86, puff + 0.05 * cos(asin(w.z) * 6.0)) * smoothstep(0.25, 1.2, range - 1.0) * (1.0 - lava) * 0.8;
+  float overcast = smoothstep(0.25, 1.2, range - 1.0) * (1.0 - lava) * 0.8;
+  float cloud = overcast > 0.0 ? smoothstep(0.52, 0.84, clouds(w) + 0.05 * cos(asin(w.z) * 6.0)) * overcast : 0.0;
   c = mix(c, vec3(1.0) * (0.08 + 0.95 * day), cloud);
 
   float away = acos(clamp(dot(w, impactAt), -1.0, 1.0));

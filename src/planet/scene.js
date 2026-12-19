@@ -14,7 +14,7 @@ export const mapsAround = (age) => {
 
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export const createPlanet = (canvas, { world, region, ice, bounds }) => {
+export const createPlanet = (canvas, { world, region, ice, wind, bounds }) => {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   const { handle, set } = program(gl, PLANET);
@@ -23,7 +23,7 @@ export const createPlanet = (canvas, { world, region, ice, bounds }) => {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  ['older', 'newer', 'world', 'region', 'frozen'].forEach((name, unit) => gl.uniform1i(gl.getUniformLocation(handle, name), unit));
+  ['older', 'newer', 'world', 'region', 'frozen', 'winds'].forEach((name, unit) => gl.uniform1i(gl.getUniformLocation(handle, name), unit));
   const wide = gl.getExtension('EXT_texture_filter_anisotropic');
 
   const texture = (unit, image, inner, outer, wrap) => {
@@ -40,6 +40,7 @@ export const createPlanet = (canvas, { world, region, ice, bounds }) => {
   if (wide) gl.texParameterf(gl.TEXTURE_2D, wide.TEXTURE_MAX_ANISOTROPY_EXT, 8);
   texture(3, region, gl.RGB8, gl.RGB, gl.CLAMP_TO_EDGE);
   texture(4, ice, gl.R8, gl.RED, gl.REPEAT);
+  texture(5, wind, gl.RGB8, gl.RGB, gl.REPEAT);
   set('bounds', bounds.west, bounds.east, bounds.south, bounds.north);
 
   const maps = new Map();

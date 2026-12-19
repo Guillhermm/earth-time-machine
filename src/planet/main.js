@@ -24,14 +24,15 @@ const load = async (path) => {
   return reply;
 };
 const json = (path) => load(path).then((r) => r.json());
-const image = (path) => load(path).then((r) => r.blob()).then((b) => createImageBitmap(b));
+const image = (path, options) => load(path).then((r) => r.blob()).then((b) => createImageBitmap(b, options));
 
 const start = async () => {
-  const [bounds, tracks, continents, world, region, ice] = await Promise.all([
+  const [bounds, tracks, continents, world, region, ice, wind] = await Promise.all([
     json('planet/region.json'), json('places.json'), json('planet/continents.json'), image('planet/world.webp'), image('planet/region.webp'), image('planet/ice.webp'),
+    image('planet/wind.webp', { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }),
   ]);
   const canvas = $('scene');
-  const planet = createPlanet(canvas, { world, region, ice, bounds });
+  const planet = createPlanet(canvas, { world, region, ice, wind, bounds });
   if (!planet) throw new Error('no WebGL 2');
 
   const aspect = () => canvas.clientWidth / canvas.clientHeight;

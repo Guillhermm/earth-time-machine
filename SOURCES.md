@@ -20,6 +20,7 @@
 | Ice of 21,000 years ago, North America | [NADI-1](https://doi.org/10.5281/zenodo.8161764), Dalton 2023, optimal outline | CC BY 4.0 |
 | Ice of 21,000 years ago, Eurasia | [DATED-1](https://doi.org/10.1594/PANGAEA.848117), Hughes 2016, most credible outline | CC BY 3.0 |
 | Ice at its furthest, about 26,500 years ago, Greenland and Iceland | [Batchelor 2019](https://doi.org/10.1038/s41467-019-11601-2), best estimate for the Last Glacial Maximum, [shapefiles](https://osf.io/7jen3/) | CC BY 4.0 (article; the file repository states no license of its own) |
+| Wind that carries the clouds | [NCEP/NCAR Reanalysis 1](https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html), monthly means of 1991 to 2020 at 850 hPa, averaged over the year, NOAA PSL | free, credit asked |
 
 Google Maps, Street View and Google Elevation are not used: their [terms](https://cloud.google.com/maps-platform/terms), section 3.2.3, forbid building content and terrain models from them.
 
@@ -76,6 +77,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 | 7,200 km from the impact | Great circle between both PALEOMAP positions at 66 Ma: 7,179 km |
 | Where each searchable city was | PALEOMAP, one point per city. It gives nothing for Tokyo before 245 Ma |
 | The impact's place | Position of Chicxulub at 66 Ma in the same model |
+| Clouds carried by the average wind at 850 hPa, one hour per second | NCEP/NCAR Reanalysis 1. The storms in it are invented, and for the past only the average over each latitude is kept |
 | Snowball Earth, ice over Gondwana, molten Earth | See the evidence panel |
 
 ## To check before publishing
