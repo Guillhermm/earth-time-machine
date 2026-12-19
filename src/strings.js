@@ -1,6 +1,6 @@
 export const strings = {
   en: {
-    title: 'Here, Before',
+    title: 'Earth Time Machine',
     today: 'today', billion: 'billion years ago', million: 'million years ago', millionOne: 'million years ago', years: 'years ago',
     billionShort: 'billion', millionShort: 'million', thousandShort: 'thousand',
     speed: '{n} years per second',
@@ -25,7 +25,7 @@ export const strings = {
     credits: 'Maps: PALEOMAP, Scotese and Wright 2018. Temperature: Scotese 2021. Both CC BY 4.0. Positions: GPlates Web Service. Landscapes are illustrations.',
   },
   pt: {
-    title: 'Aqui, Antes',
+    title: 'Máquina do Tempo da Terra',
     today: 'hoje', billion: 'bilhões de anos atrás', million: 'milhões de anos atrás', millionOne: 'milhão de anos atrás', years: 'anos atrás',
     billionShort: 'bilhões de', millionShort: 'milhões de', thousandShort: 'mil',
     speed: '{n} anos por segundo',
@@ -51,7 +51,7 @@ export const strings = {
   },
 };
 
-const KEY = 'here-before.language';
+const KEY = 'earth-time-machine.language';
 
 export const initialLanguage = (stored, preferred) => {
   if (stored in strings) return stored;

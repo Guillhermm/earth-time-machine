@@ -1,4 +1,4 @@
-# Here, Before
+# Earth Time Machine
 
 The Earth in 3D, through time, with one real place you can go into: Caraguatatuba, on the coast of São Paulo. Turn the planet, take it from today back to 4.5 billion years ago and watch the continents move, then click Caraguatatuba to land there at that same time.
 

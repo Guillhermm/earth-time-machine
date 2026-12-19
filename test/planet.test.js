@@ -6,6 +6,8 @@ import { STOPS as CITY_STOPS, approach } from '../src/city/timeline.js';
 import { NEAREST, degreesApart, flight, homeDistance, pick, project, settle } from '../src/planet/camera.js';
 import { mapsAround } from '../src/planet/scene.js';
 import { strings } from '../src/planet/strings.js';
+import { strings as cityStrings } from '../src/city/strings.js';
+import { strings as tripStrings } from '../src/strings.js';
 import { STOPS, momentAt, toCityStop, toPlanetStop } from '../src/planet/timeline.js';
 import { positionAt } from '../src/track.js';
 
@@ -99,4 +101,11 @@ test('time approaches its goal and never passes it', () => {
   let p = 0;
   for (let i = 0; i < 400; i++) { const next = approach(p, 5, 1 / 60); assert.ok(next >= p && next <= 5); p = next; }
   assert.equal(p, 5);
+});
+
+test('planet, city and trip carry the same name', () => {
+  Object.keys(strings).forEach((lang) => {
+    assert.equal(cityStrings[lang].brand, strings[lang].brand);
+    assert.equal(tripStrings[lang].title, strings[lang].brand);
+  });
 });

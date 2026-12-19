@@ -1,5 +1,6 @@
 const pt = {
-  brand: 'Aqui, Antes',
+  brand: 'Máquina do Tempo da Terra',
+  tagline: 'Escolha um lugar. Escolha uma época.',
   title: 'A Terra',
   journey: 'A viagem no tempo',
   other: 'English',
@@ -26,7 +27,8 @@ const pt = {
 };
 
 const en = {
-  brand: 'Here, Before',
+  brand: 'Earth Time Machine',
+  tagline: 'Pick a place. Pick a time.',
   title: 'The Earth',
   journey: 'The trip through time',
   other: 'Português',

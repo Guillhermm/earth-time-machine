@@ -102,8 +102,8 @@ const start = async () => {
   const translate = () => {
     const t = strings[lang];
     document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
-    document.title = `${t.brand} · ${t.title}`;
-    [['brand', t.brand], ['title', t.title], ['journey', t.journey], ['language', t.other], ['help', t.help], ['credits', t.credits], ['enter-text', t.enter], ['home', t.home]].forEach(([id, text]) => { $(id).textContent = text; });
+    document.title = t.brand;
+    [['brand', t.brand], ['tagline', t.tagline], ['journey', t.journey], ['language', t.other], ['help', t.help], ['credits', t.credits], ['enter-text', t.enter], ['home', t.home]].forEach(([id, text]) => { $(id).textContent = text; });
     $('here').setAttribute('aria-label', t.enter);
     $('slider').setAttribute('aria-label', t.time);
     canvas.setAttribute('aria-label', t.title);

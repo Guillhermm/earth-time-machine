@@ -3,6 +3,8 @@ body { background: #05070d; }
 #planet:active { cursor: grabbing; }
 #status { background: #05070d; color: var(--paper); }
 
+#brand { font-weight: 400; }
+
 #labels span { padding: 0; background: none; font-size: 0.8125rem; opacity: 0.85; text-shadow: 0 0 0.3rem #000, 0 0 0.6rem #000; translate: -50% -50%; }
 #here { position: absolute; left: 0; top: 0; translate: -0.5rem -50%; display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem 0.4rem 0; color: #fff; font-weight: 700; white-space: nowrap; text-decoration: none; text-shadow: 0 0 0.3rem #000, 0 0 0.6rem #000; pointer-events: auto; }
 #here::before { content: ''; width: 1rem; height: 1rem; border: 2px solid #fff; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.6); }
