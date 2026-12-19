@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPace } from '../src/pace.js';
+
+const spend = (pace, ms, frames) => { for (let i = 0; i < frames; i++) pace.watch(ms); };
+
+test('slow frames lower the resolution down to a limit, quick ones and pauses do not', () => {
+  const pace = createPace({ most: 1, least: 0.6 });
+  spend(pace, 16, 500);
+  spend(pace, 5000, 500);
+  assert.equal(pace.ratio(), 1);
+  spend(pace, 40, 45);
+  assert.equal(pace.ratio(), 0.8);
+  spend(pace, 40, 500);
+  assert.equal(pace.ratio(), 0.6);
+});

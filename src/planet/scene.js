@@ -1,4 +1,5 @@
 import { program, viewAxes } from '../globe.js';
+import { createPace } from '../pace.js';
 import { FOCAL } from './camera.js';
 import { PLANET } from './shaders.js';
 
@@ -58,16 +59,9 @@ export const createPlanet = (canvas, { world, region, ice, wind, bounds }) => {
   };
   const closest = (age) => maps.get([...maps.keys()].reduce((a, b) => (Math.abs(b - age) < Math.abs(a - age) ? b : a)));
 
-  // Slow devices get fewer pixels rather than fewer frames.
-  let ratio = Math.min(devicePixelRatio || 1, 1.5);
-  let slow = 0;
-  const watchSpeed = (ms) => {
-    slow = ms > 30 && ms < 200 ? slow + 1 : Math.max(0, slow - 1);
-    if (slow > 25 && ratio > 0.5) { ratio *= 0.8; slow = 0; }
-  };
-
+  const pace = createPace();
   const draw = (view, moment, { middle, impactAt, time, veil }) => {
-    const [width, height] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
+    const [width, height] = [Math.round(canvas.clientWidth * pace.ratio()), Math.round(canvas.clientHeight * pace.ratio())];
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     gl.viewport(0, 0, width, height);
     const { older, newer, mixed } = mapsAround(moment.age);
@@ -89,5 +83,5 @@ export const createPlanet = (canvas, { world, region, ice, wind, bounds }) => {
     Object.entries(viewAxes(view)).forEach(([name, v]) => set(name, ...v));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
-  return { draw, load, watchSpeed };
+  return { draw, load, watchSpeed: pace.watch };
 };

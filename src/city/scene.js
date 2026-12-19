@@ -1,14 +1,17 @@
 import * as source from './shaders.js';
 import { growthWeights } from './timeline.js';
 import { shapeGround } from './relief.js';
+import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
+import { blocksOf, lens, shareCorners } from './cull.js';
 
 const TILE = 64;
-const GROVE = { step: 8, side: 230, reach: 2600 };
-const THICKET = { step: 8, side: 30 };
-const PINES = { step: 30, side: 62 };
-const PALMS = { step: 13, side: 150 };
-const HERD = { step: 55, side: 40 };
+// Planted in a square of side by side cells around the viewer, drawn in parts.
+const GROVE = { step: 8, side: 230, part: 23, reach: 2600 };
+const THICKET = { step: 8, side: 30, part: 10 };
+const PINES = { step: 30, side: 62, part: 31 };
+const PALMS = { step: 13, side: 150, part: 15 };
+const HERD = { step: 55, side: 40, part: 10 };
 const SUN = [0.52, 0.66, -0.54];
 
 const invert = (m) => {
@@ -167,30 +170,59 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   [y1975, y2000].forEach((image, i) => texture(4 + i, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, image), true));
   texture(3, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, city.growth.cols, city.growth.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, growth));
 
+  texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, cols, rows, 0, gl.RED, gl.FLOAT, new Float32Array(cols * rows)));
+  [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
+  let swellSince = null;
+  const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
+  crests.onmessage = ({ data }) => {
+    gl.activeTexture(gl.TEXTURE6);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, data);
+    swellSince = performance.now();
+    crests.terminate();
+  };
+  crests.postMessage({ ground: measured, size: { cols, rows, width: city.width, depth: city.depth } });
+
+  const share = (points, each) => {
+    const { points: corners, order } = shareCorners(points, each);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
+    return order.length;
+  };
+  const scatter = (count, times) => gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, times);
+
   const mesh = (points, instances, layout, stride) => {
+    let held = null;
     const array = gl.createVertexArray();
     gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+    const count = share(points, 3);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     if (instances) {
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, instances, gl.STATIC_DRAW);
+      held = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
       layout.forEach(([size, offset], i) => {
         gl.enableVertexAttribArray(i + 1);
         gl.vertexAttribPointer(i + 1, size, gl.UNSIGNED_SHORT, true, stride, offset);
         gl.vertexAttribDivisor(i + 1, 1);
       });
     }
-    return { array, count: points.length / 3 };
+    return { array, held, count };
   };
 
   const tile = tileMesh();
-  const land = mesh(tile.points);
+  const land = { array: gl.createVertexArray() };
+  gl.bindVertexArray(land.array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, tile.points, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tile.faces, gl.STATIC_DRAW);
-  const box = mesh(boxMesh(), buildings, [[2, 0], [2, 4], [2, 8], [2, 12]], 16);
+  const city3d = blocksOf(buildings, city);
+  const box = mesh(boxMesh(), city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16);
   const road = mesh(new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]), roads, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
@@ -208,14 +240,13 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   const woven = (points, parts) => {
     const array = gl.createVertexArray();
     gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
     const each = parts.reduce((a, b) => a + b);
+    const count = share(points, each);
     parts.forEach((size, i) => {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, size, gl.FLOAT, false, each * 4, i ? parts[0] * 4 : 0);
     });
-    return { array, count: points.length / each };
+    return { array, count };
   };
   const palm = woven(palmMesh(), [3, 1]);
   const nearTree = woven(nearTreeMesh(), [3, 3]);
@@ -256,14 +287,31 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   };
 
   const cell = city.width / cols;
+  // Palms only stand on low ground next to the sea.
+  const onShore = (x, z, reach) => {
+    let [low, sea] = [false, false];
+    const [a, b, c, d] = [(x - reach) / cell, (x + reach) / cell, (z - reach) / cell, (z + reach) / cell].map((v, i) => Math.min((i < 2 ? cols : rows) - 1, Math.max(0, Math.round(v))));
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const h = ground[j * cols + i];
+      low ||= h > 0.5 && h < 9.5;
+      sea ||= h < 0;
+      if (low && sea) return true;
+    }
+    return false;
+  };
+  const pace = createPace({ least: 0.9, late: 25 });
+  const peaks = new Map();
+  const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
   const draw = (view, moment, time) => {
     morph(moment);
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    const ratio = pace.ratio();
     const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
+    const sees = lens(camera);
+    const peak = Math.max(peakOf(groundOf(moment.from)), peakOf(groundOf(moment.to)));
     gl.viewport(0, 0, w, h);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
@@ -281,7 +329,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform1f(at('beasts'), moment.beasts);
       gl.uniform1fv(at('shares'), growthWeights(moment.year, city.growth.years));
       gl.uniform1f(at('time'), time);
-      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000'].forEach((name, i) => gl.uniform1i(at(name), i));
+      gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };
 
@@ -299,8 +348,9 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       const wide = size * cell;
       const dx = Math.max(x * cell - eye[0], 0, eye[0] - x * cell - wide);
       const dz = Math.max(y * cell - eye[2], 0, eye[2] - y * cell - wide);
+      if (!sees((x * cell) + wide / 2, peak / 2, y * cell + wide / 2, Math.hypot(wide * 0.75, peak / 2 + 150))) return;
       const near = Math.hypot(dx, dz, clearance * 0.6);
-      if (size > TILE && near < wide * 2.4) {
+      if (size > TILE && near < wide * 1.5) {
         [0, size / 2].forEach((b) => [0, size / 2].forEach((a) => paint(x + a, y + b, size / 2)));
       } else if (x < cols && y < rows) {
         gl.uniform3f(at('tile'), x, y, size / TILE);
@@ -312,19 +362,33 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     if (moment.year > 1900) {
       use(programs.box);
       gl.bindVertexArray(box.array);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, box.count, city.buildings);
+      gl.bindBuffer(gl.ARRAY_BUFFER, box.held);
+      city3d.blocks.forEach(({ first, count, x, z }) => {
+        if (!sees(x, heightAt(x, z), z, city3d.radius + 150)) return;
+        for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i + 1, 2, gl.UNSIGNED_SHORT, true, 16, first * 16 + i * 4);
+        scatter(box.count, count);
+      });
     }
     if (clearance < GROVE.reach) {
       const ahead = Math.min(view.distance, GROVE.step * GROVE.side * 0.3);
       const back = view.distance > ahead ? view.distance - ahead : 0;
       const a = (view.yaw * Math.PI) / 180;
-      const plant = (kind, shape, { step, side }, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back]) => {
+      const plant = (kind, shape, { step, side, part }, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back]) => {
         at = use(kind);
         gl.uniform4f(at('grove'), x, z, step, side);
         gl.uniform1f(at('detail'), shape === nearTree || shape === pine ? 1 : 0);
         gl.uniform1f(at('pine'), shape === pine ? 1 : 0);
         gl.bindVertexArray(shape.array);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, shape.count, side ** 2);
+        const [cx, cz] = [Math.floor(x / step), Math.floor(z / step)];
+        const reach = part * step * 0.75;
+        for (let j = 0; j < side; j += part) for (let i = 0; i < side; i += part) {
+          const [px, pz] = [i, j].map((v, k) => ([cx, cz][k] + v + (part - side) / 2) * step);
+          if (Math.hypot(px - x, pz - z) - reach > (side * step) / 2 && kind === programs.tree) continue;
+          if (!sees(px, heightAt(px, pz, moment.sea), pz, reach + 120)) continue;
+          if (kind === programs.palm && !onShore(px, pz, reach + 75)) continue;
+          gl.uniform3f(at('part'), i, j, part);
+          scatter(shape.count, part ** 2);
+        }
       };
       if (moment.sand + moment.ice + moment.lava < 0.05) {
         plant(programs.tree, tree, GROVE);
@@ -340,12 +404,12 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       gl.bindVertexArray(road.array);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, road.count, city.roads);
+      scatter(road.count, city.roads);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
     return { camera, eye };
   };
 
-  return { draw, heightAt, prepare: groundOf };
+  return { draw, heightAt, prepare: groundOf, watchSpeed: pace.watch };
 };

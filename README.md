@@ -27,6 +27,7 @@ No build step and no dependencies. It needs Node 24 for the tests, Python 3 for 
 |---|---|
 | `src/shell.js`, `src/shell-strings.js`, `styles/app.css` | Search, timeline, evidence panel, help and buttons |
 | `src/search.js` | What can be found, and how it is matched. Nothing is sent anywhere |
+| `src/pace.js` | Lowers the resolution when frames take too long |
 | `src/evidence.js` | The claims behind each time, their level, how they were dated and their source |
 | `src/pins.js` | Which cities are pinned to the globe, and which names fit. The city page does not use it |
 | `src/places.js`, `data/places.json` | The cities on offer, and where each one was every 5 million years, made by `tools/build-places.mjs` |
@@ -55,12 +56,16 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 |---|---|
 | `src/city/timeline.js` | The times on offer and the blend between them |
 | `src/city/relief.js` | Invented ground for the times whose relief nobody has measured |
+| `src/city/swell.js`, `src/city/swell-worker.js` | When each wave crest reaches each point of the bay, computed once in the background |
+| `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |
 | `src/city/camera.js` | Gaze, limits and flights between places |
 | `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |
 | `src/city/main.js`, `src/city/strings.js` | Controls and text, in Portuguese and English |
 | `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`, and the ground of 1975 and 2000, made by `tools/build_years.py`; `views.json` is written by hand |
 
 `python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py` runs after it. Each script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
+
+One wind moves the city: the same gusts cross the trees, ruffle the water and go with the clouds, whose shadows fall on the ground. Waves follow the eikonal equation over the measured seabed, so their crests turn toward each beach and wrap around islands. The wave height is shading, not geometry. With reduced motion on, everything stands still.
 
 Known limits: the ground has one point every 28 m; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; walls, trees and palms are illustration. From 66 million years back the relief is invented and the card says so.
 

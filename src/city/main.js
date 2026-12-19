@@ -153,6 +153,7 @@ const start = async () => {
 
   let last = performance.now();
   const frame = (now) => {
+    scene.watchSpeed(now - last);
     const step = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (trip) {

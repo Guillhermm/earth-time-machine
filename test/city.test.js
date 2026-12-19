@@ -4,7 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { STOPS, growthWeights, momentAt } from '../src/city/timeline.js';
 import { EYE, LIMITS, eyeOf, flight, project, settle, toWorld, viewMatrix } from '../src/city/camera.js';
 import { RELIEFS, shapeGround } from '../src/city/relief.js';
-import { LEVELS } from '../src/evidence.js';
+import { EVIDENCE, LEVELS } from '../src/evidence.js';
 import { strings } from '../src/city/strings.js';
 
 const root = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -142,4 +142,10 @@ test('the shore has towers and the city behind it stays low', () => {
   const tall = Array.from({ length: city.buildings }, (_, i) => b[i * 8 + 5] / 100).sort((x, y) => x - y);
   assert.ok(tall.at(-1) > 40 && tall.filter((h) => h > 25).length > 100);
   assert.ok(tall[Math.floor(tall.length / 2)] < 8);
+});
+
+test('wind and waves are labeled at every time that shows them', () => {
+  const named = (id, source) => EVIDENCE.city[id].some((c) => c.source?.[0].includes(source));
+  ['chicxulub', 'iceAge', 'highSea', 'tupi', 'y1975', 'y2000', 'today'].forEach((id) => assert.ok(named(id, 'NCEP'), id));
+  ['highSea', 'tupi', 'y1975', 'y2000', 'today'].forEach((id) => assert.ok(named(id, 'GMRT'), id));
 });

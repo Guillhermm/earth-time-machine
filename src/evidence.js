@@ -71,6 +71,8 @@ const ground2000 = claim('reconstruction', 'Matas, campos e clareiras vêm de um
 
 const PSL = ['NCEP/NCAR Reanalysis, NOAA PSL', 'https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html'];
 const windPast = claim('illustration', 'O vento que leva as nuvens. São as faixas de vento de hoje, porque ninguém mediu as de antes.', 'The wind that carries the clouds. These are today\'s wind belts, because nobody measured the older ones.', [], PSL);
+const waves = claim('reconstruction', 'As ondas dobram até ficar de frente para a praia. A velocidade de cada uma vem da profundidade medida da baía.', 'The waves bend until they face the beach. The speed of each one comes from the measured depth of the bay.', [], ['GMRT', 'https://www.gmrt.org']);
+const breeze = claim('illustration', 'O vento nas árvores, as nuvens, e o tamanho e a direção das ondas em mar aberto. O vento sopra de leste-nordeste, a média atual da região.', 'The wind in the trees, the clouds, and the size and direction of the waves offshore. The wind blows from the east-northeast, the average in the region today.', [], PSL);
 
 export const EVIDENCE = {
   planet: {
@@ -142,6 +144,7 @@ export const EVIDENCE = {
       claim('evidence', 'A serra subiu entre o fim do Cretáceo e o Paleoceno, pelas marcas do resfriamento das rochas.', 'The range rose between the end of the Cretaceous and the Paleocene, from the marks rocks keep as they cool.', ['rocks'], ['Siqueira Ribeiro 2011', 'https://rbgeomorfologia.org.br/rbg/article/download/254/188/1009']),
       claim('hypothesis', 'Que ela nasceu onde hoje é mar e recuou até aqui.', 'That it rose where the sea is today and wore back to here.'),
       claim('illustration', 'O relevo, a mata e os animais.', 'The relief, the forest and the animals.'),
+      breeze,
     ],
     iceAge: [
       lowSea,
@@ -149,16 +152,21 @@ export const EVIDENCE = {
       claim('evidence', 'A Serra do Mar paulista tinha mata. O pólen mostra uma mata com coníferas, de clima frio e úmido, alguns milhares de anos antes desta época, e o carbono do solo indica plantas típicas de mata depois.', 'The Serra do Mar in São Paulo was forested. Pollen shows a cool, humid forest with conifers some thousands of years before this time, and carbon in the soil points to plants typical of forest later.', ['fossils', 'carbon'], doi('Pessenda 2009', '10.1016/j.yqres.2009.01.008')),
       claim('hypothesis', 'A mata sobre a baía seca. Modelos de clima e pólen de lugares próximos apontam para isso, mas nenhum resto dela neste fundo de mar foi encontrado nas fontes usadas aqui.', 'The forest on the dry bay. Climate models and pollen from nearby places point to it, but the sources used here report no remains of it from this seabed.', ['fossils'], doi('Pinaya 2024', '10.1038/s41598-024-51763-8')),
       claim('illustration', 'O formato e a mistura das árvores. As mais altas imitam araucárias: elas são prováveis aqui, mas não confirmadas. Também pode ter havido trechos de campo.', 'The shape and the mix of the trees. The tallest ones imitate araucarias, which are likely here but not confirmed. There may also have been patches of grassland.'),
+      breeze,
     ],
     highSea: [
       claim('evidence', 'Conchas que viviam na linha da água ficaram acima dela, na costa do Brasil.', 'Shells that lived at the waterline were left above it, along the coast of Brazil.', ['carbon'], doi('Angulo 2006', '10.1016/j.quascirev.2005.03.008')),
       claim('reconstruction', 'O mar 3 m mais alto aqui. A medida vem de outras partes da costa, e a altura exata ainda é revista.', 'The sea 3 m higher here. The figure comes from other parts of the coast, and the exact height is still being revised.'),
       claim('illustration', 'O contorno da água, porque a planície mudou desde então.', 'The outline of the water, because the plain has changed since.'),
+      waves,
+      breeze,
     ],
     tupi: [
       claim('evidence', 'O nome Caraguatatuba vem do tupi.', 'The name Caraguatatuba comes from Tupi.', [], ['IBGE', 'https://biblioteca.ibge.gov.br/visualizacao/dtb/saopaulo/caraguatatuba.pdf']),
       claim('hypothesis', 'Mata cobrindo toda a planície.', 'Forest over the whole plain.'),
       claim('illustration', 'As cores e as árvores. O relevo é o de hoje.', 'The colors and the trees. The relief is today\'s.'),
+      waves,
+      breeze,
     ],
     y1975: [
       claim('evidence', 'A represa de Paraibuna ainda enchia. Em fevereiro de 1975, só as pontas do lago chegavam aqui.', 'The Paraibuna reservoir was still filling. In February 1975 only the tips of the lake reached here.', ['satellite'], ['Landsat 2, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2']),
@@ -167,11 +175,15 @@ export const EVIDENCE = {
       ground1975,
       claim('evidence', 'Os contornos da Tamoios abriram em 2023 e 2024, e a nova subida da serra em 2022. Nenhum deles aparece aqui.', 'The Tamoios bypasses opened in 2023 and 2024, and the new climb of the range in 2022. None of them is drawn here.', [], ['Concessionária Tamoios', 'https://www23.concessionariatamoios.com.br/noticias/show/1283/nova-serra-da-tamoios-e-inaugurada']),
       claim('illustration', 'O traçado das ruas pequenas é o de hoje. Algumas podem não existir ainda.', 'The layout of small streets is today\'s. Some may not exist yet.'),
+      waves,
+      breeze,
     ],
     today: [
       claim('evidence', 'O relevo, a cor do chão, as ruas e a planta dos prédios.', 'The relief, the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
       claim('reconstruction', 'A altura dos prédios.', 'The height of the buildings.', ['satellite'], ['Open Buildings', 'https://sites.research.google/gr/open-buildings/temporal']),
       claim('illustration', 'Fachadas, árvores e palmeiras.', 'Walls, trees and palms.'),
+      waves,
+      breeze,
     ],
   },
 };

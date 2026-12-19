@@ -67,6 +67,8 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 | Built area of 1975 | Checked against Landsat 2 on ground below 60 m: the vegetation index (NDVI) has a median of 0.36 where the model has buildings and 0.47 where it has none yet |
 | Mountains over the bay, 66 Ma | Hypothesis: the range rose at the Santos fault, on today's shelf, and wore back. Almeida and Carneiro 1998, Revista Brasileira de Geociências 28(2), known here through search extracts only. Uplift between the Late Cretaceous and the Paleocene: [Siqueira Ribeiro et al. 2011](https://rbgeomorfologia.org.br/rbg/article/download/254/188/1009), abstract |
 | Lava, desert and ice at 133, 250 and 300 Ma | See the evidence panel. The relief is invented |
+| Wind from the east-northeast | NCEP/NCAR Reanalysis 1, 1991 to 2020, 1000 hPa, at 25° S 42.5° W: 2.5 m/s toward the west and 1.4 toward the south. One average for the whole city, with no daily sea breeze and no cold fronts |
+| Waves bend toward the beach | Computed: dispersion relation for a 9 s swell, over the GMRT seabed. The period, the height and the direction offshore are chosen, not measured |
 
 ### Planet
 
