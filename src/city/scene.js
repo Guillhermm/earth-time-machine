@@ -80,6 +80,14 @@ const pitched = [[-0.5, 7, -0.5, 0.5, 7, -0.5, 0.5, 2, 0, -0.5, 7, -0.5, 0.5, 2,
 const boxMesh = () => new Float32Array([...band(0, 1), ...lid(1), ...pitched]);
 const richMesh = () => new Float32Array([...band(0, 1), ...band(1, 3), ...band(3, 4), ...band(4, 5), ...band(5, 6), ...lid(6), ...pitched, ...band(8, 9), ...lid(9)]);
 
+// A deck with a parapet on each side. The second number is the height in meters over the road.
+const deckMesh = () => new Float32Array([[-0.5, 0.5, -0.9, 0], [-0.5, -0.46, 0, 0.95], [0.46, 0.5, 0, 0.95]].flatMap(([a, b, low, top]) => {
+  const face = (p, q, r, s) => [p, q, r, p, r, s].flat();
+  const [p, q, r, s] = [[a, low], [b, low], [b, top], [a, top]];
+  const at = (x) => ([z, y]) => [x, y, z];
+  return [[p, q], [q, r], [r, s], [s, p]].flatMap(([m, n]) => face(at(0)(m), at(1)(m), at(1)(n), at(0)(n))).concat([0, 1].flatMap((x) => face(...[p, q, r, s].map(at(x)))));
+}));
+
 const treeMesh = () => {
   const rings = [[0.22, 0.3], [0.52, 1], [0.84, 0.72]];
   const dot = (ring, i) => {
@@ -139,7 +147,7 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, today, before, y1975, y2000 }) => {
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, banks, today, before, y1975, y2000 }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -166,6 +174,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, cols, rows, 0, gl.RED, gl.FLOAT, new Float32Array(cols * rows)));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
+  texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   let swellSince = null;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
   crests.onmessage = ({ data }) => {
@@ -217,7 +226,10 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tile.faces, gl.STATIC_DRAW);
   const city3d = blocksOf(buildings, city, 400);
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
-  const road = mesh(new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]), roads, [[4, 0], [2, 8]], 12);
+  const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
+  const road = mesh(flat, roads, [[4, 0], [2, 8]], 12);
+  const stream = mesh(flat, streams, [[4, 0], [2, 8]], 12);
+  const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
 
@@ -226,6 +238,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     land: build(gl, source.TERRAIN_VERTEX, source.TERRAIN_FRAGMENT),
     box: build(gl, source.BUILDING_VERTEX, source.BUILDING_FRAGMENT),
     road: build(gl, source.ROAD_VERTEX, source.ROAD_FRAGMENT),
+    stream: build(gl, source.STREAM_VERTEX, source.STREAM_FRAGMENT),
+    bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
     tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
     rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
@@ -243,7 +257,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams });
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
   gl.bufferData(gl.ARRAY_BUFFER, shore.palms, gl.STATIC_DRAW);
@@ -330,12 +344,14 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform1f(at('beasts'), moment.beasts);
       gl.uniform1fv(at('shares'), growthWeights(moment.year, city.growth.years));
       gl.uniform1f(at('thrown'), cast);
+      gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
-      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony'].forEach((name, i) => gl.uniform1i(at(name), i));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };
 
+    const surveyed = [moment.from, moment.to].every((id) => groundOf(id) === measured);
     gl.disable(gl.DEPTH_TEST);
     let at = use(programs.sky);
     gl.uniformMatrix4fv(at('unproject'), false, invert(camera));
@@ -369,6 +385,16 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     };
+    if (surveyed && moment.sea > -5) {
+      blend(() => {
+        at = use(programs.stream);
+        gl.bindVertexArray(stream.array);
+        [1, 0].forEach((bed) => {
+          gl.uniform1f(at('bed'), bed);
+          scatter(stream.count, city.streams);
+        });
+      });
+    }
     if (moment.natural < 1) {
       blend(() => {
         at = use(programs.road);
@@ -378,6 +404,12 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
           scatter(road.count, city.roads);
         });
       });
+    }
+
+    if (surveyed && moment.year > 1900) {
+      use(programs.bridge);
+      gl.bindVertexArray(bridge.array);
+      scatter(bridge.count, city.bridges);
     }
 
     const build3d = (cast) => {
@@ -461,7 +493,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       if (moment.beasts > 0.6 && !cast) plant(0, programs.beast, beast, HERD);
     };
 
-    if ([moment.from, moment.to].every((id) => groundOf(id) === measured)) pile();
+    if (surveyed) pile();
 
     // Shadows are everything again, flattened on the ground. The stencil darkens each spot only once.
     if (clearance < SHADOWS && moment.sand + moment.ice + moment.lava < 0.05) {

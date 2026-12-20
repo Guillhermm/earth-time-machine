@@ -13,7 +13,7 @@
 | Seabed | [GMRT](https://www.gmrt.org), GridServer | to check |
 | Buildings | [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) | ODbL |
 | Building heights | [Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal), Google Research, 2023. Not Google Maps content | CC BY 4.0 or ODbL |
-| Streets, coastline, beaches, wetlands and bare rock | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |
+| Streets, coastline, beaches, rivers, bridges, wetlands and bare rock | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |
 | Look of the Tabatinga headland and of the rocks (no photo is shipped) | Three photos of 30 December 2005 by Silvio Emanuel Ferna… on Wikimedia Commons, titled "Praia de Tabatinga - panoramio", such as [this one](https://commons.wikimedia.org/wiki/File:Praia_de_Tabatinga_-_panoramio.jpg) | CC BY-SA 3.0 |
 | City growth, 1975 to 2020 | [GHS-BUILT-S R2023A](https://human-settlement.emergency.copernicus.eu/), European Commission | to check |
 | City ground in 1975 | Landsat 2, 16 February 1975, [LM02_L1TP_234076_19750216_02_T2](https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2), U.S. Geological Survey | public domain, credit asked |
@@ -65,6 +65,8 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 |---|---|
 | The ground is the real one | Skyline computed from the DEM against a [2009 photo of Indaiá beach](https://commons.wikimedia.org/wiki/File%3AIndai%C3%A1_-_panoramio_-_Silvio_Emanuel_Ferna%E2%80%A6.jpg): median error of 2 pixels in 1,000, after fitting heading, tilt and a position 280 m from the geotag. One photo only |
 | Where the shore is rock | OpenStreetMap coastline more than 22 m from a beach and 25 m from a wetland, where the ground climbs 3.5 m within 60 m or bare rock is mapped: 35.5 km out of 75.6 km. Compared by eye with Sentinel-2 around Tabatinga only |
+| The waterline | OpenStreetMap coastline, plus 21 ha of dry sand that Sentinel-2 shows beyond it, mostly at river mouths. Compared by eye with the same image at Tabatinga and downtown |
+| Rio Tabatinga reaches the sea at the east end of the beach | OpenStreetMap, and the sand bar in the Sentinel-2 image of July 2026. Its last 200 m, along the rocks, follow a photo of 2005 |
 | The Tabatinga headland was bare around 2000 | No buildings in the Landsat 7 image of June 2000; they stand in the photos of December 2005. The model uses 2003 |
 | Built share in 1975, 1990, 2000 and 2010 | GHS-BUILT-S, 100 m cells. Which building stood in each cell is drawn by lot |
 | Built area of 1975 | Checked against Landsat 2 on ground below 60 m: the vegetation index (NDVI) has a median of 0.36 where the model has buildings and 0.47 where it has none yet |
@@ -95,6 +97,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 - City model, 66 Ma: where the shore stood, how high the range was, and how open the vegetation was.
 - City model, 66 Ma: the dinosaurs' shape, size and numbers are illustration; long-necked plant-eaters are known from the interior of São Paulo, not from this coast.
 - City model: coconut palms are placed by rule along the beach, not mapped, and that the palms there are coconut is an assumption. Their shape follows [Little and Skolmen](https://www.ctahr.hawaii.edu/gsp/doc/Forestry/Little_Skolmen_CFT/CFT_Cocos_nucifera.pdf) (trunk, frond and leaflet sizes) and [NParks](https://nparks.gov.sg/florafaunaweb/flora/5/6/5618) (80 to 100 pairs of leaflets, drawn as half as many).
+- City model, rivers: widths are estimates by name or by kind, except where the banks are mapped (Juqueriquerê, Santo Antônio and some lagoons). River mouths move with each flood, so the sand bars are those of July 2026. The same rivers are drawn since 21,000 years ago, without canals and ditches before 1900.
 - City model, rocky shore: the place is mapped, but the size, shape and number of rocks are invented, with colors after one photo of Tabatinga. The same shore is drawn at every time with today's relief.
 - City model, Tabatinga headland: the 13 m height and the wall colors are read from 2005 photos, the pale roofs from the 2026 satellite image. The elevation model included the roofs, so the ground under the rows is lowered by that height. Division into units and fronts is invented.
 - City model, forest over the whole plain in 1500: an assumption.

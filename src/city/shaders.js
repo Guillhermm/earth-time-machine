@@ -10,8 +10,8 @@ uniform vec4 moment, cover;
 uniform vec3 haze, zenith;
 uniform float beasts;
 uniform float shares[5];
-uniform float time, swell, thrown;
-uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony;
+uniform float time, swell, thrown, surveyed;
+uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -40,6 +40,22 @@ vec3 groundNow(vec2 uv, vec2 dx, vec2 dy) {
   vec3 middle = textureGrad(y2000, uv, dx, dy).rgb;
   if (y == 2000.0) return middle;
   return y < 2000.0 ? mix(textureGrad(y1975, uv, dx, dy).rgb, middle, (y - 1975.0) / 25.0) : mix(middle, textureGrad(today, uv, dx, dy).rgb, (y - 2000.0) / 26.0);
+}
+// Meters to the sea and to wide rivers, positive on land, and the share of mapped beach.
+vec3 bankAt(vec2 uv) { return (textureLod(banks, uv, 0.0).rgb * 255.0 - vec3(128.0, 128.0, 0.0)) * vec3(0.5, 0.5, 1.0 / 255.0); }
+// River water: stained like tea by the forest, green where it is deep, with the sky on top.
+vec3 brook(vec3 p, float deep, vec2 flow) {
+  vec3 look = normalize(p - eye);
+  float far = distance(p, eye), calm = exp(-far / 260.0);
+  vec2 q = p.xz - flow * time * 0.35;
+  vec2 tilt = 0.10 * calm * (vec2(noise(q * 1.3), noise(q * 1.3 + 9.0)) + 0.6 * vec2(noise(q * 3.7 + 3.0), noise(q * 3.7 + 5.0)) - 0.8);
+  vec3 n = normalize(vec3(tilt.x, 1.0, tilt.y));
+  vec3 c = mix(vec3(0.40, 0.34, 0.21), vec3(0.17, 0.22, 0.14), smoothstep(0.0, 1.0, deep));
+  vec3 up = reflect(look, n);
+  vec3 sky = mix(haze * 0.9, zenith, clamp(up.y * 1.5, 0.0, 1.0));
+  sky = mix(sky, vec3(0.16, 0.22, 0.12), 0.55 * smoothstep(0.45, 0.1, up.y) * smoothstep(0.35, 0.6, noise(p.xz / 9.0)));
+  c = mix(c, sky, 0.14 + 0.62 * pow(1.0 - max(dot(-look, n), 0.0), 4.0));
+  return c + pow(max(dot(up, sun), 0.0), 180.0) * 0.35;
 }
 // Trees grow where the picture is a dark enough green.
 float wooded(vec3 c) { return smoothstep(1.02, 1.14, c.g / max(c.r, 0.01)) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * smoothstep(0.40, 0.28, c.g); }
@@ -88,18 +104,19 @@ export const TERRAIN_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 uniform vec3 tile;
 out vec3 spot;
-out float raw;
+out float coarse;
 void main() {
   vec2 cell = min(tile.xy + corner.xy * tile.z, cells - 1.0);
-  raw = texelFetch(ground, ivec2(cell), 0).r;
+  float raw = texelFetch(ground, ivec2(cell), 0).r;
   vec2 p = (cell + 0.5) / cells * span;
+  coarse = raw;
   spot = vec3(p.x, max(raw, moment.z) - corner.z * 60.0, p.y);
   gl_Position = camera * vec4(spot, 1.0);
 }`;
 
 export const TERRAIN_FRAGMENT = `${COMMON}
 in vec3 spot;
-in float raw;
+in float coarse;
 out vec4 color;
 const float OMEGA = 6.2831853 / float(${PERIOD});
 float arrivalOf(ivec2 at) { return texelFetch(arrival, clamp(at, ivec2(0), ivec2(cells) - 1), 0).r; }
@@ -112,6 +129,12 @@ float arrivalAt(vec2 uv) {
 void main() {
   vec2 uv = spot.xz / span;
   float sea = moment.z;
+  vec3 bank = surveyed > 0.0 ? bankAt(uv) : vec3(99.0, 99.0, 0.0);
+  // On low shores the mapped waterline replaces the one that the 28 m grid would draw.
+  float trust = surveyed * smoothstep(60.0, 35.0, abs(bank.x)) * smoothstep(3.2, 1.6, coarse);
+  float raw = mix(coarse, bank.x > 0.0 ? 0.045 * bank.x : 0.035 * bank.x, trust);
+  // Low ground behind the shore is marsh or riverside, not sea.
+  if (surveyed > 0.5 && bank.x > 12.0) raw = max(raw, sea + 1.3);
   float far = distance(spot, eye);
   vec2 e = vec2(span.x / cells.x, 0.0);
   vec3 n = normalize(vec3(heightAt(spot.xz - e.xy) - heightAt(spot.xz + e.xy), 2.0 * e.x, heightAt(spot.xz - e.yx) - heightAt(spot.xz + e.yx)));
@@ -133,9 +156,16 @@ void main() {
   if (moment.w > 0.0) land = mix(land, jungle(spot.xz), moment.w * smoothstep(60.0, 8.0, raw));
   land *= mix(vec3(1.0), vec3(0.86, 0.95, 1.0), moment.w);
   float stone = abs(raw - 14.0) < 22.0 && bare <= 0.0 ? textureLod(stony, uv, 0.0).r : 0.0;
+  stone *= 1.0 - smoothstep(0.2, 0.6, bank.z);
   // The shoreline of the satellite and that of the terrain differ by a few meters, which leaves sea color on land.
   if (stone > 0.0) land = mix(land, jungle(spot.xz) * (0.75 + 0.5 * grain), smoothstep(36.0, 26.0, raw) * smoothstep(0.0, 0.3, stone) * smoothstep(0.95, 1.25, land.b / max(land.r, 0.01)) * smoothstep(0.0, 0.5, raw));
   if (stone > 0.0) land = mix(land, gneiss(vec3(spot.x, raw, spot.z)) * 0.92, smoothstep(0.25, 0.7, stone) * smoothstep(7.0, 2.5, raw + 4.0 * (noise(spot.xz * 0.11) - 0.5)));
+  if (surveyed > 0.5 && bank.x < 63.0 && coarse < 4.0) {
+    // The picture is a few meters off the map, so water color on dry sand gives way to sand.
+    vec3 sand = mix(vec3(0.80, 0.73, 0.60), vec3(0.70, 0.62, 0.49), smoothstep(22.0, 3.0, bank.x)) * (0.94 + 0.12 * grain);
+    float blue = smoothstep(0.92, 1.12, land.b / max(land.r, 0.01));
+    land = mix(land, sand, (1.0 - stone) * step(0.0, bank.x) * max(blue * smoothstep(63.0, 55.0, bank.x), trust * 0.75 * smoothstep(0.3, 0.8, bank.z) * smoothstep(50.0, 30.0, bank.x)));
+  }
   float steep = 1.0 - n.y;
   vec3 rock = mix(vec3(0.42, 0.38, 0.34), vec3(0.55, 0.49, 0.42), patches);
   if (cover.x > 0.0) {
@@ -172,6 +202,12 @@ void main() {
     land = mix(land, mix(vec3(0.95, 0.26, 0.05), vec3(1.0, 0.80, 0.34), glow), clamp(glow, 0.0, 1.0));
   }
 
+  if (bank.y < 3.0 && bare <= 0.0 && sea - raw < 0.0) {
+    vec3 mud = vec3(0.36, 0.30, 0.21) * light;
+    land = mix(land, mud, smoothstep(3.0, 0.5, bank.y) * 0.8);
+    land = mix(land, brook(spot, -bank.y / 9.0, vec2(0.3)), smoothstep(0.4, -0.4, bank.y));
+    if (bank.y < 0.0) { color = vec4(hazed(shaded(land, spot, 0.12), spot), 1.0); return; }
+  }
   vec2 w = spot.xz;
   bool dryLand = sea - raw < -1.2;
   float turns = dryLand ? 0.0 : (OMEGA * (time - arrivalAt(uv)) + 2.2 * noise(w / 140.0) + 0.7 * noise(w / 17.0) * smoothstep(5.0, 1.0, sea - raw)) / 6.2831853;
@@ -201,9 +237,9 @@ void main() {
   vec3 ripple = normalize(vec3(tilt.x, 1.0, tilt.y));
   float rim = pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
   vec3 shallow = mix(vec3(0.42, 0.50, 0.40), vec3(0.12, 0.36, 0.42), smoothstep(0.0, 9.0, depth));
-  vec3 water = mix(shallow, now * 0.9 + vec3(0.02, 0.06, 0.07), (1.0 - moment.y) * smoothstep(0.0, 1.0, -raw));
+  vec3 water = mix(shallow, now * 0.9 + vec3(0.02, 0.06, 0.07), (1.0 - moment.y) * smoothstep(0.0, 1.0, -raw) * smoothstep(0.95, 1.15, now.b / max(now.r, 0.01)));
   water = mix(water, haze * 0.96, rim * 0.65);
-  water += pow(max(dot(reflect(look, ripple), sun), 0.0), 220.0) * 0.5;
+  water += pow(max(dot(reflect(look, ripple), sun), 0.0), 220.0) * 0.3;
   // Foam is a thick line at the front that thins out into a net of threads behind it.
   float lace = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(w * 2.3 + 7.0) - 0.5);
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
@@ -501,6 +537,75 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * mix(0.9, close * 0.95, walk) * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
 }`;
 
+export const STREAM_VERTEX = `${COMMON}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec4 ends;
+layout(location = 2) in vec2 wideAlong;
+out vec3 spot;
+out vec4 reach;
+flat out vec2 flow;
+void main() {
+  vec2 a = ends.xy * span, b = ends.zw * span;
+  float size = max(distance(a, b), 0.01), wide = wideAlong.x * 655.35, rim = wide * 0.5 + 1.6, s = wideAlong.y * 65535.0;
+  bool dug = s >= 32768.0;
+  flow = (b - a) / size;
+  float along = mix(-rim, size + rim, corner.x), across = corner.z * 2.0 * rim;
+  vec2 p = a + flow * along + vec2(-flow.y, flow.x) * across;
+  reach = vec4(along, across, size, wide * 0.5);
+  // The banks stay level with the middle, or the water would tilt with the ground.
+  float h = heightAt(a + flow * along);
+  spot = vec3(p.x, h + 0.2, p.y);
+  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position.z -= 0.0005 * gl_Position.w;
+  if (h < moment.z - 0.6 || (dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+
+export const STREAM_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec4 reach;
+flat in vec2 flow;
+uniform float bed;
+out vec4 color;
+void main() {
+  float off = length(vec2(reach.x - clamp(reach.x, 0.0, reach.z), reach.y));
+  float shift = 0.5 * (noise(spot.xz * 0.6) - 0.5) * min(reach.w, 2.0), pixel = fwidth(off);
+  float deep = reach.w - off + shift;
+  // All the banks go down before any water, so one stretch does not draw its bank across the next.
+  vec3 c = bed > 0.5 ? vec3(0.35, 0.29, 0.20) * (0.85 + 0.3 * noise(spot.xz * 3.0)) : brook(spot, (reach.w - abs(reach.y) + shift) / 4.0, flow);
+  color = vec4(hazed(shaded(c, spot, 0.2), spot), bed > 0.5 ? 0.8 * smoothstep(-1.4, -0.2, deep) : smoothstep(-pixel, pixel, deep));
+}`;
+
+export const BRIDGE_VERTEX = `${COMMON}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec4 ends;
+layout(location = 2) in vec2 wide;
+out vec3 spot;
+out vec3 part;
+void main() {
+  vec2 a = ends.xy * span, b = ends.zw * span, along = (b - a) / max(distance(a, b), 0.01);
+  a -= along * 5.0;
+  b += along * 5.0;
+  float deck = max(max(heightAt(a), heightAt(b)), max(heightAt(a - along * 12.0), heightAt(b + along * 12.0)) - 0.4) + 0.45;
+  vec2 p = mix(a, b, corner.x) + vec2(-along.y, along.x) * corner.z * wide.x * 655.35;
+  part = vec3(corner.xy, corner.z * wide.x * 655.35);
+  spot = vec3(p.x, deck + corner.y, p.y);
+  gl_Position = camera * vec4(spot, 1.0);
+  if (distance(spot, eye) > 4000.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+
+export const BRIDGE_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec3 part;
+out vec4 color;
+void main() {
+  vec3 n = normalize(cross(dFdx(spot), dFdy(spot)));
+  if (dot(n, eye - spot) < 0.0) n = -n;
+  bool road = n.y > 0.7 && part.y < 0.1;
+  vec3 c = road ? vec3(0.43, 0.42, 0.41) : vec3(0.72, 0.70, 0.66);
+  c *= 0.9 + 0.2 * noise(spot.xz * 2.0 + spot.y);
+  color = vec4(hazed(shaded(c * (0.55 + 0.5 * max(dot(n, sun), 0.0)), spot, 0.26), spot), 1.0);
+}`;
+
 export const TREE_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
@@ -518,7 +623,7 @@ void main() {
   vec2 p = (cell + 0.15 + 0.7 * luck) * grove.z;
   vec2 uv = p / span;
   float h = heightAt(p);
-  if (h < moment.z + 0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (h < moment.z + 0.3 || (surveyed > 0.0 && min(min(bankAt(uv).x, bankAt(uv).y) - 2.0, 0.5 - bankAt(uv).z) < 0.0)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 c = groundAt(uv, vec2(0.0), vec2(0.0));
   c = mix(c, jungle(p), max(cover.x, moment.w * smoothstep(60.0, 8.0, h)));
   float green = wooded(c);

@@ -20,6 +20,8 @@
       2020
     ]
   },
-  "buildings": 88637,
-  "roads": 33325
+  "buildings": 88611,
+  "roads": 33325,
+  "streams": 12129,
+  "bridges": 104
 }

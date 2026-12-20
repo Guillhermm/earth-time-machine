@@ -11,9 +11,9 @@ const REACH = 75;
 const COMPASS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 const BLOCK = 200;
 
-// Low ground close to the sea, in loose groups, away from buildings, streets and rocks.
+// Low ground close to the sea, in loose groups, away from buildings, streets, rivers and rocks.
 // Each palm is x, z, a number of its own and the direction of the sea, sorted into blocks.
-export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [] }) => {
+export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [], streams = [] }) => {
   const [cw, cd] = [width / cols, depth / rows];
   const at = (x, z) => ground[Math.min(rows - 1, Math.max(0, Math.floor(z / cd))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cw)))];
   const low = (h) => h > 1.2 && h < 8;
@@ -44,11 +44,11 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
   };
   const [sx, sz] = [width / 65535, depth / 65535];
   for (let i = 0; i < buildings.length; i += 8) clear(buildings[i] * sx, buildings[i + 1] * sz, Math.hypot(buildings[i + 2], buildings[i + 3]) / 200 + 1.5);
-  for (let i = 0; i < roads.length; i += 6) {
-    const [ax, az, bx, bz] = [roads[i] * sx, roads[i + 1] * sz, roads[i + 2] * sx, roads[i + 3] * sz];
+  [roads, streams].forEach((ways) => { for (let i = 0; i < ways.length; i += 6) {
+    const [ax, az, bx, bz] = [ways[i] * sx, ways[i + 1] * sz, ways[i + 2] * sx, ways[i + 3] * sz];
     const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 3);
-    for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), roads[i + 4] / 200 + 2.5);
-  }
+    for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), ways[i + 4] / 200 + 2.5);
+  } });
 
   for (let i = 0; i < shore.length; i += 3) clear(shore[i] * sx, shore[i + 1] * sz, 30);
 
