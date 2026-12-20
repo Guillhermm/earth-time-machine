@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { palmMesh, plantPalms } from '../src/city/palms.js';
+
+const size = { cols: 100, rows: 60, width: 2800, depth: 1800 };
+const ground = Float32Array.from({ length: 6000 }, (_, i) => (Math.floor(i / 100) < 40 ? 3 : -2));
+const none = new Uint16Array(0);
+const toUnits = (x, z) => [(x / size.width) * 65535, (z / size.depth) * 65535];
+const each = (palms) => Array.from({ length: palms.length / 4 }, (_, i) => palms.subarray(i * 4, i * 4 + 4));
+
+test('palms stand on the beach, facing the sea, the same on every visit', () => {
+  const { palms, blocks, radius } = plantPalms({ ground, ...size, buildings: none, roads: none });
+  assert.ok(palms.length / 4 > 50);
+  each(palms).forEach(([, z, luck, toSea]) => {
+    assert.ok(z > 1080 && z < 1200, `${z} is off the beach`);
+    assert.ok(luck >= 0 && luck < 1);
+    assert.ok(Math.sin(toSea) > 0.9);
+  });
+  assert.deepEqual(plantPalms({ ground, ...size, buildings: none, roads: none }).palms, palms);
+  assert.equal(blocks.reduce((sum, b) => sum + b.count, 0), palms.length / 4);
+  blocks.forEach(({ first, count, x, z }) => each(palms).slice(first, first + count)
+    .forEach((p) => assert.ok(Math.hypot(p[0] - x, p[1] - z) <= radius)));
+});
+
+test('no palm grows through a building or a street', () => {
+  const buildings = Uint16Array.from([...toUnits(1400, 1150), 4000, 3000, 0, 0, 0, 0]);
+  const roads = Uint16Array.from([...toUnits(0, 1120), ...toUnits(2800, 1120), 800, 0]);
+  const open = plantPalms({ ground, ...size, buildings: none, roads: none }).palms;
+  const { palms } = plantPalms({ ground, ...size, buildings, roads });
+  assert.ok(palms.length > 0 && palms.length < open.length);
+  each(palms).forEach(([x, z]) => {
+    assert.ok(Math.abs(z - 1120) > 5.5);
+    assert.ok(Math.hypot(x - 1400, z - 1150) > 25);
+  });
+});
+
+test('both palms carry the same crown and fit a 16-bit index', () => {
+  const [far, near] = [palmMesh(false), palmMesh(true)];
+  [far, near].forEach((m) => {
+    assert.equal(m.length % 30, 0);
+    assert.ok(m.every(Number.isFinite));
+    assert.ok(m.length / 10 < 65536);
+  });
+  const tips = (m) => Array.from({ length: m.length / 10 }, (_, i) => m.subarray(i * 10, i * 10 + 10))
+    .filter((c) => c[5] === 1 && c[3] === 1 && c[4] === 0).map((c) => [...c.subarray(0, 3)].map((v) => v.toFixed(3)).join());
+  assert.deepEqual(new Set(tips(far)), new Set(tips(near)));
+});

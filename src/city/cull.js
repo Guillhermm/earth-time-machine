@@ -44,17 +44,3 @@ export const shareCorners = (points, each) => {
   });
   return { points: new Float32Array(kept), order };
 };
-
-// Palms only stand on low ground next to the sea. Tells whether a square around a point has both.
-export const onShore = (ground, { cols, rows, width, depth }, x, z, reach) => {
-  const span = (at, size, cells) => [at - reach, at + reach].map((v) => Math.min(cells - 1, Math.max(0, Math.floor((v / size) * cells))));
-  const [[a, b], [c, d]] = [span(x, width, cols), span(z, depth, rows)];
-  let [low, sea] = [false, false];
-  for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
-    const h = ground[j * cols + i];
-    low ||= h > 0.5 && h < 9.5;
-    sea ||= h < 0;
-    if (low && sea) return true;
-  }
-  return false;
-};

@@ -57,6 +57,7 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/timeline.js` | The times on offer and the blend between them |
 | `src/city/relief.js` | Invented ground for the times whose relief nobody has measured |
 | `src/city/swell.js`, `src/city/swell-worker.js` | When each wave crest reaches each point of the bay, computed once in the background |
+| `src/city/palms.js` | Where the beach palms stand and the shape of one |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |
 | `src/city/camera.js` | Gaze, limits and flights between places |
 | `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |

@@ -41,6 +41,8 @@ vec3 groundNow(vec2 uv, vec2 dx, vec2 dy) {
   if (y == 2000.0) return middle;
   return y < 2000.0 ? mix(textureGrad(y1975, uv, dx, dy).rgb, middle, (y - 1975.0) / 25.0) : mix(middle, textureGrad(today, uv, dx, dy).rgb, (y - 2000.0) / 26.0);
 }
+// Trees grow where the picture is a dark enough green.
+float wooded(vec3 c) { return smoothstep(1.02, 1.14, c.g / max(c.r, 0.01)) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * smoothstep(0.40, 0.28, c.g); }
 vec3 groundAt(vec2 uv, vec2 dx, vec2 dy) {
   if (moment.y >= 1.0) return textureGrad(before, uv, dx, dy).rgb;
   vec3 now = groundNow(uv, dx, dy);
@@ -500,7 +502,7 @@ void main() {
   if (h < moment.z + 0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 c = groundAt(uv, vec2(0.0), vec2(0.0));
   c = mix(c, jungle(p), max(cover.x, moment.w * smoothstep(60.0, 8.0, h)));
-  float green = smoothstep(1.02, 1.14, c.g / max(c.r, 0.01)) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * smoothstep(0.40, 0.28, c.g);
+  float green = wooded(c);
   float grow = green * step(0.6 - 120.0 * moment.w, h) * step(moment.z + 0.3, h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
   grow *= 1.0 - smoothstep(0.75, 1.0, distance(p, grove.xy) / (side * 0.5 * grove.z));
   grow *= (1.0 - cover.x * clearing(p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w))
@@ -548,29 +550,45 @@ void main() {
 
 export const PALM_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
-layout(location = 1) in float leaf;
-uniform vec4 grove;
-uniform vec3 part;
+layout(location = 1) in vec4 blade;
+layout(location = 2) in vec3 normal;
+layout(location = 3) in vec4 palm;
+uniform float detail, close;
 out vec3 spot;
-out float leafy;
+out vec3 facing;
+out vec4 leaf;
+out float luck;
 void main() {
-  float side = grove.w;
-  vec2 cell = floor(grove.xy / grove.z) + part.xy + vec2(mod(float(gl_InstanceID), part.z), floor(float(gl_InstanceID) / part.z)) - side * 0.5;
-  vec2 luck = vec2(hash(cell + 5.0), hash(cell + 43.0));
-  vec2 p = (cell + 0.1 + 0.8 * luck) * grove.z;
-  float h = heightAt(p), r = 75.0;
-  if (h < 1.0 || h > 9.0 || hash(cell + 91.0) > 0.42) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  float shore = min(min(heightAt(p + vec2(r, 0.0)), heightAt(p - vec2(r, 0.0))), min(heightAt(p + vec2(0.0, r)), heightAt(p - vec2(0.0, r))));
-  float grow = step(shore, -0.1) * cityAt(p / span) * step(6.0, distance(p, eye.xz));
-  if (grow < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  float tall = 7.0 + 5.0 * luck.x, a = luck.y * 6.2832;
-  vec3 c = vec3(corner.x * cos(a) - corner.z * sin(a), corner.y, corner.x * sin(a) + corner.z * cos(a));
-  float lean = c.y * c.y * 0.9;
-  leafy = leaf;
-  spot = vec3(p.x + c.x * 2.7 + lean * cos(a * 3.0), h - 0.3 + corner.y * tall, p.y + c.z * 2.7 + lean * sin(a * 3.0));
+  vec2 p = palm.xy;
+  luck = palm.z;
+  float h = heightAt(p), part = blade.z;
+  vec4 lucky = fract(luck * vec4(7.13, 31.7, 97.3, 211.9));
+  bool gone = part > 1.5 && part < 2.5 && lucky.w > 0.25 || part > 2.5 && lucky.z < 0.35 || part == 1.0 && blade.w > 0.72 + 0.4 * lucky.y;
+  if (gone || h < moment.z + 0.6 || cityAt(p / span) < 0.5 || abs(detail - step(distance(vec3(p.x, h, p.y), eye), close)) > 0.5 || wooded(groundAt(p / span, vec2(0.0), vec2(0.0))) > 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float tall = 4.5 + 8.5 * lucky.x, big = 0.82 + 0.3 * lucky.y, turn = luck * 6.2832;
+  mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+  // Trunks set out leaning, mostly to the open side over the sea, then straighten up.
+  float lean = palm.w + (lucky.z - 0.5) * 2.4, reach = tall * (0.04 + 0.30 * lucky.w * lucky.w);
+  float y = part < 0.5 ? corner.y : 1.0;
   float blow = gust(p);
-  spot.xz += WIND * (c.y * c.y * (1.3 * blow * blow + 0.2 * sin(time * 1.3 + luck.x * 20.0)) + leaf * leaf * 1.1 * blow);
-  spot.y += leaf * leaf * (0.1 + 0.3 * blow) * sin(time * 3.1 + a + corner.x * 2.0 + corner.z * 3.0);
+  vec2 sway = WIND * y * y * tall * 0.012 * (3.0 * blow * blow + sin(time * 1.1 + luck * 40.0));
+  vec2 axis = p + vec2(cos(lean), sin(lean)) * reach * (1.0 - (1.0 - y) * (1.0 - y)) + sway;
+  leaf = blade;
+  if (part < 0.5) {
+    float up = y * tall;
+    float r = (0.125 + 0.035 * (1.0 - y) + 0.15 * exp(-up * 2.2)) * (0.9 + 0.25 * lucky.y);
+    spot = vec3(axis.x + corner.x * r, h - 0.3 + up, axis.y + corner.z * r);
+    facing = normal;
+    leaf.x = up;
+  } else {
+    vec3 c = corner * big;
+    c.xz = spin * c.xz;
+    facing = vec3(spin * normal.xz, normal.y).xzy;
+    float loose = part < 2.5 ? blade.x * blade.x : 0.0, phase = luck * 60.0 + blade.w * 37.0;
+    c.xz += WIND * loose * (1.5 * blow * blow + 0.10 * sin(time * 1.7 + phase));
+    c.y += loose * (0.12 + 0.30 * blow) * sin(time * 2.3 + phase) + 0.07 * abs(blade.y) * blow * sin(time * 6.1 + phase + blade.x * 14.0);
+    spot = vec3(axis.x, h - 0.35 + tall, axis.y) + c;
+  }
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
@@ -578,14 +596,49 @@ void main() {
 
 export const PALM_FRAGMENT = `${COMMON}
 in vec3 spot;
-in float leafy;
+in vec3 facing;
+in vec4 leaf;
+in float luck;
 out vec4 color;
 void main() {
+  float part = leaf.z, t = leaf.x, s = abs(leaf.y), solid = 1.0, one = 0.5;
+  if (part > 0.5 && part < 2.5) {
+    // Half the 80 to 100 pairs of a real frond, each twice as wide, or they would only shimmer.
+    // Too small to tell apart, they become a thinner blade.
+    float x = t * 46.0, fine = fwidth(x);
+    one = hash(vec2(floor(x) + 100.0 * step(0.0, leaf.y), floor(leaf.w * 40.0) + floor(luck * 900.0)));
+    float fill = mix(0.74, 0.10, s * s) * step(s, 0.62 + 0.38 * one) * step(0.05, one);
+    float teeth = clamp((fill - abs(fract(x) - 0.5 - 0.5 * s * (fract(one * 7.0) - 0.5)) * 2.0) / max(2.0 * fine, 0.001) + 0.5, 0.0, 1.0);
+    solid = mix(teeth, mix(0.75, 0.08, s * s), smoothstep(0.35, 0.9, fine));
+    solid = max(solid, 1.0 - smoothstep(0.03, 0.05 + fwidth(s), s));
+    if (solid < (thrown > 0.0 ? 0.5 : 0.12)) discard;
+  }
   if (thrown > 0.0) { color = dusk(spot); return; }
-  vec3 n = normalize(cross(dFdx(spot), dFdy(spot)));
-  if (dot(n, eye - spot) < 0.0) n = -n;
-  vec3 c = mix(vec3(0.52, 0.45, 0.36), mix(vec3(0.20, 0.34, 0.12), vec3(0.42, 0.50, 0.20), leafy), step(0.01, leafy));
-  color = vec4(hazed(c * (0.6 + 0.5 * max(dot(n, sun), 0.0)), spot), 1.0);
+  vec3 look = normalize(eye - spot), n = normalize(facing);
+  vec3 c;
+  if (part < 0.5) {
+    // Every fallen frond leaves a ring.
+    float ring = abs(fract(t * 7.0 + 0.18 * sin(atan(n.z, n.x) + t * 3.0)) - 0.5) * 2.0, fine = fwidth(t * 7.0);
+    float stain = noise(vec2(atan(n.z, n.x) * 2.0, t * 1.3) + luck * 30.0);
+    c = mix(vec3(0.62, 0.57, 0.50), vec3(0.45, 0.41, 0.36), stain);
+    c *= 1.0 - 0.24 * smoothstep(0.6, 1.0, ring) * (1.0 - smoothstep(0.3, 1.0, fine));
+    c *= 0.62 + 0.5 * max(dot(n, sun), 0.0);
+  } else if (part < 2.5) {
+    float side = dot(n, look) < 0.0 ? -1.0 : 1.0, lit = dot(n, sun) * side;
+    vec3 green = mix(vec3(0.15, 0.27, 0.08), vec3(0.30, 0.39, 0.13), 0.45 * s + 0.35 * one + 0.3 * fract(luck * 53.0));
+    // The oldest fronds turn yellow from the tip, then brown.
+    green = mix(green, vec3(0.50, 0.44, 0.17), smoothstep(0.75, 1.0, leaf.w) * smoothstep(0.2, 1.0, t) * 0.7);
+    if (part > 1.5) green = mix(vec3(0.42, 0.31, 0.19), vec3(0.54, 0.43, 0.28), one);
+    green = mix(vec3(0.46, 0.45, 0.22), green, smoothstep(0.02, 0.06, s));
+    float inner = 0.6 + 0.4 * smoothstep(0.0, 0.5, t);
+    c = green * inner * (0.62 + 0.62 * max(lit, 0.0));
+    // Seen against the sun, a blade lets the light through.
+    c += green * vec3(1.0, 0.95, 0.35) * 0.55 * max(-lit, 0.0) * inner;
+    c += 0.16 * pow(max(dot(reflect(-sun, n * side), look), 0.0), 18.0) * step(part, 1.5) * step(0.0, lit);
+  } else {
+    c = mix(vec3(0.42, 0.52, 0.18), vec3(0.76, 0.60, 0.20), step(0.6, fract(luck * 17.0))) * (0.6 + 0.6 * max(dot(n, sun), 0.0));
+  }
+  color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;
 
 export const BEAST_VERTEX = `${COMMON}

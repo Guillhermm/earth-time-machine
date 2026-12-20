@@ -3,16 +3,17 @@ import { growthWeights } from './timeline.js';
 import { shapeGround } from './relief.js';
 import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
-import { blocksOf, lens, onShore, shareCorners } from './cull.js';
+import { blocksOf, lens, shareCorners } from './cull.js';
+import { palmMesh, plantPalms } from './palms.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
 const GROVE = { step: 8, side: 230, part: 23, reach: 2600 };
 const THICKET = { step: 8, side: 30, part: 10 };
 const PINES = { step: 30, side: 62, part: 31 };
-const PALMS = { step: 13, side: 150, part: 15 };
 const HERD = { step: 55, side: 40, part: 10 };
 const RICH = 500;
+const PALM_NEAR = 160;
 const SHADOWS = 900;
 const SUN = [0.52, 0.66, -0.54];
 
@@ -135,22 +136,6 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-const palmMesh = () => {
-  const trunk = [0, 1, 2].flatMap((k) => {
-    const [a, b] = [k, k + 1].map((v) => (v / 3) * Math.PI * 2);
-    const at = (t, y, r) => [Math.cos(t) * r, y, Math.sin(t) * r, 0];
-    return [at(a, 0, 0.08), at(b, 0, 0.08), at(a, 0.9, 0.05), at(b, 0, 0.08), at(b, 0.9, 0.05), at(a, 0.9, 0.05)].flat();
-  });
-  const fronds = Array.from({ length: 11 }, (_, k) => {
-    const a = (k / 11) * Math.PI * 2 + (k % 2) * 0.2;
-    const rise = k % 2 ? 0.14 : 0.04;
-    const at = (d, y, w, leaf) => [Math.cos(a) * d - Math.sin(a) * w, 0.9 + y, Math.sin(a) * d + Math.cos(a) * w, leaf];
-    const [o, l, r, e] = [at(0, 0, 0, 0.2), at(0.6, rise, 0.17, 0.6), at(0.6, rise, -0.17, 0.6), at(1.25, rise - 0.3, 0, 1)];
-    return [o, l, r, l, e, r].flat();
-  }).flat();
-  return new Float32Array([...trunk, ...fronds]);
-};
-
 export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, today, before, y1975, y2000 }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
@@ -249,11 +234,20 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const count = share(points, each);
     parts.forEach((size, i) => {
       gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, size, gl.FLOAT, false, each * 4, i ? parts[0] * 4 : 0);
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, each * 4, parts.slice(0, i).reduce((a, b) => a + b, 0) * 4);
     });
     return { array, count };
   };
-  const palm = woven(palmMesh(), [3, 1]);
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads });
+  const planted = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, planted);
+  gl.bufferData(gl.ARRAY_BUFFER, shore.palms, gl.STATIC_DRAW);
+  const [palm, nearPalm] = [false, true].map((near) => {
+    const shape = woven(palmMesh(near), [3, 4, 3]);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribDivisor(3, 1);
+    return shape;
+  });
   const nearTree = woven(nearTreeMesh(), [3, 3]);
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
@@ -406,10 +400,26 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         if (Math.hypot(px - x, pz - z) - reach > (side * step) / 2 && kind === programs.tree) continue;
         if (cast && Math.hypot(px - eye[0], pz - eye[2], clearance) - reach > cast) continue;
         if (!sees(px, heightAt(px, pz, moment.sea), pz, reach + 120)) continue;
-        if (kind === programs.palm && !onShore(ground, { cols, rows, width: city.width, depth: city.depth }, px, pz, reach + 75)) continue;
         gl.uniform3f(at('part'), i, j, part);
         scatter(shape.count, part ** 2);
       }
+    };
+    const line = (cast) => {
+      at = use(programs.palm, cast);
+      gl.uniform1f(at('close'), PALM_NEAR);
+      if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      [palm, nearPalm].forEach((shape) => {
+        gl.uniform1f(at('detail'), shape === nearPalm ? 1 : 0);
+        gl.bindVertexArray(shape.array);
+        gl.bindBuffer(gl.ARRAY_BUFFER, planted);
+        shore.blocks.forEach(({ first, count, x, z }) => {
+          const away = Math.hypot(x - eye[0], z - eye[2], clearance) - shore.radius;
+          if (away > (cast || Infinity) || (shape === nearPalm && away > PALM_NEAR) || !sees(x, 0, z, shore.radius + 30)) return;
+          gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
+          scatter(shape.count, count);
+        });
+      });
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     };
     const grow = (cast) => {
       if (clearance >= GROVE.reach) return;
@@ -418,7 +428,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         if (moment.cool > 0.5) plant(cast, programs.tree, pine, PINES);
         if (clearance < 90) plant(cast, programs.tree, nearTree, THICKET, [eye[0], eye[2]]);
       }
-      if (moment.natural < 1) plant(cast, programs.palm, palm, PALMS);
+      if (moment.natural < 1) line(cast);
       if (moment.beasts > 0.6 && !cast) plant(0, programs.beast, beast, HERD);
     };
 

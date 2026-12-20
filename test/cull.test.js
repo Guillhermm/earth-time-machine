@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
-import { blocksOf, lens, onShore, shareCorners } from '../src/city/cull.js';
+import { blocksOf, lens, shareCorners } from '../src/city/cull.js';
 
 test('the lens keeps what is ahead and drops what is behind or far aside', () => {
   const view = { x: 9000, z: 8000, distance: 1500, yaw: 0, pitch: 30 };
@@ -32,12 +32,4 @@ test('shared corners draw the same triangles', () => {
   const { points, order } = shareCorners(square, 2);
   assert.equal(points.length, 8);
   assert.deepEqual([...order].flatMap((i) => [...points.subarray(i * 2, i * 2 + 2)]), [...square]);
-});
-
-test('the shore is found where it is, on cells that are not square', () => {
-  const size = { cols: 100, rows: 50, width: 1000, depth: 1500 };
-  const ground = Float32Array.from({ length: 5000 }, (_, i) => (Math.floor(i / 100) < 40 ? 3 : -2));
-  assert.ok(onShore(ground, size, 500, 1200, 60));
-  assert.ok(!onShore(ground, size, 500, 900, 60));
-  assert.ok(!onShore(ground, size, 500, 1400, 60));
 });

@@ -1,0 +1,146 @@
+// Where the coconut palms of the beach stand, and the shape of one.
+
+const hash = (a, b, c) => {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(c + 1, 0x27d4eb2f);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
+};
+
+const REACH = 75;
+const COMPASS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
+const BLOCK = 200;
+
+// Low ground close to the sea, in loose groups, away from buildings and streets.
+// Each palm is x, z, a number of its own and the direction of the sea, sorted into blocks.
+export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads }) => {
+  const [cw, cd] = [width / cols, depth / rows];
+  const at = (x, z) => ground[Math.min(rows - 1, Math.max(0, Math.floor(z / cd))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cw)))];
+  const low = (h) => h > 1.2 && h < 8;
+  const bins = new Map();
+  const bin = (x, z) => Math.floor(z / 50) * 4096 + Math.floor(x / 50);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (!low(ground[j * cols + i])) continue;
+    const sea = COMPASS.filter(([dx, dz]) => at((i + 0.5) * cw + dx * REACH, (j + 0.5) * cd + dz * REACH) < -0.1);
+    if (!sea.length) continue;
+    const toSea = Math.atan2(sea.reduce((s, d) => s + d[1], 0), sea.reduce((s, d) => s + d[0], 0));
+    const group = hash(i >> 1, j >> 1, 7) ** 2;
+    for (let k = 0; k < 9; k++) {
+      if (hash(i, j, k) > 0.06 + 0.6 * group) continue;
+      const x = (i + ((k % 3) + 0.15 + 0.7 * hash(i, j, k + 20)) / 3) * cw;
+      const z = (j + (Math.floor(k / 3) + 0.15 + 0.7 * hash(i, j, k + 40)) / 3) * cd;
+      const id = bin(x, z);
+      if (!bins.has(id)) bins.set(id, []);
+      bins.get(id).push([x, z, hash(i, j, k + 60), toSea]);
+    }
+  }
+
+  const clear = (x, z, r) => {
+    for (let v = Math.floor((z - r) / 50); v <= Math.floor((z + r) / 50); v++) for (let u = Math.floor((x - r) / 50); u <= Math.floor((x + r) / 50); u++) {
+      const id = v * 4096 + u;
+      const near = bins.get(id);
+      if (near) bins.set(id, near.filter((p) => Math.hypot(p[0] - x, p[1] - z) > r));
+    }
+  };
+  const [sx, sz] = [width / 65535, depth / 65535];
+  for (let i = 0; i < buildings.length; i += 8) clear(buildings[i] * sx, buildings[i + 1] * sz, Math.hypot(buildings[i + 2], buildings[i + 3]) / 200 + 1.5);
+  for (let i = 0; i < roads.length; i += 6) {
+    const [ax, az, bx, bz] = [roads[i] * sx, roads[i + 1] * sz, roads[i + 2] * sx, roads[i + 3] * sz];
+    const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 3);
+    for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), roads[i + 4] / 200 + 2.5);
+  }
+
+  const groups = new Map();
+  [...bins.values()].flat().forEach((p) => {
+    const id = Math.floor(p[1] / BLOCK) * 4096 + Math.floor(p[0] / BLOCK);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(p);
+  });
+  let first = 0;
+  const blocks = [...groups].map(([id, list]) => {
+    const block = { first, count: list.length, x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
+    first += list.length;
+    return block;
+  });
+  return { palms: new Float32Array([...groups.values()].flat(2)), blocks, radius: BLOCK * 0.75 };
+};
+
+const FRONDS = 26;
+const DEAD = 3;
+const TURN = Math.PI * (3 - Math.sqrt(5));
+const rad = (degrees) => (degrees * Math.PI) / 180;
+const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((c) => c / l); };
+const plus = (a, b, k) => a.map((v, i) => v + b[i] * k);
+
+// A frond rises from the crown and bends under its own weight. The young stand up, the old hang.
+// Leaflets leave the stalk forward and droop. They are cut out of the blade per pixel.
+const frond = (k, along, across) => {
+  const dead = k >= FRONDS;
+  const age = dead ? 1 : k / (FRONDS - 1);
+  const around = k * TURN;
+  const start = rad(dead ? -62 : 82 - 98 * age ** 0.85);
+  const bend = rad(dead ? 24 : 38 + 42 * Math.sin(Math.PI * Math.min(1, age + 0.15)));
+  const long = dead ? 3.4 : 3.4 + 1.8 * Math.min(1, age * 4);
+  const out = [Math.cos(around), 0, Math.sin(around)];
+  const wide = [-out[2], 0, out[0]];
+  const fine = 24;
+  const spine = [[0, 0, 0]];
+  const tilt = (t) => start - bend * t ** 1.4;
+  for (let i = 0; i < fine; i++) {
+    const a = tilt((i + 0.5) / fine);
+    spine.push(plus(plus(spine[i], out, (Math.cos(a) * long) / fine), [0, 1, 0], (Math.sin(a) * long) / fine));
+  }
+  const row = (j) => {
+    const t = j / along;
+    const g = t * fine;
+    const i = Math.min(fine - 1, Math.floor(g));
+    const p = plus(spine[i], plus(spine[i + 1], spine[i], -1), g - i);
+    const a = tilt(t);
+    const ahead = plus(out.map((v) => v * Math.cos(a)), [0, 1, 0], Math.sin(a));
+    const up = plus(out.map((v) => -v * Math.sin(a)), [0, 1, 0], Math.cos(a));
+    const reach = 0.92 * (1 - 0.82 * t ** 2.2) * Math.min(1, Math.max(0.04, (t - 0.1) / 0.2));
+    const droop = dead ? 1.25 : 0.25 + 0.75 * age;
+    return Array.from({ length: across * 2 + 1 }, (_, n) => {
+      const s = (n - across) / across;
+      const far = Math.abs(s);
+      const fall = droop * (0.5 + 0.8 * far);
+      const side = plus(plus(wide.map((v) => v * Math.sign(s) * Math.cos(fall)), up, -Math.sin(fall)), ahead, 0.45 + 0.9 * t);
+      const normal = unit(plus(up.map((v) => v * Math.cos(fall)), wide, Math.sign(s) * Math.sin(fall)));
+      return [...plus(p, side, reach * far), t, s, dead ? 2 : 1, age, ...normal];
+    });
+  };
+  const rowsOf = Array.from({ length: along + 1 }, (_, j) => row(j));
+  return rowsOf.slice(1).flatMap((b, j) => b.slice(1).flatMap((_, n) => [rowsOf[j][n], b[n], rowsOf[j][n + 1], rowsOf[j][n + 1], b[n], b[n + 1]].flat()));
+};
+
+const trunk = (levels, sides) => {
+  const ring = (y) => Array.from({ length: sides + 1 }, (_, i) => {
+    const a = ((i % sides) / sides) * Math.PI * 2;
+    return [Math.cos(a), y, Math.sin(a), y, 0, 0, 0, Math.cos(a), 0, Math.sin(a)];
+  });
+  const rings = levels.map(ring);
+  return rings.slice(1).flatMap((b, j) => Array.from({ length: sides }, (_, i) => [rings[j][i], b[i], rings[j][i + 1], rings[j][i + 1], b[i], b[i + 1]].flat()).flat());
+};
+
+const nuts = () => Array.from({ length: 11 }, (_, k) => {
+  const a = k * TURN;
+  const middle = [Math.cos(a) * (0.26 + 0.08 * (k % 3)), -0.12 - 0.035 * k, Math.sin(a) * (0.26 + 0.08 * (k % 3))];
+  const dot = (i, j) => {
+    const [u, v] = [((i % 6) / 6) * Math.PI * 2, (j / 4) * Math.PI];
+    const n = [Math.cos(u) * Math.sin(v), Math.cos(v), Math.sin(u) * Math.sin(v)];
+    return [middle[0] + n[0] * 0.12, middle[1] + n[1] * 0.15, middle[2] + n[2] * 0.12, 0, 0, 3, k / 11, ...n];
+  };
+  return Array.from({ length: 24 }, (_, q) => {
+    const [i, j] = [q % 6, Math.floor(q / 6)];
+    return [dot(i, j), dot(i, j + 1), dot(i + 1, j), dot(i + 1, j), dot(i, j + 1), dot(i + 1, j + 1)].flat();
+  }).flat();
+}).flat();
+
+// Corners are 10 numbers: place, then how far along and across the blade, part and age, then the normal.
+// The trunk is one unit thick and tall until the shader gives it its size. The crown is in meters.
+// Both shapes hold the same fronds, so nothing jumps when one takes over from the other.
+export const palmMesh = (near) => new Float32Array([
+  ...trunk(near ? [0, 0.03, 0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.92, 1] : [0, 0.08, 0.35, 0.7, 1], near ? 9 : 4),
+  ...Array.from({ length: FRONDS + DEAD }, (_, k) => frond(k, near ? 10 : 4, near ? 2 : 1)).flat(),
+  ...(near ? nuts() : []),
+]);

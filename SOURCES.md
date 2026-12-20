@@ -91,7 +91,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 - City model, building heights: in the 2009 photo of Indaiá, one of the two towers agrees in heading and apparent size (82 pixels against 89 computed); the other has no clear match. Readings above 60 m are cut, and those on slopes above 40 m are treated as trees.
 - City model, 66 Ma: where the shore stood, how high the range was, and how open the vegetation was.
 - City model, 66 Ma: the dinosaurs' shape, size and numbers are illustration; long-necked plant-eaters are known from the interior of São Paulo, not from this coast.
-- City model: coconut palms are placed by rule along the beach, not mapped.
+- City model: coconut palms are placed by rule along the beach, not mapped, and that the palms there are coconut is an assumption. Their shape follows [Little and Skolmen](https://www.ctahr.hawaii.edu/gsp/doc/Forestry/Little_Skolmen_CFT/CFT_Cocos_nucifera.pdf) (trunk, frond and leaflet sizes) and [NParks](https://nparks.gov.sg/florafaunaweb/flora/5/6/5618) (80 to 100 pairs of leaflets, drawn as half as many).
 - City model, forest over the whole plain in 1500: an assumption.
 - City model, sea 3 m higher: floods today's ground, which has changed since.
 - City model: the valley under the Paraibuna reservoir is not known, so before the lake its flat surface is drawn as forest.
