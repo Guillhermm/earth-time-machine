@@ -132,6 +132,17 @@ things.append(np.column_stack([buoys, np.full(len(buoys), BUOY), np.zeros(len(bu
 
 table = np.concatenate(things)
 packed = np.column_stack([table[:, 0] / WIDTH * 65535, table[:, 1] / DEPTH * 65535, table[:, 2] * 4096 + rng.integers(0, 4096, len(table)), (table[:, 3] / (2 * np.pi) % 1) * 65535])
+# By the coves the coarse ground climbs the hill right behind the sand. Nobody sits up there.
+rows, cols = meta['ground']['rows'], meta['ground']['cols']
+land = np.maximum(np.fromfile(city / 'ground.bin', '<i2').reshape(rows, cols) / 10, 0)
+# The two triangles of each square, as surfaceAt in src/city/relief.js has them.
+u, v = np.clip(table[:, 0] / WIDTH * cols - 0.5, 0, cols - 1.001), np.clip(table[:, 1] / DEPTH * rows - 0.5, 0, rows - 1.001)
+i, j = u.astype(int), v.astype(int)
+f, g = u - i, v - j
+a, b, c, d = land[j, i], land[j, i + 1], land[j + 1, i], land[j + 1, i + 1]
+high = np.where(f + g < 1, a + (b - a) * f + (c - a) * g, d + (c - d) * (1 - f) + (b - d) * (1 - g))
+low = (high < 5) | (table[:, 2] >= MOTORBOAT)
+table, packed = table[low], packed[low]
 np.round(packed).astype('<u2').tofile(city / 'beach.bin')
 meta['beach'] = len(table)
 (city / 'city.json').write_text(json.dumps(meta, indent=2) + '\n')

@@ -1,6 +1,6 @@
 import * as source from './shaders.js';
 import { growthWeights } from './timeline.js';
-import { shapeGround } from './relief.js';
+import { shapeGround, surfaceAt } from './relief.js';
 import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, lens, shareCorners } from './cull.js';
@@ -402,15 +402,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, ground);
   };
 
-  const heightAt = (x, z, sea = 0) => {
-    const u = Math.min(cols - 1.001, Math.max(0, (x / city.width) * cols - 0.5));
-    const v = Math.min(rows - 1.001, Math.max(0, (z / city.depth) * rows - 0.5));
-    const [i, j] = [Math.floor(u), Math.floor(v)];
-    const at = (a, b) => ground[(j + b) * cols + i + a];
-    const top = at(0, 0) * (1 - u + i) + at(1, 0) * (u - i);
-    const low = at(0, 1) * (1 - u + i) + at(1, 1) * (u - i);
-    return Math.max(sea, top * (1 - v + j) + low * (v - j));
-  };
+  const heightAt = (x, z, sea = 0) => surfaceAt(ground, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, sea);
   // Whether a square has any ground above the sea, looked at every 23 m or so.
   const dry = (x, z, size, sea) => {
     const n = Math.ceil(size / 23);

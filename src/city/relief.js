@@ -43,6 +43,19 @@ const smooth = (a, b, v) => {
 // x runs east and z south, in kilometers. The coast runs from southwest to northeast.
 const seaward = (x, z) => (x - 15.1) * 0.65 + (z - 7.9) * 0.76;
 
+// Height of the ground as it is drawn, at a place given in cells: two triangles to a square, with no corner below the sea.
+export const surfaceAt = (ground, cols, rows, across, down, sea) => {
+  const u = Math.min(cols - 1.001, Math.max(0, across));
+  const v = Math.min(rows - 1.001, Math.max(0, down));
+  const [i, j] = [Math.floor(u), Math.floor(v)];
+  const [f, g] = [u - i, v - j];
+  const at = (x, y) => Math.max(sea, ground[(j + y) * cols + i + x]);
+  const [b, c] = [at(1, 0), at(0, 1)];
+  if (f + g < 1) { const a = at(0, 0); return a + (b - a) * f + (c - a) * g; }
+  const d = at(1, 1);
+  return d + (c - d) * (1 - f) + (b - d) * (1 - g);
+};
+
 export const RELIEFS = {
   // The mountains stand where the bay is now, and the shore is out on today's shelf.
   youngRange: (x, z) => {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from '../src/city/beach.js';
+import { surfaceAt } from '../src/city/relief.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const city = JSON.parse(readFileSync(new URL('city.json', folder)));
@@ -68,4 +69,24 @@ test('each moored boat is tied to a buoy that stays with the sea', () => {
     assert.ok(free.every((c) => c[9] < 0.91), name);
     assert.ok(free.some((c) => Math.abs(c[9] - 0.9) < 1e-6 && Math.abs(c[1]) < 0.4), name);
   });
+});
+
+test('the surface people stand on is the one that is drawn', () => {
+  const ground = [2, -6, 4, 8];
+  const at = (u, v) => surfaceAt(ground, 2, 2, u, v, 0);
+  assert.equal(at(0, 0), 2);
+  // Halfway to a corner under the sea, the ground drawn is at 1 m, not at -2.
+  assert.equal(at(0.5, 0), 1);
+  // On the diagonal both triangles agree, and past it the far corner counts.
+  assert.ok(Math.abs(at(0.5, 0.5) - 2) < 1e-9);
+  assert.ok(Math.abs(at(0.9, 0.9) - (8 + (4 - 8) * 0.1 + (0 - 8) * 0.1)) < 1e-9);
+});
+
+test('nobody is on the beach halfway up a hill', () => {
+  const bytes = readFileSync(new URL('ground.bin', folder));
+  const ground = Float32Array.from(new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), (v) => v / 10);
+  const { cols, rows: lines } = city.ground;
+  KINDS.slice(0, AFLOAT).forEach((name, kind) => placesOf(kind).forEach(([x, z]) => {
+    assert.ok(surfaceAt(ground, cols, lines, (x / city.width) * cols - 0.5, (z / city.depth) * lines - 0.5, 0) < 5.2, name);
+  }));
 });

@@ -28,6 +28,16 @@ vec3 jungle(vec2 p) {
   return mix(vec3(0.13, 0.24, 0.11), vec3(0.27, 0.38, 0.17), n);
 }
 float heightAt(vec2 p) { return textureLod(ground, p / span, 0.0).r; }
+// The surface as it is drawn: two triangles to a square, with no corner below the sea. By the shore it stands well above heightAt.
+// surfaceAt in relief.js does the same.
+float surfaceAt(vec2 p) {
+  vec2 q = clamp(p / span * cells - 0.5, vec2(0.0), cells - 1.001);
+  ivec2 i = ivec2(q);
+  vec2 f = q - vec2(i);
+  float a = max(texelFetch(ground, i, 0).r, moment.z), b = max(texelFetch(ground, i + ivec2(1, 0), 0).r, moment.z);
+  float c = max(texelFetch(ground, i + ivec2(0, 1), 0).r, moment.z), d = max(texelFetch(ground, i + 1, 0).r, moment.z);
+  return f.x + f.y < 1.0 ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);
+}
 float cityAt(vec2 uv) {
   vec4 s = textureLod(growth, uv, 0.0);
   return clamp(dot(s, vec4(shares[0], shares[1], shares[2], shares[3])) + shares[4], 0.0, 1.0) * (1.0 - moment.y);
@@ -95,8 +105,8 @@ float puffs(vec2 p) {
 }
 // Where a point throws its shadow on the ground, and how dark it is there.
 vec3 fallen(vec3 p) {
-  vec2 q = p.xz - sun.xz / sun.y * max(p.y - max(heightAt(p.xz), moment.z), 0.0);
-  return vec3(q.x, max(heightAt(q), moment.z) + 0.12, q.y);
+  vec2 q = p.xz - sun.xz / sun.y * max(p.y - surfaceAt(p.xz), 0.0);
+  return vec3(q.x, surfaceAt(q) + 0.12, q.y);
 }
 vec4 dusk(vec3 p) { return vec4(0.03, 0.05, 0.09, 0.42 * (1.0 - smoothstep(0.4, 1.0, distance(p, eye) / thrown))); }
 vec3 shaded(vec3 c, vec3 p, float dark) {
@@ -179,7 +189,7 @@ void main() {
   float r = first * pow(CALM_TO / first, corner.x), a = wedge + corner.y;
   vec2 p = clamp(eye.xz + r * vec2(cos(a), sin(a)), vec2(1.0), span - 1.0);
   coarse = heightAt(p);
-  spot = vec3(p.x, max(coarse, moment.z) + 0.02 + seaLift(p), p.y);
+  spot = vec3(p.x, surfaceAt(p) + 0.02 + seaLift(p), p.y);
   gl_Position = camera * vec4(spot, 1.0);
 }`;
 
@@ -1212,7 +1222,7 @@ void main() {
   float part = floor(paint.a), limb = fract(paint.a), luck = thing.z;
   vec4 lucky = fract(luck * vec4(7.13, 31.7, 97.3, 211.9));
   vec3 c = corner, n = normal;
-  float h = max(heightAt(p), moment.z), turn = thing.w;
+  float h = surfaceAt(p), turn = thing.w;
   bool person = kind > 1.5 && kind < 5.5;
   float lifted = 0.0;
   // Each stretch of beach belongs to one kiosk, with umbrellas and chairs of one color.
@@ -1232,13 +1242,17 @@ void main() {
       float way = fract(time * 0.028 + luck), side = way < 0.5 ? 1.0 : -1.0;
       p += vec2(cos(turn), sin(turn)) * (abs(way - 0.5) * 2.0 - 0.5) * -34.0;
       turn += side > 0.0 ? 0.0 : 3.14159;
-      h = max(heightAt(p), moment.z);
+      h = surfaceAt(p);
       float hip = part > 1.5 && c.y < 0.92 && abs(c.z) < 0.16 ? 0.9 : 1.36;
       c.x += swing * sin(time * 6.2 + luck * 60.0) * 0.42 * max(hip - c.y, 0.0);
     }
-    if (kind > 4.5) { h = moment.z + (kind < 5.5 ? seaLift(p) : 0.0); c.y -= 0.95 + 0.08 * sin(time * 1.1 + luck * 40.0); }
     float size = lucky.z < 0.18 ? 0.62 + 0.9 * lucky.z : 0.93 + 0.13 * lucky.w;
     if (kind < 2.5 || kind > 3.5) c *= size;
+    // Bathers stand on the bottom, and where it is deep they float with the water at their chest.
+    if (kind > 4.5) {
+      float trust, deep = moment.z - shoreGround(p / span, heightAt(p), bankAt(p / span), trust), chest = 1.15 * size;
+      h += (deep > chest ? seaLift(p) + 0.04 * sin(time * 1.1 + luck * 40.0) : 0.0) - clamp(deep, 0.0, chest);
+    }
   }
   if (kind > 5.5) {
     float coat = lucky.x;
