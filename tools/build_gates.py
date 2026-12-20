@@ -4,7 +4,7 @@ Runs last. gated.json is an Overpass answer (out tags geom) with the private hig
 is the one of build_city.py. A community is a mapped condominium, or a group of private streets with at least two gates and 25
 buildings. Its outline is the mapped one, or else goes around its streets and houses, which is an estimate. There is wall where it
 faces a street, a hedge where it faces woods or fields, and nothing toward the beach.
-Writes walls.bin: both ends of each stretch over the size of the city, kind (0 wall, 1 hedge, 2 wall painted green), the year it starts, its height in
+Writes outlines.json, which only build_tabatinga.py reads, and walls.bin: both ends of each stretch over the size of the city, kind (0 wall, 1 hedge, 2 wall painted green), the year it starts, its height in
 centimeters and the number of the community. Writes gates.json, read like landmarks.json. Marks the buildings inside, which have no
 shops, and moves those of the two checked communities out of 1975.
 """
@@ -24,8 +24,13 @@ CELL, MARGIN, STRETCH = 2.0, 140, 7.0
 # Landsat shows these two absent in 1975 and present in 2000. The others were not checked, so they stay out of 2000.
 CHECKED = {'costaVerde': (-45.2814, -23.5706), 'marVerde': (-45.2954, -23.563)}
 SEEN, UNSEEN = 1980, 2001
-# People who know Costa Verde tell of a wall painted green, between 2 and 3 m tall, along its east side from the highway to the beach.
-PAINTED = {'costaVerde': ((-45.2742, -23.5666), (-45.27672, -23.57535))}
+# People who know Costa Verde tell of a wall painted green, between 2 and 3 m tall, along its east side from the beach to the highway.
+# It stands at the edge of the public streets there, and goes around the houses that open to them.
+PAINTED = {'costaVerde': [
+    (-45.276742, -23.575404), (-45.276374, -23.574789), (-45.276087, -23.574301), (-45.275689, -23.573733), (-45.27544, -23.573256), (-45.275491, -23.573277),
+    (-45.274628, -23.571795), (-45.274085, -23.571915), (-45.273746, -23.57124), (-45.273288, -23.570443), (-45.273716, -23.570285), (-45.27391, -23.570052),
+    (-45.274073, -23.569928), (-45.274235, -23.570003), (-45.274407, -23.570119), (-45.27447, -23.570052), (-45.274023, -23.569383), (-45.273405, -23.568329),
+    (-45.272934, -23.567581), (-45.27245, -23.566613), (-45.272511, -23.566123), (-45.273491, -23.56619)]}
 city = Path(sys.argv[3])
 meta = json.loads((city / 'city.json').read_text())
 WIDTH, DEPTH = meta['width'], meta['depth']
@@ -38,7 +43,7 @@ ON_FOOT = {'footway', 'path', 'steps', 'cycleway', 'track', 'bridleway', 'pedest
 
 
 def dense(line, step=5.0):
-    return np.concatenate([a + (b - a) * np.linspace(0, 1, max(2, int(np.hypot(*(b - a)) / step) + 1))[:, None] for a, b in zip(line[:-1], line[1:])])
+    return np.concatenate([a + (b - a) * np.linspace(0, 1, max(2, math.ceil(np.hypot(*(b - a)) / step - 0.1) + 1))[:, None] for a, b in zip(line[:-1], line[1:])])
 
 
 closed = {e['id'] for e in elements if e['tags'].get('highway') and e['tags'].get('access') in ('private', 'permit', 'residents')}
@@ -128,7 +133,9 @@ for members in groups.values():
     name, year = next(((k, SEEN) for k, v in CHECKED.items() if np.hypot(*(local(*v) - middle)) < 250), ('private', UNSEEN))
     communities.append((name, ring_of(lines, own), year))
 
-rows, doors = [], []
+rows, doors, outlines = [], [], {}
+# The last one is the gate by the beach, squeezed between two streets.
+ROOM = {'gatehouse': 9.6, 'mainGate': 10.4, 'gate': 4.2, 'narrowGate': 2.6}
 half = np.minimum(table[:, 2], table[:, 3]) / 200
 house_tree, inner = cKDTree(houses), [l for l in private]
 for number, (name, ring, year) in enumerate(communities):
@@ -156,32 +163,76 @@ for number, (name, ring, year) in enumerate(communities):
         pair = [j for j in range(len(ways)) if not used[j] and np.hypot(*(ways[j][0] - spot)) < 18]
         used[pair] = True
         middle = np.mean([ways[j][0] for j in pair], axis=0)
-        mapped = np.hypot(*(gates - middle).T) < 45
+        off = np.hypot(*(gates - middle).T)
+        mapped = off < 45
         if not mapped.any() and any(np.hypot(*(d['spot'] - middle)) < 60 for d in doors):
             continue
         wide = len(pair) > 1 and mapped.any()
-        doors.append({'model': 'gatehouse' if wide or mapped.sum() > 1 else 'gate', 'spot': middle, 'out': out, 'from': year, 'known': bool(mapped.any())})
-    openings = [(d['spot'], 9.6 if d['model'] == 'gatehouse' else 4.2) for d in doors]
+        model = 'gatehouse' if wide or mapped.sum() > 1 else 'gate'
+        crossed = middle
+        if mapped.any():
+            # The gate stands where it is mapped, between its two lanes when it has them.
+            first = gates[np.argmin(off)]
+            twins = gates[np.hypot(*(gates - first).T) < 16]
+            middle = twins.mean(0)
+            near = min((dense(l, 1.0) for l in private), key=lambda d: np.hypot(*(d - first).T).min())
+            k = np.argmin(np.hypot(*(near - first).T))
+            way = near[min(k + 3, len(near) - 1)] - near[max(k - 3, 0)]
+            if len(twins) == 2:
+                way = np.array([-(twins[1] - twins[0])[1], (twins[1] - twins[0])[0]])
+            out = way / np.hypot(*way) * (1 if way @ out > 0 else -1)
+        if name in PAINTED and model == 'gatehouse':
+            model = 'mainGate'
+        elif name in PAINTED:
+            model = 'narrowGate'
+        doors.append({'model': model, 'spot': middle, 'out': out, 'from': year, 'known': bool(mapped.any()), 'crossed': crossed, 'of': number})
+    # The outline bends in, or out, to meet the gates that moved.
+    for d in doors:
+        if d['of'] != number or np.hypot(*(d['spot'] - d['crossed'])) < 2:
+            continue
+        side, room = np.array([-d['out'][1], d['out'][0]]), ROOM[d['model']]
+        reach = np.abs((p - d['crossed']) @ side)
+        cut = (reach < room + 3) & (np.hypot(*(p - d['crossed']).T) < 40)
+        if not cut.any() or cut.sum() > len(p) / 2:
+            continue
+        p = np.roll(p, -int(np.flatnonzero(cut & ~np.roll(cut, 1))[0]), axis=0)
+        cut = np.abs((p - d['crossed']) @ side) < room + 3
+        cut &= np.hypot(*(p - d['crossed']).T) < 40
+        posts = np.array([d['spot'] + side * room, d['spot'] - side * room])
+        if np.hypot(*(posts[0] - p[-1])) > np.hypot(*(posts[1] - p[-1])):
+            posts = posts[::-1]
+        p = dense(np.vstack([p[~cut][-1:], posts, p[~cut]]), STRETCH)
+        p = p[np.append(np.hypot(*np.diff(p, axis=0).T) > 0.3, True)]
+    outlines[name if name in CHECKED else str(number)] = [[round(west + x / WIDTH * lon_size, 6), round(north - z / DEPTH * lat_size, 6)] for x, z in ring]
+    openings = [(d['spot'], ROOM[d['model']]) for d in doors]
     middles = (p[1:] + p[:-1]) / 2
     shore, sand = (at(0, middles) - 128) / 2, at(2, middles)
     facing = street.query(middles)[0]
-    green = np.zeros(len(middles), bool)
+    replaced = np.zeros(len(middles), bool)
     if name in PAINTED:
-        start, end = sorted(int(np.argmin(np.hypot(*(middles - local(*q)).T))) for q in PAINTED[name])
+        path = np.array([local(*q) for q in PAINTED[name]])
+        # It starts at the post of the beach gate.
+        for d in doors:
+            if d['model'] == 'narrowGate' and np.hypot(*(d['spot'] - path[0])) < 8:
+                side = np.array([-d['out'][1], d['out'][0]]) * ROOM['narrowGate']
+                path[0] = min((d['spot'] + side, d['spot'] - side), key=lambda q: np.hypot(*(q - path[1])))
+        start, end = sorted(int(np.argmin(np.hypot(*(middles - q).T))) for q in (path[0], path[-1]))
         run = np.arange(len(middles))
-        green = (run >= start) & (run <= end)
+        replaced = (run >= start) & (run <= end)
         # The outline closes on itself, so the run may be the other way around.
-        if green.sum() > len(middles) / 2:
-            green = ~green
+        if replaced.sum() > len(middles) / 2:
+            replaced = ~replaced
+        for a, b in zip(path[:-1], path[1:]):
+            cuts = np.linspace(0, 1, max(1, round(np.hypot(*(b - a)) / STRETCH)) + 1)[:, None]
+            rows.extend((*(q / [WIDTH, DEPTH] * 65535), *(r / [WIDTH, DEPTH] * 65535), GREEN, year, 250, number) for q, r in zip(a + (b - a) * cuts[:-1], a + (b - a) * cuts[1:]))
     for k, m in enumerate(middles):
         near = house_tree.query_ball_point(m, 12)
-        if green[k]:
-            if sand[k] > 60 or shore[k] < 12 or any(np.hypot(*(houses[i] - m)) < half[i] * 0.5 for i in near):
-                continue
-        elif shore[k] < 62 or beach.query(m)[0] < 95 or sand[k] > 60 or any(np.hypot(*(houses[i] - m)) < half[i] + 0.6 for i in near):
+        if replaced[k]:
+            continue
+        if shore[k] < 62 or beach.query(m)[0] < 95 or sand[k] > 60 or any(np.hypot(*(houses[i] - m)) < half[i] + 0.6 for i in near):
             continue
         # The lawns of Costa Verde run open down to the beach.
-        if name in PAINTED and not green[k] and beach.query(m)[0] < 230:
+        if name in PAINTED and beach.query(m)[0] < 230:
             continue
         a, b = p[k], p[k + 1]
         # Cut the stretch at the sides of a gate.
@@ -191,11 +242,14 @@ for number, (name, ring, year) in enumerate(communities):
         if free.sum() < 5:
             continue
         a, b = line[np.flatnonzero(free)[0]], line[np.flatnonzero(free)[-1]]
-        kind = GREEN if green[k] else WALL if facing[k] < 48 or len(near) else HEDGE
-        rows.append((*(a / [WIDTH, DEPTH] * 65535), *(b / [WIDTH, DEPTH] * 65535), kind, year, {WALL: 260, HEDGE: 210, GREEN: 250}[kind], number))
+        kind = WALL if facing[k] < 48 or len(near) else HEDGE
+        rows.append((*(a / [WIDTH, DEPTH] * 65535), *(b / [WIDTH, DEPTH] * 65535), kind, year, {WALL: 260, HEDGE: 210}[kind], number))
     print(name, round(size[-1]), 'm around', len(ways), 'ways in')
 
 np.round(np.array(rows)).astype('<u2').tofile(city / 'walls.bin')
+# A gate that is not mapped and has no wall beside it would stand alone in the middle of a street.
+posts = cKDTree(np.array(rows)[:, :2] / 65535 * [WIDTH, DEPTH])
+doors = [d for d in doors if d['known'] or posts.query(d['spot'])[0] < 30]
 listed = []
 for i, d in enumerate(doors):
     lon, lat = west + d['spot'][0] / WIDTH * lon_size, north - d['spot'][1] / DEPTH * lat_size
@@ -210,9 +264,10 @@ for name, ring, year in communities:
 table[home & (table[:, 6] < 4096), 6] += 3 * 4096
 gone = np.zeros(len(table), bool)
 for d in doors:
-    if d['model'] == 'gatehouse':
-        gone |= np.hypot(*(houses - d['spot']).T) < 8
+    if not d['model'].lower().endswith('gate') or d['model'] == 'mainGate':
+        gone |= np.hypot(*(houses - d['spot']).T) < 14
 table[~gone].tofile(city / 'buildings.bin')
+(city / 'outlines.json').write_text(json.dumps(outlines))
 meta['buildings'], meta['walls'] = int((~gone).sum()), len(rows)
 (city / 'city.json').write_text(json.dumps(meta, indent=2) + '\n')
 print(len(communities), 'communities,', len(rows), 'stretches,', sum(r[4] != HEDGE for r in rows), 'of wall,', sum(r[4] == GREEN for r in rows), 'green,', len(doors), 'gates,', sum(d['known'] for d in doors), 'of them mapped,', int(gone.sum()), 'buildings gone')

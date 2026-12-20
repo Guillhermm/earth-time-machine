@@ -72,3 +72,30 @@ export const trim = (path, half, x0, x1, paint) => path.slice(1).flatMap(([w, v]
   const [a, b] = [(-(v - y) / l) * half, ((w - z) / l) * half];
   return slab([[z + a, y + b], [w + a, v + b], [w - a, v - b], [z - a, y - b]], x0, x1, paint);
 });
+
+// Cuts a flat outline into triangles, ear by ear. Outlines go around so that their area is positive.
+const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const holds = (a, b, c, p) => turn(a, b, p) >= 0 && turn(b, c, p) >= 0 && turn(c, a, p) >= 0;
+export const ears = (outline) => {
+  const left = [...outline];
+  const out = [];
+  while (left.length > 3) {
+    const n = left.length;
+    let i = left.findIndex((b, k) => {
+      const [a, c] = [left[(k + n - 1) % n], left[(k + 1) % n]];
+      return turn(a, b, c) > 1e-9 && !left.some((p) => ![a, b, c].some((q) => q[0] === p[0] && q[1] === p[1]) && holds(a, b, c, p));
+    });
+    if (i < 0) i = left.findIndex((b, k) => Math.abs(turn(left[(k + n - 1) % n], b, left[(k + 1) % n])) <= 1e-9);
+    if (i < 0) i = 0;
+    out.push([left[(i + n - 1) % n], left[i], left[(i + 1) % n]]);
+    left.splice(i, 1);
+  }
+  return [...out, left];
+};
+// One outline that goes around a hole, joined to it by a cut at their closest corners.
+export const pierced = (outline, hole) => {
+  const gaps = outline.flatMap((a, i) => hole.map((b, j) => [Math.hypot(a[0] - b[0], a[1] - b[1]), i, j]));
+  const [, i, j] = gaps.reduce((a, b) => (b[0] < a[0] ? b : a));
+  const inner = [...hole.slice(j), ...hole.slice(0, j + 1)].reverse();
+  return [...outline.slice(0, i + 1), ...inner, ...outline.slice(i)];
+};

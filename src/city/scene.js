@@ -21,6 +21,7 @@ const PINES = { step: 30, side: 62, part: 31 };
 const HERD = { step: 55, side: 40, part: 10 };
 const RICH = 500;
 const PALM_NEAR = 160;
+const PALM_FAR = 3500;
 const ROCK_NEAR = 130;
 const BOULDERS = 1100;
 const COLLARS = 300;
@@ -34,6 +35,10 @@ const BOATS = 5000;
 const MONUMENTS = 7000;
 const GATES = 1500;
 const WALLS = 1800;
+const POOLS = 900;
+// The sea gets its relief in slices around the viewer, up to this height over the ground.
+const WEDGES = 8;
+const SEA_FROM = 200;
 const PAVED = 2600;
 const SUN = [0.52, 0.66, -0.54];
 
@@ -151,7 +156,7 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, landmarks, banks, today, before, y1975, y2000 }) => {
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -175,7 +180,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   [y1975, y2000].forEach((image, i) => texture(4 + i, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, image), true));
   texture(3, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, city.growth.cols, city.growth.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, growth));
 
-  texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, cols, rows, 0, gl.RED, gl.FLOAT, new Float32Array(cols * rows)));
+  texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cols, rows, 0, gl.RG, gl.FLOAT, new Float32Array(cols * rows * 2)));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
@@ -192,11 +197,12 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((k) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE));
   texture(11, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cols, rows, 0, gl.RGBA, gl.FLOAT, new Float32Array(cols * rows * 4)));
+  texture(12, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, lawn), true);
   let swellSince = null;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
-  crests.onmessage = ({ data: { times, echo } }) => {
+  crests.onmessage = ({ data: { swell, echo } }) => {
     gl.activeTexture(gl.TEXTURE6);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, times);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RG, gl.FLOAT, swell);
     gl.activeTexture(gl.TEXTURE11);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RGBA, gl.FLOAT, echo);
     swellSince = performance.now();
@@ -234,6 +240,11 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     return { array, held, count };
   };
 
+  // A slice of the sea around the viewer: how far out, then the angle.
+  const slice = (rings, steps) => ({
+    points: new Float32Array(Array.from({ length: (rings + 1) * (steps + 1) }, (_, k) => [Math.floor(k / (steps + 1)) / rings, (((k % (steps + 1)) / steps) * Math.PI * 2) / WEDGES]).flat()),
+    faces: new Uint16Array(Array.from({ length: rings * steps }, (_, k) => { const a = Math.floor(k / steps) * (steps + 1) + (k % steps); return [a, a + 1, a + steps + 1, a + 1, a + steps + 2, a + steps + 1]; }).flat()),
+  });
   const tile = tileMesh();
   const land = { array: gl.createVertexArray() };
   gl.bindVertexArray(land.array);
@@ -243,6 +254,15 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tile.faces, gl.STATIC_DRAW);
+  const cut = slice(150, 64);
+  const sea = { array: gl.createVertexArray(), count: cut.faces.length };
+  gl.bindVertexArray(sea.array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, cut.points, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cut.faces, gl.STATIC_DRAW);
   const city3d = blocksOf(buildings, city, 400);
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
@@ -256,6 +276,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     sky: build(gl, source.SKY_VERTEX, source.SKY_FRAGMENT),
     land: build(gl, source.TERRAIN_VERTEX, source.TERRAIN_FRAGMENT),
     box: build(gl, source.BUILDING_VERTEX, source.BUILDING_FRAGMENT),
+    sea: build(gl, source.SEA_VERTEX, source.SEA_FRAGMENT),
     road: build(gl, source.ROAD_VERTEX, source.ROAD_FRAGMENT),
     stream: build(gl, source.STREAM_VERTEX, source.STREAM_FRAGMENT),
     bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
@@ -283,7 +304,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed) });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, cleared: placed.filter((l) => l.model === 'pool') });
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
   gl.bufferData(gl.ARRAY_BUFFER, shore.palms, gl.STATIC_DRAW);
@@ -422,7 +443,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
-      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo'].forEach((name, i) => gl.uniform1i(at(name), i));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };
 
@@ -435,9 +456,25 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
 
-    at = use(programs.land);
     const clearing = placed.find((l) => l.model === 'summit' && moment.year >= l.from);
-    gl.uniform3f(at('lawn'), clearing?.x ?? 0, clearing?.z ?? 0, clearing?.clear ?? 0);
+    const useGround = (program) => {
+      at = use(program);
+      gl.uniform3f(at('lawn'), clearing?.x ?? 0, clearing?.z ?? 0, clearing?.clear ?? 0);
+      gl.uniform4fv(at('field'), city.lawn);
+    };
+    // First the raised sea, so the flat one under it is never painted.
+    if (surveyed && clearance < SEA_FROM && swellSince !== null && Math.abs(moment.sea) < 0.5 && moment.sand + moment.ice + moment.lava < 0.05) {
+      useGround(programs.sea);
+      gl.uniform1f(at('first'), Math.max(1.2, clearance * 0.5));
+      gl.bindVertexArray(sea.array);
+      for (let k = 0; k < WEDGES; k++) {
+        const a = ((k + 0.5) / WEDGES) * Math.PI * 2;
+        if (!sees(eye[0] + Math.cos(a) * 230, moment.sea, eye[2] + Math.sin(a) * 230, 250)) continue;
+        gl.uniform1f(at('wedge'), (k / WEDGES) * Math.PI * 2);
+        gl.drawElements(gl.TRIANGLES, sea.count, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+    useGround(programs.land);
     gl.bindVertexArray(land.array);
     const paint = (x, y, size) => {
       const wide = size * cell;
@@ -453,7 +490,6 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       }
     };
     for (let y = 0; y < rows; y += 512) for (let x = 0; x < cols; x += 512) paint(x, y, 512);
-
     const blend = (paint) => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -492,9 +528,9 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const honor = (part, cast) => {
       at = use(programs.landmark, cast);
       monuments.forEach(({ model, x, z, turn, from, to, lies, [part]: shape }) => {
-        if (!shape || moment.year < from || moment.year >= to) return;
+        if (!shape || moment.year < from || moment.year >= to || (cast && model === 'pool')) return;
         const away = Math.hypot(x - eye[0], z - eye[2], clearance);
-        if (away > (cast || (lies || part === 'floor' ? PAVED : model.startsWith('gate') ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130)) return;
+        if (away > (cast || (lies || part === 'floor' ? PAVED : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130)) return;
         gl.uniform3f(at('place'), x, z, turn);
         gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
         gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
@@ -575,7 +611,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         gl.bindBuffer(gl.ARRAY_BUFFER, planted);
         shore.blocks.forEach(({ first, count, x, z }) => {
           const away = Math.hypot(x - eye[0], z - eye[2], clearance) - shore.radius;
-          if (away > (cast || Infinity) || (shape === nearPalm && away > PALM_NEAR) || !sees(x, 0, z, shore.radius + 30)) return;
+          if (away > (cast || PALM_FAR) || (shape === nearPalm && away > PALM_NEAR) || !sees(x, 0, z, shore.radius + 30)) return;
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
           scatter(shape.count, count);
         });

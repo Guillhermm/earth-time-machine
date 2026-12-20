@@ -128,3 +128,32 @@ export const echoTimes = (ground, times, shore, { cols, rows, width, depth }) =>
   }
   return out;
 };
+
+// How open each cell is to the swell, from 0 to 1. The swell comes from the open sea between east and south, so each of those
+// directions counts by how far one sees over water before land. A deep bay with headlands on both sides is calm. Looked at every few cells.
+const OPEN_WAY = 12000;
+const COARSE = 6;
+export const opennessOf = (ground, { cols, rows, width, depth }) => {
+  const [dx, dz] = [width / cols, depth / rows];
+  const [w, h] = [Math.ceil(cols / COARSE), Math.ceil(rows / COARSE)];
+  const ways = Array.from({ length: 13 }, (_, k) => ((-15 + k * 10) / 180) * Math.PI).map((a) => [Math.cos(a), Math.sin(a), Math.cos(a - (45 / 180) * Math.PI)]);
+  const whole = ways.reduce((sum, [, , share]) => sum + share, 0);
+  const open = Float32Array.from({ length: w * h }, (_, at) => {
+    const [x, z] = [((at % w) + 0.5) * COARSE, (Math.floor(at / w) + 0.5) * COARSE];
+    return ways.reduce((sum, [a, b, share]) => {
+      let far = 60;
+      for (; far < OPEN_WAY; far += 60) {
+        const [i, j] = [Math.floor(x + (a * far) / dx), Math.floor(z + (b * far) / dz)];
+        if (i < 0 || j < 0 || i >= cols || j >= rows) { far = OPEN_WAY; break; }
+        if (ground[j * cols + i] > 0.5) break;
+      }
+      return sum + share * Math.min(1, far / OPEN_WAY);
+    }, 0) / whole;
+  });
+  return Float32Array.from({ length: cols * rows }, (_, at) => {
+    const [u, v] = [Math.max(0, ((at % cols) + 0.5) / COARSE - 0.5), Math.max(0, (Math.floor(at / cols) + 0.5) / COARSE - 0.5)];
+    const [i, j] = [Math.min(w - 1, Math.floor(u)), Math.min(h - 1, Math.floor(v))];
+    const [i1, j1] = [Math.min(w - 1, i + 1), Math.min(h - 1, j + 1)];
+    return (open[j * w + i] * (1 - u + i) + open[j * w + i1] * (u - i)) * (1 - v + j) + (open[j1 * w + i] * (1 - u + i) + open[j1 * w + i1] * (u - i)) * (v - j);
+  });
+};

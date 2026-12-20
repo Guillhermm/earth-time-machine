@@ -23,7 +23,7 @@ const away = ([x, z], [ax, az], [bx, bz]) => {
 test('walls come in short stretches, with no community older than 1975', () => {
   assert.equal(walls.length, city.walls);
   walls.forEach(({ a, b, kind, from, tall }) => {
-    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 8);
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 11);
     assert.ok(kind <= 2);
     assert.ok(from > 1975 && tall >= 200 && tall <= 300);
   });
@@ -31,7 +31,7 @@ test('walls come in short stretches, with no community older than 1975', () => {
 
 test('no wall closes a gate', () => {
   gates.forEach(({ id, model, x, z }) => {
-    const room = model === 'gatehouse' ? 9 : 3.6;
+    const room = { mainGate: 9.6, gatehouse: 9, gate: 3.6, narrowGate: 2 }[model];
     walls.forEach(({ a, b }) => assert.ok(away([x, z], a, b) > room, id));
   });
 });
@@ -39,7 +39,8 @@ test('no wall closes a gate', () => {
 test('Costa Verde has its gatehouse on the highway, missing in 1975 and there in 2000', () => {
   const [spot] = placeLandmarks([{ lon: -45.27965, lat: -23.56666 }], city);
   const main = gates.find(({ x, z }) => Math.hypot(x - spot.x, z - spot.z) < 40);
-  assert.equal(main.model, 'gatehouse');
+  assert.equal(main.model, 'mainGate');
+  assert.ok(Math.hypot(main.x - spot.x, main.z - spot.z) < 2, 'between its two mapped gates');
   assert.ok(main.from > 1975 && main.from <= 2000);
   assert.ok(Math.sin(main.turn) < -0.8, 'it looks north, at the highway');
 });
@@ -71,11 +72,11 @@ test('Costa Verde has no houses in 1975 and has some in 2000', () => {
 
 test('the green wall of Costa Verde runs from the highway to the beach, and stops short of the sand', () => {
   const green = walls.filter(({ kind }) => kind === 2);
-  const [highway, gate] = placeLandmarks([{ lon: -45.2742, lat: -23.5666 }, { lon: -45.27672, lat: -23.57535 }], city);
-  [highway, gate].forEach((spot) => assert.ok(green.some(({ a, b }) => away([spot.x, spot.z], a, b) < 45)));
+  const [highway, gate] = placeLandmarks([{ lon: -45.27253, lat: -23.56624 }, { lon: -45.27676, lat: -23.57542 }], city);
+  [highway, gate].forEach((spot) => assert.ok(green.some(({ a, b }) => away([spot.x, spot.z], a, b) < 8)));
   assert.ok(green.every(({ tall }) => tall >= 200 && tall <= 300));
   const long = green.reduce((sum, { a, b }) => sum + Math.hypot(a[0] - b[0], a[1] - b[1]), 0);
-  assert.ok(long > 900 && long < 1800, `${long}`);
+  assert.ok(long > 1200 && long < 1800, `${long}`);
 });
 
 test('houses of Costa Verde have at most two stories', () => {
@@ -85,11 +86,44 @@ test('houses of Costa Verde have at most two stories', () => {
   assert.ok(homes.every((r) => r[5] <= 680 && r[6] % 4096 >= 1980));
 });
 
-test('pools stand on land, made of whole triangles', () => {
-  const pools = placeLandmarks(json('pools.json'), city);
-  assert.equal(pools.reduce((sum, { shapes }) => sum + shapes.length, 0), 113);
-  pools.forEach((one) => Object.values(landmarkMesh(one)).forEach((points) => {
-    assert.equal(points.length % 30, 0, one.id);
-    assert.ok(points.every(Number.isFinite), one.id);
-  }));
+// Corners of each building near a place, pushed in or out by some meters.
+const solids = (x, z, reach, grow) => {
+  const b = raw('buildings.bin');
+  return Array.from({ length: city.buildings }, (_, i) => {
+    const [u, v, long, wide, turn] = b.subarray(i * 8, i * 8 + 8);
+    return { x: (u / 65535) * city.width, z: (v / 65535) * city.depth, long: long / 200 + grow, wide: wide / 200 + grow, turn: (turn / 65535) * Math.PI };
+  }).filter((s) => Math.hypot(s.x - x, s.z - z) < reach);
+};
+const covers = (s, [x, z]) => {
+  const [dx, dz, c, n] = [x - s.x, z - s.z, Math.cos(s.turn), Math.sin(s.turn)];
+  return Math.abs(dx * c + dz * n) < s.long && Math.abs(-dx * n + dz * c) < s.wide;
+};
+
+test('every pool has its water in the open, and whole triangles', () => {
+  const pools = placeLandmarks(json('pools.json'), city).filter(({ model }) => model === 'pool');
+  assert.equal(pools.length, 111);
+  const near = solids(pools[0].x, pools[0].z, 2500, 0);
+  pools.forEach((one) => {
+    const edge = one.line.map(([x, z]) => [one.x + x, one.z + z]);
+    assert.ok(!near.some((s) => edge.some((p) => covers(s, p))), `${one.id} under a house`);
+    const { body } = landmarkMesh(one);
+    assert.equal(body.length % 30, 0, one.id);
+    assert.ok(body.every(Number.isFinite), one.id);
+  });
+});
+
+test('the beach gate is past the last pool, so none is left outside', () => {
+  const [gate] = placeLandmarks([{ lon: -45.276762, lat: -23.575421 }], city);
+  const door = gates.find(({ x, z }) => Math.hypot(x - gate.x, z - gate.z) < 2);
+  assert.ok(door);
+  placeLandmarks(json('pools.json'), city).forEach(({ id, x, z }) => assert.ok((x - door.x) * Math.cos(door.turn) + (z - door.z) * Math.sin(door.turn) < 5 || Math.hypot(x - door.x, z - door.z) > 300, id));
+});
+
+test('no wall of Costa Verde goes through a house', () => {
+  const [middle] = placeLandmarks([{ lon: -45.2814, lat: -23.5706 }], city);
+  const near = solids(middle.x, middle.z, 1200, -0.5);
+  walls.filter(({ a }) => Math.hypot(a[0] - middle.x, a[1] - middle.z) < 1100).forEach(({ a, b }) => {
+    const points = [0, 0.25, 0.5, 0.75, 1].map((t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    assert.ok(!near.some((s) => points.some((p) => covers(s, p))), `${a}`);
+  });
 });

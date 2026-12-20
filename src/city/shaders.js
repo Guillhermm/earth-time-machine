@@ -11,7 +11,7 @@ uniform vec3 haze, zenith;
 uniform float beasts;
 uniform float shares[5];
 uniform float time, swell, thrown, surveyed;
-uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken, echo;
+uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken, echo, grass;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -43,6 +43,14 @@ vec3 groundNow(vec2 uv, vec2 dx, vec2 dy) {
 }
 // Meters to the sea and to wide rivers, positive on land, and the share of mapped beach.
 vec3 bankAt(vec2 uv) { return (textureLod(banks, uv, 0.0).rgb * 255.0 - vec3(128.0, 128.0, 0.0)) * vec3(0.5, 0.5, 1.0 / 255.0); }
+// Height of the ground for the waterline. On low shores the mapped one replaces the one that the 28 m grid would draw.
+float shoreGround(vec2 uv, float coarse, vec3 bank, out float trust) {
+  // Seaward of it the grid may still hold a bump of sand a few meters high, which is water all the same.
+  trust = surveyed * smoothstep(60.0, 35.0, abs(bank.x)) * (bank.x < 0.0 ? smoothstep(7.0, 4.0, coarse) : smoothstep(3.2, 1.6, coarse));
+  // Where rock already stands out of the sea, the map must not paint water on its slope.
+  if (bank.x < 4.0 && coarse > 0.1) trust *= 1.0 - smoothstep(0.1, 0.4, coarse) * smoothstep(0.3, 0.6, textureLod(stony, uv, 0.0).r) * (1.0 - smoothstep(0.2, 0.6, bank.z));
+  return mix(coarse, bank.x > 0.0 ? 0.045 * bank.x : 0.035 * bank.x, trust);
+}
 // River water: stained like tea by the forest, green where it is deep, with the sky on top.
 vec3 brook(vec3 p, float deep, vec2 flow) {
   vec3 look = normalize(p - eye);
@@ -114,6 +122,37 @@ float arrivalAt(vec2 uv) {
 float crestsBy(float wait, vec2 w, float depth) { return (OMEGA * (time - wait) + 2.2 * noise(w / 140.0) + 0.7 * noise(w / 17.0) * smoothstep(5.0, 1.0, depth)) / 6.2831853; }
 // Waves come in groups, some high and some low.
 float groupAt(vec2 w) { return 0.45 + 0.8 * noise(w / 210.0 - WIND * time * 0.02); }
+// What is left of the swell inside each bay.
+float shelterAt(vec2 uv) {
+  ivec2 i = ivec2(uv * cells);
+  return 0.16 + 0.84 * texelFetch(arrival, clamp(i, ivec2(0), ivec2(cells) - 1), 0).g;
+}
+// Half the height of the swell. Waves grow as they slow down, until the depth no longer holds them, and then they break.
+float tallAt(float depth, float force) { float d = max(depth, 0.05); return min(0.4 * pow(12.0 / max(d, 0.4), 0.25) * force, 0.39 * d); }
+float breakingAt(float depth, float tall) { return smoothstep(0.22, 0.36, tall / max(depth, 0.05)); }
+// The shape of a wave from 0 in the trough to 1 at the crest, for the share of it gone by. A breaking one has a steep front and a long back.
+float profile(float since, float breaking) {
+  float round = 0.5 + 0.5 * cos(since * 6.2831853);
+  float steep = since > 0.86 ? smoothstep(0.86, 1.0, since) : exp(-since * 4.5) * (1.0 - since / 0.86);
+  return mix(round, max(steep, 0.0), breaking);
+}
+// Small waves on the back of the swell. They follow its crests, so they also run to the beach.
+vec3 chop(float turns, vec2 w) {
+  float a = turns * 6.2831853;
+  return vec3(0.030 * sin(a * 7.0 + 5.0 * noise(w / 13.0)), 0.018 * sin(a * 13.0 + 6.0 * noise(w / 6.0 + 3.0)), 0.030 * 7.0 * cos(a * 7.0 + 5.0 * noise(w / 13.0)) + 0.018 * 13.0 * cos(a * 13.0 + 6.0 * noise(w / 6.0 + 3.0)));
+}
+const float CALM_FROM = 260.0, CALM_TO = 430.0;
+// How far the water stands above the flat sea. Only close to the viewer, where it can be seen.
+float seaLift(vec2 p) {
+  float near = swell * (1.0 - smoothstep(CALM_FROM, CALM_TO, distance(vec3(p.x, moment.z, p.y), eye)));
+  if (near <= 0.0) return 0.0;
+  vec2 uv = p / span;
+  float trust, depth = moment.z - shoreGround(uv, heightAt(p), surveyed > 0.0 ? bankAt(uv) : vec3(99.0, 99.0, 0.0), trust);
+  if (depth <= 0.0) return 0.0;
+  float turns = crestsBy(arrivalAt(uv), p, depth), force = groupAt(p) * shelterAt(uv), tall = tallAt(depth, force);
+  vec3 small = chop(turns, p);
+  return near * (2.0 * tall * profile(fract(turns), breakingAt(depth, tall)) + (small.x + small.y + 0.048) * smoothstep(0.1, 1.2, depth));
+}
 `;
 
 export const TERRAIN_VERTEX = `${COMMON}
@@ -130,7 +169,23 @@ void main() {
   gl_Position = camera * vec4(spot, 1.0);
 }`;
 
-export const TERRAIN_FRAGMENT = `${COMMON}${SWELL}
+// The sea around the viewer, in rings that open up with the distance, lifted by the swell. It is painted like the rest of the sea.
+export const SEA_VERTEX = `${COMMON}${SWELL}
+layout(location = 0) in vec2 corner;
+uniform float wedge, first;
+out vec3 spot;
+out float coarse;
+void main() {
+  float r = first * pow(CALM_TO / first, corner.x), a = wedge + corner.y;
+  vec2 p = clamp(eye.xz + r * vec2(cos(a), sin(a)), vec2(1.0), span - 1.0);
+  coarse = heightAt(p);
+  spot = vec3(p.x, max(coarse, moment.z) + 0.02 + seaLift(p), p.y);
+  gl_Position = camera * vec4(spot, 1.0);
+}`;
+
+// A program that may drop a pixel keeps the graphics card from skipping what is hidden, so only the sea does it.
+const surface = (dry) => `${COMMON}${SWELL}
+uniform vec4 field;
 uniform vec3 lawn;
 in vec3 spot;
 in float coarse;
@@ -139,11 +194,7 @@ void main() {
   vec2 uv = spot.xz / span;
   float sea = moment.z;
   vec3 bank = surveyed > 0.0 ? bankAt(uv) : vec3(99.0, 99.0, 0.0);
-  // On low shores the mapped waterline replaces the one that the 28 m grid would draw.
-  float trust = surveyed * smoothstep(60.0, 35.0, abs(bank.x)) * smoothstep(3.2, 1.6, coarse);
-  // Where rock already stands out of the sea, the map must not paint water on its slope.
-  if (bank.x < 4.0 && coarse > 0.1) trust *= 1.0 - smoothstep(0.1, 0.4, coarse) * smoothstep(0.3, 0.6, textureLod(stony, uv, 0.0).r) * (1.0 - smoothstep(0.2, 0.6, bank.z));
-  float raw = mix(coarse, bank.x > 0.0 ? 0.045 * bank.x : 0.035 * bank.x, trust);
+  float trust, raw = shoreGround(uv, coarse, bank, trust);
   // Low ground behind the shore is marsh or riverside, not sea.
   if (surveyed > 0.5 && bank.x > 12.0) raw = max(raw, sea + 1.3);
   float far = distance(spot, eye);
@@ -155,14 +206,27 @@ void main() {
   vec3 land = moment.y > 0.0 ? mix(now, textureGrad(before, uv, dx, dy).rgb, moment.y) : now;
   float close = exp(-far / 900.0);
   float bare = cover.x + cover.y + cover.z + cover.w;
-  float grain = close > 0.02 || bare > 0.0 ? noise(spot.xz * 0.9) * 0.6 + noise(spot.xz * 4.0) * 0.4 : 0.5;
+  // Nothing of the seabed shows through more than a meter of water.
+  bool sunk = sea - raw > 1.0;
+  float grain = !sunk && (close > 0.02 || bare > 0.0) ? noise(spot.xz * 0.9) * 0.6 + noise(spot.xz * 4.0) * 0.4 : 0.5;
   // The clearing on the hill with the statue, narrower than the pixels of the satellite.
   if (surveyed > 0.5 && lawn.z > 0.0) land = mix(land, mix(vec3(0.27, 0.36, 0.15), vec3(0.42, 0.46, 0.22), grain), 0.8 * smoothstep(lawn.z, lawn.z * 0.75, distance(spot.xz, lawn.xy) + 9.0 * (noise(spot.xz * 0.12) - 0.5)));
   // Over forest the satellite sees crowns, so up close their dark green gives way to fallen leaves.
   float near = exp(-far / 120.0);
-  if (near > 0.02) {
+  if (near > 0.02 && !sunk) {
     float under = smoothstep(1.02, 1.14, land.g / max(land.r, 0.01)) * smoothstep(0.30, 0.16, land.g) * smoothstep(0.6, 2.0, raw);
     land = mix(land, mix(vec3(0.25, 0.23, 0.13), vec3(0.40, 0.33, 0.20), grain), 0.85 * under * near);
+  }
+  // The lawns of Tabatinga, which the satellite blends with sand and roofs.
+  vec2 plot = (spot.xz - field.xy) / field.zw;
+  if (!sunk && surveyed > 0.5 && moment.x > 1979.0 && plot == clamp(plot, 0.0, 1.0)) {
+    float mown = textureLod(grass, plot, 0.0).r;
+    if (mown > 0.02) {
+      vec3 green = mix(vec3(0.27, 0.38, 0.13), vec3(0.40, 0.49, 0.20), 0.6 * noise(spot.xz / 19.0) + 0.4 * grain);
+      green = mix(green, vec3(0.47, 0.45, 0.24), 0.5 * smoothstep(0.62, 0.85, noise(spot.xz / 11.0 + 40.0)));
+      green *= 1.0 + 0.35 * exp(-far / 25.0) * (noise(spot.xz * vec2(31.0, 23.0)) - 0.5);
+      land = mix(land, green, smoothstep(0.15, 0.75, mown + 0.25 * (noise(spot.xz * 0.7) - 0.5)) * 0.92);
+    }
   }
   land *= 1.0 + (grain - 0.5) * 0.5 * close;
   float patches = bare > 0.0 ? noise(spot.xz / 260.0) * 0.6 + noise(spot.xz / 70.0) * 0.4 : 0.5;
@@ -227,10 +291,12 @@ void main() {
     vec3 mud = vec3(0.36, 0.30, 0.21) * light;
     land = mix(land, mud, smoothstep(3.0, 0.5, bank.y) * 0.8);
     land = mix(land, brook(spot, -bank.y / 9.0, vec2(0.3)), smoothstep(0.4, -0.4, bank.y));
+    ${dry ? 'if (bank.y < 0.0) discard;' : ''}
     if (bank.y < 0.0) { color = vec4(hazed(shaded(land, spot, 0.12), spot), 1.0); return; }
   }
   vec2 w = spot.xz;
   bool dryLand = sea - raw < -1.2;
+  ${dry ? 'if (dryLand) discard;' : ''}
   float wait = dryLand ? 0.0 : arrivalAt(uv), turns = dryLand ? 0.0 : crestsBy(wait, w, sea - raw);
   float crowded = fwidth(turns);
   if (dryLand) { color = vec4(hazed(shaded(land, spot, 0.26), spot), 1.0); return; }
@@ -239,12 +305,14 @@ void main() {
   float sets = groupAt(w);
   float since = fract(turns);
   float depth = sea - raw;
-  float surf = smoothstep(-0.5, 0.1, depth) * smoothstep(2.8, 1.2, depth) * step(-0.5, sea) * crisp;
+  float force = sets * shelterAt(uv), tall = tallAt(depth, force), breaking = breakingAt(depth, tall);
+  float surf = smoothstep(-0.5, 0.1, depth) * breaking * step(-0.5, sea) * crisp;
   float shore = smoothstep(0.8, 0.0, abs(depth)) * crisp * step(-0.5, sea);
   // On a flooded plain the same rise would run inland for hundreds of meters and comb the waterline.
   shore *= smoothstep(0.006, 0.022, mix(length(n.xz) / n.y, 0.045, trust));
-  depth += shore * 0.22 * sets * sin(turns * 6.2831853 - 1.2);
+  depth += shore * 0.22 * (0.4 + 0.6 * shelterAt(uv)) * sets * sin(turns * 6.2831853 - 1.2);
   land *= 1.0 - 0.28 * shore * smoothstep(-0.45, -0.1, depth);
+  ${dry ? 'if (depth < -0.1) discard;' : ''}
   if (depth < -0.1) { color = vec4(hazed(shaded(land, spot, 0.26), spot), 1.0); return; }
   vec3 look = normalize(spot - eye);
   float calm = exp(-far / 1800.0);
@@ -254,9 +322,9 @@ void main() {
   if (crisp > 0.0 && depth > 0.0) {
     vec2 cell = span / cells;
     vec2 slow = vec2(arrivalAt(uv + vec2(0.7 / cells.x, 0.0)) - arrivalAt(uv - vec2(0.7 / cells.x, 0.0)), arrivalAt(uv + vec2(0.0, 0.7 / cells.y)) - arrivalAt(uv - vec2(0.0, 0.7 / cells.y))) / (1.4 * cell);
-    // Waves grow as they slow down, until the depth no longer holds them.
-    float tall = min(0.4 * pow(12.0 / max(depth, 0.4), 0.25), 0.39 * depth) * sets;
-    tilt -= 1.7 * crisp * tall * OMEGA * slow * sin(turns * 6.2831853);
+    float rise = (profile(fract(turns + 0.012), breaking) - profile(fract(turns - 0.012), breaking)) / 0.024;
+    vec2 lean = crisp * OMEGA * slow * (1.4 * 2.0 * tall * rise / 6.2831853 + exp(-far / 70.0) * chop(turns, w).z * smoothstep(0.1, 1.2, depth) * (1.0 - smoothstep(0.02, 0.12, crowded)));
+    tilt += lean * min(1.0, 0.8 / max(length(lean), 0.01));
     // What the rocks send back crosses the swell that comes in. Where both run the same way there is nothing to add.
     vec4 back = textureLod(echo, uv, 0.0);
     if (back.w > 0.01) {
@@ -271,13 +339,13 @@ void main() {
   vec3 shallow = mix(vec3(0.42, 0.50, 0.40), vec3(0.12, 0.36, 0.42), smoothstep(0.0, 9.0, depth));
   vec3 water = mix(shallow, now * 0.9 + vec3(0.02, 0.06, 0.07), (1.0 - moment.y) * smoothstep(0.0, 1.0, -raw) * smoothstep(0.95, 1.15, now.b / max(now.r, 0.01)));
   // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough.
-  water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
+  water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * min(1.0, 2.5 * tall + 0.35) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
   water = mix(water, haze * 0.96, rim * 0.65);
   water += pow(max(dot(reflect(look, ripple), sun), 0.0), 220.0) * 0.3;
   // Foam is a thick line at the front that thins out into a net of threads behind it.
   float lace = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(w * 2.3 + 7.0) - 0.5);
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
-  float foam = surf * sets * smoothstep(0.0, 0.03 + crowded * 2.0, since) * (exp(-max(ragged, 0.0) * 22.0) + 0.75 * exp(-since * 4.0) * smoothstep(0.35 + 0.5 * since, 1.0, lace));
+  float foam = surf * min(1.0, sets + 0.2) * smoothstep(0.0, 0.03 + crowded * 2.0, since) * (exp(-max(ragged, 0.0) * 22.0) + 0.75 * exp(-since * 4.0) * smoothstep(0.35 + 0.5 * since, 1.0, lace));
   foam = max(foam, shore * smoothstep(0.22, 0.0, abs(depth - 0.04)) * clamp(lace, 0.0, 1.0) * 0.9);
   // Against rock the swell breaks into white water that comes and goes with each crest.
   if (stone > 0.0) {
@@ -295,6 +363,9 @@ void main() {
 
   color = vec4(hazed(shaded(mix(land, water, smoothstep(-0.03, 0.06, depth)), spot, 0.12), spot), 1.0);
 }`;
+
+export const TERRAIN_FRAGMENT = surface(false);
+export const SEA_FRAGMENT = surface(true);
 
 // The height of a corner says which part of the building it belongs to: 0 and 1 the walls, 2 the ridge, 3 and 4 the eaves,
 // 5 and 6 the inside of the parapet, 7 the foot of a pitched roof, 8 and 9 the water tank.
@@ -331,7 +402,7 @@ void main() {
     // Towers carry a machine room, some lower roofs a water tank.
     bool tower = tall > 12.0 && !house, tank = !house && !tower && !modern && fract(luck * 31.7) < 0.45 && narrow > 5.0;
     at = tower ? corner.xz * vec2(min(6.0, lengthy * 0.4), min(4.5, narrow * 0.45)) : corner.xz * 1.2 + vec2(lengthy, narrow) * 0.22;
-    h = tall - 0.8 + (level > 8.5 && (tower || tank) ? (tower ? 3.4 : 1.5) : 0.0);
+    h = tall - 1.0 + (level > 8.5 && (tower || tank) ? (tower ? 3.6 : 1.7) : 0.0);
   } else if (house) {
     if (level > 1.5 && level < 2.5) {
       bool gable = fract(luck * 13.1) < 0.45;
@@ -1108,7 +1179,8 @@ vec3 rideOf(vec2 p, float turn, float kind, float luck, out float since) {
   since = fract(crest);
   float ahead = dot(run, vec2(cos(turn), sin(turn))), beam = dot(run, vec2(-sin(turn), cos(turn)));
   float rock = sin(time * (small > 0.9 ? 2.1 : 1.2) + luck * 70.0), rest = 0.5 + 0.5 * sin(time * 0.17 + luck * 40.0);
-  return vec3((0.26 * cos(a) + 0.05 * sin(time * 1.7 + luck * 90.0)) * high,
+  high *= mix(0.35, 1.0, shelterAt(uv));
+  return vec3(seaLift(p) + 0.05 * sin(time * 1.7 + luck * 90.0) * high,
     small * (0.085 * ahead * high * sin(a) + 0.022 * sin(time * 1.6 + luck * 30.0)),
     small * (0.130 * beam * high * sin(a + 0.5) + 0.075 * rock * rest * (0.5 + 0.5 * high)));
 }
@@ -1154,7 +1226,7 @@ void main() {
       float hip = part > 1.5 && c.y < 0.92 && abs(c.z) < 0.16 ? 0.9 : 1.36;
       c.x += swing * sin(time * 6.2 + luck * 60.0) * 0.42 * max(hip - c.y, 0.0);
     }
-    if (kind > 4.5) { h = moment.z; c.y -= 0.95 + 0.08 * sin(time * 1.1 + luck * 40.0); }
+    if (kind > 4.5) { h = moment.z + (kind < 5.5 ? seaLift(p) : 0.0); c.y -= 0.95 + 0.08 * sin(time * 1.1 + luck * 40.0); }
     float size = lucky.z < 0.18 ? 0.62 + 0.9 * lucky.z : 0.93 + 0.13 * lucky.w;
     if (kind < 2.5 || kind > 3.5) c *= size;
   }
@@ -1259,10 +1331,17 @@ void main() {
   if (dye.a > 2.5) {
     // A pool: pale tiles seen through water that never quite rests.
     vec2 q = spot.xz;
+    vec3 sight = normalize(spot - eye);
+    // The floor is seen through the water, so it slides under the surface as the eye moves, and is darker where the sight goes far.
+    float under = 1.25 / max(0.45, sqrt(1.0 - (1.0 - sight.y * sight.y) / 1.77));
+    vec2 sunk = q + sight.xz * 0.75 * under + 0.10 * vec2(noise(q * 2.6 + time * 0.6), noise(q * 2.6 + 7.0 - time * 0.5));
+    float pixel = max(fwidth(q.x), fwidth(q.y));
+    vec2 joint = abs(fract(sunk / 0.45) - 0.5);
+    float tiles = smoothstep(0.44, 0.49, max(joint.x, joint.y)) * smoothstep(0.12, 0.03, pixel);
     vec2 t = 0.05 * vec2(noise(q * 2.1 + time * 0.5), noise(q * 2.1 + 9.0 - time * 0.45)) - 0.025;
     float net = pow(1.0 - abs(noise(q * 1.6 + time * 0.22) - noise(q * 1.6 + 5.0 - time * 0.19)), 12.0);
     vec3 look = normalize(spot - eye), up = normalize(vec3(t.x, 1.0, t.y));
-    vec3 pool = dye.rgb * (0.86 + 0.22 * net);
+    vec3 pool = dye.rgb * (0.80 + 0.30 * net) * (1.0 - 0.16 * tiles) * (0.90 + 0.16 * noise(sunk * 0.45));
     pool = mix(pool, haze, 0.7 * pow(1.0 - max(dot(-look, up), 0.0), 4.0)) + 0.5 * pow(max(dot(reflect(look, up), sun), 0.0), 160.0);
     color = vec4(hazed(shaded(pool, spot, 0.26), spot), 1.0);
     return;
@@ -1289,7 +1368,8 @@ void main() {
   size = body.xz * 0.88 * sqrt(max(0.05, 1.0 - pow((moment.z - place.y) / body.y, 2.0)));
   local = corner * (size + 5.0);
   vec2 turned = mat2(cos(place.w), sin(place.w), -sin(place.w), cos(place.w)) * local;
-  spot = vec3(place.x + turned.x, moment.z + 0.04, place.z + turned.y);
+  vec2 lies = place.xz + turned;
+  spot = vec3(lies.x, moment.z + 0.04 + seaLift(lies), lies.y);
   wait = arrivalAt(place.xz / span);
   gl_Position = camera * vec4(spot, 1.0);
   gl_Position.z -= 0.0004 * gl_Position.w;
@@ -1378,7 +1458,7 @@ void main() {
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   comes = -(runAt(thing.xy / span) * spin);
   vec2 p = thing.xy + spin * local;
-  spot = vec3(p.x, moment.z + 0.03, p.y);
+  spot = vec3(p.x, moment.z + 0.03 + seaLift(p), p.y);
   gl_Position = camera * vec4(spot, 1.0);
   gl_Position.z -= 0.0003 * gl_Position.w;
   if (distance(spot, eye) > 420.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

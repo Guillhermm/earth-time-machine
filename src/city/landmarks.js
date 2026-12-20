@@ -1,4 +1,4 @@
-import { blob, box, lathe, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
+import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
 
 // Places built one by one after photos. Each model looks along x and stands on y = 0.
 // floor is paving laid on the ground, body is what stands. In a model that lies along the ground every corner takes the height of its
@@ -332,23 +332,89 @@ const gatehouse = () => ({ body: [
   ...[[-2, -8.6], [1.8, -8.6], [-2, 8.6], [1.8, 8.6], [-2, 0], [1.8, 0]].flatMap(([x, z]) => box([x - 0.2, -1, z - 0.2], [x + 0.2, 4.7, z + 0.2], PLASTER)),
   ...arm(-1.6, -1), ...arm(1.6, 1), ...post(0, -9.6, 2.8), ...post(0, 9.6, 2.8),
 ] });
-const gate = () => ({ body: [...post(0, -4.2, 2.8), ...post(0, 4.2, 2.8), ...railing(0, -3.9, 0), ...railing(-0.12, 0, 3.9)] });
+const gate = (half = 4.2) => ({ body: [...post(0, -half, 2.8), ...post(0, half, 2.8), ...railing(0, 0.3 - half, 0), ...railing(-0.12, 0, half - 0.3)] });
 
-const WATER = [0.16, 0.62, 0.66, 3];
-// pools: outlines in meters around the model. Each is water with a paved edge.
-const middleOf = (line) => [0, 1].map((k) => line.reduce((sum, p) => sum + p[k], 0) / line.length);
-const sheet = (line, y, paint) => {
-  const [x, z] = middleOf(line);
-  return line.flatMap(([ax, az], i) => {
-    const [bx, bz] = line[(i + 1) % line.length];
-    return [[x, z], [ax, az], [bx, bz]].flatMap(([px, pz]) => [px, y, pz, 0, 1, 0, ...paint]);
-  });
+// The main way into Costa Verde, after a photo taken from the highway: a kiosk under a roof of old clay tiles on an island between the
+// lanes, dark wooden beams in front, a white beam over both lanes, black railings and yellow barriers.
+const OLD_TILE = plain([0.34, 0.26, 0.21]);
+const BEAM = plain([0.22, 0.12, 0.09]);
+const YELLOW = plain([0.90, 0.62, 0.10]);
+const hipped = (half, low, high, paint) => {
+  const at = (k, t) => { const a = (k + 0.5) * PI * 0.5; const r = half * Math.SQRT2 * (1 - t); return [cos(a) * r, low + (high - low) * t, sin(a) * r]; };
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  return [0, 1, 2, 3].flatMap((k) => Array.from({ length: 11 }, (_, c) => {
+    const [u, v] = [c / 11, (c + 1) / 11];
+    const lift = (p) => [p[0], p[1] + 0.07, p[2]];
+    const rolls = Array.from({ length: max(2, Math.round(26 * (1 - u))) }, (_, r, n = max(2, Math.round(26 * (1 - u)))) => {
+      const [p, q] = [mix(at(k, u), at(k + 1, u), (r + 0.5) / n), mix(at(k, v), at(k + 1, v), (r + 0.5) / n)];
+      const tone = 0.8 + 0.45 * abs(sin(k * 31 + c * 12.7 + r * 78.2));
+      return rod([[...lift(p), 0.075], [...q, 0.06]], 4, [...paint.slice(0, 3).map((x) => x * tone), 0]);
+    }).flat();
+    return [...quad(at(k, u), at(k + 1, u), at(k + 1, v), at(k, v), paint), ...rolls];
+  }).flat());
 };
-const wider = (line, by) => { const [x, z] = middleOf(line); return line.map(([a, b]) => { const l = Math.hypot(a - x, b - z) || 1; return [x + ((a - x) * (l + by)) / l, z + ((b - z) * (l + by)) / l]; }); };
-const pools = ({ shapes }) => ({ floor: shapes.flatMap((line) => [...sheet(wider(line, 1.4), 0.28, plain([0.80, 0.74, 0.64])), ...sheet(line, 0.34, WATER)]) });
+const barrier = (x, z, way, long) => [
+  ...box([x - 0.18, 0, z - 0.18], [x + 0.18, 1.15, z + 0.18], YELLOW),
+  ...Array.from({ length: Math.round(long / 0.6) }, (_, i) => box([x - 0.04, 0.92, min(z + way * i * 0.6, z + way * (i + 1) * 0.6)], [x + 0.04, 1.02, max(z + way * i * 0.6, z + way * (i + 1) * 0.6)], i % 2 ? WHITE : plain([0.75, 0.10, 0.08]))).flat(),
+];
+// Letters in blocks, three wide and five tall, one digit for each row from the top.
+const FONT = { A: '25755', C: '34443', D: '65556', E: '74647', I: '72227', L: '44447', M: '57755', N: '65555', O: '25552', P: '65644', R: '65655', S: '34216', T: '72222', V: '55552' };
+const sign = (x, z, y, half, tall, lines) => [
+  ...box([x, y, z - half], [x + 0.05, y + tall, z + half], WHITE),
+  ...lines.flatMap(([text, at, size]) => [...text].flatMap((letter, k) => [...FONT[letter]].flatMap((row, r) => [4, 2, 1].flatMap((bit, c) => {
+    if (!(Number(row) & bit)) return [];
+    const [w, v] = [z + (text.length * 2 - 0.5 - k * 4 - c) * size, y + tall * at - r * size];
+    return quad([x + 0.056, v - size, w - size], [x + 0.056, v - size, w], [x + 0.056, v, w], [x + 0.056, v, w - size], DARK);
+  })))),
+];
+const mainGate = () => ({ body: [
+  ...box([-5, -1.2, -2.7], [4.6, 0.16, 2.7], CONCRETE), ...box([4.6, -1.2, -1.9], [7.4, 0.14, 1.9], WHITE), ...box([4.7, 0.1, -1.75], [7.2, 0.2, 1.75], LAWN),
+  ...box([-1.6, 0.16, -1.3], [1.4, 1.0, 1.3], WHITE), ...box([-1.55, 1.0, -1.25], [1.35, 2.5, 1.25], plain([0.06, 0.07, 0.08])), ...box([-1.6, 2.5, -1.3], [1.4, 2.85, 1.3], WHITE),
+  ...hipped(3.5, 3.15, 4.95, OLD_TILE), ...box([-3.4, 3.02, -3.4], [3.4, 3.15, 3.4], BEAM),
+  ...[-2.4, 2.4].flatMap((z) => [-2.6, 2.6, 4.2].flatMap((x) => box([x - 0.15, 0.1, z - 0.15], [x + 0.15, 3.05, z + 0.15], WHITE))),
+  ...box([4.05, 2.85, -3.9], [4.35, 3.1, 3.9], BEAM), ...[-3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6].flatMap((z) => box([2.6, 3.1, z - 0.07], [5.1, 3.26, z + 0.07], BEAM)),
+  ...box([1.0, 3.0, -9.6], [1.4, 3.42, -2.4], WHITE), ...box([1.0, 3.0, 2.4], [1.4, 3.42, 9.6], WHITE),
+  ...[-9.3, 9.3].flatMap((z) => [0.2, 2.2].flatMap((x) => [...box([x - 0.15, -1, z - 0.15], [x + 0.15, 3.42, z + 0.15], WHITE)])), ...[-9.3, 9.3].flatMap((z) => box([0.05, 3.0, z - 0.15], [2.35, 3.42, z + 0.15], WHITE)),
+  ...railing(2.6, -2.25, 2.25), ...railing(-2.6, -2.25, 2.25),
+  ...barrier(3.4, -2.95, -1, 5.4), ...barrier(3.4, 2.95, 1, 5.4),
+  ...sign(4.4, 0, 2.2, 0.95, 0.72, [['PORTARIA', 0.88, 0.05], ['PRINCIPAL', 0.44, 0.05]]), ...sign(1.42, 5.6, 3.02, 0.95, 0.38, [['CONDOMINOS', 0.8, 0.044]]), ...sign(1.42, 8.4, 2.5, 0.6, 0.92, [['VISITANTES', 0.8, 0.027]]),
+  ...[-1, 1].flatMap((s) => [...box([-0.12, -1, min(s * 9.45, s * 11.2)], [0.12, 2.6, max(s * 9.45, s * 11.2)], WHITE), ...box([-0.2, -1, s * 10.4 - 0.2], [0.2, 2.8, s * 10.4 + 0.2], WHITE)]),
+] });
+
+// Role 3 is water with a tiled floor under it.
+const WATER = [0.16, 0.62, 0.66, 3];
+const DEEP = [0.06, 0.27, 0.68, 3];
+const level = (triangles, y, paint) => triangles.flatMap((t) => t.flatMap(([x, z]) => [x, y, z, 0, 1, 0, ...paint]));
+const lining = (line, low, high, paint) => line.flatMap(([ax, az], i) => {
+  const [bx, bz] = line[(i + 1) % line.length];
+  return quad([ax, low, az], [bx, low, bz], [bx, high, bz], [ax, high, az], paint);
+});
+// The same outline a little larger, every side moved straight out.
+const wider = (line, by) => line.map(([x, z], i) => {
+  const [[ax, az], [bx, bz]] = [line[(i + line.length - 1) % line.length], line[(i + 1) % line.length]];
+  const [p, q] = [[x - ax, z - az], [bx - x, bz - z]].map(([u, v]) => { const l = Math.hypot(u, v) || 1; return [v / l, -u / l]; });
+  const k = by / max(0.45, 1 + p[0] * q[0] + p[1] * q[1]);
+  return [x + (p[0] + q[0]) * k, z + (p[1] + q[1]) * k];
+});
+// A basin cut into paving: the water lies below the rim and the lining shows above it.
+const basin = (line, top, water = WATER) => {
+  const rim = wider(line, 0.34);
+  const around = line.flatMap((a, i) => { const j = (i + 1) % line.length; return quad([a[0], top + 0.05, a[1]], [line[j][0], top + 0.05, line[j][1]], [rim[j][0], top + 0.05, rim[j][1]], [rim[i][0], top + 0.05, rim[i][1]], plain([0.93, 0.91, 0.86])); });
+  return [...around, ...lining(rim, top - 0.02, top + 0.05, plain([0.86, 0.83, 0.77])), ...lining(line, top - 0.5, top + 0.05, plain([0.30, 0.66, 0.76])), ...level(ears(line), top - 0.12, water)];
+};
+const lounger = (x, z, turn, top) => turned([
+  ...box([-0.95, 0.26, -0.32], [0.35, 0.34, 0.32], WHITE), ...quad([0.35, 0.34, -0.32], [0.35, 0.34, 0.32], [0.92, 0.78, 0.32], [0.92, 0.78, -0.32], WHITE),
+  ...quad([0.35, 0.27, 0.32], [0.35, 0.27, -0.32], [0.95, 0.72, -0.32], [0.95, 0.72, 0.32], WHITE), ...[-0.8, 0.3].flatMap((u) => [-0.28, 0.28].flatMap((w) => box([u - 0.03, 0, w - 0.03], [u + 0.03, 0.27, w + 0.03], WHITE))),
+], cos(turn), sin(turn), x, z).map((v, i) => (i % 10 === 1 ? v + top : v));
+const PAVING = [[0.84, 0.79, 0.69], [0.78, 0.73, 0.66], [0.88, 0.86, 0.82], [0.72, 0.60, 0.49]].map(plain);
+const pool = ({ id, line, deck, chairs, top }) => {
+  const pick = Number(id.slice(4));
+  return { body: [...level(ears(pierced(deck, line)), top, PAVING[pick % 4]), ...lining(deck, top - 2.5, top, plain([0.74, 0.70, 0.63])), ...basin(line, top, pick % 5 === 2 ? DEEP : WATER), ...chairs.flatMap(([x, z, turn]) => lounger(x, z, turn, top))] };
+};
 
 // The terrace at the tip of the Tabatinga headland, after a drone video: two round pools on a deck held up by a pierced wall.
 const DECK = plain([0.80, 0.62, 0.47]);
+const SLOPE = plain([0.35, 0.42, 0.18]);
 const CREAM = plain([0.88, 0.80, 0.70]);
 const tent = (x, z, half, floor) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b], i, all) => {
   const [c, d] = all[(i + 1) % 4];
@@ -362,13 +428,16 @@ const poolTerrace = ({ shapes, deck, tents, top }) => {
     const holes = Array.from({ length: n }, (_, k) => [0, 1, 2].flatMap((r) => quad(at((k + 0.28) / n, top - 2.6 + r * 0.8, 0.03), at((k + 0.72) / n, top - 2.6 + r * 0.8, 0.03), at((k + 0.72) / n, top - 2.1 + r * 0.8, 0.03), at((k + 0.28) / n, top - 2.1 + r * 0.8, 0.03), plain([0.42, 0.33, 0.28])))).flat();
     return [...quad(at(0, -12), at(1, -12), at(1, top + 0.9), at(0, top + 0.9), CREAM), ...holes];
   });
-  return { body: [...sheet(deck, top, DECK), ...sides, ...shapes.flatMap((line) => [...sheet(wider(line, 0.5), top + 0.05, CREAM), ...sheet(line, top + 0.1, WATER)]), ...tents.flatMap(([x, z]) => tent(x, z, 2.6, top))] };
+  // Mown ground leans against the wall on every side.
+  const [near, mid, far] = [[0.2, top - 3], [6, top - 6.5], [14, top - 15]].map(([out, y]) => wider(deck, out).map(([x, z]) => [x, y, z]));
+  const bank = deck.flatMap((_, i) => { const j = (i + 1) % deck.length; return [...quad(near[i], near[j], mid[j], mid[i], SLOPE), ...quad(mid[i], mid[j], far[j], far[i], SLOPE)]; });
+  return { body: [...bank, ...level(ears(shapes.reduce((around, line) => pierced(around, line), deck)), top, DECK), ...sides, ...shapes.flatMap((line) => basin(line, top)), ...tents.flatMap(([x, z]) => tent(x, z, 2.6, top))] };
 };
 
 const MODELS = {
-  church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, gate, summit, today, first, ramp,
+  church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, mainGate, gate: () => gate(), narrowGate: () => gate(2.6), summit, today, first, ramp,
   before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
-  pools, poolTerrace,
+  pool, poolTerrace,
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
 };

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { landmarkMesh, placeLandmarks, treesOf } from '../src/city/landmarks.js';
+import { ears, pierced } from '../src/city/shapes.js';
 import { shareCorners } from '../src/city/cull.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -58,4 +59,14 @@ test('the squares have trees, inside them', () => {
   const trees = treesOf(placed);
   assert.equal(trees.length, 16);
   trees.forEach(([x, z]) => assert.ok(['pracaMatriz', 'pracaCandidoMota'].some((id) => Math.hypot(x - find(id).x, z - find(id).z) < 40)));
+});
+
+const area = (line) => line.reduce((sum, [x, z], i) => { const [u, v] = line[(i + 1) % line.length]; return sum + (x * v - u * z) / 2; }, 0);
+
+test('an outline with a hole is cut into triangles that leave the hole open', () => {
+  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  const bean = [[3, 3], [7, 3], [7, 7], [5, 5], [3, 7]];
+  const whole = (parts) => parts.reduce((sum, t) => sum + Math.abs(area(t)), 0);
+  assert.ok(Math.abs(whole(ears(bean)) - area(bean)) < 1e-9);
+  assert.ok(Math.abs(whole(ears(pierced(square, bean))) - (100 - area(bean))) < 1e-9);
 });

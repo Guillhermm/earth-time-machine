@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PERIOD, arrivalTimes, echoTimes, speedAt } from '../src/city/swell.js';
+import { readFileSync } from 'node:fs';
+import { PERIOD, arrivalTimes, echoTimes, opennessOf, speedAt } from '../src/city/swell.js';
 
 const near = (a, b, slack) => assert.ok(Math.abs(a - b) <= slack, `${a} is not ${b}`);
 
@@ -44,4 +45,16 @@ test('a cliff sends the swell back the way it came, weaker with the distance', (
   near(part(35, 0), 2 * (times[30 * 100 + 20] - times[30 * 100 + 35]), 6);
   assert.ok(part(35, 1) > 0 && times[30 * 100 + 36] < times[30 * 100 + 34], 'one goes in, the other out');
   assert.ok(part(22, 3) > 0.8 && part(22, 3) > part(28, 3) && part(28, 3) > part(35, 3) && part(45, 3) === 0);
+});
+
+test('a deep bay is calmer than an open beach', () => {
+  const city = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/city.json', import.meta.url)));
+  const file = readFileSync(new URL('../data/city/caraguatatuba/ground.bin', import.meta.url));
+  const ground = Float32Array.from(new Int16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)), (v) => v / 10);
+  const { cols, rows } = city.ground;
+  const open = opennessOf(ground, { cols, rows, width: city.width, depth: city.depth });
+  const at = (lon, lat) => open[Math.floor(((city.north - lat) / (city.north - city.south)) * rows) * cols + Math.floor(((lon - city.west) / (city.east - city.west)) * cols)];
+  assert.ok(open.every((v) => v >= 0 && v <= 1.0001));
+  assert.ok(at(-45.283, -23.575) < 0.3, 'Tabatinga');
+  assert.ok(at(-45.34, -23.597) > 0.6, 'Massaguaçu');
 });
