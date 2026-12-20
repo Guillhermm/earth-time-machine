@@ -502,14 +502,29 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.disable(gl.BLEND);
     };
     if (surveyed && moment.sea > -5) {
-      blend(() => {
-        at = use(programs.stream);
-        gl.bindVertexArray(stream.array);
-        [1, 0].forEach((bed) => {
-          gl.uniform1f(at('bed'), bed);
-          scatter(stream.count, city.streams);
-        });
-      });
+      at = use(programs.stream);
+      gl.bindVertexArray(stream.array);
+      const pass = (step) => {
+        gl.uniform1f(at('step'), step);
+        scatter(stream.count, city.streams);
+      };
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.ALWAYS, 1, 255);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      gl.colorMask(false, false, false, false);
+      pass(0);
+      gl.colorMask(true, true, true, true);
+      gl.stencilFunc(gl.EQUAL, 1, 255);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      gl.depthFunc(gl.EQUAL);
+      blend(() => pass(1));
+      gl.colorMask(false, false, false, false);
+      gl.depthFunc(gl.ALWAYS);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+      pass(2);
+      gl.colorMask(true, true, true, true);
+      gl.depthFunc(gl.LESS);
+      gl.disable(gl.STENCIL_TEST);
     }
     if (moment.natural < 1) {
       blend(() => {

@@ -547,6 +547,7 @@ const MODELS = {
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
   waves, median, stageRoof,
+  grove: () => ({}),
 };
 export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median']);
 
@@ -561,7 +562,10 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
 
 export const landmarkMesh = (one) => Object.fromEntries(Object.entries(MODELS[one.model](one)).map(([name, points]) => [name, new Float32Array(points)]));
 
-// Trees of the squares, in the rows that palms.js keeps: place, a number of its own and a heading, which here says the kind of tree.
+// Trees of the squares and of the groves, in the rows that palms.js keeps: place, a number of its own and a heading, which here says the kind of tree.
 const COMMON = -10;
-export const treesOf = (placed) => placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
-  .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON]));
+export const treesOf = (placed) => [
+  ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
+    .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
+  ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, COMMON])),
+];

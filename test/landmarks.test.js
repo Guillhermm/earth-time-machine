@@ -56,9 +56,38 @@ test('no guessed building stands in the squares, in the church or on the hilltop
 });
 
 test('the squares have trees, inside them', () => {
-  const trees = treesOf(placed);
+  const woods = find('tabatingaWoods');
+  const trees = treesOf(placed).filter(([x, z]) => Math.hypot(x - woods.x, z - woods.z) > 400);
   assert.equal(trees.length, 16);
   trees.forEach(([x, z]) => assert.ok(['pracaMatriz', 'pracaCandidoMota'].some((id) => Math.hypot(x - find(id).x, z - find(id).z) < 40)));
+});
+
+// Distance from a point to the nearest of the stretches in a file of ways, less half the width of that stretch.
+const offWays = (name, x, z) => {
+  const ways = numbers(name);
+  const [sx, sz] = [city.width / 65535, city.depth / 65535];
+  let best = Infinity;
+  for (let k = 0; k < ways.length; k += 6) {
+    const [ax, az, bx, bz] = [ways[k] * sx, ways[k + 1] * sz, ways[k + 2] * sx, ways[k + 3] * sz];
+    if (Math.abs(ax - x) > 300 || Math.abs(az - z) > 300) continue;
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z) - ways[k + 4] / 200);
+  }
+  return best;
+};
+
+test('the woods by the Rio Tabatinga stand on its bank, off the water and the road', () => {
+  const woods = find('tabatingaWoods');
+  assert.ok(woods.path.length > 100);
+  const river = offWays('streams.bin', woods.x, woods.z);
+  assert.ok(river < 60, 'the woods are by the river');
+  woods.path.forEach(([a, b]) => {
+    const [x, z] = [woods.x + a, woods.z + b];
+    assert.ok(offWays('streams.bin', x, z) > 2.5, 'no trunk in the water');
+    assert.ok(offWays('roads.bin', x, z) > 2.5, 'no trunk on the road');
+    assert.ok(offWays('streams.bin', x, z) < 40, 'every tree is on the bank');
+  });
 });
 
 const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));
