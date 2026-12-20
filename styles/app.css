@@ -81,9 +81,9 @@ em { flex: none; padding: 0.15rem 0.5rem; border-radius: 1rem; background: var(-
 .round:hover .tip, .round:focus-visible .tip { opacity: 1; }
 
 #labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-#labels > span { position: absolute; left: 0; top: 0; font-size: 0.8125rem; white-space: nowrap; }
+#labels > :is(span, .place) { position: absolute; left: 0; top: 0; font-size: 0.8125rem; white-space: nowrap; }
 [data-page='planet'] #labels > span { opacity: 0.85; text-shadow: 0 0 0.3rem #000, 0 0 0.6rem #000; translate: -50% -50%; }
-[data-page='city'] #labels > span { padding: 0.15rem 0.55rem; border-radius: 0.4rem; background: var(--glass); }
+[data-page='city'] #labels > .place { padding: 0.15rem 0.55rem; border: 0; border-radius: 0.4rem; background: var(--glass); line-height: inherit; pointer-events: auto; }
 .pin { position: absolute; left: 0; top: 0; translate: -0.5rem -50%; display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 0 0.5rem; min-height: var(--hit); color: #fff; white-space: nowrap; text-decoration: none; text-shadow: 0 0 0.3rem #000, 0 0 0.6rem #000; }
 .pin::before { content: ''; width: 1rem; height: 1rem; border: 2px solid #fff; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.6); }
 .pin em { text-shadow: none; }

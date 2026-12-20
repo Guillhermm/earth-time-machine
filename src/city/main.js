@@ -1,7 +1,7 @@
 import { createScene } from './scene.js';
 import { readAddress, writeAddress } from '../address.js';
 import { STOPS, approach, momentAt } from './timeline.js';
-import { LIMITS, eyeOf, flight, gaze, project, settle, toWorld } from './camera.js';
+import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
 import { strings } from './strings.js';
 import { toPlanetStop } from '../planet/timeline.js';
 import { createShell, round } from '../shell.js';
@@ -52,7 +52,13 @@ const start = async () => {
   const move = (change) => { trip = null; view = settle({ ...view, ...change }, city); mark(); };
   const travel = (to) => { goal = to; if (still.matches) position = to; mark(); };
 
-  const labels = spots.slice(1).map((s) => ({ spot: s, node: document.createElement('span') }));
+  const labels = spots.slice(1).map((spot) => {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = 'place';
+    node.addEventListener('click', () => fly(spot));
+    return { spot, node };
+  });
   $('labels').replaceChildren(...labels.map((l) => l.node));
 
   const leave = (extra) => { location.href = writeAddress('./', { time: toPlanetStop(STOPS[Math.round(goal)].id), lang, from: 'city', ...extra }); };
@@ -92,37 +98,40 @@ const start = async () => {
     mark();
   };
 
-  // Where a ray from the eye through a point of the screen meets the ground.
-  const groundUnder = (px, py) => {
-    const aspect = canvas.clientWidth / canvas.clientHeight;
+  const eyeNow = () => {
     const sea = momentAt(position).sea;
-    const eye = eyeOf(view, (x, z) => scene.heightAt(x, z, sea));
-    const f = gaze(view);
-    const a = (view.yaw * Math.PI) / 180;
-    const r = [Math.cos(a), 0, Math.sin(a)];
-    const u = [-r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1]];
-    const tall = Math.tan((48 * (aspect < 1 ? 1.25 : 1) * Math.PI) / 360);
-    const [sx, sy] = [((px / canvas.clientWidth) * 2 - 1) * tall * aspect, (1 - (py / canvas.clientHeight) * 2) * tall];
-    const d = f.map((v, i) => v + r[i] * sx + u[i] * sy);
-    for (let s = 2; s < 40000; s *= 1.015) {
-      const [x, y, z] = eye.map((v, i) => v + d[i] * s);
-      if (y <= scene.heightAt(x, z, sea)) return { x, z };
-    }
-    return null;
+    return eyeOf(view, (x, z) => scene.heightAt(x, z, sea));
+  };
+  const rayAt = (px, py) => rayThrough(view, canvas.clientWidth / canvas.clientHeight, (px / canvas.clientWidth) * 2 - 1, 1 - (py / canvas.clientHeight) * 2);
+  const groundUnder = (px, py) => {
+    const sea = momentAt(position).sea;
+    return castRay(eyeNow(), rayAt(px, py), (x, z) => scene.heightAt(x, z, sea));
   };
 
   const turnBy = (dx, dy) => move({ yaw: view.yaw + dx * 0.25, pitch: view.pitch + dy * 0.2 });
+  // Used only where the pointer is on the sky, with no ground to hold on to.
   const panBy = (dx, dy) => {
     const a = (view.yaw * Math.PI) / 180;
     const k = (Math.max(view.distance, 60) * 0.9) / canvas.clientHeight;
     const [side, ahead] = [-dx * k, dy * k * Math.min(3, 1 / Math.max(0.33, Math.sin((Math.max(view.pitch, 0) * Math.PI) / 180)))];
     move({ x: view.x + Math.cos(a) * side + Math.sin(a) * ahead, z: view.z + Math.sin(a) * side - Math.cos(a) * ahead });
   };
+  const zoomAt = (factor, px, py) => move(zoomAbout(view, px === undefined ? null : groundUnder(px, py), factor));
+  const reach = () => Math.max(view.distance * 8, 400);
 
+  // A drag holds the ground where it began, and that spot stays under the pointer.
   const fingers = new Map();
+  const hold = (id, x, y, turn) => fingers.set(id, { x, y, turn, anchor: turn ? null : groundUnder(x, y) });
+  const regrip = () => fingers.forEach((f, id) => hold(id, f.x, f.y, f.turn));
+  const lift = (e) => { if (fingers.delete(e.pointerId)) regrip(); };
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, turn: e.button === 2 || e.shiftKey || e.ctrlKey }); });
-  ['pointerup', 'pointercancel'].forEach((type) => canvas.addEventListener(type, (e) => fingers.delete(e.pointerId)));
+  canvas.addEventListener('pointerdown', (e) => {
+    // The pointer can be gone already by the time this runs, and then there is nothing to capture.
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* keep the drag without capture */ }
+    hold(e.pointerId, e.clientX, e.clientY, e.button === 2 || e.shiftKey || e.ctrlKey);
+    if (fingers.size > 1) regrip();
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => canvas.addEventListener(type, lift));
   canvas.addEventListener('pointermove', (e) => {
     const was = fingers.get(e.pointerId);
     if (!was) return;
@@ -133,20 +142,31 @@ const start = async () => {
       const [a, b] = [Math.atan2(was.y - other.y, was.x - other.x), Math.atan2(e.clientY - other.y, e.clientX - other.x)];
       const twist = ((((b - a) * 180) / Math.PI + 540) % 360) - 180;
       const pinch = Math.hypot(was.x - other.x, was.y - other.y) / Math.max(1, Math.hypot(e.clientX - other.x, e.clientY - other.y));
-      move({ distance: view.distance * pinch, yaw: view.yaw - twist, pitch: view.pitch + dy * 0.1 });
-    } else if (was.turn || low()) turnBy(was.turn ? dx : -dx * 0.6, was.turn ? dy : -dy * 0.6);
-    else panBy(dx, dy);
+      zoomAt(pinch, (e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
+      move({ yaw: view.yaw - twist, pitch: view.pitch + dy * 0.1 });
+    } else if (was.turn) turnBy(dx, dy);
+    else if (was.anchor) {
+      const to = levelHit(eyeNow(), rayAt(e.clientX, e.clientY), was.anchor.y, reach());
+      move({ x: view.x + was.anchor.x - to.x, z: view.z + was.anchor.z - to.z });
+    } else panBy(dx, dy);
   });
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); move({ distance: view.distance * Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0018) }); }, { passive: false });
+  window.addEventListener('blur', () => fingers.clear());
+  // Names lie over the scene, and the wheel has to work on them too.
+  [canvas, $('labels')].forEach((layer) => layer.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    // A pinch on a trackpad arrives as small wheel steps with ctrl held; a mouse in line mode counts lines.
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 4 : 1);
+    zoomAt(Math.exp(Math.max(-120, Math.min(120, delta)) * 0.0018), e.clientX, e.clientY);
+  }, { passive: false }));
   canvas.addEventListener('dblclick', (e) => {
     const to = groundUnder(e.clientX, e.clientY);
-    if (to) fly({ ...view, ...to, distance: low() ? view.distance : Math.max(400, view.distance * 0.4) });
+    if (to) fly({ ...view, x: to.x, z: to.z, distance: low() ? view.distance : Math.max(400, view.distance * 0.4) });
   });
   const KEYS = { ArrowUp: [0, 60], ArrowDown: [0, -60], ArrowLeft: [60, 0], ArrowRight: [-60, 0], w: [0, 60], s: [0, -60], a: [60, 0], d: [-60, 0] };
   canvas.addEventListener('keydown', (e) => {
     if (KEYS[e.key]) panBy(...KEYS[e.key]);
     else if (e.key === 'q' || e.key === 'e') turnBy(e.key === 'q' ? -30 : 30, 0);
-    else if (e.key === '+' || e.key === '-') move({ distance: view.distance * (e.key === '+' ? 0.8 : 1.25) });
+    else if (e.key === '+' || e.key === '-') zoomAt(e.key === '+' ? 0.8 : 1.25);
     else return;
     e.preventDefault();
   });

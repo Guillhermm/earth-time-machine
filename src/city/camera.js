@@ -32,13 +32,17 @@ export const eyeOf = (view, heightAt) => {
 };
 
 // clearance is how high the eye is above the ground under it, not above the sea.
-export const viewMatrix = (view, eye, aspect, clearance) => {
+const axes = (view) => {
   const f = gaze(view);
   const a = view.yaw * RAD;
   const r = [Math.cos(a), 0, Math.sin(a)];
-  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-  const fov = aspect < 1 ? FOV * 1.25 : FOV;
-  const sy = 1 / Math.tan(fov / 2);
+  return { f, r, u: [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]] };
+};
+const fieldOf = (aspect) => (aspect < 1 ? FOV * 1.25 : FOV);
+
+export const viewMatrix = (view, eye, aspect, clearance) => {
+  const { f, r, u } = axes(view);
+  const sy = 1 / Math.tan(fieldOf(aspect) / 2);
   const sx = sy / aspect;
   const near = clamp(clearance * 0.12, 0.25, 400);
   const far = 60000;
@@ -55,6 +59,53 @@ export const viewMatrix = (view, eye, aspect, clearance) => {
 export const project = (m, [x, y, z]) => {
   const w = m[3] * x + m[7] * y + m[11] * z + m[15];
   return w <= 0 ? null : { x: (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, y: (m[1] * x + m[5] * y + m[9] * z + m[13]) / w, w };
+};
+
+// The ray from the eye through a point of the screen, sx and sy running from -1 to 1.
+export const rayThrough = (view, aspect, sx, sy) => {
+  const { f, r, u } = axes(view);
+  const tall = Math.tan(fieldOf(aspect) / 2);
+  return f.map((v, i) => v + r[i] * sx * tall * aspect + u[i] * sy * tall);
+};
+
+// Marches out along the ray until it goes under the ground, then narrows the crossing down.
+export const castRay = (eye, ray, heightAt, reach = 40000) => {
+  const at = (s) => eye.map((v, i) => v + ray[i] * s);
+  const under = (s) => { const [x, y, z] = at(s); return y <= heightAt(x, z); };
+  let [near, s] = [0, 1];
+  while (s < reach && !under(s)) [near, s] = [s, s * 1.03];
+  if (s >= reach) return null;
+  for (let i = 0; i < 18; i++) {
+    const mid = (near + s) / 2;
+    if (under(mid)) s = mid;
+    else near = mid;
+  }
+  const [x, y, z] = at(s);
+  return { x, y, z };
+};
+
+// Where the ray meets the level y, no farther than reach along the ground, so a ray near the horizon cannot fling the view.
+export const levelHit = (eye, ray, y, reach) => {
+  const flat = Math.max(Math.hypot(ray[0], ray[2]), 1e-6);
+  const s = Math.min(ray[1] < -1e-6 ? (y - eye[1]) / ray[1] : Infinity, reach / flat);
+  return { x: eye[0] + ray[0] * s, z: eye[2] + ray[2] * s };
+};
+
+// Zooming keeps the point under the pointer still; once the camera is as close as it goes, it walks on toward it.
+export const zoomAbout = (view, point, factor) => {
+  const distance = clamp(view.distance * factor, LIMITS.near, LIMITS.far);
+  const k = distance / view.distance;
+  if (!point) return { distance };
+  let x = point.x + (view.x - point.x) * k;
+  let z = point.z + (view.z - point.z) * k;
+  const walk = factor < 1 ? (k - factor) * LIMITS.near * 3 : 0;
+  if (walk > 0) {
+    const ahead = Math.hypot(point.x - x, point.z - z);
+    const a = view.yaw * RAD;
+    const [dx, dz] = ahead > walk ? [(point.x - x) / ahead, (point.z - z) / ahead] : [Math.sin(a), -Math.cos(a)];
+    [x, z] = [x + dx * walk, z + dz * walk];
+  }
+  return { distance, x, z };
 };
 
 const ease = (t) => t * t * (3 - 2 * t);

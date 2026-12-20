@@ -66,7 +66,7 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/rocks.js` | Where the rocks of the shore lie and the ball they are cut from |
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |
-| `src/city/camera.js` | Gaze, limits and flights between places |
+| `src/city/camera.js` | Gaze, limits, flights between places, and the ground under the pointer that drags and zoom hold on to |
 | `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |
 | `src/city/main.js`, `src/city/strings.js` | Controls and text, in Portuguese and English |
 | `data/city/caraguatatuba/beach.bin` | Boats where a satellite saw them, umbrellas and people by rule, made by `tools/build_beach.py` |

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { STOPS, growthWeights, momentAt } from '../src/city/timeline.js';
-import { EYE, LIMITS, eyeOf, flight, project, settle, toWorld, viewMatrix } from '../src/city/camera.js';
+import { EYE, LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, viewMatrix, zoomAbout } from '../src/city/camera.js';
 import { RELIEFS, shapeGround } from '../src/city/relief.js';
 import { EVIDENCE, LEVELS } from '../src/evidence.js';
 import { strings } from '../src/city/strings.js';
@@ -39,6 +39,74 @@ test('the target sits in the middle of the screen', () => {
 test('east is to the right when looking north', () => {
   const view = { x: 9000, z: 8000, distance: 1500, yaw: 0, pitch: 30 };
   assert.ok(project(viewMatrix(view, eyeOf(view, () => 0), 1.6, 700), [9200, 0, 8000]).x > 0);
+});
+
+const flat = () => 0;
+const screenOf = (view, point, aspect = 1.6) => project(viewMatrix(view, eyeOf(view, flat), aspect, 700), [point.x, point.y ?? 0, point.z]);
+
+test('the ray through a point of the screen lands where that point is drawn', () => {
+  const view = { x: 9000, z: 8000, distance: 900, yaw: 70, pitch: 25 };
+  [[0.3, -0.4], [-0.8, 0.1], [0, -0.9]].forEach(([sx, sy]) => {
+    const hit = castRay(eyeOf(view, flat), rayThrough(view, 1.6, sx, sy), flat);
+    near(hit.y, 0, 0.01);
+    const p = screenOf(view, hit);
+    near(p.x, sx, 1e-3);
+    near(p.y, sy, 1e-3);
+  });
+  const level = { ...view, pitch: 8 };
+  assert.equal(castRay(eyeOf(level, flat), rayThrough(level, 1.6, 0, 0.95), flat), null);
+});
+
+test('a ray stops on top of a hill, not under it', () => {
+  const hill = (x) => Math.max(0, (x - 9000) * 0.5);
+  const view = { x: 9200, z: 8000, distance: 600, yaw: 90, pitch: 20 };
+  const hit = castRay(eyeOf(view, hill), rayThrough(view, 1.6, 0, 0), hill);
+  near(hit.y, hill(hit.x), 0.05);
+  assert.ok(hit.x > 9200 && hit.x < 9210);
+});
+
+test('dragging keeps the ground that was grabbed under the pointer', () => {
+  let view = { x: 9000, z: 8000, distance: 400, yaw: 200, pitch: 35 };
+  const grabbed = castRay(eyeOf(view, flat), rayThrough(view, 1.6, -0.2, -0.3), flat);
+  [[0.1, -0.5], [0.4, 0.05], [-0.2, -0.3]].forEach(([sx, sy]) => {
+    const to = levelHit(eyeOf(view, flat), rayThrough(view, 1.6, sx, sy), grabbed.y, 3200);
+    view = { ...view, x: view.x + grabbed.x - to.x, z: view.z + grabbed.z - to.z };
+    const p = screenOf(view, grabbed);
+    near(p.x, sx, 1e-3);
+    near(p.y, sy, 1e-3);
+  });
+  near(view.x, 9000, 1e-6);
+  near(view.z, 8000, 1e-6);
+});
+
+test('a drag toward the horizon moves the view a bounded amount', () => {
+  const view = { x: 9000, z: 8000, distance: 14, yaw: 0, pitch: -4 };
+  const to = levelHit(eyeOf(view, flat), rayThrough(view, 1.6, 0, 0.5), 0, 400);
+  assert.ok(Math.hypot(to.x - view.x, to.z - view.z) < 420);
+});
+
+test('zooming keeps the point under the pointer still', () => {
+  const view = { x: 9000, z: 8000, distance: 1200, yaw: 40, pitch: 30 };
+  const point = castRay(eyeOf(view, flat), rayThrough(view, 1.6, 0.5, -0.3), flat);
+  [0.6, 1.4].forEach((factor) => {
+    const next = { ...view, ...zoomAbout(view, point, factor) };
+    near(next.distance, view.distance * factor, 1e-6);
+    const p = screenOf(next, point);
+    near(p.x, 0.5, 5e-3);
+    near(p.y, -0.3, 5e-3);
+  });
+  assert.deepEqual(zoomAbout(view, null, 0.5), { distance: 600 });
+});
+
+test('at the closest distance the wheel walks on instead of stopping', () => {
+  const view = { x: 9000, z: 8000, distance: LIMITS.near, yaw: 90, pitch: 5 };
+  const ahead = zoomAbout(view, { x: 9200, z: 8000 }, 0.8);
+  near(ahead.distance, LIMITS.near);
+  assert.ok(ahead.x > view.x + 1 && Math.abs(ahead.z - view.z) < 1e-9);
+  const back = zoomAbout(view, { x: 9200, z: 8000 }, 1.25);
+  assert.ok(back.distance > view.distance && back.x < view.x);
+  const far = { ...view, distance: LIMITS.far };
+  near(zoomAbout(far, { x: 9200, z: 8000 }, 1.25).distance, LIMITS.far);
 });
 
 test('the eye never goes under the ground', () => {
