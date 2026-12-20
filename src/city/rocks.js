@@ -48,6 +48,27 @@ export const layRocks = ({ shore, ground, cols, rows, width, depth }) => {
   return { rocks: new Float32Array([...groups.values()].flat(3)), blocks, radius: BLOCK * 0.75 };
 };
 
+// Where the swell hits: one place every 12 m or so, with the heading of the open water and a number of its own.
+export const strikes = ({ shore, width, depth }) => {
+  const groups = new Map();
+  for (let n = 0; n < shore.length / 3; n += 2) {
+    const [x, z, turn] = [(shore[n * 3] / 65535) * width, (shore[n * 3 + 1] / 65535) * depth, (shore[n * 3 + 2] / 65535) * Math.PI * 2];
+    const id = Math.floor(z / BLOCK) * 4096 + Math.floor(x / BLOCK);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push([x, z, turn, hash(n, 3, 17)]);
+  }
+  let first = 0;
+  const blocks = [...groups].map(([id, list]) => {
+    const block = { first, count: list.length, x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
+    first += list.length;
+    return block;
+  });
+  return { list: new Float32Array([...groups.values()].flat(2)), blocks, radius: BLOCK * 0.75 };
+};
+
+// Little squares, each with its number, that the shader throws in the air.
+export const drops = (count) => Float32Array.from(Array.from({ length: count }, (_, i) => [-1, -1, i, 1, -1, i, 1, 1, i, -1, -1, i, 1, 1, i, -1, 1, i]).flat());
+
 // How rocky each cell of the ground is, from 0 to 255, for the shader that colors it.
 export const stain = ({ shore, cols, rows, width, depth }) => {
   const mask = new Uint8Array(cols * rows);

@@ -1,6 +1,7 @@
-import { arrivalTimes } from './swell.js';
+import { arrivalTimes, echoTimes } from './swell.js';
 
-onmessage = ({ data: { ground, size } }) => {
+onmessage = ({ data: { ground, shore, size } }) => {
   const times = arrivalTimes(ground, size);
-  postMessage(times, [times.buffer]);
+  const echo = echoTimes(ground, times, shore, size);
+  postMessage({ times, echo }, [times.buffer, echo.buffer]);
 };

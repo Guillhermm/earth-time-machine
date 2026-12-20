@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ballMesh, layRocks, stain } from '../src/city/rocks.js';
+import { ballMesh, drops, layRocks, stain, strikes } from '../src/city/rocks.js';
 import { plantPalms } from '../src/city/palms.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -68,4 +68,16 @@ test('the rows on the Tabatinga headland stand on the hill, not on top of themse
   styled.forEach((r) => assert.equal(r[6] % 4096, 2003));
   const heights = crest.map((r) => ground[Math.floor((r[1] / 65535) * rows) * cols + Math.floor((r[0] / 65535) * cols)]);
   assert.ok(Math.max(...heights) < 34 && Math.max(...heights) > 22, `${Math.max(...heights)}`);
+});
+
+test('the swell hits all along the rock, and nowhere else', () => {
+  const { list, blocks, radius } = strikes({ shore, ...size });
+  assert.equal(blocks.reduce((sum, b) => sum + b.count, 0), list.length / 4);
+  assert.ok(Math.abs(list.length / 4 - points.length / 2) <= 1);
+  blocks.forEach(({ first, count, x, z }) => {
+    for (let i = first; i < first + count; i++) assert.ok(Math.hypot(list[i * 4] - x, list[i * 4 + 1] - z) <= radius);
+  });
+  const mesh = drops(5);
+  assert.equal(mesh.length, 5 * 18);
+  assert.equal(new Set(mesh.filter((_, i) => i % 3 === 2)).size, 5);
 });

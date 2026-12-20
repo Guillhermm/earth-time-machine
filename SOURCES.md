@@ -81,6 +81,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 | Lava, desert and ice at 133, 250 and 300 Ma | See the evidence panel. The relief is invented |
 | Wind from the east-northeast | NCEP/NCAR Reanalysis 1, 1991 to 2020, 1000 hPa, at 25° S 42.5° W: 2.5 m/s toward the west and 1.4 toward the south. One average for the whole city, with no daily sea breeze and no cold fronts |
 | Waves bend toward the beach | Computed: dispersion relation for a 9 s swell, over the GMRT seabed. The period, the height and the direction offshore are chosen, not measured |
+| Rock sends the waves back | Computed as a mirror at each stretch of rocky shore: the motion against it turns around, the motion along it stays, at the speed the depth gives. How much comes back, and how fast it fades, are chosen |
 
 ### Planet
 

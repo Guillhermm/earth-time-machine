@@ -8,7 +8,7 @@ import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
 import { LAID, landmarkMesh, placeLandmarks, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
-import { ballMesh, layRocks, stain } from './rocks.js';
+import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -23,6 +23,9 @@ const RICH = 500;
 const PALM_NEAR = 160;
 const ROCK_NEAR = 130;
 const BOULDERS = 1100;
+const COLLARS = 300;
+const SPRAY = 450;
+const DROPS = 54;
 const SHADOWS = 900;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
@@ -179,15 +182,18 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((k) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE));
+  texture(11, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cols, rows, 0, gl.RGBA, gl.FLOAT, new Float32Array(cols * rows * 4)));
   let swellSince = null;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
-  crests.onmessage = ({ data }) => {
+  crests.onmessage = ({ data: { times, echo } }) => {
     gl.activeTexture(gl.TEXTURE6);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, data);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, times);
+    gl.activeTexture(gl.TEXTURE11);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RGBA, gl.FLOAT, echo);
     swellSince = performance.now();
     crests.terminate();
   };
-  crests.postMessage({ ground: measured, size: { cols, rows, width: city.width, depth: city.depth } });
+  crests.postMessage({ ground: measured, shore: coast, size: { cols, rows, width: city.width, depth: city.depth } });
 
   const share = (points, each) => {
     const { points: corners, order } = shareCorners(points, each);
@@ -249,6 +255,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     landmark: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT),
     thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
     rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
+    collar: build(gl, source.COLLAR_VERTEX, source.COLLAR_FRAGMENT),
+    spray: build(gl, source.SPRAY_VERTEX, source.SPRAY_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
     beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
   };
@@ -283,6 +291,22 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     [1, 2].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
     return shape;
   });
+  const loose = (points, each, strides) => {
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, each, gl.FLOAT, false, 0, 0);
+    strides.forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
+    return { array, count: points.length / each };
+  };
+  const collar = loose([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1], 2, [1, 2]);
+  const spray = loose(drops(DROPS), 3, [1]);
+  const hits = strikes({ shore: coast, width: city.width, depth: city.depth });
+  const struck = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, struck);
+  gl.bufferData(gl.ARRAY_BUFFER, hits.list, gl.STATIC_DRAW);
   const [leafyTree, nearTree] = [[48, 4], [230, 7]].map(([cards, sides]) => {
     const shape = woven(leafyMesh(cards, sides), [3, 3, 3]);
     gl.vertexAttribDivisor(3, 1);
@@ -381,7 +405,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
-      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs'].forEach((name, i) => gl.uniform1i(at(name), i));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };
 
@@ -556,6 +580,16 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         });
       });
     };
+    const splash = (kind, { array, count }, held, { blocks, radius }, within, attributes) => blend(() => {
+      at = use(kind);
+      gl.bindVertexArray(array);
+      gl.bindBuffer(gl.ARRAY_BUFFER, held);
+      blocks.forEach(({ first, count: times, x, z }) => {
+        if (Math.hypot(x - eye[0], z - eye[2], clearance) - radius > within || !sees(x, 0, z, radius + 20)) return;
+        attributes.forEach((i, k) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, attributes.length * 16, (first * attributes.length + k) * 16));
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, count, times);
+      });
+    });
     const grow = (cast) => {
       if (clearance >= GROVE.reach) return;
       if (moment.sand + moment.ice + moment.lava < 0.05) {
@@ -591,6 +625,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     };
 
     if (surveyed) pile();
+    const breaking = surveyed && Math.abs(moment.sea) < 0.5 && moment.sand + moment.ice + moment.lava < 0.05;
+    if (breaking) splash(programs.collar, collar, strewn, cliffs, COLLARS, [1, 2]);
 
     // Shadows are everything again, flattened on the ground. The stencil darkens each spot only once.
     if (clearance < SHADOWS && moment.sand + moment.ice + moment.lava < 0.05) {
@@ -609,6 +645,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     grow(0);
     if (surveyed) visit(0);
     if (surveyed) honor('body', 0);
+    if (breaking) splash(programs.spray, spray, struck, hits, SPRAY, [1]);
     return { camera, eye };
   };
 

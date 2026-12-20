@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PERIOD, arrivalTimes, speedAt } from '../src/city/swell.js';
+import { PERIOD, arrivalTimes, echoTimes, speedAt } from '../src/city/swell.js';
 
 const near = (a, b, slack) => assert.ok(Math.abs(a - b) <= slack, `${a} is not ${b}`);
 
@@ -31,4 +31,17 @@ test('crests turn toward a beach and go around an island', () => {
   assert.ok(shaded.every((t) => t < 1e6));
   assert.ok(shaded[at(42, 40)] > open[at(42, 40)] + 5, 'late behind the island');
   near(shaded[at(42, 78)], open[at(42, 78)], 1);
+});
+
+test('a cliff sends the swell back the way it came, weaker with the distance', () => {
+  const size = { cols: 100, rows: 60, width: 1000, depth: 600 };
+  const sea = Float32Array.from({ length: 6000 }, (_, k) => (k % 100 < 20 ? 20 : -20));
+  const times = arrivalTimes(sea, size);
+  const wall = Uint16Array.from(Array.from({ length: 60 }, (_, j) => [(20.5 / 100) * 65535, ((j + 0.5) / 60) * 65535, 0]).flat());
+  const echo = echoTimes(sea, times, wall, size);
+  const part = (i, k) => echo[(30 * 100 + i) * 4 + k];
+  near(part(21, 0), 0, 8);
+  near(part(35, 0), 2 * (times[30 * 100 + 20] - times[30 * 100 + 35]), 6);
+  assert.ok(part(35, 1) > 0 && times[30 * 100 + 36] < times[30 * 100 + 34], 'one goes in, the other out');
+  assert.ok(part(22, 3) > 0.8 && part(22, 3) > part(28, 3) && part(28, 3) > part(35, 3) && part(45, 3) === 0);
 });

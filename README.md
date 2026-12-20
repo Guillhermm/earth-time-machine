@@ -75,7 +75,7 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 
 Up close, fronts are worked out per pixel from the size of each building: windows, doors, shops and balconies are holes the view goes into, so they have depth without extra triangles or images. Buildings within 500 m also get eaves, parapets, machine rooms and water tanks. Shadows on the ground are the same shapes flattened along the sunlight, and they do not climb walls. None of this copies a real front, except for the main church, modeled after photos.
 
-One wind moves the city: the same gusts cross the trees, ruffle the water and go with the clouds, whose shadows fall on the ground. Waves follow the eikonal equation over the measured seabed, so their crests turn toward each beach and wrap around islands. The wave height is shading, not geometry. With reduced motion on, everything stands still.
+One wind moves the city: the same gusts cross the trees, ruffle the water and go with the clouds, whose shadows fall on the ground. Waves follow the eikonal equation over the measured seabed, so their crests turn toward each beach and wrap around islands. Where the shore is rock each crest comes back, as in a mirror, climbs the boulders, drains off them and throws spray. The wave height is shading, not geometry. With reduced motion on, everything stands still.
 
 The ground has one point every 28 m, too coarse for a waterline, so the shore and the wide rivers are drawn per pixel from `water.webp`, a map of distances. Narrower rivers are strips laid over the ground, which is lowered to meet them so that water never climbs. At each mouth the sea goes up the river in a funnel and the strip fades into it.
 

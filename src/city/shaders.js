@@ -11,7 +11,7 @@ uniform vec3 haze, zenith;
 uniform float beasts;
 uniform float shares[5];
 uniform float time, swell, thrown, surveyed;
-uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken;
+uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken, echo;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -100,6 +100,21 @@ vec3 hazed(vec3 c, vec3 p) {
   return mix(c, haze, max(1.0 - exp(-pow(far / 26000.0, 1.6)), rim));
 }`;
 
+const SWELL = `
+const float OMEGA = 6.2831853 / float(${PERIOD});
+float arrivalOf(ivec2 at) { return texelFetch(arrival, clamp(at, ivec2(0), ivec2(cells) - 1), 0).r; }
+// Not every phone filters textures this precise, so the blend between cells is done here.
+float arrivalAt(vec2 uv) {
+  vec2 g = uv * cells - 0.5, f = fract(g);
+  ivec2 i = ivec2(floor(g));
+  return mix(mix(arrivalOf(i), arrivalOf(i + ivec2(1, 0)), f.x), mix(arrivalOf(i + ivec2(0, 1)), arrivalOf(i + ivec2(1, 1)), f.x), f.y);
+}
+// Crests gone by since the start, so a whole number is a crest passing. Near the shore they break up a little.
+float crestsBy(float wait, vec2 w, float depth) { return (OMEGA * (time - wait) + 2.2 * noise(w / 140.0) + 0.7 * noise(w / 17.0) * smoothstep(5.0, 1.0, depth)) / 6.2831853; }
+// Waves come in groups, some high and some low.
+float groupAt(vec2 w) { return 0.45 + 0.8 * noise(w / 210.0 - WIND * time * 0.02); }
+`;
+
 export const TERRAIN_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 uniform vec3 tile;
@@ -114,25 +129,19 @@ void main() {
   gl_Position = camera * vec4(spot, 1.0);
 }`;
 
-export const TERRAIN_FRAGMENT = `${COMMON}
+export const TERRAIN_FRAGMENT = `${COMMON}${SWELL}
 uniform vec3 lawn;
 in vec3 spot;
 in float coarse;
 out vec4 color;
-const float OMEGA = 6.2831853 / float(${PERIOD});
-float arrivalOf(ivec2 at) { return texelFetch(arrival, clamp(at, ivec2(0), ivec2(cells) - 1), 0).r; }
-// Not every phone filters textures this precise, so the blend between cells is done here.
-float arrivalAt(vec2 uv) {
-  vec2 g = uv * cells - 0.5, f = fract(g);
-  ivec2 i = ivec2(floor(g));
-  return mix(mix(arrivalOf(i), arrivalOf(i + ivec2(1, 0)), f.x), mix(arrivalOf(i + ivec2(0, 1)), arrivalOf(i + ivec2(1, 1)), f.x), f.y);
-}
 void main() {
   vec2 uv = spot.xz / span;
   float sea = moment.z;
   vec3 bank = surveyed > 0.0 ? bankAt(uv) : vec3(99.0, 99.0, 0.0);
   // On low shores the mapped waterline replaces the one that the 28 m grid would draw.
   float trust = surveyed * smoothstep(60.0, 35.0, abs(bank.x)) * smoothstep(3.2, 1.6, coarse);
+  // Where rock already stands out of the sea, the map must not paint water on its slope.
+  if (bank.x < 4.0 && coarse > 0.1) trust *= 1.0 - smoothstep(0.1, 0.4, coarse) * smoothstep(0.3, 0.6, textureLod(stony, uv, 0.0).r) * (1.0 - smoothstep(0.2, 0.6, bank.z));
   float raw = mix(coarse, bank.x > 0.0 ? 0.045 * bank.x : 0.035 * bank.x, trust);
   // Low ground behind the shore is marsh or riverside, not sea.
   if (surveyed > 0.5 && bank.x > 12.0) raw = max(raw, sea + 1.3);
@@ -221,12 +230,12 @@ void main() {
   }
   vec2 w = spot.xz;
   bool dryLand = sea - raw < -1.2;
-  float turns = dryLand ? 0.0 : (OMEGA * (time - arrivalAt(uv)) + 2.2 * noise(w / 140.0) + 0.7 * noise(w / 17.0) * smoothstep(5.0, 1.0, sea - raw)) / 6.2831853;
+  float wait = dryLand ? 0.0 : arrivalAt(uv), turns = dryLand ? 0.0 : crestsBy(wait, w, sea - raw);
   float crowded = fwidth(turns);
   if (dryLand) { color = vec4(hazed(shaded(land, spot, 0.26), spot), 1.0); return; }
   // Crests closer than a few pixels would only flicker.
   float crisp = swell * (1.0 - smoothstep(0.12, 0.4, crowded));
-  float sets = 0.45 + 0.8 * noise(w / 210.0 - WIND * time * 0.02);
+  float sets = groupAt(w);
   float since = fract(turns);
   float depth = sea - raw;
   float surf = smoothstep(-0.5, 0.1, depth) * smoothstep(2.8, 1.2, depth) * step(-0.5, sea) * crisp;
@@ -240,12 +249,21 @@ void main() {
   float calm = exp(-far / 1800.0);
   float rough = (0.08 + 0.2 * gust(w)) * calm;
   vec2 tilt = rough * vec2(noise(w * 0.22 - WIND * time * 0.5) + noise(w * 0.07 - WIND * time * 0.22) - 1.0, noise(w * 0.2 - WIND * time * 0.45 + 9.0) + noise(w * 0.06 - WIND * time * 0.2 + 5.0) - 1.0);
+  float bounce = 0.0, returned = 0.5;
   if (crisp > 0.0 && depth > 0.0) {
     vec2 cell = span / cells;
     vec2 slow = vec2(arrivalAt(uv + vec2(0.7 / cells.x, 0.0)) - arrivalAt(uv - vec2(0.7 / cells.x, 0.0)), arrivalAt(uv + vec2(0.0, 0.7 / cells.y)) - arrivalAt(uv - vec2(0.0, 0.7 / cells.y))) / (1.4 * cell);
     // Waves grow as they slow down, until the depth no longer holds them.
     float tall = min(0.4 * pow(12.0 / max(depth, 0.4), 0.25), 0.39 * depth) * sets;
     tilt -= 1.7 * crisp * tall * OMEGA * slow * sin(turns * 6.2831853);
+    // What the rocks send back crosses the swell that comes in. Where both run the same way there is nothing to add.
+    vec4 back = textureLod(echo, uv, 0.0);
+    if (back.w > 0.01) {
+      float again = crestsBy(wait + back.x, w, depth);
+      bounce = back.w * (1.0 - smoothstep(0.12, 0.4, fwidth(again))) * crisp * sets;
+      returned = fract(again);
+      tilt -= 1.2 * bounce * tall * OMEGA * min(1.0, 0.45 / max(length(back.yz), 0.01)) * back.yz * sin(again * 6.2831853);
+    }
   }
   vec3 ripple = normalize(vec3(tilt.x, 1.0, tilt.y));
   float rim = pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
@@ -259,7 +277,17 @@ void main() {
   float foam = surf * sets * smoothstep(0.0, 0.03 + crowded * 2.0, since) * (exp(-max(ragged, 0.0) * 22.0) + 0.75 * exp(-since * 4.0) * smoothstep(0.35 + 0.5 * since, 1.0, lace));
   foam = max(foam, shore * smoothstep(0.22, 0.0, abs(depth - 0.04)) * clamp(lace, 0.0, 1.0) * 0.9);
   // Against rock the swell breaks into white water that comes and goes with each crest.
-  if (stone > 0.0) foam = max(foam, crisp * smoothstep(0.35, 0.9, stone) * smoothstep(1.5, 0.1, depth) * (0.25 + 0.55 * exp(-since * 3.0)) * smoothstep(0.25, 1.0, lace + 0.3 * noise(w * 0.3 + time * 0.2)));
+  if (stone > 0.0) {
+    foam = max(foam, crisp * smoothstep(0.35, 0.9, stone) * smoothstep(1.5, 0.1, depth) * (0.25 + 0.55 * exp(-since * 3.0)) * smoothstep(0.25, 1.0, lace + 0.3 * noise(w * 0.3 + time * 0.2)));
+    // The white water of each hit slides back out, and thins as it goes.
+    float seaward = -bank.x, front = 2.0 + 26.0 * (1.0 - exp(-1.6 * since)) + 5.0 * (noise(w * 0.12) - 0.5);
+    float slide = smoothstep(front + 1.5, front - 1.0, seaward) * (exp(-max(front - seaward, 0.0) / 3.0) + 0.35 * exp(-since * 3.0)) * (1.0 - since);
+    foam = max(foam, crisp * smoothstep(0.2, 0.7, stone) * slide * sets * smoothstep(0.1, 0.9, lace + 0.35));
+  }
+  // A returning crest is too low to break, but it carries threads of that foam and shows as a light line with a dark one behind.
+  float edge = smoothstep(0.0, 0.03, returned) * exp(-returned * 8.0);
+  water *= 1.0 + min(bounce, 1.0) * (0.30 * edge - 0.16 * smoothstep(0.12, 0.3, returned) * smoothstep(0.6, 0.35, returned));
+  foam = max(foam, 0.75 * min(bounce, 1.0) * smoothstep(0.1, 0.8, bounce) * edge * smoothstep(0.1, 0.9, lace));
   water = mix(water, vec3(0.95), min(foam, 1.0) * 0.85 * exp(-far / 6000.0));
 
   color = vec4(hazed(shaded(mix(land, water, smoothstep(-0.03, 0.06, depth)), spot, 0.12), spot), 1.0);
@@ -734,7 +762,7 @@ void main() {
   float turn = t.luck.x * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   leaf = vec4(corner.xy, card.yz);
-  vec3 at, flat_ = vec3(0.0);
+  vec3 at, drift = vec3(0.0);
   float shade = 1.0, wide = 0.0;
   if (card.x < 0.5) {
     at = corner;
@@ -768,11 +796,11 @@ void main() {
     facing = d;
     vec3 skew = normalize(d + 0.9 * (fract(vec3(card.y, card.z, card.y + card.z) * vec3(7.3, 11.9, 5.7)) - 0.5) * (kind < 0.5 ? 1.6 : 0.7));
     vec3 u = normalize(cross(skew, vec3(card.z - 0.5, 0.31, card.y - 0.5))), v = cross(skew, u);
-    flat_ = (u * corner.x + v * corner.y) * wide;
+    drift = (u * corner.x + v * corner.y) * wide;
   }
   at.xz = spin * at.xz;
   facing.xz = spin * facing.xz;
-  spot = vec3(t.p.x, t.h - 0.2, t.p.y) + at * vec3(size, tall, size) + flat_;
+  spot = vec3(t.p.x, t.h - 0.2, t.p.y) + at * vec3(size, tall, size) + drift;
   float blow = gust(t.p), give = at.y * at.y;
   spot.xz += WIND * give * (1.3 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
   spot += card.x * 0.10 * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + corner.z * 1.7 + corner.x);
@@ -830,7 +858,7 @@ void main() {
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;
-export const ROCK_VERTEX = `${COMMON}
+export const ROCK_VERTEX = `${COMMON}${SWELL}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 place;
 layout(location = 2) in vec4 body;
@@ -838,6 +866,7 @@ uniform float detail, close;
 out vec3 spot;
 out vec3 facing;
 out float luck;
+flat out float wait;
 // A ball with a few flat breaks and some lumps.
 vec3 broken(vec3 d) {
   vec3 q = d * (0.93 + 0.09 * sin(dot(d, vec3(2.3, 1.1, 3.1)) + luck * 40.0) + 0.05 * sin(dot(d, vec3(-5.1, 4.3, 2.7)) + luck * 90.0));
@@ -862,13 +891,15 @@ void main() {
   n.xz = turn * n.xz;
   facing = n;
   spot = place.xyz + q;
+  wait = arrivalAt(place.xz / span);
   gl_Position = camera * vec4(spot, 1.0);
 }`;
 
-export const ROCK_FRAGMENT = `${COMMON}
+export const ROCK_FRAGMENT = `${COMMON}${SWELL}
 in vec3 spot;
 in vec3 facing;
 in float luck;
+flat in float wait;
 out vec4 color;
 void main() {
   float grain = length(fwidth(spot)), fine = 1.0 - smoothstep(0.05, 0.4, grain);
@@ -886,6 +917,20 @@ void main() {
   c = mix(c, algae, wet * 0.82);
   c *= (0.50 + 0.16 * n.y + 0.56 * max(dot(n, sun), 0.0));
   vec3 look = normalize(spot - eye);
+  if (swell > 0.0 && grain < 1.5 && spot.y - moment.z < 2.8) {
+    // Each crest climbs the rock in a second and drains off it until the next one.
+    float since = fract(crestsBy(wait, spot.xz, 1.0)), high = groupAt(spot.xz), up = spot.y - moment.z;
+    float climb = 1.9 * high * smoothstep(0.0, 0.10, since) * exp(-2.6 * since) + 0.25 * (noise(spot.xz * 1.7) - 0.5);
+    float under = smoothstep(climb + 0.12, climb - 0.12, up) * swell;
+    float left = smoothstep(1.9 * high, 0.6 * high, up + 0.5 * noise(spot.xz * 1.3)) * exp(-1.4 * since) * smoothstep(0.0, 0.1, since) * swell;
+    float threads = smoothstep(0.60, 0.80, noise(vec2((spot.x + spot.z) * 3.1, spot.y * 0.9 + since * 3.0)));
+    c = mix(c, c * 0.72, left);
+    float churn = smoothstep(0.25, 0.75, noise(vec2((spot.x - spot.z) * 2.1, spot.y * 2.4 - since * 9.0)) * 0.6 + noise(spot.xz * 5.0 + spot.y * 4.0) * 0.4);
+    float lip = smoothstep(0.55, 0.0, abs(up - climb));
+    c = mix(c, mix(vec3(0.42, 0.56, 0.54), vec3(0.97), max(churn, lip * 0.8)), under * (0.45 + 0.5 * max(churn, lip)));
+    c = mix(c, vec3(0.92, 0.95, 0.95), left * threads * 0.7);
+    wet = max(wet, left);
+  }
   c += wet * 0.25 * pow(max(dot(reflect(look, n), sun), 0.0), 24.0);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
@@ -1180,4 +1225,88 @@ void main() {
   // Less sky reaches what looks down, and the ground gives some light back.
   c *= 0.57 + 0.08 * n.y + 0.56 * max(dot(n, sun), 0.0) + 0.20 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+}`;
+
+// Foam lying on the water around each boulder that stands in it.
+export const COLLAR_VERTEX = `${COMMON}${SWELL}
+layout(location = 0) in vec2 corner;
+layout(location = 1) in vec4 place;
+layout(location = 2) in vec4 body;
+out vec3 spot;
+out vec2 local;
+flat out vec2 size;
+flat out float wait;
+void main() {
+  float above = place.y + body.y - moment.z, below = moment.z - place.y + body.y;
+  if (above < 0.1 || below < 0.1 || distance(place.xyz, eye) > 300.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  // The cut of the rock at the waterline.
+  size = body.xz * 0.88 * sqrt(max(0.05, 1.0 - pow((moment.z - place.y) / body.y, 2.0)));
+  local = corner * (size + 5.0);
+  vec2 turned = mat2(cos(place.w), sin(place.w), -sin(place.w), cos(place.w)) * local;
+  spot = vec3(place.x + turned.x, moment.z + 0.04, place.z + turned.y);
+  wait = arrivalAt(place.xz / span);
+  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position.z -= 0.0004 * gl_Position.w;
+}`;
+
+export const COLLAR_FRAGMENT = `${COMMON}${SWELL}
+in vec3 spot;
+in vec2 local;
+flat in vec2 size;
+flat in float wait;
+out vec4 color;
+void main() {
+  float off = (length(local / size) - 1.0) * min(size.x, size.y);
+  if (off > 4.9 || off < -2.5) discard;
+  float since = fract(crestsBy(wait, spot.xz, 1.0)), high = groupAt(spot.xz);
+  float lace = 1.0 - 2.4 * abs(noise(spot.xz * 1.3 + noise(spot.xz * 0.6 + time * 0.1) * 2.5) - 0.5) - 1.1 * abs(noise(spot.xz * 3.1 + 7.0) - 0.5);
+  float ring = 4.2 * (1.0 - exp(-2.2 * since));
+  float foam = smoothstep(0.9, 0.0, off) * 0.55 + smoothstep(ring + 0.5, ring - 0.4, off) * exp(-max(ring - off, 0.0) * 0.5) * exp(-2.2 * since) * high * 1.2;
+  foam *= smoothstep(0.15, 0.85, lace + 0.25) * smoothstep(4.9, 3.6, off) * smoothstep(300.0, 220.0, distance(spot, eye)) * smoothstep(1.5, -1.5, bankAt(spot.xz / span).x);
+  color = vec4(hazed(shaded(vec3(0.93, 0.95, 0.95), spot, 0.12), spot), min(foam, 0.9) * swell);
+}`;
+
+// Spray. Every crest that meets the rock throws drops up and back to sea, higher where it meets it head on.
+export const SPRAY_VERTEX = `${COMMON}${SWELL}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec4 place;
+out vec3 spot;
+out vec2 card;
+out float fade;
+void main() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  vec2 uv = place.xy / span, e = 1.0 / cells;
+  float turns = crestsBy(arrivalAt(uv), place.xy, 1.0), wave = floor(turns), n = corner.z;
+  if (swell < 1.0 || fract(turns) > 0.3 || distance(place.xy, eye.xz) > 450.0) return;
+  vec2 seaward = vec2(cos(place.z), sin(place.z)), along = vec2(-seaward.y, seaward.x);
+  vec2 run = normalize(vec2(arrivalAt(uv + vec2(e.x, 0.0)) - arrivalAt(uv - vec2(e.x, 0.0)), arrivalAt(uv + vec2(0.0, e.y)) - arrivalAt(uv - vec2(0.0, e.y))) + 1e-5);
+  vec4 luck = vec4(hash(vec2(n, place.w * 91.0 + wave)), hash(vec2(n + 31.0, place.w * 57.0 + wave)), hash(vec2(n + 67.0, place.w * 23.0 + wave)), hash(vec2(place.w * 400.0, wave)));
+  float power = groupAt(place.xy) * (0.55 + 0.6 * max(0.0, dot(run, -seaward))) * (0.55 + 0.75 * luck.w);
+  float s = fract(turns) * float(${PERIOD}) - 0.45 * luck.z * luck.z, rise = (2.8 + 6.4 * luck.x * luck.x) * power;
+  float last = 2.0 * rise / 9.8 + 0.35;
+  if (power < 0.28 || s < 0.0 || s > last) return;
+  bool mist = n < 14.0;
+  float drag = (1.0 - exp(-1.3 * s)) / 1.3;
+  vec2 drift = seaward * (1.0 + (0.4 + 2.2 * luck.y) * drag * power * 1.4) + along * ((luck.z - 0.5) * 7.0 + (luck.y - 0.5) * 2.5 * drag) + WIND * 0.8 * s * float(mist);
+  float y = moment.z + 0.2 + rise * s - 4.9 * s * s * (mist ? 0.75 : 1.0);
+  if (y < moment.z - 0.2) return;
+  vec3 at = vec3(place.x + drift.x, y, place.y + drift.y);
+  float far = distance(at, eye);
+  if (far > 450.0) return;
+  float size = mist ? (0.35 + 0.5 * luck.y) * (0.6 + 1.5 * s) * (0.6 + power) : max(0.035 + 0.06 * luck.y, far * 0.0009);
+  vec3 look = normalize(at - eye), right = normalize(cross(look, vec3(0.0, 1.0, 0.0))), up = cross(right, look);
+  spot = at + right * corner.x * size + up * corner.y * size * (mist ? 1.0 : 1.9);
+  card = corner.xy;
+  fade = (mist ? 0.36 : 0.9) * smoothstep(last, last * 0.45, s) * smoothstep(450.0, 300.0, far);
+  gl_Position = camera * vec4(spot, 1.0);
+}`;
+
+export const SPRAY_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec2 card;
+in float fade;
+out vec4 color;
+void main() {
+  float edge = length(card) + 0.5 * (noise(spot.xy * 4.0 + spot.z * 4.0) - 0.5);
+  color = vec4(hazed(vec3(0.95, 0.97, 0.98), spot), fade * smoothstep(1.0, 0.25, edge));
 }`;
