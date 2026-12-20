@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
 import { ears, pierced } from '../src/city/shapes.js';
 import { shareCorners } from '../src/city/cull.js';
+import { readBeach } from '../src/city/beach.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
@@ -58,8 +59,8 @@ test('no guessed building stands in the squares, in the church or on the hilltop
 test('the squares have trees, inside them', () => {
   const woods = find('tabatingaWoods');
   const trees = treesOf(placed).filter(([x, z]) => Math.hypot(x - woods.x, z - woods.z) > 400);
-  assert.equal(trees.length, 16);
-  trees.forEach(([x, z]) => assert.ok(['pracaMatriz', 'pracaCandidoMota'].some((id) => Math.hypot(x - find(id).x, z - find(id).z) < 40)));
+  assert.equal(trees.length, 21);
+  trees.forEach(([x, z]) => assert.ok([['pracaMatriz', 40], ['pracaCandidoMota', 40], ['orlaMartimPraca', 60]].some(([id, r]) => Math.hypot(x - find(id).x, z - find(id).z) < r)));
 });
 
 // Distance from a point to the nearest of the stretches in a file of ways, less half the width of that stretch.
@@ -139,8 +140,8 @@ test('the walks leave room for the side streets', () => {
 });
 
 test('the median palms and lamp posts stand on its lawn, between the two ways of the avenue', () => {
-  const palms = palmsOf(placed);
   const medians = placed.filter((l) => l.model === 'median');
+  const palms = palmsOf(medians);
   assert.ok(palms.length > 80);
   palms.forEach(([x, z]) => assert.ok(medians.some((m) => nearest(world(m), x, z) < 0.5)));
   medians.forEach((m) => {
@@ -154,6 +155,58 @@ test('nothing grows on the walks', () => {
   const clear = keptClear(placed);
   const sea = find('orlaMar');
   world(sea).forEach(([x, z]) => assert.ok(clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.clear)));
+});
+
+const ground = (() => {
+  const file = readFileSync(new URL('ground.bin', folder));
+  const heights = new Int16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+  const { cols, rows } = city.ground;
+  return (x, z) => heights[Math.min(rows - 1, Math.floor((z / city.depth) * rows)) * cols + Math.min(cols - 1, Math.floor((x / city.width) * cols))] / 10;
+})();
+
+test('the walk of Martim de Sá follows its mapped ways in brown stones, and widens toward the sea into a square where they meet', () => {
+  const [walk, square] = [find('orlaMartim'), find('orlaMartimPraca')];
+  const line = world(walk);
+  const length = line.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - line[i][0], z - line[i][1]), 0);
+  assert.ok(length > 1300 && length < 1450, `${length}`);
+  const stones = corners(landmarkMesh(walk).floor);
+  assert.ok(stones.every((c) => c[9] === 4 && c[8] === 1));
+  const [a, b] = walk.gaps[0];
+  assert.ok(!stones.some((c) => c[6] > a + 1.6 && c[6] < b - 1.6), 'the walk gives way to the square');
+  const floor = corners(landmarkMesh(square).floor).map(([x, , z, , , , along]) => [x + square.x, z + square.z, along]);
+  const out = floor.map(([x, z]) => nearest(line, x, z));
+  assert.ok(Math.max(...out) > 18 && Math.max(...out) < walk.half + 20.5, `${Math.max(...out)}`);
+  assert.ok(floor.every(([, , along]) => along > a - 0.5 && along < b + 0.5), 'its waves go on from the walk');
+  const wide = floor.filter((_, i) => out[i] > 10);
+  assert.ok(wide.every(([x, z]) => offWays('roads.bin', x, z) > 10), 'it widens away from the avenue');
+  const body = corners(landmarkMesh(square).body);
+  assert.ok(body.some((c) => c[1] > 4.5 && c[1] < 5.2), 'the sail stands up to about 5 m');
+});
+
+test('the coconut grove of Martim de Sá stands on the sand on the sea side of the walk', () => {
+  const [walk, grove] = [find('orlaMartim'), find('orlaMartimCoqueiral')];
+  const line = world(walk);
+  const palms = world(grove);
+  assert.ok(palms.length > 35);
+  palms.forEach(([x, z]) => {
+    const off = nearest(line, x, z) - walk.half;
+    assert.ok(off > 1.5 && off < 12, `${off}`);
+    assert.ok(offWays('roads.bin', x, z) > 8, 'no palm by the avenue');
+    assert.ok(ground(x, z) > 0, 'no palm in the sea');
+  });
+  const listed = palmsOf(placed);
+  assert.ok(palms.every(([x, z]) => listed.some(([u, v]) => Math.hypot(u - x, v - z) < 0.01)), 'every palm of the grove is drawn');
+});
+
+test('nothing left on the beach stands on the square of Martim de Sá', () => {
+  const file = readFileSync(new URL('beach.bin', folder));
+  const rows = new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+  const square = find('orlaMartimPraca');
+  const line = world(square);
+  const on = (kinds) => kinds.flatMap(({ list }) => Array.from({ length: list.length / 4 }, (_, i) => [list[i * 4], list[i * 4 + 1]]))
+    .filter(([x, z]) => nearest(line, x, z) < 20);
+  assert.ok(on(readBeach(rows, city.width, city.depth)).length > 0, 'the beach file has people where the square is');
+  assert.deepEqual(on(readBeach(rows, city.width, city.depth, keptClear(placed))), []);
 });
 
 const area = (line) => line.reduce((sum, [x, z], i) => { const [u, v] = line[(i + 1) % line.length]; return sum + (x * v - u * z) / 2; }, 0);

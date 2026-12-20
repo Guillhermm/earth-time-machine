@@ -367,10 +367,11 @@ const gull = ({ x, z, c, s }) => turned([...rod([[0, 0, 0, 0.13], [0, 9.15, 0, 0
 
 const STONE = [[0.88, 0.86, 0.80], [0.10, 0.10, 0.11]];
 const BIKE = [0.33, 0.32, 0.33, 0];
-// The walk along the beach, in white and black stones laid in waves. bike adds the cycle path on the side the sign of it says.
-const waves = ({ path, half, bike = 0, gaps = [], lamps }) => ({
+// The walk along the beach, in stones laid in waves, white and black, or pale and grayish brown where tone is 1. bike adds the
+// cycle path on the side the sign of it says.
+const waves = ({ path, half, bike = 0, gaps = [], lamps, tone = 0 }) => ({
   floor: [
-    ...strip(path, -half, half, (far, across) => [far, across, 0, 4], { gaps }),
+    ...strip(path, -half, half, (far, across) => [far, across, tone, 4], { gaps }),
     ...(bike ? strip(path, Math.sign(bike) * half, Math.sign(bike) * (half + Math.abs(bike)), () => BIKE, { gaps }) : []),
   ],
   body: lamps ? every(path, 30, 12, gaps).flatMap(({ x, z, nx, nz, c, s }) => gull({ x: x - Math.sign(bike) * nx * half * 0.4, z: z - Math.sign(bike) * nz * half * 0.4, c, s })) : [],
@@ -393,11 +394,78 @@ const median = ({ path, gaps = [] }) => {
     ],
   };
 };
-export const palmsOf = (placed) => placed.filter(({ model }) => model === 'median').flatMap(({ x, z, path, gaps }) => every(path, 15, 7.5, (gaps ?? []).map(([a, b]) => [a - 3, b + 3]))
-  .filter(({ wide }) => wide > 0.6).map((p) => [x + p.x, z + p.z]));
-// Where nothing else may grow: along the walks and the medians.
-export const keptClear = (placed) => placed.filter(({ model }) => model === 'waves' || model === 'median').flatMap(({ x, z, path, half, bike }) => every(path, 4, 0)
-  .map((p) => ({ x: x + p.x, z: z + p.z, clear: (half ?? p.wide) + Math.abs(bike ?? 0) })));
+
+// The square of Martim de Sá: the walk widens toward the sand into a paved square with round lawns behind blue curbs, a tiled
+// kiosk, and the sculpture of a sail. path is the walk where it widens, side the sign of across toward the sea, and start how far
+// along the walk the path begins, so its waves run on unbroken. Places are meters along the path and across from its middle.
+const PLAZA = {
+  deep: 20,
+  beds: [[20, 11, 4.2, 'palm'], [38, 17.5, 3.4, 'tree'], [56, 12, 4.2, 'sail'], [73, 18, 3.4, 'tree'], [90, 11, 4.0, 'palm']],
+  kiosk: [33, 9.5],
+  trees: [[14, 19], [64, 21], [98, 19]],
+};
+const TEAL = plain([0.12, 0.50, 0.56]);
+const KIOSK = plain([0.36, 0.60, 0.56]);
+const SAIL = plain([0.94, 0.93, 0.89]);
+const plazaWidth = (far, long) => PLAZA.deep * Math.sin(PI * min(1, max(0, far / long))) ** 0.4;
+const onPlaza = ({ path, side }) => {
+  const long = stations(path).at(-1).far;
+  const at = (far, across) => { const [p] = every(path, Infinity, min(far, long - 0.01)); return { x: p.x + p.nx * across * side, z: p.z + p.nz * across * side, c: p.c, s: p.s }; };
+  return { long, at };
+};
+const plazaPlaces = (one) => {
+  const { at } = onPlaza(one);
+  const bed = ([far, across, r, kind]) => ({ ...at(far, across), r, kind });
+  return { beds: PLAZA.beds.map(bed), kiosk: at(...PLAZA.kiosk), trees: PLAZA.trees.map(([f, a]) => at(f, a)) };
+};
+// A sail of the kind fishermen's rafts carry, white with blue and yellow bands at its foot, beside a bent blue mast.
+const sail = () => {
+  const [foot, top, wide] = [0.35, 4.6, 2.5];
+  const edge = (y) => wide * (1 - (y - foot) / (top - foot));
+  const band = (y0, y1, paint) => [-0.03, 0.03].flatMap((z) => quad([0.15, y0, z], [0.15 + edge(y0), y0, z], [0.15 + edge(y1), y1, z], [0.15, y1, z], paint));
+  return [
+    ...[-0.02, 0.02].flatMap((z) => tri([0.15, foot, z], [0.15 + wide, foot, z], [0.15, top, z], SAIL)),
+    ...band(foot, foot + 0.3, TEAL), ...band(foot + 0.3, foot + 0.42, YELLOW), ...band(foot + 0.42, foot + 0.62, TEAL),
+    ...rod([[0, 0, 0, 0.13], [0.12, 1.6, 0, 0.12], [0.18, 3.4, 0, 0.11], [0.05, 5.0, 0, 0.09]], 8, TEAL),
+  ];
+};
+const martimPlaza = (one) => {
+  const { path, side, half, start } = one;
+  const { long } = onPlaza(one);
+  const paint = (far, across) => [far + start, across, 1, 4];
+  const { beds, kiosk } = plazaPlaces(one);
+  return {
+    floor: [
+      ...strip(path, -side, 0, paint, { width: () => half }),
+      // In bands across, so that the ground's own bulges between the corners stay under it.
+      ...Array.from({ length: 6 }, (_, k) => strip(path, (side * k) / 6, (side * (k + 1)) / 6, paint, { width: (q) => half + plazaWidth(q.far, long) })).flat(),
+    ],
+    body: [
+      ...beds.flatMap(({ x, z, r }) => [...lathe([x, z], [[-0.3, r], [0.42, r], [0.42, r - 0.32], [0.3, r - 0.32]], 28, TEAL), ...disc(x, z, r - 0.3, 0.36, LAWN)]),
+      ...beds.filter(({ kind }) => kind === 'sail').flatMap(({ x, z, c, s }) => turned(sail(), c, s, x - c * 0.8, z - s * 0.8)),
+      ...turned([...box([-3.1, 0, -3.1], [3.1, 2.7, 3.1], KIOSK), ...box([-3.15, 0.9, -3.15], [3.15, 2.0, 3.15], plain([0.22, 0.34, 0.32])), ...hipped(3.9, 2.7, 4.7, TILE)], kiosk.c, kiosk.s, kiosk.x, kiosk.z),
+      ...every(path, 30, (((12 - start) % 30) + 30) % 30).flatMap(gull),
+    ],
+  };
+};
+
+export const palmsOf = (placed) => [
+  ...placed.filter(({ model }) => model === 'median').flatMap(({ x, z, path, gaps }) => every(path, 15, 7.5, (gaps ?? []).map(([a, b]) => [a - 3, b + 3]))
+    .filter(({ wide }) => wide > 0.6).map((p) => [x + p.x, z + p.z])),
+  ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path }) => path.map(([a, b]) => [x + a, z + b])),
+  ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => plazaPlaces(one).beds.filter(({ kind }) => kind !== 'tree').map((b) => [one.x + b.x, one.z + b.z])),
+];
+// Where nothing else may grow: along the walks, the medians and the square of Martim de Sá, and around the palms set in rows.
+export const keptClear = (placed) => [
+  ...placed.filter(({ model }) => model === 'waves' || model === 'median').flatMap(({ x, z, path, half, bike }) => every(path, 4, 0)
+    .map((p) => ({ x: x + p.x, z: z + p.z, clear: (half ?? p.wide) + Math.abs(bike ?? 0) }))),
+  ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => {
+    const { long, at } = onPlaza(one);
+    return Array.from({ length: Math.ceil(long / 4) + 1 }, (_, i) => i * 4).map((far) => ({ ...at(far, PLAZA.deep / 2), clear: one.half + PLAZA.deep / 2 }))
+      .map((p) => ({ x: one.x + p.x, z: one.z + p.z, clear: p.clear }));
+  }),
+  ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path }) => path.map(([a, b]) => ({ x: x + a, z: z + b, clear: 3 }))),
+];
 
 // The roof over the Praça da Cultura, 120 by 30 m: four brown slopes on steel columns, open at the sides.
 const ROOF = plain([0.40, 0.28, 0.21]);
@@ -593,10 +661,10 @@ const MODELS = {
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
   waves, median, stageRoof,
-  grove: () => ({}),
-  ledge,
+  grove: () => ({}), palmRows: () => ({}),
+  ledge, martimPlaza,
 };
-export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge']);
+export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge', 'martimPlaza']);
 
 export const placeLandmarks = (list, { west, east, north, south, width, depth }) => {
   const at = ([lon, lat, ...rest]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth, ...rest];
@@ -615,4 +683,8 @@ export const treesOf = (placed) => [
   ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
     .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
   ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, COMMON])),
+  ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => {
+    const { beds, trees } = plazaPlaces(one);
+    return [...beds.filter(({ kind }) => kind === 'tree'), ...trees].map((t, i) => [one.x + t.x, one.z + t.z, (i * 0.37 + 0.2) % 1, COMMON]);
+  }),
 ];

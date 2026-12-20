@@ -354,7 +354,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     return shape;
   });
   const [shapes, rough] = [thingMeshes(), thingMeshes(false)];
-  const things = readBeach(beach, city.width, city.depth).map((places, kind) => {
+  const things = readBeach(beach, city.width, city.depth, keptClear(placed)).map((places, kind) => {
     const where = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, where);
     gl.bufferData(gl.ARRAY_BUFFER, places.list, gl.STATIC_DRAW);

@@ -1515,12 +1515,14 @@ vec3 mosaic(vec2 q, bool street) {
   c *= 1.0 + near * (0.22 * (hash(floor(cell)) - 0.5) - 0.35 * smoothstep(0.40, 0.5, max(edge.x, edge.y)));
   return c * (0.93 + 0.14 * noise(q * 0.6));
 }
-// The seafront walk: white and black stones in broad waves that run along it. q is the distance along and across.
-vec3 seafront(vec2 q) {
+// The seafront walk: pale and dark stones in broad waves that run along it. q is the distance along and across; the dark stones are
+// black in the Centro, and grayish brown and finer where brown is 1, as at Martim de Sá.
+vec3 seafront(vec2 q, float brown) {
+  q *= 1.0 + 1.3 * brown;
   float pixel = max(fwidth(q.x), fwidth(q.y));
   float band = fract((q.y + 0.85 * sin(q.x * 0.72)) / 2.8);
   float dark = smoothstep(0.5 - pixel, 0.5 + pixel, band) * smoothstep(1.0, 1.0 - pixel * 2.0, band);
-  vec3 c = mix(vec3(0.84, 0.82, 0.76), vec3(0.12, 0.12, 0.13), dark);
+  vec3 c = mix(mix(vec3(0.84, 0.82, 0.76), vec3(0.86, 0.80, 0.68), brown), mix(vec3(0.12, 0.12, 0.13), vec3(0.50, 0.44, 0.40), brown), dark);
   float near = smoothstep(0.05, 0.015, pixel);
   vec2 cell = q * 12.0 + 0.5 * vec2(noise(q * 9.0), noise(q * 9.0 + 7.0)), edge = abs(fract(cell) - 0.5);
   c *= 1.0 + near * (0.18 * (hash(floor(cell)) - 0.5) - 0.3 * smoothstep(0.40, 0.5, max(edge.x, edge.y)));
@@ -1581,7 +1583,7 @@ void main() {
     return;
   }
   if (dye.a > 3.5) {
-    vec3 c = dye.a > 4.5 ? parking(dye.xy) : seafront(dye.xy);
+    vec3 c = dye.a > 4.5 ? parking(dye.xy) : seafront(dye.xy, dye.z);
     c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;

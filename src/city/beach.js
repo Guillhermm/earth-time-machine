@@ -73,8 +73,24 @@ export const thingMeshes = (fine = true) => {
 };
 
 // Rows of beach.bin sorted by kind, then into squares. Each is x, z, a number of its own and where it looks.
-export const readBeach = (rows, width, depth) => KINDS.map((_, kind) => {
-  const held = [];
-  for (let i = 0; i < rows.length; i += 4) if (rows[i + 2] >> 12 === kind) held.push([(rows[i] / 65535) * width, (rows[i + 1] / 65535) * depth, (rows[i + 2] % 4096) / 4096, (rows[i + 3] / 65536) * Math.PI * 2]);
-  return inBlocks(held);
-});
+// cleared lists circles, x, z and clear, where the beach was paved or planted after these were placed, and nothing is put there.
+export const readBeach = (rows, width, depth, cleared = []) => {
+  const bins = new Map();
+  cleared.forEach((c) => {
+    for (let v = Math.floor((c.z - c.clear) / 50); v <= Math.floor((c.z + c.clear) / 50); v++) for (let u = Math.floor((c.x - c.clear) / 50); u <= Math.floor((c.x + c.clear) / 50); u++) {
+      const id = v * 4096 + u;
+      if (!bins.has(id)) bins.set(id, []);
+      bins.get(id).push(c);
+    }
+  });
+  const free = (x, z) => !(bins.get(Math.floor(z / 50) * 4096 + Math.floor(x / 50)) ?? []).some((c) => Math.hypot(c.x - x, c.z - z) < c.clear);
+  return KINDS.map((_, kind) => {
+    const held = [];
+    for (let i = 0; i < rows.length; i += 4) {
+      if (rows[i + 2] >> 12 !== kind) continue;
+      const [x, z] = [(rows[i] / 65535) * width, (rows[i + 1] / 65535) * depth];
+      if (free(x, z)) held.push([x, z, (rows[i + 2] % 4096) / 4096, (rows[i + 3] / 65536) * Math.PI * 2]);
+    }
+    return inBlocks(held);
+  });
+};
