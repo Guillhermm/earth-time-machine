@@ -62,7 +62,7 @@ test('the ball is closed and round', () => {
 
 test('the rows on the Tabatinga headland stand on the hill, not on top of themselves', () => {
   const b = raw('buildings.bin', Uint16Array);
-  const styled = Array.from({ length: b.length / 8 }, (_, i) => b.subarray(i * 8, i * 8 + 8)).filter((r) => r[6] >= 4096);
+  const styled = Array.from({ length: b.length / 8 }, (_, i) => b.subarray(i * 8, i * 8 + 8)).filter((r) => r[6] >= 4096 && r[6] < 3 * 4096);
   const crest = styled.filter((r) => Math.floor(r[6] / 4096) === 1);
   assert.equal(crest.length, 32);
   styled.forEach((r) => assert.equal(r[6] % 4096, 2003));

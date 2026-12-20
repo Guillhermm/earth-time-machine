@@ -310,9 +310,11 @@ void main() {
   vec2 center = place * span;
   float tall = turnTall.y * 655.35, luck = bornLuck.y, born = bornLuck.x * 65535.0;
   // The map starts in 1975, so anything older leaves gradually between that year and the empty shore.
-  // Styles read from photos: 1 the stepped rows on the Tabatinga headland, 2 the tiled blocks below them.
+  // Styles read from photos: 1 the stepped rows on the Tabatinga headland, 2 the tiled blocks below them. 3 stands inside a gated community: no shops.
   float style = floor(born / 4096.0);
   born -= style * 4096.0;
+  bool closed = style > 2.5;
+  if (closed) style = 0.0;
   if (born <= 1975.0) born = 1900.0 + 70.0 * luck;
   float rise = clamp((moment.x - born) / 1.5 + 1.0, 0.0, 1.0);
   vec2 s = size * 655.35;
@@ -346,7 +348,7 @@ void main() {
   float base = heightAt(center);
   local = vec3(at.x, h, at.y);
   spot = vec3(center.x + at.x * cos(a) - at.y * sin(a), base - sunk + (h + sunk) * rise, center.y + at.x * sin(a) + at.y * cos(a));
-  trait = vec3(luck, house ? 1.0 + style : 0.0, tall);
+  trait = vec3(luck, house ? 1.0 + style : closed ? 0.25 : 0.0, tall);
   plan = vec4(cos(a), sin(a), s);
   // Never leave the viewer shut inside a building.
   vec2 off = eye.xz - center;
@@ -404,11 +406,12 @@ vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
   float gape = min(bay * 0.36, 0.55 + 0.35 * fract(luck * 11.0)), low = 1.0, high = 2.15, deep = 0.16;
   bool street = cell.y < 0.5;
   float entry = floor(fract(luck * 4.7) * 4.0);
-  if (house && street && face == entry) {
+  bool closed = trait.y > 0.1 && trait.y < 0.5;
+  if ((house || closed) && street && face == entry) {
     float door = floor(fract(luck * 91.0) * bays);
     if (cell.x == door) { kind = 2.0; gape = 0.45; low = 0.0; high = 2.1; deep = 0.14; }
     else if (cell.x == mod(door + 1.0, bays) && bay > 2.7) { kind = 3.0; gape = 1.25; low = 0.0; high = 2.25; deep = 0.2; }
-  } else if (!house && trait.y < 1.5 && street && (tall > 12.0 || fract(luck * 7.3) < 0.55)) {
+  } else if (!house && !closed && trait.y < 1.5 && street && (tall > 12.0 || fract(luck * 7.3) < 0.55)) {
     kind = 4.0; gape = bay * 0.43; low = 0.0; high = min(2.5, storey - 0.7); deep = 0.35;
   } else if (!house && tall > 9.0 && (trait.y > 1.5 ? column > 0.25 && face > 1.5 : column > 0.45 && (face < 1.5) == (fract(luck * 3.9) < 0.5))) {
     kind = 5.0; gape = bay * 0.43; low = 0.12; high = storey - 0.3; deep = 1.3;
@@ -1084,7 +1087,27 @@ void main() {
 }`;
 
 // What stands on the beach or floats off it. kind follows KINDS in beach.js.
-export const THING_VERTEX = `${COMMON}
+// How a boat rides: the crest that will break on the beach lifts it, tips its bow and rolls it, and a small hull also rocks at its own pace.
+const AFLOAT = `
+vec2 hullOf(float kind, float luck) { return (kind < 6.5 ? vec2(3.2, 1.1) : kind < 7.5 ? vec2(7.0, 2.1) : vec2(4.3, 1.35)) * (0.85 + 0.35 * fract(luck * 31.7)); }
+vec2 runAt(vec2 uv) {
+  ivec2 i = ivec2(uv * cells);
+  return normalize(vec2(arrivalOf(i + ivec2(1, 0)) - arrivalOf(i - ivec2(1, 0)), arrivalOf(i + ivec2(0, 1)) - arrivalOf(i - ivec2(0, 1))) + 1e-5);
+}
+// Lift in meters, then pitch and roll in radians.
+vec3 rideOf(vec2 p, float turn, float kind, float luck, out float since) {
+  vec2 uv = p / span, run = runAt(uv);
+  float crest = crestsBy(arrivalAt(uv), p, 4.0), a = crest * 6.2831853, high = groupAt(p) * swell, small = kind > 6.5 && kind < 7.5 ? 0.45 : 1.0;
+  since = fract(crest);
+  float ahead = dot(run, vec2(cos(turn), sin(turn))), beam = dot(run, vec2(-sin(turn), cos(turn)));
+  float rock = sin(time * (small > 0.9 ? 2.1 : 1.2) + luck * 70.0), rest = 0.5 + 0.5 * sin(time * 0.17 + luck * 40.0);
+  return vec3((0.26 * cos(a) + 0.05 * sin(time * 1.7 + luck * 90.0)) * high,
+    small * (0.085 * ahead * high * sin(a) + 0.022 * sin(time * 1.6 + luck * 30.0)),
+    small * (0.130 * beam * high * sin(a + 0.5) + 0.075 * rock * rest * (0.5 + 0.5 * high)));
+}
+`;
+
+export const THING_VERTEX = `${COMMON}${SWELL}${AFLOAT}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
@@ -1129,14 +1152,19 @@ void main() {
     if (kind < 2.5 || kind > 3.5) c *= size;
   }
   if (kind > 5.5) {
-    float n = lucky.x;
-    one = n < 0.30 ? vec3(0.10, 0.18, 0.36) : n < 0.5 ? vec3(0.90, 0.90, 0.88) : n < 0.64 ? vec3(0.66, 0.12, 0.10) : n < 0.8 ? vec3(0.16, 0.42, 0.50) : vec3(0.84, 0.80, 0.70);
-    if (kind > 7.5) { one = n < 0.4 ? vec3(0.16, 0.38, 0.62) : n < 0.7 ? vec3(0.20, 0.50, 0.36) : vec3(0.85, 0.63, 0.16); two = vec3(0.90, 0.88, 0.82); }
+    float coat = lucky.x;
+    one = coat < 0.30 ? vec3(0.10, 0.18, 0.36) : coat < 0.5 ? vec3(0.90, 0.90, 0.88) : coat < 0.64 ? vec3(0.66, 0.12, 0.10) : coat < 0.8 ? vec3(0.16, 0.42, 0.50) : vec3(0.84, 0.80, 0.70);
+    if (kind > 7.5) { one = coat < 0.4 ? vec3(0.16, 0.38, 0.62) : coat < 0.7 ? vec3(0.20, 0.50, 0.36) : vec3(0.85, 0.63, 0.16); two = vec3(0.90, 0.88, 0.82); }
     c *= 0.85 + 0.35 * lucky.y;
-    float roll = 0.045 * sin(time * 1.3 + luck * 70.0), pitch = 0.03 * sin(time * 0.9 + luck * 30.0);
-    c.y += c.z * roll + c.x * pitch;
-    h = moment.z + 0.10 * sin(time * 0.8 + luck * 90.0);
-    turn += 0.10 * sin(time * 0.11 + luck * 20.0);
+    float since;
+    turn += 0.14 * sin(time * 0.11 + luck * 20.0);
+    vec3 ride = distance(vec3(p.x, h, p.y), eye) < 900.0 ? rideOf(p, turn, kind, luck, since) : vec3(0.0);
+    mat2 tip = mat2(cos(ride.y), sin(ride.y), -sin(ride.y), cos(ride.y)), heel = mat2(cos(ride.z), sin(ride.z), -sin(ride.z), cos(ride.z));
+    c.xy = tip * c.xy;
+    n.xy = tip * n.xy;
+    c.zy = heel * c.zy;
+    n.zy = heel * n.zy;
+    h = moment.z + ride.x;
   }
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   c.xz = spin * c.xz;
@@ -1309,4 +1337,120 @@ out vec4 color;
 void main() {
   float edge = length(card) + 0.5 * (noise(spot.xy * 4.0 + spot.z * 4.0) - 0.5);
   color = vec4(hazed(vec3(0.95, 0.97, 0.98), spot), fade * smoothstep(1.0, 0.25, edge));
+}`;
+
+// The water around a moored boat: its dark reflection, rings it sends out as it rocks, and the crest breaking on its side.
+export const WAKE_VERTEX = `${COMMON}${SWELL}${AFLOAT}
+layout(location = 0) in vec2 corner;
+layout(location = 1) in vec4 thing;
+uniform float kind;
+out vec3 spot;
+out vec2 local;
+flat out vec2 size;
+flat out vec2 comes;
+flat out vec3 ride;
+flat out float since;
+flat out float luck;
+void main() {
+  luck = thing.z;
+  size = hullOf(kind, luck);
+  float turn = thing.w + 0.14 * sin(time * 0.11 + luck * 20.0);
+  ride = rideOf(thing.xy, turn, kind, luck, since);
+  local = corner * (size + 7.0);
+  mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+  comes = -(runAt(thing.xy / span) * spin);
+  vec2 p = thing.xy + spin * local;
+  spot = vec3(p.x, moment.z + 0.03, p.y);
+  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position.z -= 0.0003 * gl_Position.w;
+  if (distance(spot, eye) > 420.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+
+export const WAKE_FRAGMENT = `${COMMON}${SWELL}
+in vec3 spot;
+in vec2 local;
+flat in vec2 size;
+flat in vec2 comes;
+flat in vec3 ride;
+flat in float since;
+flat in float luck;
+out vec4 color;
+void main() {
+  // The outline narrows from the middle to the bow.
+  float t = clamp(local.x / size.x, -1.0, 1.0), wide = size.y * (t > -0.1 ? sqrt(max(0.0, 1.0 - pow((t + 0.1) / 1.1, 2.0))) : 1.0);
+  vec2 over = vec2(max(abs(local.x) - size.x, 0.0), max(abs(local.y) - wide, 0.0));
+  float off = length(over);
+  if (off > 6.8) discard;
+  vec2 side = normalize(vec2(local.x * size.y / size.x, local.y) + 1e-4);
+  float facing = max(0.0, dot(side, normalize(comes))), lee = 1.0 - facing;
+  float rough = noise(spot.xz * 2.3 + time * 0.3), lace = 1.0 - 2.2 * abs(noise(spot.xz * 1.9 + noise(spot.xz * 0.9 + time * 0.12) * 2.5) - 0.5) - 1.0 * abs(noise(spot.xz * 4.7 + 7.0) - 0.5);
+  float fade = smoothstep(420.0, 260.0, distance(spot, eye)) * swell;
+  // The crest piles up on the side it comes from, then runs along the hull.
+  float hit = exp(-since * 5.0) + 0.35 * exp(-(1.0 - since) * 14.0);
+  float reach = 0.22 + (0.5 + 1.5 * facing) * hit * groupAt(spot.xz);
+  float foam = smoothstep(reach, reach * 0.25, off + 0.35 * (rough - 0.5)) * smoothstep(0.15, 0.8, lace + 0.15 + 0.35 * hit) * (0.35 + 0.65 * max(facing * hit, 0.35));
+  float far = 6.5 * (1.0 - exp(-1.8 * since));
+  foam = max(foam, 0.55 * smoothstep(0.7, 0.0, abs(off - far)) * exp(-since * 3.2) * smoothstep(0.3, 0.9, lace) * (0.4 + 0.6 * facing));
+  float rings = sin(off * 5.2 - time * 4.2 + luck * 60.0) * exp(-off * 0.55) * (0.35 + 6.0 * abs(ride.z));
+  float dark = 0.50 * smoothstep(1.5, 0.0, off) * (0.6 + 0.4 * lee);
+  float shade = clamp(dark - 0.22 * rings, 0.0, 0.6), bright = clamp(0.22 * rings, 0.0, 0.25);
+  vec3 c = mix(vec3(0.03, 0.13, 0.13), vec3(0.62, 0.78, 0.77), bright / max(bright + shade, 0.001));
+  float a = max(shade, bright);
+  float whole = max(a, foam);
+  color = vec4(hazed(shaded(mix(c, vec3(0.95, 0.97, 0.97), foam / max(whole, 0.001) * step(0.001, foam)), spot, 0.12), spot), whole * fade);
+}`;
+
+// Walls and hedges of the gated communities, which follow the ground from one end to the other.
+export const WALL_VERTEX = `${COMMON}
+layout(location = 0) in vec4 corner;
+layout(location = 1) in vec4 ends;
+layout(location = 2) in vec4 trait;
+out vec3 spot;
+out vec3 facing;
+out vec2 face;
+flat out vec2 kind;
+void main() {
+  vec2 a = ends.xy * span, b = ends.zw * span;
+  float size = max(distance(a, b), 0.01), tall = trait.z / 100.0;
+  vec2 along = (b - a) / size, across = vec2(-along.y, along.x);
+  bool hedge = trait.x > 0.5;
+  float thick = hedge ? corner.w * 5.0 : corner.w, at = corner.x * size + corner.y;
+  // A hedge has no posts.
+  if (moment.x < trait.y || (hedge && abs(corner.w) > 0.18)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec2 p = a + along * at + across * thick;
+  float base = heightAt(a + along * clamp(at, 0.0, size));
+  spot = vec3(p.x, base + (corner.z < 0.0 ? -1.0 : corner.z * tall + (hedge ? 0.25 * (noise(p * 1.7) - 0.5) : 0.0)), p.y);
+  facing = vec3(across.x, 0.0, across.y);
+  face = vec2(at, corner.z < 0.0 ? -1.0 : corner.z * tall);
+  kind = vec2(trait.x, trait.w);
+  if (thrown > 0.0) spot = fallen(spot);
+  gl_Position = camera * vec4(spot, 1.0);
+  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
+}`;
+
+export const WALL_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec3 facing;
+in vec2 face;
+flat in vec2 kind;
+out vec4 color;
+void main() {
+  if (thrown > 0.0) { color = dusk(spot); return; }
+  vec3 look = normalize(eye - spot), n = normalize(cross(dFdx(spot), dFdy(spot)));
+  if (dot(n, look) < 0.0) n = -n;
+  float fine = 1.0 - smoothstep(0.03, 0.3, length(fwidth(spot)));
+  vec3 c;
+  if (kind.x > 0.5) {
+    float leaf = noise(spot.xz * 3.0 + spot.y * 2.0) * 0.5 + noise(vec2(spot.x + spot.z, spot.y) * 9.0) * 0.5 * fine + 0.25 * (1.0 - fine);
+    c = mix(vec3(0.09, 0.16, 0.06), vec3(0.27, 0.39, 0.14), leaf) * (0.55 + 0.45 * smoothstep(0.0, 1.8, face.y));
+    n = normalize(n + 0.9 * fine * (vec3(noise(spot.xy * 7.0), noise(spot.yz * 7.0 + 3.0), noise(spot.xz * 7.0 + 5.0)) - 0.5));
+  } else {
+    float tone = hash(vec2(kind.y, 3.0));
+    c = tone < 0.5 ? vec3(0.83, 0.80, 0.73) : tone < 0.8 ? vec3(0.80, 0.72, 0.58) : vec3(0.74, 0.74, 0.72);
+    // Rain runs down from the top and the earth splashes the foot.
+    float drip = noise(vec2(spot.x + spot.z, 0.0) * 1.9) * smoothstep(0.6, 2.5, face.y);
+    c *= 1.0 - 0.26 * smoothstep(0.45, 0.9, drip) - 0.22 * smoothstep(0.55, 0.0, face.y + 0.3 * noise(spot.xz * 1.5));
+    c *= 0.95 + 0.10 * noise(spot.xz * 6.0 + spot.y * 6.0) * fine;
+  }
+  color = vec4(hazed(shaded(c * (0.58 + 0.52 * max(dot(n, sun), 0.0)), spot, 0.26), spot), 1.0);
 }`;

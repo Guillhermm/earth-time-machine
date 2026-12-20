@@ -25,12 +25,15 @@ const ROCK_NEAR = 130;
 const BOULDERS = 1100;
 const COLLARS = 300;
 const SPRAY = 450;
+const WAKES = 420;
 const DROPS = 54;
 const SHADOWS = 900;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
 const BOATS = 5000;
 const MONUMENTS = 7000;
+const GATES = 1500;
+const WALLS = 1800;
 const PAVED = 2600;
 const SUN = [0.52, 0.66, -0.54];
 
@@ -95,6 +98,12 @@ const boxMesh = () => new Float32Array([...band(0, 1), ...lid(1), ...pitched]);
 const richMesh = () => new Float32Array([...band(0, 1), ...band(1, 3), ...band(3, 4), ...band(4, 5), ...band(5, 6), ...lid(6), ...pitched, ...band(8, 9), ...lid(9)]);
 
 // A deck with a parapet on each side. The second number is the height in meters over the road.
+// A stretch of wall: how far along it, meters past that, up (1 is the top) and across.
+const wallMesh = () => new Float32Array([[[0, 0], [1, 0], -1, 0.97, 0.08], [[0, -0.05], [1, 0.05], 0.97, 1, 0.14], [[0, -0.19], [0, 0.19], -1, 1.05, 0.19]].flatMap(([[a, da], [b, db], low, top, half]) => {
+  const p = (i, j, k) => [i ? b : a, i ? db : da, j ? top : low, k ? half : -half];
+  return [[p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], [p(1, 0, 0), p(0, 0, 0), p(0, 1, 0), p(1, 1, 0)], [p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), p(0, 1, 0)], [p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)], [p(1, 0, 1), p(1, 0, 0), p(1, 1, 0), p(1, 1, 1)]]
+    .flatMap(([q, r, s, t]) => [q, r, s, q, s, t].flat());
+}));
 const deckMesh = () => new Float32Array([[-0.5, 0.5, -0.9, 0], [-0.5, -0.46, 0, 0.95], [0.46, 0.5, 0, 0.95]].flatMap(([a, b, low, top]) => {
   const face = (p, q, r, s) => [p, q, r, p, r, s].flat();
   const [p, q, r, s] = [[a, low], [b, low], [b, top], [a, top]];
@@ -142,7 +151,7 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, landmarks, banks, today, before, y1975, y2000 }) => {
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, landmarks, banks, today, before, y1975, y2000 }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -256,6 +265,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
     rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
     collar: build(gl, source.COLLAR_VERTEX, source.COLLAR_FRAGMENT),
+    wall: build(gl, source.WALL_VERTEX, source.WALL_FRAGMENT),
+    wake: build(gl, source.WAKE_VERTEX, source.WAKE_FRAGMENT),
     spray: build(gl, source.SPRAY_VERTEX, source.SPRAY_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
     beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
@@ -302,6 +313,12 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     return { array, count: points.length / each };
   };
   const collar = loose([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1], 2, [1, 2]);
+  const fences = blocksOf(walls, city, 400);
+  const stretch = loose(wallMesh(), 4, [1, 2]);
+  const fenced = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, fenced);
+  gl.bufferData(gl.ARRAY_BUFFER, fences.sorted, gl.STATIC_DRAW);
+  const wake = loose([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1], 2, [1]);
   const spray = loose(drops(DROPS), 3, [1]);
   const hits = strikes({ shore: coast, width: city.width, depth: city.depth });
   const struck = gl.createBuffer();
@@ -474,10 +491,10 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
 
     const honor = (part, cast) => {
       at = use(programs.landmark, cast);
-      monuments.forEach(({ x, z, turn, from, to, lies, [part]: shape }) => {
+      monuments.forEach(({ model, x, z, turn, from, to, lies, [part]: shape }) => {
         if (!shape || moment.year < from || moment.year >= to) return;
         const away = Math.hypot(x - eye[0], z - eye[2], clearance);
-        if (away > (cast || (lies || part === 'floor' ? PAVED : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130)) return;
+        if (away > (cast || (lies || part === 'floor' ? PAVED : model.startsWith('gate') ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130)) return;
         gl.uniform3f(at('place'), x, z, turn);
         gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
         gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
@@ -580,8 +597,20 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         });
       });
     };
-    const splash = (kind, { array, count }, held, { blocks, radius }, within, attributes) => blend(() => {
-      at = use(kind);
+    const enclose = (cast) => {
+      at = use(programs.wall, cast);
+      gl.bindVertexArray(stretch.array);
+      gl.bindBuffer(gl.ARRAY_BUFFER, fenced);
+      fences.blocks.forEach(({ first, count, x, z }) => {
+        if (Math.hypot(x - eye[0], z - eye[2], clearance) - fences.radius > (cast || WALLS) || !sees(x, heightAt(x, z), z, fences.radius + 40)) return;
+        gl.vertexAttribPointer(1, 4, gl.UNSIGNED_SHORT, true, 16, first * 16);
+        gl.vertexAttribPointer(2, 4, gl.UNSIGNED_SHORT, false, 16, first * 16 + 8);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, stretch.count, count);
+      });
+    };
+    const splash = (program, { array, count }, held, { blocks, radius }, within, attributes, kind = 0) => blend(() => {
+      at = use(program);
+      gl.uniform1f(at('kind'), kind);
       gl.bindVertexArray(array);
       gl.bindBuffer(gl.ARRAY_BUFFER, held);
       blocks.forEach(({ first, count: times, x, z }) => {
@@ -638,6 +667,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         grow(SHADOWS / 4);
         if (surveyed) visit(SHADOWS / 4);
         if (surveyed) honor('body', SHADOWS);
+        if (surveyed && moment.year > 1975) enclose(SHADOWS / 2);
         gl.disable(gl.STENCIL_TEST);
       });
     }
@@ -645,6 +675,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     grow(0);
     if (surveyed) visit(0);
     if (surveyed) honor('body', 0);
+    if (surveyed && moment.year > 1975) enclose(0);
+    if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT) splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
     if (breaking) splash(programs.spray, spray, struck, hits, SPRAY, [1]);
     return { camera, eye };
   };

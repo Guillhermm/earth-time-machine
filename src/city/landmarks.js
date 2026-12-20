@@ -313,8 +313,29 @@ const promenade = (path) => {
   return { floor, body };
 };
 
+// The way into a gated community, seen from the street, which is toward x. What the real ones look like is not recorded, so these are plain.
+const PLASTER = plain([0.84, 0.81, 0.74]);
+const post = (x, z, top) => [...box([x - 0.32, -1, z - 0.32], [x + 0.32, top, z + 0.32], PLASTER), ...box([x - 0.4, top, z - 0.4], [x + 0.4, top + 0.1, z + 0.4], CONCRETE)];
+const railing = (x, z0, z1) => [
+  ...box([x - 0.04, 0.12, z0], [x + 0.04, 0.24, z1], DARK), ...box([x - 0.04, 2.1, z0], [x + 0.04, 2.2, z1], DARK),
+  ...Array.from({ length: Math.round((z1 - z0) / 0.22) }, (_, i) => box([x - 0.02, 0.2, z0 + i * 0.22], [x + 0.02, 2.15, z0 + i * 0.22 + 0.05], DARK)).flat(),
+];
+const arm = (z, way) => [
+  ...box([1.35, 0, z - 0.16], [1.65, 1.1, z + 0.16], plain([0.86, 0.64, 0.12])),
+  ...Array.from({ length: 6 }, (_, i) => box([1.46, 0.92, min(z + way * i * 0.6, z + way * (i + 1) * 0.6)], [1.54, 1.02, max(z + way * i * 0.6, z + way * (i + 1) * 0.6)], i % 2 ? WHITE : plain([0.75, 0.10, 0.08]))).flat(),
+];
+const gatehouse = () => ({ body: [
+  ...box([-2.4, -1, -1.25], [2.4, 0.16, 1.25], CONCRETE), ...box([-1.7, 0.16, -0.95], [1.1, 1.05, 0.95], PLASTER),
+  ...box([-1.66, 1.05, -0.91], [1.06, 2.25, 0.91], plain([0.07, 0.10, 0.12])), ...box([-1.7, 2.25, -0.95], [1.1, 2.75, 0.95], PLASTER),
+  ...[[-1.66, -0.91], [-1.66, 0.91], [1.06, -0.91], [1.06, 0.91], [-0.3, -0.93], [-0.3, 0.93]].flatMap(([x, z]) => box([x - 0.06, 1.05, z - 0.04], [x + 0.06, 2.25, z + 0.04], WHITE)),
+  ...box([-3.2, 4.7, -9.2], [2.9, 5.15, 9.2], WHITE), ...box([2.9, 4.62, -9.25], [3.0, 5.25, 9.25], plain([0.30, 0.34, 0.36])),
+  ...[[-2, -8.6], [1.8, -8.6], [-2, 8.6], [1.8, 8.6], [-2, 0], [1.8, 0]].flatMap(([x, z]) => box([x - 0.2, -1, z - 0.2], [x + 0.2, 4.7, z + 0.2], PLASTER)),
+  ...arm(-1.6, -1), ...arm(1.6, 1), ...post(0, -9.6, 2.8), ...post(0, 9.6, 2.8),
+] });
+const gate = () => ({ body: [...post(0, -4.2, 2.8), ...post(0, 4.2, 2.8), ...railing(0, -3.9, 0), ...railing(-0.12, 0, 3.9)] });
+
 const MODELS = {
-  church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, summit, today, first, ramp,
+  church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, gate, summit, today, first, ramp,
   before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
