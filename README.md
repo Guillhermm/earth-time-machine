@@ -59,15 +59,17 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/swell.js`, `src/city/swell-worker.js` | When each wave crest reaches each point of the bay, computed once in the background |
 | `src/city/palms.js` | Where the beach palms stand and the shape of one |
 | `src/city/trees.js` | The shape of the broad-leaved trees, the drawings of their leaves, and the places where none may stand |
+| `src/city/beach.js` | The shape of umbrellas, tables, people and boats |
 | `src/city/rocks.js` | Where the rocks of the shore lie and the ball they are cut from |
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |
 | `src/city/camera.js` | Gaze, limits and flights between places |
 | `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |
 | `src/city/main.js`, `src/city/strings.js` | Controls and text, in Portuguese and English |
+| `data/city/caraguatatuba/beach.bin` | Boats where a satellite saw them, umbrellas and people by rule, made by `tools/build_beach.py` |
 | `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`, and the ground of 1975 and 2000, made by `tools/build_years.py`, the buildings on the Tabatinga headland, put right by `tools/build_landmarks.py`, and the rocky shore, made by `tools/build_shore.py`; `views.json` is written by hand |
 
-`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py`, `tools/build_water.py`, `tools/build_landmarks.py` and `tools/build_shore.py` run after it, in this order. Each script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
+`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py`, `tools/build_water.py`, `tools/build_landmarks.py`, `tools/build_shore.py` and `tools/build_beach.py` run after it, in this order. Each script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
 
 Up close, fronts are worked out per pixel from the size of each building: windows, doors, shops and balconies are holes the view goes into, so they have depth without extra triangles or images. Buildings within 500 m also get eaves, parapets, machine rooms and water tanks. Shadows on the ground are the same shapes flattened along the sunlight, and they do not climb walls. None of this copies a real front.
 
@@ -75,7 +77,7 @@ One wind moves the city: the same gusts cross the trees, ruffle the water and go
 
 The ground has one point every 28 m, too coarse for a waterline, so the shore and the wide rivers are drawn per pixel from `water.webp`, a map of distances. Narrower rivers are strips laid over the ground, which is lowered to meet them so that water never climbs.
 
-Known limits: the width of most rivers is an estimate, and their banks are flat; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; fronts, sidewalks, trees, palms, the shape of each rock and the forest floor up close are illustration. From 66 million years back the relief is invented and the card says so.
+Known limits: the width of most rivers is an estimate, and their banks are flat; building heights are a satellite estimate, capped at 60 m; footprints that merge a whole block are cut into regular lots; fronts, sidewalks, trees, palms, people, umbrellas, the shape of each rock and the forest floor up close are illustration. From 66 million years back the relief is invented and the card says so.
 
 ## Adding a place to search
 

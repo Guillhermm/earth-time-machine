@@ -4,6 +4,7 @@ import { shapeGround } from './relief.js';
 import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, lens, shareCorners } from './cull.js';
+import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, layRocks, stain } from './rocks.js';
@@ -22,6 +23,9 @@ const PALM_NEAR = 160;
 const ROCK_NEAR = 130;
 const BOULDERS = 1100;
 const SHADOWS = 900;
+const PEOPLE = 260;
+const UMBRELLAS = 1400;
+const BOATS = 5000;
 const SUN = [0.52, 0.66, -0.54];
 
 const invert = (m) => {
@@ -132,7 +136,7 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, banks, today, before, y1975, y2000 }) => {
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, banks, today, before, y1975, y2000 }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -238,6 +242,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
     tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
     leafy: build(gl, source.LEAFY_VERTEX, source.LEAFY_FRAGMENT),
+    thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
     rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
     beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
@@ -277,6 +282,16 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const shape = woven(leafyMesh(cards, sides), [3, 3, 3]);
     gl.vertexAttribDivisor(3, 1);
     return shape;
+  });
+  const shapes = thingMeshes();
+  const things = readBeach(beach, city.width, city.depth).map((places, kind) => {
+    const shape = woven(shapes[KINDS[kind]], [3, 3, 4]);
+    const where = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, where);
+    gl.bufferData(gl.ARRAY_BUFFER, places.list, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribDivisor(3, 1);
+    return { ...places, ...shape, where, within: kind >= AFLOAT ? BOATS : kind < 2 ? UMBRELLAS : PEOPLE };
   });
   const shading = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, shading);
@@ -466,6 +481,23 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         scatter(shape.count, part ** 2);
       }
     };
+    const visit = (cast) => {
+      at = use(programs.thing, cast);
+      things.forEach(({ blocks, radius, array, count, where, within }, kind) => {
+        // The boats are those of one morning of 2026.
+        if (kind >= AFLOAT ? cast || moment.year < 2015 : moment.year < 1960) return;
+        const reach = Math.min(within, cast || within);
+        gl.uniform1f(at('kind'), kind);
+        gl.uniform1f(at('within'), reach);
+        gl.bindVertexArray(array);
+        gl.bindBuffer(gl.ARRAY_BUFFER, where);
+        blocks.forEach(({ first, count: times, x, z }) => {
+          if (Math.hypot(x - eye[0], z - eye[2], clearance) - radius > reach || !sees(x, 0, z, radius + 20)) return;
+          gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
+          scatter(count, times);
+        });
+      });
+    };
     const line = (cast) => {
       at = use(programs.palm, cast);
       gl.uniform1f(at('close'), PALM_NEAR);
@@ -542,11 +574,13 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
         if (moment.year > 1900) build3d(SHADOWS);
         grow(SHADOWS / 4);
+        if (surveyed) visit(SHADOWS / 4);
         gl.disable(gl.STENCIL_TEST);
       });
     }
     if (moment.year > 1900) build3d(0);
     grow(0);
+    if (surveyed) visit(0);
     return { camera, eye };
   };
 

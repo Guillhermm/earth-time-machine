@@ -1017,3 +1017,94 @@ void main() {
   c += pow(max(dot(d, sun), 0.0), 900.0) * 0.6;
   color = vec4(c, 1.0);
 }`;
+
+// What stands on the beach or floats off it. kind follows KINDS in beach.js.
+export const THING_VERTEX = `${COMMON}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 paint;
+layout(location = 3) in vec4 thing;
+uniform float kind, within;
+out vec3 spot;
+out vec3 facing;
+out vec3 dye;
+vec3 shirt(float n) {
+  return n < 0.16 ? vec3(0.86, 0.86, 0.83) : n < 0.30 ? vec3(0.10, 0.12, 0.16) : n < 0.42 ? vec3(0.72, 0.15, 0.13) : n < 0.56 ? vec3(0.14, 0.31, 0.56) : n < 0.68 ? vec3(0.88, 0.68, 0.18) : n < 0.80 ? vec3(0.17, 0.48, 0.42) : n < 0.90 ? vec3(0.85, 0.45, 0.52) : vec3(0.45, 0.46, 0.47);
+}
+void main() {
+  vec2 p = thing.xy;
+  float part = floor(paint.a), limb = fract(paint.a), luck = thing.z;
+  vec4 lucky = fract(luck * vec4(7.13, 31.7, 97.3, 211.9));
+  vec3 c = corner, n = normal;
+  float h = max(heightAt(p), moment.z), turn = thing.w;
+  bool person = kind > 1.5 && kind < 5.5;
+  // Each stretch of beach belongs to one kiosk, with umbrellas and chairs of one color.
+  float owner = hash(floor(p / 34.0) + 5.0);
+  vec3 one = owner < 0.38 ? vec3(0.74, 0.10, 0.08) : owner < 0.58 ? vec3(0.90, 0.89, 0.85) : owner < 0.76 ? vec3(0.92, 0.70, 0.12) : owner < 0.90 ? vec3(0.10, 0.28, 0.58) : vec3(0.12, 0.45, 0.30);
+  vec3 two = owner > 0.38 && owner < 0.58 ? vec3(0.92, 0.72, 0.16) : lucky.y < 0.35 ? vec3(0.90, 0.89, 0.85) : one;
+  if (kind < 0.5) {
+    if (lucky.w < 0.10 && part > 0.5) { c.y = 2.26 - length(corner.xz) * 0.95; c.xz *= 0.10 / max(length(corner.xz), 0.1); }
+    c.xz += (c.y * 0.06 + 0.02 * gust(p) * sin(time * 5.0 + luck * 50.0)) * vec2(1.0, 0.4);
+  }
+  if (person) {
+    one = shirt(lucky.x);
+    two = shirt(lucky.y);
+    float swing = limb > 0.0 ? sign(0.5 - limb) : 0.0;
+    if (kind > 3.5 && kind < 4.5) {
+      // Strollers go back and forth along the water.
+      float way = fract(time * 0.028 + luck), side = way < 0.5 ? 1.0 : -1.0;
+      p += vec2(cos(turn), sin(turn)) * (abs(way - 0.5) * 2.0 - 0.5) * -34.0;
+      turn += side > 0.0 ? 0.0 : 3.14159;
+      h = max(heightAt(p), moment.z);
+      float hip = part > 1.5 && c.y < 0.92 && abs(c.z) < 0.16 ? 0.9 : 1.36;
+      c.x += swing * sin(time * 6.2 + luck * 60.0) * 0.42 * max(hip - c.y, 0.0);
+    }
+    if (kind > 4.5) { h = moment.z; c.y -= 0.95 + 0.08 * sin(time * 1.1 + luck * 40.0); }
+    float size = lucky.z < 0.18 ? 0.62 + 0.9 * lucky.z : 0.93 + 0.13 * lucky.w;
+    if (kind < 2.5 || kind > 3.5) c *= size;
+  }
+  if (kind > 5.5) {
+    float n = lucky.x;
+    one = n < 0.30 ? vec3(0.10, 0.18, 0.36) : n < 0.5 ? vec3(0.90, 0.90, 0.88) : n < 0.64 ? vec3(0.66, 0.12, 0.10) : n < 0.8 ? vec3(0.16, 0.42, 0.50) : vec3(0.84, 0.80, 0.70);
+    if (kind > 7.5) { one = n < 0.4 ? vec3(0.16, 0.38, 0.62) : n < 0.7 ? vec3(0.20, 0.50, 0.36) : vec3(0.85, 0.63, 0.16); two = vec3(0.90, 0.88, 0.82); }
+    c *= 0.85 + 0.35 * lucky.y;
+    float roll = 0.045 * sin(time * 1.3 + luck * 70.0), pitch = 0.03 * sin(time * 0.9 + luck * 30.0);
+    c.y += c.z * roll + c.x * pitch;
+    h = moment.z + 0.10 * sin(time * 0.8 + luck * 90.0);
+    turn += 0.10 * sin(time * 0.11 + luck * 20.0);
+  }
+  mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+  c.xz = spin * c.xz;
+  n.xz = spin * n.xz;
+  facing = n;
+  spot = vec3(p.x, h, p.y) + c;
+  vec3 skin = mix(vec3(0.30, 0.18, 0.12), vec3(0.83, 0.60, 0.46), lucky.w * lucky.w * 0.5 + lucky.z * 0.5);
+  vec3 hair = lucky.x < 0.75 ? vec3(0.07, 0.05, 0.04) : lucky.x < 0.9 ? vec3(0.24, 0.15, 0.08) : vec3(0.52, 0.50, 0.47);
+  dye = part < 0.5 ? paint.rgb : part < 1.5 ? one : part < 2.5 ? skin : part < 3.5 ? two * 0.8 : part < 4.5 ? hair : two;
+  if (thrown > 0.0) spot = fallen(spot);
+  gl_Position = camera * vec4(spot, 1.0);
+  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
+  if (distance(vec3(p.x, h, p.y), eye) > within) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+
+export const THING_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec3 facing;
+in vec3 dye;
+uniform float kind;
+out vec4 color;
+void main() {
+  if (thrown > 0.0) { color = dusk(spot); return; }
+  vec3 look = normalize(eye - spot), n = normalize(facing);
+  float lit = dot(n, sun);
+  if (kind < 0.5) lit = abs(lit) * (dot(n, look) * lit < 0.0 ? 0.35 : 1.0);
+  else if (dot(n, look) < 0.0) lit = -lit;
+  vec3 c = dye * (0.60 + 0.55 * max(lit, 0.0));
+  if (kind > 5.5) {
+    if (dot(n, look) < 0.0) n = -n;
+    c += 0.22 * pow(max(dot(reflect(-sun, n), look), 0.0), 30.0);
+    // Near the water a hull is darker and takes some of its color.
+    c = mix(c * vec3(0.52, 0.66, 0.64), c, smoothstep(-0.1, 0.45, spot.y - moment.z));
+  }
+  color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+}`;

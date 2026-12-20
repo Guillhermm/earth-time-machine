@@ -5,14 +5,14 @@ import { hash } from './palms.js';
 const TURN = Math.PI * (3 - Math.sqrt(5));
 const FORKS = 5;
 
-const limb = (path, sides) => {
+export const limb = (path, sides) => {
   const ring = ([x, y, z, r], i) => {
     const [a, b] = [path[Math.max(0, i - 1)], path[Math.min(path.length - 1, i + 1)]];
     const ahead = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const long = Math.hypot(...ahead);
     const [dx, dy, dz] = ahead.map((v) => v / long);
-    const flat = Math.hypot(dy, dx) || 1;
-    const u = [dy / flat, -dx / flat, 0];
+    const flat = Math.hypot(dy, dx);
+    const u = flat > 1e-6 ? [dy / flat, -dx / flat, 0] : [1, 0, 0];
     const v = [dy * u[2] - dz * u[1], dz * u[0] - dx * u[2], dx * u[1] - dy * u[0]];
     return Array.from({ length: sides + 1 }, (_, k) => {
       const t = ((k % sides) / sides) * Math.PI * 2;
