@@ -11,6 +11,23 @@ const REACH = 75;
 const COMPASS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 const BLOCK = 200;
 
+// The same places sorted into squares, each with where its own begin and how many they are.
+export const inBlocks = (places) => {
+  const groups = new Map();
+  places.forEach((p) => {
+    const id = Math.floor(p[1] / BLOCK) * 4096 + Math.floor(p[0] / BLOCK);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(p);
+  });
+  let first = 0;
+  const blocks = [...groups].map(([id, held]) => {
+    const block = { first, count: held.length, x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
+    first += held.length;
+    return block;
+  });
+  return { list: new Float32Array([...groups.values()].flat(2)), blocks, radius: BLOCK * 0.75 };
+};
+
 // Low ground close to the sea, in loose groups, away from buildings, streets, rivers and rocks.
 // Each palm is x, z, a number of its own and the direction of the sea, sorted into blocks.
 export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [], streams = [] }) => {
@@ -52,19 +69,12 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
 
   for (let i = 0; i < shore.length; i += 3) clear(shore[i] * sx, shore[i + 1] * sz, 30);
 
-  const groups = new Map();
-  [...bins.values()].flat().forEach((p) => {
-    const id = Math.floor(p[1] / BLOCK) * 4096 + Math.floor(p[0] / BLOCK);
-    if (!groups.has(id)) groups.set(id, []);
-    groups.get(id).push(p);
-  });
-  let first = 0;
-  const blocks = [...groups].map(([id, list]) => {
-    const block = { first, count: list.length, x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
-    first += list.length;
-    return block;
-  });
-  return { palms: new Float32Array([...groups.values()].flat(2)), blocks, radius: BLOCK * 0.75 };
+  // One in six gives its place to a tropical almond, the other tree of these beaches.
+  const [palms, almonds] = [[], []];
+  [...bins.values()].flat().forEach((p) => (hash(Math.floor(p[0]), Math.floor(p[1]), 5) < 0.17 ? almonds : palms).push(p));
+  const shade = inBlocks(almonds);
+  const { list, blocks } = inBlocks(palms);
+  return { palms: list, blocks, radius: BLOCK * 0.75, shade };
 };
 
 const FRONDS = 26;

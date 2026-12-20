@@ -45,3 +45,12 @@ test('both palms carry the same crown and fit a 16-bit index', () => {
     .filter((c) => c[5] === 1 && c[3] === 1 && c[4] === 0).map((c) => [...c.subarray(0, 3)].map((v) => v.toFixed(3)).join());
   assert.deepEqual(new Set(tips(far)), new Set(tips(near)));
 });
+
+test('almonds and palms share the beach without repeating a place', () => {
+  const { palms, shade } = plantPalms({ ground, ...size, buildings: none, roads: none });
+  const places = (list) => each(list).map(([x, z]) => `${x} ${z}`);
+  const [a, b] = [places(palms), places(shade.list)];
+  assert.ok(b.length > 0 && b.length < a.length);
+  assert.equal(new Set([...a, ...b]).size, a.length + b.length);
+  assert.equal(shade.blocks.reduce((sum, block) => sum + block.count, 0), b.length);
+});

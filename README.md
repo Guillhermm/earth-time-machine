@@ -58,6 +58,7 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/relief.js` | Invented ground for the times whose relief nobody has measured |
 | `src/city/swell.js`, `src/city/swell-worker.js` | When each wave crest reaches each point of the bay, computed once in the background |
 | `src/city/palms.js` | Where the beach palms stand and the shape of one |
+| `src/city/trees.js` | The shape of the broad-leaved trees, the drawings of their leaves, and the places where none may stand |
 | `src/city/rocks.js` | Where the rocks of the shore lie and the ball they are cut from |
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |

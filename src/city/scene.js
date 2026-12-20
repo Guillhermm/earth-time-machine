@@ -5,12 +5,16 @@ import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, lens, shareCorners } from './cull.js';
 import { palmMesh, plantPalms } from './palms.js';
+import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, layRocks, stain } from './rocks.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
 const GROVE = { step: 8, side: 230, part: 23, reach: 2600 };
-const THICKET = { step: 8, side: 30, part: 10 };
+const THICKET = { step: 8, side: 18, part: 6 };
+const WOODS = { step: 8, side: 44, part: 11 };
+const LEAVES = 64;
+const SPRIGS = 165;
 const PINES = { step: 30, side: 62, part: 31 };
 const HERD = { step: 55, side: 40, part: 10 };
 const RICH = 500;
@@ -122,25 +126,6 @@ const tube = (path, sides) => {
   return rings.slice(1).flatMap((b, i) => Array.from({ length: sides }, (_, k) => [rings[i][k], b[k], rings[i][k + 1], rings[i][k + 1], b[k], b[k + 1]]).flat(2));
 };
 
-const ball = ([x, y, z], r, squash) => {
-  const point = (i, j) => {
-    const [a, b] = [(i / 10) * Math.PI * 2, (j / 6) * Math.PI];
-    const n = [Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)];
-    return [x + n[0] * r, y + n[1] * r * squash, z + n[2] * r, ...n];
-  };
-  return Array.from({ length: 60 }, (_, k) => {
-    const [i, j] = [k % 10, Math.floor(k / 10)];
-    return [point(i, j), point(i, j + 1), point(i + 1, j), point(i + 1, j), point(i, j + 1), point(i + 1, j + 1)];
-  }).flat(2);
-};
-
-// The same tree as treeMesh for the ones next to the viewer: a trunk under a crown of several clumps.
-const nearTreeMesh = () => new Float32Array([
-  ...tube([[0, 0, 0, 0.09], [0.03, 0.3, 0, 0.06], [0, 0.6, 0, 0.04]], 6),
-  ...ball([0, 0.78, 0], 0.58, 0.38),
-  ...[0, 1, 2, 3, 4].flatMap((k) => ball([Math.cos(k * 1.257) * 0.5, 0.58 + (k % 2) * 0.1, Math.sin(k * 1.257) * 0.5], 0.5, 0.4)),
-]);
-
 // A long-necked plant-eater some 20 m long, built from a spine and four legs.
 const beastMesh = () => new Float32Array([
   ...tube([[-11, 2.2, 0, 0.05], [-7, 2.9, 0, 0.35], [-3.6, 3.6, 0, 1], [-1.8, 3.8, 0, 1.45], [0.2, 3.9, 0, 1.6], [2.2, 4.1, 0, 1.3], [3.8, 5.2, 0, 0.75], [5.6, 7.2, 0, 0.45], [7, 9, 0, 0.36], [8, 10, 0, 0.36], [8.8, 10.2, 0, 0.44], [9.7, 9.9, 0, 0.24], [10.1, 9.8, 0, 0.02]], 10),
@@ -175,6 +160,17 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
+  const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams });
+  texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
+  gl.activeTexture(gl.TEXTURE10);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 3);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  sprigs(512).forEach((image, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, 512, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, image));
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((k) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE));
   let swellSince = null;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
   crests.onmessage = ({ data }) => {
@@ -241,6 +237,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     stream: build(gl, source.STREAM_VERTEX, source.STREAM_FRAGMENT),
     bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
     tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
+    leafy: build(gl, source.LEAFY_VERTEX, source.LEAFY_FRAGMENT),
     rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
     beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
@@ -276,7 +273,14 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     [1, 2].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
     return shape;
   });
-  const nearTree = woven(nearTreeMesh(), [3, 3]);
+  const [leafyTree, nearTree] = [[48, 4], [230, 7]].map(([cards, sides]) => {
+    const shape = woven(leafyMesh(cards, sides), [3, 3, 3]);
+    gl.vertexAttribDivisor(3, 1);
+    return shape;
+  });
+  const shading = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, shading);
+  gl.bufferData(gl.ARRAY_BUFFER, shore.shade.list, gl.STATIC_DRAW);
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
 
@@ -311,6 +315,12 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const top = at(0, 0) * (1 - u + i) + at(1, 0) * (u - i);
     const low = at(0, 1) * (1 - u + i) + at(1, 1) * (u - i);
     return Math.max(sea, top * (1 - v + j) + low * (v - j));
+  };
+  // Whether a square has any ground above the sea, looked at every 23 m or so.
+  const dry = (x, z, size, sea) => {
+    const n = Math.ceil(size / 23);
+    for (let k = 0; k < (n + 1) ** 2; k++) if (heightAt(x + ((k % (n + 1)) / n - 0.5) * size, z + (Math.floor(k / (n + 1)) / n - 0.5) * size, -1e4) > sea) return true;
+    return false;
   };
 
   const cell = city.width / cols;
@@ -347,7 +357,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
-      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks'].forEach((name, i) => gl.uniform1i(at(name), i));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };
 
@@ -433,19 +443,25 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const ahead = Math.min(view.distance, GROVE.step * GROVE.side * 0.3);
     const back = view.distance > ahead ? view.distance - ahead : 0;
     const a = (view.yaw * Math.PI) / 180;
-    const plant = (cast, kind, shape, { step, side, part }, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back]) => {
+    const plant = (cast, kind, shape, { step, side, part }, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back], ring = [0, 1e5]) => {
       at = use(kind, cast);
       gl.uniform4f(at('grove'), x, z, step, side);
-      gl.uniform1f(at('detail'), shape === nearTree || shape === pine ? 1 : 0);
       gl.uniform1f(at('pine'), shape === pine ? 1 : 0);
+      gl.uniform1f(at('listed'), 0);
+      gl.uniform2f(at('ring'), ...ring);
+      gl.uniform1f(at('broad'), shape === nearTree ? 1 : 1.75);
       gl.bindVertexArray(shape.array);
       const [cx, cz] = [Math.floor(x / step), Math.floor(z / step)];
       const reach = part * step * 0.75;
-      for (let j = 0; j < side; j += part) for (let i = 0; i < side; i += part) {
+      const parts = Array.from({ length: (side / part) ** 2 }, (_, k) => [k % (side / part), Math.floor(k / (side / part))].map((v) => v * part));
+      // The nearest first, so that what they hide is never painted.
+      const off = ([i, j]) => Math.hypot(i + (part - side) / 2, j + (part - side) / 2);
+      for (const [i, j] of parts.sort((m, n) => off(m) - off(n))) {
         const [px, pz] = [i, j].map((v, k) => ([cx, cz][k] + v + (part - side) / 2) * step);
         if (Math.hypot(px - x, pz - z) - reach > (side * step) / 2 && kind === programs.tree) continue;
         if (cast && Math.hypot(px - eye[0], pz - eye[2], clearance) - reach > cast) continue;
         if (!sees(px, heightAt(px, pz, moment.sea), pz, reach + 120)) continue;
+        if (kind !== programs.beast && !dry(px, pz, part * step, moment.sea)) continue;
         gl.uniform3f(at('part'), i, j, part);
         scatter(shape.count, part ** 2);
       }
@@ -485,9 +501,32 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const grow = (cast) => {
       if (clearance >= GROVE.reach) return;
       if (moment.sand + moment.ice + moment.lava < 0.05) {
-        plant(cast, programs.tree, tree, GROVE);
+        const [near, far] = [clearance < LEAVES ? LEAVES : 0, clearance < SPRIGS ? SPRIGS : 0];
+        plant(cast, programs.tree, tree, GROVE, undefined, [far, 1e5]);
         if (moment.cool > 0.5) plant(cast, programs.tree, pine, PINES);
-        if (clearance < 90) plant(cast, programs.tree, nearTree, THICKET, [eye[0], eye[2]]);
+        if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+        if (far) plant(cast, programs.leafy, leafyTree, WOODS, [eye[0], eye[2]], [near, far]);
+        if (near) plant(cast, programs.leafy, nearTree, THICKET, [eye[0], eye[2]], [0, near]);
+        if (moment.natural < 1) {
+          at = use(programs.leafy, cast);
+          gl.uniform1f(at('pine'), 0);
+          gl.uniform1f(at('listed'), 1);
+          [[leafyTree, near, cast || 600], [nearTree, 0, near]].forEach(([shape, from, to]) => {
+            if (!to || clearance > to) return;
+            gl.uniform2f(at('ring'), from, to);
+            gl.uniform1f(at('broad'), shape === nearTree ? 1 : 1.75);
+            gl.bindVertexArray(shape.array);
+            gl.bindBuffer(gl.ARRAY_BUFFER, shading);
+            gl.enableVertexAttribArray(3);
+            shore.shade.blocks.forEach(({ first, count, x, z }) => {
+              if (Math.hypot(x - eye[0], z - eye[2], clearance) - shore.shade.radius > to || !sees(x, 0, z, shore.shade.radius + 20)) return;
+              gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
+              scatter(shape.count, count);
+            });
+            gl.disableVertexAttribArray(3);
+          });
+        }
+        gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       }
       if (moment.natural < 1) line(cast);
       if (moment.beasts > 0.6 && !cast) plant(0, programs.beast, beast, HERD);

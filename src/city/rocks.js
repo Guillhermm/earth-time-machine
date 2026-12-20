@@ -30,7 +30,7 @@ export const layRocks = ({ shore, ground, cols, rows, width, depth }) => {
     if (luck(7) < 0.4) {
       const [px, pz] = at(-11 - 6 * luck(8), 4 * luck(9));
       const h = heightAt(px, pz);
-      if (h < 10) put(true, px, h - 0.8, pz, a + (luck(10) - 0.5) * 2, 3.5 + 4 * luck(11), 1.8 + 2.2 * luck(12), 3 + 3 * luck(13), luck(14));
+      if (h < 4) put(true, px, h - 0.8, pz, a + (luck(10) - 0.5) * 2, 3.5 + 4 * luck(11), 1.8 + 2.2 * luck(12), 3 + 3 * luck(13), luck(14));
     }
     for (let k = 20; k < 60; k += 10) {
       const [px, pz] = at(18 * luck(k) ** 1.7 - 2, 8 * luck(k + 1) - 4);

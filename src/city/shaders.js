@@ -11,7 +11,7 @@ uniform vec3 haze, zenith;
 uniform float beasts;
 uniform float shares[5];
 uniform float time, swell, thrown, surveyed;
-uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks;
+uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -555,7 +555,8 @@ void main() {
   // The banks stay level with the middle, or the water would tilt with the ground.
   float h = heightAt(a + flow * along);
   spot = vec3(p.x, h + 0.2, p.y);
-  gl_Position = camera * vec4(spot, 1.0);
+  // Drawn as if closer, at the same place on screen: the river cuts into sloping ground instead of vanishing under it.
+  gl_Position = camera * vec4(mix(spot, eye, min(0.3, 2.2 / distance(spot, eye))), 1.0);
   gl_Position.z -= 0.0005 * gl_Position.w;
   if (h < moment.z - 0.6 || (dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -606,47 +607,66 @@ void main() {
   color = vec4(hazed(shaded(c * (0.55 + 0.5 * max(dot(n, sun), 0.0)), spot, 0.26), spot), 1.0);
 }`;
 
+// Where a tree of the grid, or one of the list that shades the beach, stands and how it grows. ring: the distances this mesh is for.
+const ROOTED = `
+uniform vec4 grove;
+uniform vec3 part;
+uniform vec2 ring;
+uniform float pine, listed;
+// The same numbers as hash() in palms.js, which marks the cells where a tree would stand in a river, a street or a house.
+float grain(vec2 cell, uint c) {
+  uvec2 q = uvec2(ivec2(cell));
+  uint h = ((q.x ^ 0x9e3779b9u) * 0x85ebca6bu) ^ ((q.y + 0x7f4a7c15u) * 0xc2b2ae35u) ^ ((c + 1u) * 0x27d4eb2fu);
+  h = (h ^ (h >> 15)) * 0x2c1b3c6du;
+  h = (h ^ (h >> 12)) * 0x297a2d39u;
+  return float((h ^ (h >> 15)) >> 8) / 16777216.0;
+}
+struct Tree { vec2 p, cell, luck; float h, grow; vec3 c; };
+bool rooted(vec4 place, out Tree t) {
+  float side = grove.w;
+  t.cell = floor(grove.xy / grove.z) + part.xy + vec2(mod(float(gl_InstanceID), part.z), floor(float(gl_InstanceID) / part.z)) - side * 0.5;
+  if (listed > 0.5) t.cell = floor(place.xy);
+  t.luck = vec2(grain(t.cell, 1u), grain(t.cell, 2u));
+  t.p = listed > 0.5 ? place.xy : (t.cell + 0.15 + 0.7 * t.luck) * grove.z;
+  vec2 uv = t.p / span;
+  t.h = heightAt(t.p);
+  float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
+  if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
+  if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0; }
+  float held = pine > 0.5 ? 0.0 : texelFetch(taken, clamp(ivec2(t.cell), ivec2(0), textureSize(taken, 0) - 1), 0).r;
+  if (surveyed > 0.0 && (held > 0.75 || (held > 0.25 && moment.x > 1950.0))) return false;
+  if (surveyed > 0.0 && (min(bankAt(uv).x, bankAt(uv).y) < 2.0 || bankAt(uv).z > 0.5)) return false;
+  t.c = groundAt(uv, vec2(0.0), vec2(0.0));
+  t.c = mix(t.c, jungle(t.p), max(cover.x, moment.w * smoothstep(60.0, 8.0, t.h)));
+  t.grow = wooded(t.c) * step(0.6 - 120.0 * moment.w, t.h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  t.grow *= 1.0 - smoothstep(0.75, 1.0, distance(t.p, grove.xy) / (side * 0.5 * grove.z)) * step(400.0, side * grove.z);
+  t.grow *= (1.0 - cover.x * clearing(t.p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w)) * step(7.0, distance(t.p, eye.xz));
+  if (pine > 0.5) t.grow *= step(0.5, moment.w);
+  return t.grow >= 0.25;
+}`;
+
 export const TREE_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
-uniform vec4 grove;
-uniform vec3 part;
-uniform float detail, pine;
+${ROOTED}
 out vec3 spot;
 out vec3 tint;
 out vec3 facing;
 out float up;
 void main() {
-  float side = grove.w;
-  vec2 cell = floor(grove.xy / grove.z) + part.xy + vec2(mod(float(gl_InstanceID), part.z), floor(float(gl_InstanceID) / part.z)) - side * 0.5;
-  vec2 luck = vec2(hash(cell), hash(cell + 71.0));
-  vec2 p = (cell + 0.15 + 0.7 * luck) * grove.z;
-  vec2 uv = p / span;
-  float h = heightAt(p);
-  if (h < moment.z + 0.3 || (surveyed > 0.0 && min(min(bankAt(uv).x, bankAt(uv).y) - 2.0, 0.5 - bankAt(uv).z) < 0.0)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  vec3 c = groundAt(uv, vec2(0.0), vec2(0.0));
-  c = mix(c, jungle(p), max(cover.x, moment.w * smoothstep(60.0, 8.0, h)));
-  float green = wooded(c);
-  float grow = green * step(0.6 - 120.0 * moment.w, h) * step(moment.z + 0.3, h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
-  grow *= 1.0 - smoothstep(0.75, 1.0, distance(p, grove.xy) / (side * 0.5 * grove.z));
-  grow *= (1.0 - cover.x * clearing(p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w))
-    * step(9.0, distance(p, eye.xz));
-  // Within 85 m the detailed tree stands in for the simple one.
-  grow *= pine > 0.5 ? step(0.5, moment.w) : abs(1.0 - detail - step(distance(vec3(p.x, h, p.y), eye), 85.0));
-  if (grow < 0.25) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  float size = (3.6 + 3.2 * luck.y + pine * 1.6) * grow;
-  float tall = (9.0 + 7.0 * luck.x + pine * 16.0) * grow;
+  Tree t;
+  if (!rooted(vec4(0.0), t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float size = (3.6 + 3.2 * t.luck.y + pine * 1.6) * t.grow;
+  float tall = (9.0 + 7.0 * t.luck.x + pine * 16.0) * t.grow;
   up = corner.y;
-  float lump = 0.78 + 0.5 * hash(cell + corner.xz * 7.0 + corner.y);
-  lump = mix(lump, 1.0, detail);
-  facing = detail > 0.5 ? normal : normalize(vec3(corner.x, (corner.y - 0.45) * 0.9, corner.z));
-  spot = vec3(p.x + corner.x * size * lump, h - 0.5 + corner.y * tall, p.y + corner.z * size * lump);
+  float lump = mix(0.78 + 0.5 * hash(t.cell + corner.xz * 7.0 + corner.y), 1.0, pine);
+  facing = pine > 0.5 ? normal : normalize(vec3(corner.x, (corner.y - 0.45) * 0.9, corner.z));
+  spot = vec3(t.p.x + corner.x * size * lump, t.h - 0.5 + corner.y * tall, t.p.y + corner.z * size * lump);
   // Crowns lean with each gust and spring back, and turned leaves look lighter, so gusts are seen crossing the slope.
-  float blow = gust(p);
+  float blow = gust(t.p);
   float give = corner.y * corner.y * (1.0 - 0.6 * pine);
-  spot.xz += WIND * give * (1.5 * blow * blow + 0.22 * sin(time * 1.9 + luck.x * 40.0) * (0.3 + blow));
-  spot.xyz += detail * give * 0.09 * blow * sin(time * vec3(5.3, 6.1, 4.7) + corner * 9.0 + luck.y * 40.0);
-  tint = mix(c, vec3(0.20, 0.34, 0.15), 0.45) * (0.8 + 0.5 * luck.y) * (0.84 + 0.32 * smoothstep(0.25, 0.8, blow)) * mix(vec3(1.0), vec3(0.62, 0.78, 0.86), pine);
+  spot.xz += WIND * give * (1.5 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
+  tint = mix(t.c, vec3(0.20, 0.34, 0.15), 0.45) * (0.8 + 0.5 * t.luck.y) * (0.84 + 0.32 * smoothstep(0.25, 0.8, blow)) * mix(vec3(1.0), vec3(0.62, 0.78, 0.86), pine);
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
@@ -657,13 +677,13 @@ in vec3 spot;
 in vec3 tint;
 in vec3 facing;
 in float up;
-uniform float detail, pine;
+uniform float pine;
 out vec4 color;
 void main() {
   if (thrown > 0.0) { color = dusk(spot) * vec4(1.0, 1.0, 1.0, 0.6); return; }
-  bool bark = detail > 0.5 && up < mix(0.37, 0.79, pine);
+  bool bark = pine > 0.5 && up < 0.79;
   // Ragged edges, so a crown reads as leaves.
-  if (detail > 0.5 && !bark && abs(dot(normalize(facing), normalize(eye - spot))) < 0.75 * noise(spot.xz * 5.0 + spot.y * 6.0)) discard;
+  if (!bark && abs(dot(normalize(facing), normalize(eye - spot))) < 0.6 * noise(spot.xz * 1.7 + spot.y * 2.0)) discard;
   vec3 bump = vec3(noise(spot.xy * 1.9), noise(spot.yz * 1.9 + 7.0), noise(spot.xz * 1.9 + 3.0)) - 0.5;
   vec3 n = normalize(normalize(facing) + bump * 1.5);
   float leaf = noise(spot.xz * 2.3 + spot.y * 1.7) * 0.6 + noise(spot.zy * 5.0 + spot.x) * 0.4;
@@ -672,6 +692,124 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 
+export const LEAFY_VERTEX = `${COMMON}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec3 card;
+layout(location = 3) in vec4 place;
+uniform float broad;
+${ROOTED}
+out vec3 spot;
+out vec3 tint;
+out vec3 facing;
+out vec4 leaf;
+flat out vec2 trait;
+void main() {
+  Tree t;
+  if (!rooted(place, t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  // 0 the common tree of the forest, 1 the tropical almond that shades the beaches, 2 the cecropia, pale and open.
+  float kind = listed > 0.5 ? 1.0 : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5);
+  float size = (kind < 0.5 ? 3.6 + 3.2 * t.luck.y : kind < 1.5 ? 3.6 + 2.2 * t.luck.y : 2.8 + 1.0 * t.luck.y) * t.grow;
+  float tall = (kind < 0.5 ? 9.0 + 7.0 * t.luck.x : kind < 1.5 ? 6.0 + 3.0 * t.luck.x : 12.0 + 6.0 * t.luck.x) * t.grow;
+  float turn = t.luck.x * 6.2832;
+  mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+  leaf = vec4(corner.xy, card.yz);
+  vec3 at, flat_ = vec3(0.0);
+  float shade = 1.0, wide = 0.0;
+  if (card.x < 0.5) {
+    at = corner;
+    facing = normal;
+    if (kind > 1.5) { at.y = at.y < 0.3 ? at.y * 2.1 : 0.63 + (at.y - 0.3) * 0.82; at.xz *= 0.8; }
+    shade = 0.0;
+  } else {
+    vec3 d = normal;
+    float id = corner.z, n = mod(id, 6.0), a = n * 1.2566;
+    wide = broad * 0.25 * size;
+    if (kind < 0.5) {
+      // A crown is a few clumps at the ends of the branches, with gaps between them.
+      vec3 middle = n > 4.5 ? vec3(0.0, 0.76, 0.0) : vec3(cos(a) * 0.5, 0.58 + 0.12 * fract(n * 0.618 + t.luck.y), sin(a) * 0.5);
+      vec3 half_ = n > 4.5 ? vec3(0.56, 0.22, 0.56) : vec3(0.47, 0.17, 0.47) * (0.8 + 0.4 * fract(n * 0.37 + t.luck.x * 5.0));
+      at = middle + d * half_ * (0.62 + 0.38 * card.y);
+      shade = 0.50 + 0.28 * card.y + 0.22 * smoothstep(-0.6, 0.8, d.y);
+    } else if (kind < 1.5) {
+      // Almonds hold their branches out flat, in floors.
+      float level = floor(card.y * 4.0), reach = (1.08 - 0.20 * level) * sqrt(card.z), b = id * 2.39996;
+      at = vec3(cos(b) * reach, 0.50 + 0.135 * level - 0.05 * reach, sin(b) * reach);
+      d = normalize(vec3(d.x * 0.35, 1.0, d.z * 0.35));
+      shade = 0.58 + 0.10 * level + 0.2 * reach;
+    } else {
+      // Cecropias carry a few big hands of leaves at the tip of each bare branch.
+      at = n > 4.5 ? vec3(0.0, 0.95, 0.0) : vec3(cos(a) * 0.37, 0.85 + 0.05 * fract(n * 0.618 + t.luck.y), sin(a) * 0.37);
+      at += d * vec3(0.13, 0.025, 0.13);
+      d = normalize(vec3(d.x * 0.6, 0.9, d.z * 0.6));
+      wide = 0.85 * step(id, 47.0);
+      shade = 0.85 + 0.15 * card.y;
+    }
+    facing = d;
+    vec3 skew = normalize(d + 0.9 * (fract(vec3(card.y, card.z, card.y + card.z) * vec3(7.3, 11.9, 5.7)) - 0.5) * (kind < 0.5 ? 1.6 : 0.7));
+    vec3 u = normalize(cross(skew, vec3(card.z - 0.5, 0.31, card.y - 0.5))), v = cross(skew, u);
+    flat_ = (u * corner.x + v * corner.y) * wide;
+  }
+  at.xz = spin * at.xz;
+  facing.xz = spin * facing.xz;
+  spot = vec3(t.p.x, t.h - 0.2, t.p.y) + at * vec3(size, tall, size) + flat_;
+  float blow = gust(t.p), give = at.y * at.y;
+  spot.xz += WIND * give * (1.3 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
+  spot += card.x * 0.10 * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + corner.z * 1.7 + corner.x);
+  // Purple and yellow crowns are the glory trees and ipes that bloom here and there in this forest.
+  float bloom = kind > 0.5 ? 1.0 : hash(t.cell + 29.0);
+  tint = kind < 0.5 ? mix(t.c, vec3(0.22, 0.35, 0.14), 0.5) * (0.85 + 0.55 * t.luck.y) : kind < 1.5 ? vec3(0.25, 0.37, 0.12) : vec3(0.37, 0.43, 0.27);
+  tint *= 0.88 + 0.28 * smoothstep(0.25, 0.8, blow);
+  if (moment.w < 0.5 && cover.x < 0.5 && bloom < 0.016 && card.y > 0.3) tint = bloom < 0.012 ? vec3(0.47, 0.22, 0.50) : vec3(0.78, 0.62, 0.12);
+  trait = vec2(kind, shade);
+  if (thrown > 0.0) spot = fallen(spot);
+  gl_Position = camera * vec4(spot, 1.0);
+  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
+}`;
+
+export const LEAFY_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec3 tint;
+in vec3 facing;
+in vec4 leaf;
+flat in vec2 trait;
+uniform mediump sampler2DArray sprigs;
+out vec4 color;
+void main() {
+  float shade = trait.y, solid = 1.0;
+  vec3 look = normalize(eye - spot), own = normalize(cross(dFdx(spot), dFdy(spot)));
+  vec4 drawn = vec4(1.0);
+  if (shade > 0.0) {
+    vec2 g = leaf.xy * 0.5 + 0.5, pixel = fwidth(g) * float(textureSize(sprigs, 0).x);
+    drawn = texture(sprigs, vec3(g, trait.x));
+    // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
+    solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
+    // Flat cards give themselves away when seen from the side.
+    if (thrown <= 0.0) solid *= smoothstep(0.10, 0.42, abs(dot(own, look)));
+    if (solid < (thrown > 0.0 ? 0.5 : 0.15)) discard;
+    drawn.rgb /= max(drawn.a, 0.01);
+  }
+  if (thrown > 0.0) { color = dusk(spot) * vec4(1.0, 1.0, 1.0, 0.8); return; }
+  vec3 n = normalize(facing);
+  vec3 c;
+  if (shade <= 0.0) {
+    float bark = noise(vec2(atan(n.z, n.x) * 3.0, spot.y * 2.2)) * 0.6 + noise(vec2(atan(n.z, n.x) * 9.0, spot.y * 7.0)) * 0.4;
+    c = mix(vec3(0.27, 0.21, 0.16), vec3(0.50, 0.45, 0.38), bark);
+    if (trait.x > 1.5) c = vec3(0.66, 0.65, 0.60) * (0.85 + 0.25 * bark);
+    c *= 0.50 + 0.5 * max(dot(n, sun), 0.0);
+  } else {
+    own *= sign(dot(own, n) + 0.0001);
+    vec3 lit = normalize(n * 1.2 + own * 0.8);
+    float day = dot(lit, sun);
+    vec3 green = tint * (0.85 + 0.35 * fract(leaf.w * 17.0)) * drawn.g * 1.35;
+    // Leaves drawn red are old almond leaves about to fall.
+    green = mix(green, vec3(0.62, 0.20, 0.06), clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0));
+    c = green * shade * (0.60 + 0.72 * max(day, 0.0));
+    c += green * vec3(1.0, 0.95, 0.35) * 0.45 * shade * pow(max(dot(-look, sun), 0.0), 3.0);
+    c += 0.07 * shade * pow(max(dot(reflect(-sun, lit), look), 0.0), 12.0);
+  }
+  color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
+}`;
 export const ROCK_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 place;
