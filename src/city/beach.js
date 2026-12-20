@@ -1,15 +1,13 @@
+import { FLEET } from './boats.js';
 import { inBlocks } from './palms.js';
 import { blob, box, plain, quad, rod, role, tri, turned } from './shapes.js';
 
-// Life on the beach: umbrellas, tables, people and boats. Everything looks along x.
+// Life on the beach: umbrellas, tables and people. Boats are in boats.js. Everything looks along x.
 // The role of a corner, read by the shader: 0 keeps the color, 1 and 5 take the colors of the thing, 2 is skin, 3 shorts, 4 hair. A quarter or three quarters on top of a role swings with the steps.
-export const KINDS = ['umbrella', 'table', 'standing', 'sitting', 'walking', 'bathing', 'motorboat', 'yacht', 'fishing'];
+export const KINDS = ['umbrella', 'table', 'standing', 'sitting', 'walking', 'bathing', 'motorboat', 'yacht', 'fishing', 'cruiser', 'sailboat', 'inflatable', 'buoy'];
 export const AFLOAT = 6;
 
 const WHITE = [0.93, 0.93, 0.91];
-const GLASS = [0.07, 0.09, 0.11];
-const WOOD = [0.55, 0.42, 0.28];
-const STEEL = [0.72, 0.73, 0.74];
 const umbrella = () => {
   const rim = (i, r, y) => [Math.cos((i / 8) * Math.PI * 2) * r, y, Math.sin((i / 8) * Math.PI * 2) * r];
   return [
@@ -67,64 +65,10 @@ const sitting = () => [
   ]),
 ];
 
-// The skin of a hull, from stern to bow. shape gives half the width, the height of the side and the depth of the keel, for t from 0 to 1.
-const hull = (long, shape, side, stripe, deck) => {
-  const n = 14;
-  const at = (i) => {
-    const t = i / n;
-    const [w, y, k] = shape(t);
-    const x = (t - 0.5) * long;
-    return { keel: [x - 0.04 * long * t ** 4, k, 0], chine: (s) => [x, k * 0.35, s * w * 0.8], belt: (s) => [x, y * 0.72, s * w * 0.97], rim: (s) => [x, y, s * w], floor: [x, y - 0.06, 0] };
-  };
-  const skin = Array.from({ length: n }, (_, i) => [at(i), at(i + 1)]).flatMap(([a, b]) => [-1, 1].flatMap((s) => [
-    quad(a.keel, b.keel, b.chine(s), a.chine(s), side),
-    quad(a.chine(s), b.chine(s), b.belt(s), a.belt(s), side),
-    quad(a.belt(s), b.belt(s), b.rim(s), a.rim(s), stripe),
-    quad(a.rim(s), b.rim(s), b.floor, a.floor, deck),
-  ].flat()));
-  const a = at(0);
-  return [...skin, ...quad(a.chine(-1), a.chine(1), a.rim(1), a.rim(-1), side), ...tri(a.keel, a.chine(1), a.chine(-1), side)];
-};
-const bow = (t, beam, from) => (beam / 2) * (t < from ? 0.9 + 0.1 * (t / from) : Math.max(0.02, 1 - ((t - from) / (1 - from)) ** 2.1));
-
-const motorboat = () => [
-  ...hull(6.4, (t) => [bow(t, 2.2, 0.45), 0.62 + 0.28 * t * t, -0.28 + 0.22 * t ** 3], plain(WHITE), role(1), plain([0.82, 0.80, 0.75])),
-  ...box([0.0, 0.6, -0.62], [0.5, 0.98, 0.62], plain(WHITE), 0.1),
-  ...quad([0.1, 1.0, -0.66], [0.1, 1.0, 0.66], [-0.22, 1.42, 0.56], [-0.22, 1.42, -0.56], plain(GLASS)),
-  ...box([-1.2, 0.5, -0.6], [-0.75, 0.95, 0.6], plain([0.88, 0.86, 0.8])),
-  ...box([-2.7, 0.5, -0.8], [-2.3, 0.92, 0.8], plain([0.88, 0.86, 0.8])),
-  ...box([-3.48, 0.62, -0.15], [-3.12, 0.98, 0.15], plain([0.16, 0.17, 0.19])),
-  ...box([-3.36, -0.1, -0.06], [-3.2, 0.62, 0.06], plain([0.35, 0.36, 0.38])),
-  ...[[-1.7, -0.85], [-1.7, 0.85], [0.1, -0.8], [0.1, 0.8]].flatMap(([x, z]) => rod([[x, 0.6, z, 0.025], [x, 2.1, z, 0.025]], 4, plain(STEEL))),
-  ...box([-1.9, 2.1, -0.95], [0.3, 2.16, 0.95], role(1)),
-];
-
-const yacht = () => [
-  ...hull(14, (t) => [bow(t, 4.2, 0.4), 1.35 + 0.75 * t * t, -0.6 + 0.4 * t ** 3], plain(WHITE), plain(WHITE), plain([0.80, 0.74, 0.63])),
-  ...box([-3.6, 1.3, -1.6], [2.3, 2.0, 1.6], plain(WHITE), -0.25),
-  ...box([-3.8, 2.0, -1.58], [1.9, 2.75, 1.58], plain(GLASS), -0.7),
-  ...box([-5.2, 2.75, -1.75], [1.0, 2.95, 1.75], plain(WHITE)),
-  ...box([-1.2, 2.95, -1.3], [0.5, 3.55, 1.3], plain(WHITE), -0.4),
-  ...box([-3.6, 2.95, -1.1], [-2.6, 3.4, 1.1], plain([0.85, 0.82, 0.76])),
-  ...rod([[-2.2, 2.95, -1.2, 0.05], [-2.6, 4.6, -1.2, 0.05]], 4, plain(STEEL)),
-  ...rod([[-2.2, 2.95, 1.2, 0.05], [-2.6, 4.6, 1.2, 0.05]], 4, plain(STEEL)),
-  ...box([-4.0, 4.6, -1.5], [-0.6, 4.7, 1.5], plain(WHITE)),
-  ...box([-7.9, 0.15, -1.7], [-6.9, 0.3, 1.7], plain(WOOD)),
-];
-
-const fishing = () => [
-  ...hull(8.6, (t) => [bow(t, 2.7, 0.5) * (0.72 + 0.28 * Math.min(1, t * 4)), 0.85 + 1.0 * (t - 0.35) ** 2 * 2.2, -0.45], role(1), role(5), plain(WOOD)),
-  ...box([-2.6, 0.8, -0.85], [-0.6, 2.3, 0.85], role(5)),
-  ...box([-2.62, 1.55, -0.6], [-0.58, 2.05, 0.6], plain(GLASS)),
-  ...box([-2.1, 1.55, -0.87], [-1.1, 2.05, 0.87], plain(GLASS)),
-  ...box([-2.9, 2.3, -1.05], [-0.3, 2.38, 1.05], role(1)),
-  ...rod([[0.6, 0.8, 0, 0.06], [0.6, 4.2, 0, 0.04]], 5, plain(WOOD)),
-  ...rod([[0.6, 3.9, 0, 0.02], [4.1, 1.7, 0, 0.02]], 3, plain(STEEL)),
-];
-
-export const thingMeshes = () => {
+// Boats come in two makes: fine shows what is only seen from near.
+export const thingMeshes = (fine = true) => {
   const person = standing();
-  const all = { umbrella: umbrella(), table: table(), standing: person, sitting: sitting(), walking: person, bathing: person, motorboat: motorboat(), yacht: yacht(), fishing: fishing() };
+  const all = { umbrella: umbrella(), table: table(), standing: person, sitting: sitting(), walking: person, bathing: person, ...Object.fromEntries(KINDS.slice(AFLOAT).map((name) => [name, FLEET[name](fine)])) };
   return Object.fromEntries(Object.entries(all).map(([name, points]) => [name, new Float32Array(points)]));
 };
 

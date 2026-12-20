@@ -62,6 +62,7 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/shapes.js` | Boxes, rods, balls, bent sheets and cut-out fronts that the models are made of |
 | `src/city/landmarks.js` | The main church, the squares, the pedestrian street and the monuments, modeled one by one |
 | `src/city/beach.js` | The shape of umbrellas, tables, people and boats |
+| `src/city/boats.js` | The boats moored in the bay, each in a fine make for near and a light one for far |
 | `src/city/rocks.js` | Where the rocks of the shore lie and the ball they are cut from |
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |

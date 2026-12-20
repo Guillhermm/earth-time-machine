@@ -95,7 +95,7 @@ float puffs(vec2 p) {
 }
 // Where a point throws its shadow on the ground, and how dark it is there.
 vec3 fallen(vec3 p) {
-  vec2 q = p.xz - sun.xz / sun.y * max(p.y - heightAt(p.xz), 0.0);
+  vec2 q = p.xz - sun.xz / sun.y * max(p.y - max(heightAt(p.xz), moment.z), 0.0);
   return vec3(q.x, max(heightAt(q), moment.z) + 0.12, q.y);
 }
 vec4 dusk(vec3 p) { return vec4(0.03, 0.05, 0.09, 0.42 * (1.0 - smoothstep(0.4, 1.0, distance(p, eye) / thrown))); }
@@ -334,6 +334,14 @@ void main() {
       tilt -= 1.2 * bounce * tall * OMEGA * min(1.0, 0.45 / max(length(back.yz), 0.01)) * back.yz * sin(again * 6.2831853);
     }
   }
+  // Close by, small ripples break the light of the sun into many sparks.
+  float fine = crisp * exp(-far / 55.0);
+  vec2 dust = vec2(0.0);
+  if (fine > 0.03 && depth > 0.0) {
+    vec2 q = w - WIND * time * 0.25;
+    dust = vec2(noise(q * 2.9) + noise(q * 7.3 + time * 0.7), noise(q * 2.9 + 31.0) + noise(q * 7.3 - time * 0.6 + 17.0)) - 1.0;
+    tilt += 0.16 * fine * dust;
+  }
   vec3 ripple = normalize(vec3(tilt.x, 1.0, tilt.y));
   float rim = pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
   vec3 shallow = mix(vec3(0.42, 0.50, 0.40), vec3(0.12, 0.36, 0.42), smoothstep(0.0, 9.0, depth));
@@ -341,7 +349,8 @@ void main() {
   // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough.
   water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * min(1.0, 2.5 * tall + 0.35) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
   water = mix(water, haze * 0.96, rim * 0.65);
-  water += pow(max(dot(reflect(look, ripple), sun), 0.0), 220.0) * 0.3;
+  vec3 spark = normalize(vec3(tilt.x + 0.30 * fine * dust.x, 1.0, tilt.y + 0.30 * fine * dust.y));
+  water += pow(max(dot(reflect(look, spark), sun), 0.0), 220.0) * mix(0.10, 0.75, smoothstep(0.1, 0.6, fine));
   // Foam is a thick line at the front that thins out into a net of threads behind it.
   float lace = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(w * 2.3 + 7.0) - 0.5);
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
@@ -1167,7 +1176,7 @@ void main() {
 // What stands on the beach or floats off it. kind follows KINDS in beach.js.
 // How a boat rides: the crest that will break on the beach lifts it, tips its bow and rolls it, and a small hull also rocks at its own pace.
 const AFLOAT = `
-vec2 hullOf(float kind, float luck) { return (kind < 6.5 ? vec2(3.2, 1.1) : kind < 7.5 ? vec2(7.0, 2.1) : vec2(4.3, 1.35)) * (0.85 + 0.35 * fract(luck * 31.7)); }
+vec2 hullOf(float kind, float luck) { return (kind < 6.5 ? vec2(3.2, 1.1) : kind < 7.5 ? vec2(7.5, 2.1) : kind < 8.5 ? vec2(4.4, 1.35) : kind < 9.5 ? vec2(4.6, 1.4) : kind < 10.5 ? vec2(4.7, 1.4) : vec2(2.6, 1.0)) * (0.85 + 0.35 * fract(luck * 31.7)); }
 vec2 runAt(vec2 uv) {
   ivec2 i = ivec2(uv * cells);
   return normalize(vec2(arrivalOf(i + ivec2(1, 0)) - arrivalOf(i - ivec2(1, 0)), arrivalOf(i + ivec2(0, 1)) - arrivalOf(i - ivec2(0, 1))) + 1e-5);
@@ -1175,7 +1184,7 @@ vec2 runAt(vec2 uv) {
 // Lift in meters, then pitch and roll in radians.
 vec3 rideOf(vec2 p, float turn, float kind, float luck, out float since) {
   vec2 uv = p / span, run = runAt(uv);
-  float crest = crestsBy(arrivalAt(uv), p, 4.0), a = crest * 6.2831853, high = groupAt(p) * swell, small = kind > 6.5 && kind < 7.5 ? 0.45 : 1.0;
+  float crest = crestsBy(arrivalAt(uv), p, 4.0), a = crest * 6.2831853, high = groupAt(p) * swell, small = kind > 6.5 && kind < 7.5 ? 0.45 : kind > 9.5 && kind < 10.5 ? 0.7 : 1.0;
   since = fract(crest);
   float ahead = dot(run, vec2(cos(turn), sin(turn))), beam = dot(run, vec2(-sin(turn), cos(turn)));
   float rock = sin(time * (small > 0.9 ? 2.1 : 1.2) + luck * 70.0), rest = 0.5 + 0.5 * sin(time * 0.17 + luck * 40.0);
@@ -1191,7 +1200,7 @@ layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
 layout(location = 3) in vec4 thing;
-uniform float kind, within;
+uniform float kind, from, within;
 out vec3 spot;
 out vec3 facing;
 out vec3 dye;
@@ -1205,6 +1214,7 @@ void main() {
   vec3 c = corner, n = normal;
   float h = max(heightAt(p), moment.z), turn = thing.w;
   bool person = kind > 1.5 && kind < 5.5;
+  float lifted = 0.0;
   // Each stretch of beach belongs to one kiosk, with umbrellas and chairs of one color.
   float owner = hash(floor(p / 34.0) + 5.0);
   vec3 one = owner < 0.38 ? vec3(0.74, 0.10, 0.08) : owner < 0.58 ? vec3(0.90, 0.89, 0.85) : owner < 0.76 ? vec3(0.92, 0.70, 0.12) : owner < 0.90 ? vec3(0.10, 0.28, 0.58) : vec3(0.12, 0.45, 0.30);
@@ -1232,18 +1242,28 @@ void main() {
   }
   if (kind > 5.5) {
     float coat = lucky.x;
-    one = coat < 0.30 ? vec3(0.10, 0.18, 0.36) : coat < 0.5 ? vec3(0.90, 0.90, 0.88) : coat < 0.64 ? vec3(0.66, 0.12, 0.10) : coat < 0.8 ? vec3(0.16, 0.42, 0.50) : vec3(0.84, 0.80, 0.70);
-    if (kind > 7.5) { one = coat < 0.4 ? vec3(0.16, 0.38, 0.62) : coat < 0.7 ? vec3(0.20, 0.50, 0.36) : vec3(0.85, 0.63, 0.16); two = vec3(0.90, 0.88, 0.82); }
+    // Colors after the boats moored in Tabatinga: white hulls, black, navy or red for the cloth and the band on the side.
+    one = coat < 0.42 ? vec3(0.07, 0.075, 0.09) : coat < 0.72 ? vec3(0.07, 0.12, 0.27) : coat < 0.86 ? vec3(0.62, 0.07, 0.07) : vec3(0.80, 0.76, 0.67);
+    two = coat < 0.6 ? vec3(0.83, 0.82, 0.78) : vec3(0.22, 0.23, 0.25);
+    if (kind > 6.5 && kind < 7.5 && coat > 0.6) one = vec3(0.93, 0.93, 0.91);
+    if (kind > 7.5 && kind < 8.5) {
+      one = coat < 0.5 ? vec3(0.10, 0.30, 0.62) : coat < 0.7 ? vec3(0.09, 0.38, 0.27) : coat < 0.85 ? vec3(0.64, 0.10, 0.08) : vec3(0.12, 0.13, 0.15);
+      two = lucky.w < 0.6 ? vec3(0.88, 0.27, 0.10) : lucky.w < 0.8 ? vec3(0.12, 0.34, 0.64) : vec3(0.86, 0.83, 0.75);
+    }
     c *= 0.85 + 0.35 * lucky.y;
+    // The mooring line hangs from the boat and ends on the sea.
+    float held = kind > 11.5 ? 0.0 : 1.0 - limb / 0.9;
     float since;
     turn += 0.14 * sin(time * 0.11 + luck * 20.0);
     vec3 ride = distance(vec3(p.x, h, p.y), eye) < 900.0 ? rideOf(p, turn, kind, luck, since) : vec3(0.0);
+    ride.yz *= held;
     mat2 tip = mat2(cos(ride.y), sin(ride.y), -sin(ride.y), cos(ride.y)), heel = mat2(cos(ride.z), sin(ride.z), -sin(ride.z), cos(ride.z));
     c.xy = tip * c.xy;
     n.xy = tip * n.xy;
     c.zy = heel * c.zy;
     n.zy = heel * n.zy;
     h = moment.z + ride.x;
+    lifted = ride.x * held;
   }
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   c.xz = spin * c.xz;
@@ -1253,10 +1273,11 @@ void main() {
   vec3 skin = mix(vec3(0.30, 0.18, 0.12), vec3(0.83, 0.60, 0.46), lucky.w * lucky.w * 0.5 + lucky.z * 0.5);
   vec3 hair = lucky.x < 0.75 ? vec3(0.07, 0.05, 0.04) : lucky.x < 0.9 ? vec3(0.24, 0.15, 0.08) : vec3(0.52, 0.50, 0.47);
   dye = part < 0.5 ? paint.rgb : part < 1.5 ? one : part < 2.5 ? skin : part < 3.5 ? two * 0.8 : part < 4.5 ? hair : two;
-  if (thrown > 0.0) spot = fallen(spot);
+  // On the sea the shadow rides the same wave as the boat.
+  if (thrown > 0.0) spot = kind > 5.5 ? fallen(spot - vec3(0.0, lifted, 0.0)) + vec3(0.0, lifted + 0.06, 0.0) : fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
-  if (distance(vec3(p.x, h, p.y), eye) > within) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (distance(vec3(p.x, h, p.y), eye) > within || distance(vec3(p.x, h, p.y), eye) <= from) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 export const THING_FRAGMENT = `${COMMON}
@@ -1275,8 +1296,13 @@ void main() {
   if (kind > 5.5) {
     if (dot(n, look) < 0.0) n = -n;
     c += 0.22 * pow(max(dot(reflect(-sun, n), look), 0.0), 30.0);
-    // Near the water a hull is darker and takes some of its color.
-    c = mix(c * vec3(0.52, 0.66, 0.64), c, smoothstep(-0.1, 0.45, spot.y - moment.z));
+    // Glass and dark varnish mirror the sky, more so at a slant.
+    vec3 back = reflect(-look, n);
+    float slant = pow(1.0 - clamp(dot(n, look), 0.0, 1.0), 4.0), dark = 1.0 - smoothstep(0.05, 0.16, max(dye.r, max(dye.g, dye.b)));
+    c = mix(c, mix(vec3(0.20, 0.42, 0.42), vec3(0.66, 0.78, 0.86), smoothstep(-0.15, 0.25, back.y)), (0.05 + 0.75 * slant) * mix(0.22, 1.0, dark) + 0.16 * dark);
+    c += dark * 0.5 * pow(max(dot(back, sun), 0.0), 120.0);
+    // Near the water a hull takes some of its color, and the seats in its shade get less light from the sky.
+    c = mix(c * vec3(0.60, 0.74, 0.72), c, smoothstep(-0.05, 0.28, spot.y - moment.z));
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;

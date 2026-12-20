@@ -43,3 +43,29 @@ test('umbrellas do not touch', () => {
     squares.set(id, [...(squares.get(id) ?? []), [x, z]]);
   });
 });
+
+test('every boat floats, keeps its real size and has a lighter make for the distance', () => {
+  const [near, far] = [thingMeshes(), thingMeshes(false)];
+  const span = (points, axis, loose = false) => {
+    const held = Array.from({ length: points.length / 10 }, (_, i) => i * 10).filter((i) => loose || points[i + 9] % 1 === 0).map((i) => points[i + axis]);
+    return [held.reduce((a, b) => Math.min(a, b)), held.reduce((a, b) => Math.max(a, b))];
+  };
+  const longest = { motorboat: 8, yacht: 18, fishing: 10, cruiser: 11, sailboat: 10.5, inflatable: 6.5, buoy: 0.6 };
+  KINDS.slice(AFLOAT).forEach((name) => {
+    const [[x0, x1], [y0, y1]] = [span(near[name], 0), span(near[name], 1)];
+    assert.ok(x1 - x0 < longest[name] && x1 - x0 > longest[name] * 0.7, `${name} ${x1 - x0}`);
+    assert.ok(y0 < -0.05 && y0 > -1.1 && y1 > 0.3, name);
+    assert.equal(far[name].length % 30, 0);
+    if (name !== 'buoy') assert.ok(far[name].length < near[name].length * 0.4, name);
+  });
+});
+
+test('each moored boat is tied to a buoy that stays with the sea', () => {
+  const near = thingMeshes();
+  KINDS.slice(AFLOAT, -1).forEach((name) => {
+    const free = Array.from({ length: near[name].length / 10 }, (_, i) => near[name].subarray(i * 10, i * 10 + 10)).filter((c) => c[9] % 1 > 0);
+    assert.ok(free.length > 0, name);
+    assert.ok(free.every((c) => c[9] < 0.91), name);
+    assert.ok(free.some((c) => Math.abs(c[9] - 0.9) < 1e-6 && Math.abs(c[1]) < 0.4), name);
+  });
+});

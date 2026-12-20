@@ -4,7 +4,8 @@ Runs after build_shore.py. Boats are the small bright spots that Sentinel-2 saw 
 a rule: dry sand of the mapped beaches, more of them close to buildings.
 
 Writes beach.bin, four numbers each: where it is over the size of the city, 4096 times its kind plus a number of its own,
-and its heading, 65536 to a turn. Kinds: 0 umbrella, 1 table, 2 standing, 3 sitting, 4 walking, 5 bathing, 6 motorboat, 7 yacht, 8 fishing boat.
+and its heading, 65536 to a turn. Kinds: 0 umbrella, 1 table, 2 standing, 3 sitting, 4 walking, 5 bathing, 6 open motorboat, 7 yacht,
+8 fishing boat, 9 motorboat with a cabin, 10 sailboat, 11 inflatable, 12 mooring buoy. The share of each follows a drone video of Tabatinga from January 2026.
 """
 import json, sys
 from pathlib import Path
@@ -17,7 +18,7 @@ from scipy.spatial import cKDTree
 from places import utm
 
 Image.MAX_IMAGE_PIXELS = None
-UMBRELLA, TABLE, STANDING, SITTING, WALKING, BATHING, MOTORBOAT, YACHT, FISHING = range(9)
+UMBRELLA, TABLE, STANDING, SITTING, WALKING, BATHING, MOTORBOAT, YACHT, FISHING, CRUISER, SAILBOAT, INFLATABLE, BUOY = range(13)
 # Surf looks like boats from above. Close to the shore only these waters are calm enough to tell them apart: west, south, east, north.
 CALM = [(-45.318, -23.600, -45.255, -23.570), (-45.440, -23.760, -45.330, -23.712)]
 VILLAGES = [(-45.3985, -23.6290), (-45.3153, -23.5775)]
@@ -58,7 +59,12 @@ boats = np.stack([X[found], Z[found]], -1)
 glow = bright[found]
 villages = np.array([place(*v) for v in VILLAGES])
 kinds = np.where(glow > 55, YACHT, MOTORBOAT)
-kinds[cKDTree(villages).query(boats)[0] < 1500] = FISHING
+# The kind of each boat is drawn by lot, apart from the numbers of the rest of the beach.
+lot = np.random.default_rng(35)
+draw = lot.random(len(boats))
+small = kinds == MOTORBOAT
+kinds[small] = np.select([draw[small] < 0.36, draw[small] < 0.70, draw[small] < 0.80, draw[small] < 0.87], [MOTORBOAT, CRUISER, INFLATABLE, SAILBOAT], FISHING)
+kinds[(cKDTree(villages).query(boats)[0] < 1500) & (draw < 0.85)] = FISHING
 # Boats at anchor face the wind, which comes from the east-northeast.
 things = [np.column_stack([boats, kinds, np.radians(-22) + rng.normal(0, 0.35, len(boats))])]
 
@@ -87,9 +93,9 @@ patches = nd.zoom(rng.random((ROWS // 14 + 2, COLS // 14 + 2)), 14, order=1)[:RO
 crowd *= np.clip(look(patches, spots) * 2.2 - 0.55, 0, 1)
 
 
-def apart(chosen, gap):
+def apart(chosen, gap, by=rng):
     """Keep those that stand at least a gap from the ones kept before."""
-    order = rng.permutation(len(chosen))
+    order = by.permutation(len(chosen))
     pairs = cKDTree(chosen).query_ball_point(chosen, gap)
     kept = np.zeros(len(chosen), bool)
     for i in order:
@@ -116,6 +122,13 @@ out = seaward(edge)
 bathers = around(edge, out, 6 + 13 * rng.random(len(edge)))
 wet = look(shore, bathers) < -2.5
 things.append(np.column_stack([bathers[wet], np.full(wet.sum(), BATHING), out[wet] + rng.uniform(-2, 2, wet.sum())]))
+
+# Free mooring buoys lie between the boats of the sheltered waters.
+tries = np.repeat(boats, 4, 0) + lot.normal(0, 55, (len(boats) * 4, 2))
+lons, lats = west + tries[:, 0] / WIDTH * lon_size, north - tries[:, 1] / DEPTH * lat_size
+good = np.any([(lons > w) & (lons < e) & (lats > s) & (lats < n) for w, s, e, n in CALM], axis=0) & (look(offshore, tries) > 60) & (cKDTree(boats).query(tries)[0] > 16)
+buoys = apart(tries[good], 22, lot)
+things.append(np.column_stack([buoys, np.full(len(buoys), BUOY), np.zeros(len(buoys))]))
 
 table = np.concatenate(things)
 packed = np.column_stack([table[:, 0] / WIDTH * 65535, table[:, 1] / DEPTH * 65535, table[:, 2] * 4096 + rng.integers(0, 4096, len(table)), (table[:, 3] / (2 * np.pi) % 1) * 65535])

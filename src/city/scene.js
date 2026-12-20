@@ -32,6 +32,8 @@ const SHADOWS = 900;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
 const BOATS = 5000;
+const BOAT_NEAR = 350;
+const BUOYS = 900;
 const MONUMENTS = 7000;
 const GATES = 1500;
 const WALLS = 1800;
@@ -350,15 +352,22 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     gl.vertexAttribDivisor(3, 1);
     return shape;
   });
-  const shapes = thingMeshes();
+  const [shapes, rough] = [thingMeshes(), thingMeshes(false)];
   const things = readBeach(beach, city.width, city.depth).map((places, kind) => {
-    const shape = woven(shapes[KINDS[kind]], [3, 3, 4]);
     const where = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, where);
     gl.bufferData(gl.ARRAY_BUFFER, places.list, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribDivisor(3, 1);
-    return { ...places, ...shape, where, within: kind >= AFLOAT ? BOATS : kind < 2 ? UMBRELLAS : PEOPLE };
+    const shape = (mesh, from, within) => {
+      const made = woven(mesh, [3, 3, 4]);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribDivisor(3, 1);
+      return { ...made, from, within };
+    };
+    const mesh = shapes[KINDS[kind]];
+    const makes = kind < AFLOAT ? [shape(mesh, -1, kind < 2 ? UMBRELLAS : PEOPLE)]
+      : KINDS[kind] === 'buoy' ? [shape(mesh, -1, BUOYS)]
+        : [shape(mesh, -1, BOAT_NEAR), shape(rough[KINDS[kind]], BOAT_NEAR, BOATS)];
+    return { ...places, where, makes };
   });
   const monuments = placed.map((one) => {
     const parts = Object.fromEntries(Object.entries(landmarkMesh(one)).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
@@ -586,12 +595,13 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     };
     const visit = (cast) => {
       at = use(programs.thing, cast);
-      things.forEach(({ blocks, radius, array, count, where, within }, kind) => {
+      things.forEach(({ blocks, radius, where, makes }, kind) => makes.forEach(({ array, count, from, within }) => {
         // The boats are those of one morning of 2026.
-        if (kind >= AFLOAT ? cast || moment.year < 2015 : moment.year < 1960) return;
+        if (kind >= AFLOAT ? (cast && from > 0) || moment.year < 2015 : moment.year < 1960) return;
         const reach = Math.min(within, cast || within);
         gl.uniform1f(at('kind'), kind);
         gl.uniform1f(at('within'), reach);
+        gl.uniform1f(at('from'), from);
         gl.bindVertexArray(array);
         gl.bindBuffer(gl.ARRAY_BUFFER, where);
         blocks.forEach(({ first, count: times, x, z }) => {
@@ -599,7 +609,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
           scatter(count, times);
         });
-      });
+      }));
     };
     const line = (cast) => {
       at = use(programs.palm, cast);
@@ -712,7 +722,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     if (surveyed) visit(0);
     if (surveyed) honor('body', 0);
     if (surveyed && moment.year > 1975) enclose(0);
-    if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT) splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
+    if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT && KINDS[kind] !== 'buoy') splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
     if (breaking) splash(programs.spray, spray, struck, hits, SPRAY, [1]);
     return { camera, eye };
   };
