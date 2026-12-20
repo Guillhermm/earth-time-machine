@@ -4,7 +4,7 @@ Runs last. gated.json is an Overpass answer (out tags geom) with the private hig
 is the one of build_city.py. A community is a mapped condominium, or a group of private streets with at least two gates and 25
 buildings. Its outline is the mapped one, or else goes around its streets and houses, which is an estimate. There is wall where it
 faces a street, a hedge where it faces woods or fields, and nothing toward the beach.
-Writes walls.bin: both ends of each stretch over the size of the city, kind (0 wall, 1 hedge), the year it starts, its height in
+Writes walls.bin: both ends of each stretch over the size of the city, kind (0 wall, 1 hedge, 2 wall painted green), the year it starts, its height in
 centimeters and the number of the community. Writes gates.json, read like landmarks.json. Marks the buildings inside, which have no
 shops, and moves those of the two checked communities out of 1975.
 """
@@ -19,11 +19,13 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
-WALL, HEDGE = 0, 1
+WALL, HEDGE, GREEN = 0, 1, 2
 CELL, MARGIN, STRETCH = 2.0, 140, 7.0
 # Landsat shows these two absent in 1975 and present in 2000. The others were not checked, so they stay out of 2000.
 CHECKED = {'costaVerde': (-45.2814, -23.5706), 'marVerde': (-45.2954, -23.563)}
 SEEN, UNSEEN = 1980, 2001
+# People who know Costa Verde tell of a wall painted green, between 2 and 3 m tall, along its east side from the highway to the beach.
+PAINTED = {'costaVerde': ((-45.2742, -23.5666), (-45.27672, -23.57535))}
 city = Path(sys.argv[3])
 meta = json.loads((city / 'city.json').read_text())
 WIDTH, DEPTH = meta['width'], meta['depth']
@@ -163,9 +165,23 @@ for number, (name, ring, year) in enumerate(communities):
     middles = (p[1:] + p[:-1]) / 2
     shore, sand = (at(0, middles) - 128) / 2, at(2, middles)
     facing = street.query(middles)[0]
+    green = np.zeros(len(middles), bool)
+    if name in PAINTED:
+        start, end = sorted(int(np.argmin(np.hypot(*(middles - local(*q)).T))) for q in PAINTED[name])
+        run = np.arange(len(middles))
+        green = (run >= start) & (run <= end)
+        # The outline closes on itself, so the run may be the other way around.
+        if green.sum() > len(middles) / 2:
+            green = ~green
     for k, m in enumerate(middles):
         near = house_tree.query_ball_point(m, 12)
-        if shore[k] < 62 or beach.query(m)[0] < 95 or sand[k] > 60 or any(np.hypot(*(houses[i] - m)) < half[i] + 0.6 for i in near):
+        if green[k]:
+            if sand[k] > 60 or shore[k] < 12 or any(np.hypot(*(houses[i] - m)) < half[i] * 0.5 for i in near):
+                continue
+        elif shore[k] < 62 or beach.query(m)[0] < 95 or sand[k] > 60 or any(np.hypot(*(houses[i] - m)) < half[i] + 0.6 for i in near):
+            continue
+        # The lawns of Costa Verde run open down to the beach.
+        if name in PAINTED and not green[k] and beach.query(m)[0] < 230:
             continue
         a, b = p[k], p[k + 1]
         # Cut the stretch at the sides of a gate.
@@ -175,8 +191,8 @@ for number, (name, ring, year) in enumerate(communities):
         if free.sum() < 5:
             continue
         a, b = line[np.flatnonzero(free)[0]], line[np.flatnonzero(free)[-1]]
-        kind = WALL if facing[k] < 48 or len(near) else HEDGE
-        rows.append((*(a / [WIDTH, DEPTH] * 65535), *(b / [WIDTH, DEPTH] * 65535), kind, year, 260 if kind == WALL else 210, number))
+        kind = GREEN if green[k] else WALL if facing[k] < 48 or len(near) else HEDGE
+        rows.append((*(a / [WIDTH, DEPTH] * 65535), *(b / [WIDTH, DEPTH] * 65535), kind, year, {WALL: 260, HEDGE: 210, GREEN: 250}[kind], number))
     print(name, round(size[-1]), 'm around', len(ways), 'ways in')
 
 np.round(np.array(rows)).astype('<u2').tofile(city / 'walls.bin')
@@ -199,4 +215,4 @@ for d in doors:
 table[~gone].tofile(city / 'buildings.bin')
 meta['buildings'], meta['walls'] = int((~gone).sum()), len(rows)
 (city / 'city.json').write_text(json.dumps(meta, indent=2) + '\n')
-print(len(communities), 'communities,', len(rows), 'stretches,', sum(r[4] == WALL for r in rows), 'of wall,', len(doors), 'gates,', sum(d['known'] for d in doors), 'of them mapped,', int(gone.sum()), 'buildings gone')
+print(len(communities), 'communities,', len(rows), 'stretches,', sum(r[4] != HEDGE for r in rows), 'of wall,', sum(r[4] == GREEN for r in rows), 'green,', len(doors), 'gates,', sum(d['known'] for d in doors), 'of them mapped,', int(gone.sum()), 'buildings gone')

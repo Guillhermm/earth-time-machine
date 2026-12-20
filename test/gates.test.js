@@ -24,7 +24,7 @@ test('walls come in short stretches, with no community older than 1975', () => {
   assert.equal(walls.length, city.walls);
   walls.forEach(({ a, b, kind, from, tall }) => {
     assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 8);
-    assert.ok(kind === 0 || kind === 1);
+    assert.ok(kind <= 2);
     assert.ok(from > 1975 && tall >= 200 && tall <= 300);
   });
 });
@@ -54,7 +54,7 @@ test('a gate is made of whole triangles', () => {
 
 test('buildings inside a community are marked, so they get no shops', () => {
   const b = raw('buildings.bin');
-  const inside = Array.from({ length: city.buildings }, (_, i) => b[i * 8 + 6]).filter((v) => Math.floor(v / 4096) === 3);
+  const inside = Array.from({ length: city.buildings }, (_, i) => b[i * 8 + 6]).filter((v) => v >= 3 * 4096);
   assert.ok(inside.length > 1500 && inside.length < city.buildings / 10, `${inside.length}`);
 });
 
@@ -67,4 +67,29 @@ test('Costa Verde has no houses in 1975 and has some in 2000', () => {
   assert.ok(near.length > 10);
   assert.ok(near.every((year) => year >= 1980));
   assert.ok(near.some((year) => year <= 2000));
+});
+
+test('the green wall of Costa Verde runs from the highway to the beach, and stops short of the sand', () => {
+  const green = walls.filter(({ kind }) => kind === 2);
+  const [highway, gate] = placeLandmarks([{ lon: -45.2742, lat: -23.5666 }, { lon: -45.27672, lat: -23.57535 }], city);
+  [highway, gate].forEach((spot) => assert.ok(green.some(({ a, b }) => away([spot.x, spot.z], a, b) < 45)));
+  assert.ok(green.every(({ tall }) => tall >= 200 && tall <= 300));
+  const long = green.reduce((sum, { a, b }) => sum + Math.hypot(a[0] - b[0], a[1] - b[1]), 0);
+  assert.ok(long > 900 && long < 1800, `${long}`);
+});
+
+test('houses of Costa Verde have at most two stories', () => {
+  const b = raw('buildings.bin');
+  const homes = Array.from({ length: city.buildings }, (_, i) => b.subarray(i * 8, i * 8 + 8)).filter((r) => Math.floor(r[6] / 4096) === 4);
+  assert.ok(homes.length > 400);
+  assert.ok(homes.every((r) => r[5] <= 680 && r[6] % 4096 >= 1980));
+});
+
+test('pools stand on land, made of whole triangles', () => {
+  const pools = placeLandmarks(json('pools.json'), city);
+  assert.equal(pools.reduce((sum, { shapes }) => sum + shapes.length, 0), 113);
+  pools.forEach((one) => Object.values(landmarkMesh(one)).forEach((points) => {
+    assert.equal(points.length % 30, 0, one.id);
+    assert.ok(points.every(Number.isFinite), one.id);
+  }));
 });

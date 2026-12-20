@@ -23,7 +23,7 @@ const image = (name) => load(name).then((r) => r.blob()).then((b) => createImage
 
 const start = async () => {
   const [city, views, landmarks, ground, growth, buildings, roads, shore, streams, bridges, beach, walls, banks, today, before, y1975, y2000] = await Promise.all([
-    load('city.json').then((r) => r.json()), load('views.json').then((r) => r.json()), Promise.all(['landmarks.json', 'gates.json'].map((name) => load(name).then((r) => r.json()))).then((lists) => lists.flat()),
+    load('city.json').then((r) => r.json()), load('views.json').then((r) => r.json()), Promise.all(['landmarks.json', 'gates.json', 'pools.json'].map((name) => load(name).then((r) => r.json()))).then((lists) => lists.flat()),
     bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), image('water.webp'), image('today.webp'), image('before.webp'), image('y1975.webp'), image('y2000.webp'),
   ]);
   const scene = createScene($('scene'), {

@@ -334,9 +334,41 @@ const gatehouse = () => ({ body: [
 ] });
 const gate = () => ({ body: [...post(0, -4.2, 2.8), ...post(0, 4.2, 2.8), ...railing(0, -3.9, 0), ...railing(-0.12, 0, 3.9)] });
 
+const WATER = [0.16, 0.62, 0.66, 3];
+// pools: outlines in meters around the model. Each is water with a paved edge.
+const middleOf = (line) => [0, 1].map((k) => line.reduce((sum, p) => sum + p[k], 0) / line.length);
+const sheet = (line, y, paint) => {
+  const [x, z] = middleOf(line);
+  return line.flatMap(([ax, az], i) => {
+    const [bx, bz] = line[(i + 1) % line.length];
+    return [[x, z], [ax, az], [bx, bz]].flatMap(([px, pz]) => [px, y, pz, 0, 1, 0, ...paint]);
+  });
+};
+const wider = (line, by) => { const [x, z] = middleOf(line); return line.map(([a, b]) => { const l = Math.hypot(a - x, b - z) || 1; return [x + ((a - x) * (l + by)) / l, z + ((b - z) * (l + by)) / l]; }); };
+const pools = ({ shapes }) => ({ floor: shapes.flatMap((line) => [...sheet(wider(line, 1.4), 0.28, plain([0.80, 0.74, 0.64])), ...sheet(line, 0.34, WATER)]) });
+
+// The terrace at the tip of the Tabatinga headland, after a drone video: two round pools on a deck held up by a pierced wall.
+const DECK = plain([0.80, 0.62, 0.47]);
+const CREAM = plain([0.88, 0.80, 0.70]);
+const tent = (x, z, half, floor) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b], i, all) => {
+  const [c, d] = all[(i + 1) % 4];
+  return [...tri([x + a * half, floor + 2.8, z + b * half], [x, floor + 4.6, z], [x + c * half, floor + 2.8, z + d * half], WHITE), ...box([x + a * half - 0.06, floor, z + b * half - 0.06], [x + a * half + 0.06, floor + 2.8, z + b * half + 0.06], WHITE)];
+});
+const poolTerrace = ({ shapes, deck, tents, top }) => {
+  const sides = deck.flatMap(([ax, az], i) => {
+    const [bx, bz] = deck[(i + 1) % deck.length];
+    const l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(l / 1.1));
+    const at = (t, y, out = 0) => [ax + (bx - ax) * t + ((bz - az) / l) * out, y, az + (bz - az) * t - ((bx - ax) / l) * out];
+    const holes = Array.from({ length: n }, (_, k) => [0, 1, 2].flatMap((r) => quad(at((k + 0.28) / n, top - 2.6 + r * 0.8, 0.03), at((k + 0.72) / n, top - 2.6 + r * 0.8, 0.03), at((k + 0.72) / n, top - 2.1 + r * 0.8, 0.03), at((k + 0.28) / n, top - 2.1 + r * 0.8, 0.03), plain([0.42, 0.33, 0.28])))).flat();
+    return [...quad(at(0, -12), at(1, -12), at(1, top + 0.9), at(0, top + 0.9), CREAM), ...holes];
+  });
+  return { body: [...sheet(deck, top, DECK), ...sides, ...shapes.flatMap((line) => [...sheet(wider(line, 0.5), top + 0.05, CREAM), ...sheet(line, top + 0.1, WATER)]), ...tents.flatMap(([x, z]) => tent(x, z, 2.6, top))] };
+};
+
 const MODELS = {
   church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, gate, summit, today, first, ramp,
   before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
+  pools, poolTerrace,
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
 };

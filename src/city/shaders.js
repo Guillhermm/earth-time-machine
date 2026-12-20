@@ -50,11 +50,12 @@ vec3 brook(vec3 p, float deep, vec2 flow) {
   vec2 q = p.xz - flow * time * 0.35;
   vec2 tilt = 0.10 * calm * (vec2(noise(q * 1.3), noise(q * 1.3 + 9.0)) + 0.6 * vec2(noise(q * 3.7 + 3.0), noise(q * 3.7 + 5.0)) - 0.8);
   vec3 n = normalize(vec3(tilt.x, 1.0, tilt.y));
-  vec3 c = mix(vec3(0.40, 0.34, 0.21), vec3(0.17, 0.22, 0.14), smoothstep(0.0, 1.0, deep));
+  // The forest leaves the water the color of tea.
+  vec3 c = mix(vec3(0.50, 0.38, 0.19), vec3(0.25, 0.18, 0.08), smoothstep(0.0, 1.0, deep));
   vec3 up = reflect(look, n);
   vec3 sky = mix(haze * 0.9, zenith, clamp(up.y * 1.5, 0.0, 1.0));
   sky = mix(sky, vec3(0.16, 0.22, 0.12), 0.55 * smoothstep(0.45, 0.1, up.y) * smoothstep(0.35, 0.6, noise(p.xz / 9.0)));
-  c = mix(c, sky, 0.14 + 0.62 * pow(1.0 - max(dot(-look, n), 0.0), 4.0));
+  c = mix(c, sky, 0.10 + 0.62 * pow(1.0 - max(dot(-look, n), 0.0), 4.0));
   return c + pow(max(dot(up, sun), 0.0), 180.0) * 0.35;
 }
 // Trees grow where the picture is a dark enough green.
@@ -312,15 +313,15 @@ void main() {
   vec2 center = place * span;
   float tall = turnTall.y * 655.35, luck = bornLuck.y, born = bornLuck.x * 65535.0;
   // The map starts in 1975, so anything older leaves gradually between that year and the empty shore.
-  // Styles read from photos: 1 the stepped rows on the Tabatinga headland, 2 the tiled blocks below them. 3 stands inside a gated community: no shops.
+  // Styles read from photos: 1 the stepped rows on the Tabatinga headland, 2 the tiled blocks below them. 3 stands inside a gated community: no shops. 4 the white two-story houses of Costa Verde.
   float style = floor(born / 4096.0);
   born -= style * 4096.0;
-  bool closed = style > 2.5;
+  bool closed = style > 2.5, modern = style > 3.5;
   if (closed) style = 0.0;
   if (born <= 1975.0) born = 1900.0 + 70.0 * luck;
   float rise = clamp((moment.x - born) / 1.5 + 1.0, 0.0, 1.0);
   vec2 s = size * 655.35;
-  bool house = style > 0.5 || tall <= 7.0 && s.x * s.y <= 420.0;
+  bool house = style > 0.5 || (modern ? fract(luck * 41.0) < 0.55 : tall <= 7.0 && s.x * s.y <= 420.0);
   bool sideways = s.y > s.x;
   float lengthy = max(s.x, s.y), narrow = min(s.x, s.y);
   level = corner.y;
@@ -328,7 +329,7 @@ void main() {
   float sunk = style > 0.5 ? 7.0 : 1.5, h = level < 0.5 ? -sunk : tall;
   if (level > 7.5) {
     // Towers carry a machine room, some lower roofs a water tank.
-    bool tower = tall > 12.0 && !house, tank = !house && !tower && fract(luck * 31.7) < 0.45 && narrow > 5.0;
+    bool tower = tall > 12.0 && !house, tank = !house && !tower && !modern && fract(luck * 31.7) < 0.45 && narrow > 5.0;
     at = tower ? corner.xz * vec2(min(6.0, lengthy * 0.4), min(4.5, narrow * 0.45)) : corner.xz * 1.2 + vec2(lengthy, narrow) * 0.22;
     h = tall - 0.8 + (level > 8.5 && (tower || tank) ? (tower ? 3.4 : 1.5) : 0.0);
   } else if (house) {
@@ -350,7 +351,7 @@ void main() {
   float base = heightAt(center);
   local = vec3(at.x, h, at.y);
   spot = vec3(center.x + at.x * cos(a) - at.y * sin(a), base - sunk + (h + sunk) * rise, center.y + at.x * sin(a) + at.y * cos(a));
-  trait = vec3(luck, house ? 1.0 + style : closed ? 0.25 : 0.0, tall);
+  trait = vec3(luck, modern ? (house ? 5.0 : 0.4) : house ? 1.0 + style : closed ? 0.25 : 0.0, tall);
   plan = vec4(cos(a), sin(a), s);
   // Never leave the viewer shut inside a building.
   vec2 off = eye.xz - center;
@@ -391,7 +392,7 @@ vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
 
   // Plaster: stains that run down, a painted skirt, dirt near the ground and shade under the eaves.
   float stain = noise(vec2(u * 1.7 + luck * 90.0, v * 0.22)) * 0.6 + noise(vec2(u * 9.0, v * 1.3)) * 0.4;
-  wall *= 1.0 - (0.04 + 0.12 * fract(luck * 61.0)) * smoothstep(0.5, 0.95, stain) * fine;
+  wall *= 1.0 - (trait.y > 4.5 || (trait.y > 0.3 && trait.y < 0.5) ? 0.02 : 0.04 + 0.12 * fract(luck * 61.0)) * smoothstep(0.5, 0.95, stain) * fine;
   wall *= 0.97 + 0.06 * noise(vec2(u, v) * 22.0) * fine;
   if (house && fract(luck * 23.0) < 0.5) wall *= mix(vec3(1.0), vec3(0.66, 0.58, 0.54), step(v, 0.75) * fine);
   ambient *= 0.72 + 0.28 * smoothstep(-0.2, 1.6, v);
@@ -408,7 +409,7 @@ vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
   float gape = min(bay * 0.36, 0.55 + 0.35 * fract(luck * 11.0)), low = 1.0, high = 2.15, deep = 0.16;
   bool street = cell.y < 0.5;
   float entry = floor(fract(luck * 4.7) * 4.0);
-  bool closed = trait.y > 0.1 && trait.y < 0.5;
+  bool modern = trait.y > 4.5 || (trait.y > 0.3 && trait.y < 0.5), closed = modern || (trait.y > 0.1 && trait.y < 0.5);
   if ((house || closed) && street && face == entry) {
     float door = floor(fract(luck * 91.0) * bays);
     if (cell.x == door) { kind = 2.0; gape = 0.45; low = 0.0; high = 2.1; deep = 0.14; }
@@ -418,6 +419,8 @@ vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
   } else if (!house && tall > 9.0 && (trait.y > 1.5 ? column > 0.25 && face > 1.5 : column > 0.45 && (face < 1.5) == (fract(luck * 3.9) < 0.5))) {
     kind = 5.0; gape = bay * 0.43; low = 0.12; high = storey - 0.3; deep = 1.3;
   }
+  // These houses open to the garden with glass from wall to wall.
+  if (modern && kind == 1.0 && column > 0.35) { gape = bay * 0.44; low = street ? 0.05 : 0.75; high = 2.35; }
   if (kind < 0.5) return plain;
   high = min(high, storey - 0.15);
 
@@ -508,6 +511,7 @@ void main() {
   float paint = fract(luck * 7.7);
   if (paint > 0.80) wall = paint > 0.95 ? vec3(0.62, 0.72, 0.76) : paint > 0.90 ? vec3(0.90, 0.76, 0.48) : paint > 0.86 ? vec3(0.76, 0.53, 0.42) : vec3(0.80, 0.70, 0.60);
   if (trait.y > 1.5) wall = trait.y < 2.5 ? mix(mix(vec3(0.84, 0.74, 0.58), vec3(0.74, 0.57, 0.40), step(0.35, pick)), vec3(0.60, 0.40, 0.30), step(0.72, pick)) : vec3(0.94, 0.92, 0.87);
+  if (trait.y > 4.5 || (trait.y > 0.3 && trait.y < 0.5)) wall = pick < 0.62 ? vec3(0.95, 0.94, 0.91) : pick < 0.85 ? vec3(0.87, 0.82, 0.73) : vec3(0.62, 0.60, 0.57);
   // Towers are seldom painted in strong colors.
   else if (trait.z > 12.0) wall = mix(wall, vec3(0.90, 0.88, 0.83), 0.7);
   vec3 c;
@@ -518,6 +522,7 @@ void main() {
     vec3 clay = mix(vec3(0.70, 0.40, 0.28), vec3(0.58, 0.34, 0.26), pick);
     clay = mix(clay, vec3(0.66, 0.65, 0.62), trait.y > 1.5 ? 0.0 : step(0.72, fract(luck * 5.1)));
     if (trait.y > 1.5) clay = trait.y < 2.5 ? mix(vec3(0.84, 0.80, 0.74), vec3(0.74, 0.68, 0.60), pick) : vec3(0.80, 0.45, 0.30);
+    if (trait.y > 4.5) clay = pick < 0.34 ? vec3(0.74, 0.40, 0.26) : pick < 0.70 ? vec3(0.46, 0.39, 0.35) : vec3(0.70, 0.66, 0.60);
     vec3 slab = mix(vec3(0.74, 0.73, 0.70), vec3(0.60, 0.60, 0.59), pick);
     float mold = grain < 0.7 ? noise(local.xz * 0.9 + luck * 50.0) * 0.6 + noise(local.xz * 4.3) * 0.4 : 0.5;
     float gain = 1.0;
@@ -1251,6 +1256,17 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+  if (dye.a > 2.5) {
+    // A pool: pale tiles seen through water that never quite rests.
+    vec2 q = spot.xz;
+    vec2 t = 0.05 * vec2(noise(q * 2.1 + time * 0.5), noise(q * 2.1 + 9.0 - time * 0.45)) - 0.025;
+    float net = pow(1.0 - abs(noise(q * 1.6 + time * 0.22) - noise(q * 1.6 + 5.0 - time * 0.19)), 12.0);
+    vec3 look = normalize(spot - eye), up = normalize(vec3(t.x, 1.0, t.y));
+    vec3 pool = dye.rgb * (0.86 + 0.22 * net);
+    pool = mix(pool, haze, 0.7 * pow(1.0 - max(dot(-look, up), 0.0), 4.0)) + 0.5 * pow(max(dot(reflect(look, up), sun), 0.0), 160.0);
+    color = vec4(hazed(shaded(pool, spot, 0.26), spot), 1.0);
+    return;
+  }
   vec3 c = dye.a > 0.5 ? mosaic(dye.xy, dye.a > 1.5) : dye.rgb * (0.97 + 0.04 * noise(vec2(spot.x + spot.z, spot.y) * 1.7));
   // Less sky reaches what looks down, and the ground gives some light back.
   c *= 0.57 + 0.08 * n.y + 0.56 * max(dot(n, sun), 0.0) + 0.20 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
@@ -1415,7 +1431,7 @@ void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
   float size = max(distance(a, b), 0.01), tall = trait.z / 100.0;
   vec2 along = (b - a) / size, across = vec2(-along.y, along.x);
-  bool hedge = trait.x > 0.5;
+  bool hedge = trait.x > 0.5 && trait.x < 1.5;
   float thick = hedge ? corner.w * 5.0 : corner.w, at = corner.x * size + corner.y;
   // A hedge has no posts.
   if (moment.x < trait.y || (hedge && abs(corner.w) > 0.18)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -1442,13 +1458,14 @@ void main() {
   if (dot(n, look) < 0.0) n = -n;
   float fine = 1.0 - smoothstep(0.03, 0.3, length(fwidth(spot)));
   vec3 c;
-  if (kind.x > 0.5) {
+  if (kind.x > 0.5 && kind.x < 1.5) {
     float leaf = noise(spot.xz * 3.0 + spot.y * 2.0) * 0.5 + noise(vec2(spot.x + spot.z, spot.y) * 9.0) * 0.5 * fine + 0.25 * (1.0 - fine);
     c = mix(vec3(0.09, 0.16, 0.06), vec3(0.27, 0.39, 0.14), leaf) * (0.55 + 0.45 * smoothstep(0.0, 1.8, face.y));
     n = normalize(n + 0.9 * fine * (vec3(noise(spot.xy * 7.0), noise(spot.yz * 7.0 + 3.0), noise(spot.xz * 7.0 + 5.0)) - 0.5));
   } else {
     float tone = hash(vec2(kind.y, 3.0));
     c = tone < 0.5 ? vec3(0.83, 0.80, 0.73) : tone < 0.8 ? vec3(0.80, 0.72, 0.58) : vec3(0.74, 0.74, 0.72);
+    if (kind.x > 1.5) c = vec3(0.20, 0.42, 0.25);
     // Rain runs down from the top and the earth splashes the foot.
     float drip = noise(vec2(spot.x + spot.z, 0.0) * 1.9) * smoothstep(0.6, 2.5, face.y);
     c *= 1.0 - 0.26 * smoothstep(0.45, 0.9, drip) - 0.22 * smoothstep(0.55, 0.0, face.y + 0.3 * noise(spot.xz * 1.5));
