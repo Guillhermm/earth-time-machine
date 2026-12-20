@@ -23,6 +23,10 @@ test('headlands are rock and beaches are not', () => {
   assert.ok(nearest(-45.4174, -23.634) > 300, 'Indaiá beach');
 });
 
+test('no rock stands in the mouth of the Rio Tabatinga', () => {
+  assert.ok(nearest(-45.2775, -23.5788) > 30);
+});
+
 test('rock headings point at the water', () => {
   const at = (x, z) => ground[Math.min(rows - 1, Math.floor((z / depth) * rows)) * cols + Math.min(cols - 1, Math.floor((x / width) * cols))];
   const right = points.filter(([x, z, a]) => at(x + Math.cos(a) * 60, z + Math.sin(a) * 60) < at(x - Math.cos(a) * 60, z - Math.sin(a) * 60));

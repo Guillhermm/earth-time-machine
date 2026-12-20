@@ -5,7 +5,7 @@ the shoreline by up to 50 m, so this takes it from OpenStreetMap, plus the dry s
 Both JSON files come from Overpass, with "out geom": natural=coastline and beach, and waterway=* and natural=water.
 
 Writes water.webp, whose channels are meters to the sea (red) and to wide rivers and lagoons (green), half a meter per step with 128 at the bank
-and land above it, and the mapped beaches (blue). Writes streams.bin: both ends of each stretch of river over the size of the city,
+and land above it, and the sand (blue): 200 where it is dry, 255 where the tide wets it. Writes streams.bin: both ends of each stretch of river over the size of the city,
 its width in centimeters, and how far along the river it lies in meters, plus 32768 for canals and ditches.
 Writes bridges.bin, with both ends of each bridge and its width in centimeters. Fits ground.bin to both, and drops from buildings.bin
 the footprints that stand in water, which are boats.
@@ -24,8 +24,10 @@ WIDTHS = {'river': 8, 'canal': 5, 'stream': 2.6, 'drain': 2, 'ditch': 1.6}
 NAMED = {'Rio Juqueriquerê': 26, 'Rio Camburu': 14, 'Rio Tabatinga': 10, 'Rio Mocooca': 9, 'Rio Santo Antônio': 12, 'Rio Guaxinduba': 10, 'Rio Cocanha': 8, 'Riacho do Ipiranga': 5.5}
 DUG = 32768
 DECKS = {'trunk': 13, 'primary': 12, 'secondary': 11, 'tertiary': 10, 'residential': 8.5, 'unclassified': 7.5, 'service': 6, 'footway': 2.5, 'path': 2, 'cycleway': 3, 'pedestrian': 4, 'trunk_link': 8, 'motorway': 13}
-# A photo of 2005 shows this one leaving along the rocks at the east end of the beach.
-MOUTHS = {'Rio Tabatinga': [(-45.27651, -23.57862), (-45.27699, -23.57905), (-45.27746, -23.5794), (-45.27793, -23.57959)]}
+# Follows the woods and then turns west over the flat that the tide leaves wet, as in the Sentinel-2 images of 2025 and 2026.
+MOUTHS = {'Rio Tabatinga': [(-45.27637, -23.57842), (-45.27663, -23.57866), (-45.2769, -23.57874), (-45.2772, -23.57878), (-45.2775, -23.5788), (-45.2781, -23.57878)]}
+# Wet sand is darker than this in red, from 0 to 255, and sand that stays dry is lighter.
+WET = 205
 COLS, ROWS = 4096, 2920
 coast, water = (json.loads(Path(p).read_text())['elements'] for p in sys.argv[1:3])
 city = Path(sys.argv[4])
@@ -112,6 +114,46 @@ grown = nd.gaussian_filter((main | (land > 0)).astype('f4'), 1.0)
 land = np.where(nd.binary_dilation(main, iterations=3), np.maximum(land, (grown - 0.5) * 22), land)
 print('sand beyond the mapped shore', round(main.sum() * WIDTH / COLS * DEPTH / ROWS / 1e4, 1), 'ha')
 
+at = lambda d, u, v: nd.map_coordinates(d, [v * ROWS - 0.5, u * COLS - 0.5], order=1, mode='nearest')
+ways = []
+for e in water:
+    tags = e.get('tags', {})
+    if tags.get('waterway') not in WIDTHS or tags.get('tunnel') == 'yes':
+        continue
+    for line in runs(e):
+        if len(line) < 2:
+            continue
+        # Rivers stop at the mapped shore, and the sand goes on.
+        end = at(land, *(line[-1:] / [WIDTH, DEPTH]).T)[0]
+        if tags.get('name') in MOUTHS and end < 60:
+            line = np.concatenate([line, [((x - west) / lon_size * WIDTH, (north - y) / lat_size * DEPTH) for x, y in MOUTHS[tags['name']]]])
+        elif -5 < end < 40:
+            way = line[-1] - line[max(-4, -len(line))]
+            out = line[-1] + way / np.hypot(*way) * np.arange(10, 200, 10)[:, None]
+            sunk = np.flatnonzero(at(land, *(out / [WIDTH, DEPTH]).T) < 0)
+            if len(sunk):
+                line = np.concatenate([line, out[:sunk[0] + 3]])
+        ways.append((tags, line, NAMED.get(tags.get('name'), WIDTHS[tags['waterway']])))
+
+# The sea goes up the mouth of each river in a funnel, which narrows until the river is all that is left.
+coastal = land.copy()
+for tags, line, wide in ways:
+    path, _ = dense(line)
+    over = np.flatnonzero(at(coastal, *(path / [WIDTH, DEPTH]).T) < 0)
+    if wide < 5 or not len(over) or over[-1] < len(path) - 1:
+        continue
+    inland = np.flatnonzero(at(coastal, *(path / [WIDTH, DEPTH]).T) >= 0)
+    if not len(inland):
+        continue
+    path = path[:inland[-1] + 1][::-1]
+    up = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
+    path, half = path[up < 8 * wide], 1.8 * wide * (1 - up[up < 8 * wide] / (8 * wide)) ** 1.3
+    i0, j0 = np.maximum(((path.min(0) - 60) / [WIDTH, DEPTH] * [COLS, ROWS]).astype(int), 0)
+    i1, j1 = ((path.max(0) + 60) / [WIDTH, DEPTH] * [COLS, ROWS]).astype(int)
+    box = np.s_[j0:j1, i0:i1]
+    far, who = cKDTree(path).query(np.column_stack([px[box].ravel(), pz[box].ravel()]))
+    land[box] = np.minimum(land[box], (far - half[who]).reshape(land[box].shape))
+
 pools = [l for e in water if e.get('tags', {}).get('natural') == 'water' and e['tags'].get('water') != 'reservoir' for l in rings(e)]
 fill = Image.new('L', (COLS, ROWS))
 pen = ImageDraw.Draw(fill)
@@ -129,31 +171,24 @@ for e in coast:
         for l in runs(e):
             if len(l) > 3:
                 pen.polygon([(x / WIDTH * COLS, z / DEPTH * ROWS) for x, z in l], fill=255)
+flat = main & (nd.gaussian_filter(r, 1) < WET)
+print('wet by the tide', round(flat.sum() / max(main.sum(), 1) * 100), '% of it')
+sand = np.where(flat, 255, np.where((np.array(beach) > 0) | main, 200, 0)) * (land > 0)
+sand = np.where(land > 0, nd.gaussian_filter(sand.astype('f4'), 0.9), 0)
 pack = lambda d: np.clip(np.round(128 + d * 2), 0, 255).astype('u1')
-Image.fromarray(np.dstack([pack(land), pack(river), (np.maximum(np.array(beach), main * 255) * (land > 0)).astype('u1')])).save(city / 'water.webp', lossless=True, method=4)
+Image.fromarray(np.dstack([pack(land), pack(river), sand.astype('u1')])).save(city / 'water.webp', lossless=True, method=4)
 
 gcols, grows = meta['ground']['cols'], meta['ground']['rows']
 ground = np.fromfile(city / 'ground.bin', '<i2').reshape(grows, gcols) / 10
 gx, gz = np.meshgrid((np.arange(gcols) + 0.5) / gcols, (np.arange(grows) + 0.5) / grows)
-at = lambda d, u, v: nd.map_coordinates(d, [v * ROWS - 0.5, u * COLS - 0.5], order=1, mode='nearest')
 d = at(land, gx, gz)
 near = abs(d) < 90
 ground = np.where(near & (d > 0), np.maximum(ground, np.minimum(0.1 + 0.045 * d, 1.8)), ground)
 ground = np.where(near & (d <= 0) & (ground > -0.1), -np.minimum(0.1 + 0.03 * -d, 3), ground)
 
-ways = [(e['tags'], l) for e in water if e.get('tags', {}).get('waterway') in WIDTHS and e['tags'].get('tunnel') != 'yes' for l in runs(e) if len(l) > 1]
 rows = []
 level_at, level = [], []
-for tags, line in ways:
-    # Rivers stop at the mapped shore, and the sand goes on.
-    if tags.get('name') in MOUTHS and at(land, *(line[-1:] / [WIDTH, DEPTH]).T)[0] < 60:
-        line = np.concatenate([line, [((x - west) / lon_size * WIDTH, (north - y) / lat_size * DEPTH) for x, y in MOUTHS[tags['name']]]])
-    elif 0 < at(land, *(line[-1:] / [WIDTH, DEPTH]).T)[0] < 40:
-        way = line[-1] - line[max(-4, -len(line))]
-        out = line[-1] + way / np.hypot(*way) * np.arange(10, 200, 10)[:, None]
-        sunk = np.flatnonzero(at(land, *(out / [WIDTH, DEPTH]).T) < 0)
-        if len(sunk):
-            line = np.concatenate([line, out[:sunk[0] + 1]])
+for tags, line, wide in ways:
     size = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
     if size[-1] < 4:
         continue
@@ -164,8 +199,7 @@ for tags, line in ways:
     h = nd.map_coordinates(ground, [v * grows - 0.5, u * gcols - 0.5], order=1, mode='nearest')
     # Water never climbs, and OpenStreetMap draws rivers downstream.
     h = np.maximum(np.minimum.accumulate(nd.gaussian_filter1d(h, 3, mode='nearest')), 0.35)
-    wide = NAMED.get(tags.get('name'), WIDTHS[tags['waterway']])
-    dry = at(land, (u[1:] + u[:-1]) / 2, (v[1:] + v[:-1]) / 2) > -4
+    dry = at(land, (u[1:] + u[:-1]) / 2, (v[1:] + v[:-1]) / 2) > -16
     # Where the banks are mapped, water.webp draws the river.
     dry &= at(river, (u[1:] + u[:-1]) / 2, (v[1:] + v[:-1]) / 2) > -1
     for i in range(len(p) - 1):

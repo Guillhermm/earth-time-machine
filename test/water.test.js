@@ -30,7 +30,7 @@ test('the rivers are where they should be', () => {
   assert.equal(streams.length, city.streams * 6);
   assert.equal(raw('bridges.bin', Uint16Array).length, city.bridges * 6);
   assert.ok(near(-45.27611, -23.5782) < 20, 'Rio Tabatinga at the beach');
-  assert.ok(near(-45.2774, -23.5794) < 20, 'Rio Tabatinga at the sea');
+  assert.ok(near(-45.2776, -23.5788) < 20, 'Rio Tabatinga at the sea');
   assert.ok(near(-45.4164, -23.6312) < 20, 'Rio Santo Antônio');
   assert.ok(near(-45.2836, -23.5722) > 60, 'none on the middle of Tabatinga beach');
 });

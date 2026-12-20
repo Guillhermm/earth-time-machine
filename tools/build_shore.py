@@ -1,7 +1,7 @@
-"""Find where the shore is rock. Usage: python tools/build_shore.py <coast.json> <city folder>
+"""Find where the shore is rock. Runs after build_water.py. Usage: python tools/build_shore.py <coast.json> <city folder>
 
 coast.json is an Overpass answer (out geom) with natural=coastline, beach, bare_rock and wetland.
-Shore that is mapped neither as beach nor as wetland, and that climbs right behind the water, is taken as rock.
+Shore that is mapped neither as beach nor as wetland, and that climbs right behind the water, is taken as rock, except at the mouth of a river.
 Writes shore.bin: x and z over the size of the city, and the heading of the open water over a turn.
 """
 import json, math, sys
@@ -60,6 +60,9 @@ def near(kind):
 
 
 beach, wetland, rock = near('beach'), near('wetland'), near('bare_rock')
+streams = np.fromfile(city / 'streams.bin', '<u2').reshape(-1, 6) / 65535
+wide = streams[streams[:, 4] * 655.35 >= 5]
+course = cKDTree(np.concatenate([wide[:, :2], wide[:, 2:4]]) * [WIDTH, DEPTH])
 found = []
 for line in lines['coastline']:
     for p, ahead in walk(line, STEP):
@@ -75,6 +78,8 @@ for line in lines['coastline']:
         if not crossing:
             continue
         at = p + out * (min(crossing, key=abs) + 1.5)
+        if course.query(at)[0] < 36:
+            continue
         found.append((at[0] / WIDTH * 65535, at[1] / DEPTH * 65535, (math.atan2(out[1], out[0]) / math.tau % 1) * 65535))
 np.round(np.array(found)).astype('<u2').tofile(city / 'shore.bin')
 print(len(found), 'points,', round(len(found) * STEP / 1000, 1), 'km of rock out of', round(sum(np.hypot(*np.diff(l, axis=0).T).sum() for l in lines['coastline']) / 1000, 1), 'km of coastline')

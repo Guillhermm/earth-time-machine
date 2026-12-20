@@ -64,7 +64,18 @@ things = [np.column_stack([boats, kinds, np.radians(-22) + rng.normal(0, 0.35, l
 
 buildings = np.fromfile(city / 'buildings.bin', '<u2').reshape(-1, 8)
 houses = cKDTree(np.column_stack([buildings[:, 0] / 65535 * WIDTH, buildings[:, 1] / 65535 * DEPTH]))
-sand = np.argwhere((water[..., 2] > 128) & (river > 6))
+streams = np.fromfile(city / 'streams.bin', '<u2').reshape(-1, 6) / 65535
+part = np.linspace(0, 1, 6)[:, None, None]
+course = ((streams[:, :2] * (1 - part) + streams[:, 2:4] * part) * [WIDTH, DEPTH]).reshape(-1, 2)
+banks = np.tile(streams[:, 4] * 655.35 / 2, 6)
+middle = np.stack(np.meshgrid((np.arange(COLS) + 0.5) * cell[1], (np.arange(ROWS) + 0.5) * cell[0]), -1)
+beach = water[..., 2] > 128
+gap = np.full(beach.shape, 99.0)
+off, which = cKDTree(course).query(middle[beach])
+gap[beach] = off - banks[which]
+sand = np.argwhere(beach & (river > 6) & (gap > 7))
+# Nobody opens an umbrella where the tide will come.
+tide = nd.distance_transform_edt((shore > 0) & (water[..., 2] < 230), sampling=cell)
 spread = np.repeat(sand[:, ::-1], 4, axis=0) + rng.random((len(sand) * 4, 2))
 spots = spread * [cell[1], cell[0]]
 smooth = nd.gaussian_filter(shore, 3)
@@ -86,7 +97,7 @@ def apart(chosen, gap):
     return chosen[kept]
 
 
-rooms = (dry > 9) & (dry < 34)
+rooms = (look(tide, spots) > 9) & (look(tide, spots) < 34)
 umbrellas = apart(spots[rooms & (rng.random(len(spots)) < crowd * 0.45)], 4.2)
 facing = seaward(umbrellas)
 luck = rng.random(len(umbrellas))

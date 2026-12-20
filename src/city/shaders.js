@@ -167,7 +167,15 @@ void main() {
     // The picture is a few meters off the map, so water color on dry sand gives way to sand.
     vec3 sand = mix(vec3(0.80, 0.73, 0.60), vec3(0.70, 0.62, 0.49), smoothstep(22.0, 3.0, bank.x)) * (0.94 + 0.12 * grain);
     float blue = smoothstep(0.92, 1.12, land.b / max(land.r, 0.01));
-    land = mix(land, sand, (1.0 - stone) * step(0.0, bank.x) * max(blue * smoothstep(63.0, 55.0, bank.x), trust * 0.75 * smoothstep(0.3, 0.8, bank.z) * smoothstep(50.0, 30.0, bank.x)));
+    // Where the tide comes and goes the sand is dark and holds a film of water.
+    float wet = surveyed * smoothstep(0.80, 0.97, bank.z);
+    if (wet > 0.0) {
+      vec3 gaze = normalize(spot - eye);
+      float film = smoothstep(0.42, 0.62, noise(spot.xz / 23.0) * 0.6 + noise(spot.xz / 7.0) * 0.4);
+      sand = mix(sand, mix(vec3(0.60, 0.53, 0.41), vec3(0.50, 0.45, 0.36), film) * (0.96 + 0.08 * grain), wet);
+      sand = mix(sand, haze * 0.95, wet * (0.06 + 0.5 * film) * pow(1.0 - abs(gaze.y), 3.0));
+    }
+    land = mix(land, sand, (1.0 - stone) * step(0.0, bank.x) * max(max(wet, blue * smoothstep(63.0, 55.0, bank.x)), trust * 0.75 * smoothstep(0.3, 0.8, bank.z) * smoothstep(50.0, 30.0, bank.x)));
   }
   float steep = 1.0 - n.y;
   vec3 rock = mix(vec3(0.42, 0.38, 0.34), vec3(0.55, 0.49, 0.42), patches);
@@ -558,7 +566,7 @@ void main() {
   vec2 p = a + flow * along + vec2(-flow.y, flow.x) * across;
   reach = vec4(along, across, size, wide * 0.5);
   // The banks stay level with the middle, or the water would tilt with the ground.
-  float h = heightAt(a + flow * along);
+  float h = max(heightAt(a + flow * along), moment.z - 0.6);
   spot = vec3(p.x, h + 0.2, p.y);
   // Drawn as if closer, at the same place on screen: the river cuts into sloping ground instead of vanishing under it.
   gl_Position = camera * vec4(mix(spot, eye, min(0.3, 2.2 / distance(spot, eye))), 1.0);
@@ -578,7 +586,12 @@ void main() {
   float deep = reach.w - off + shift;
   // All the banks go down before any water, so one stretch does not draw its bank across the next.
   vec3 c = bed > 0.5 ? vec3(0.35, 0.29, 0.20) * (0.85 + 0.3 * noise(spot.xz * 3.0)) : brook(spot, (reach.w - abs(reach.y) + shift) / 4.0, flow);
+  vec3 bank = surveyed > 0.0 ? bankAt(spot.xz / span) : vec3(99.0, 99.0, 0.0);
+  // Over a tidal flat the water is a few inches deep, and the sand shows through.
+  if (bed < 0.5) c = mix(c, vec3(0.45, 0.42, 0.32), 0.45 * smoothstep(0.80, 0.97, bank.z));
   color = vec4(hazed(shaded(c, spot, 0.2), spot), bed > 0.5 ? 0.8 * smoothstep(-1.4, -0.2, deep) : smoothstep(-pixel, pixel, deep));
+  // At the mouth the river thins out into the sea.
+  color.a *= bed > 0.5 ? smoothstep(-1.0, 3.0, bank.x) : smoothstep(-11.0, 0.0, bank.x);
   // With the sea higher than today, what it covers is no longer a river.
   if (moment.z > 0.0) color.a *= smoothstep(0.2, 0.7, spot.y - moment.z);
 }`;
