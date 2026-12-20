@@ -5,6 +5,7 @@ import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, lens, shareCorners } from './cull.js';
 import { palmMesh, plantPalms } from './palms.js';
+import { ballMesh, layRocks, stain } from './rocks.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -14,6 +15,8 @@ const PINES = { step: 30, side: 62, part: 31 };
 const HERD = { step: 55, side: 40, part: 10 };
 const RICH = 500;
 const PALM_NEAR = 160;
+const ROCK_NEAR = 130;
+const BOULDERS = 1100;
 const SHADOWS = 900;
 const SUN = [0.52, 0.66, -0.54];
 
@@ -136,7 +139,7 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, today, before, y1975, y2000 }) => {
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, today, before, y1975, y2000 }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -162,6 +165,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
 
   texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, cols, rows, 0, gl.RED, gl.FLOAT, new Float32Array(cols * rows)));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
+  texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
   let swellSince = null;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
   crests.onmessage = ({ data }) => {
@@ -223,6 +227,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     box: build(gl, source.BUILDING_VERTEX, source.BUILDING_FRAGMENT),
     road: build(gl, source.ROAD_VERTEX, source.ROAD_FRAGMENT),
     tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
+    rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
     beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
   };
@@ -238,7 +243,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast });
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
   gl.bufferData(gl.ARRAY_BUFFER, shore.palms, gl.STATIC_DRAW);
@@ -246,6 +251,15 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const shape = woven(palmMesh(near), [3, 4, 3]);
     gl.enableVertexAttribArray(3);
     gl.vertexAttribDivisor(3, 1);
+    return shape;
+  });
+  const cliffs = layRocks({ shore: coast, ground: measured, cols, rows, width: city.width, depth: city.depth });
+  const strewn = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
+  gl.bufferData(gl.ARRAY_BUFFER, cliffs.rocks, gl.STATIC_DRAW);
+  const [rock, nearRock] = [1, 3].map((cuts) => {
+    const shape = woven(ballMesh(cuts), [3]);
+    [1, 2].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
     return shape;
   });
   const nearTree = woven(nearTreeMesh(), [3, 3]);
@@ -318,7 +332,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.uniform1f(at('thrown'), cast);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
-      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival'].forEach((name, i) => gl.uniform1i(at(name), i));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };
 
@@ -421,6 +435,21 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       });
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     };
+    const pile = () => {
+      at = use(programs.rock);
+      gl.uniform1f(at('close'), ROCK_NEAR);
+      [rock, nearRock].forEach((shape) => {
+        gl.uniform1f(at('detail'), shape === nearRock ? 1 : 0);
+        gl.bindVertexArray(shape.array);
+        gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
+        cliffs.blocks.forEach(({ first, slabs, count, x, z }) => {
+          const away = Math.hypot(x - eye[0], z - eye[2], clearance) - cliffs.radius;
+          if ((shape === nearRock && away > ROCK_NEAR) || !sees(x, 0, z, cliffs.radius + 20)) return;
+          [1, 2].forEach((i) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, first * 32 + (i - 1) * 16));
+          scatter(shape.count, away > BOULDERS ? slabs : count);
+        });
+      });
+    };
     const grow = (cast) => {
       if (clearance >= GROVE.reach) return;
       if (moment.sand + moment.ice + moment.lava < 0.05) {
@@ -431,6 +460,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       if (moment.natural < 1) line(cast);
       if (moment.beasts > 0.6 && !cast) plant(0, programs.beast, beast, HERD);
     };
+
+    if ([moment.from, moment.to].every((id) => groundOf(id) === measured)) pile();
 
     // Shadows are everything again, flattened on the ground. The stencil darkens each spot only once.
     if (clearance < SHADOWS && moment.sand + moment.ice + moment.lava < 0.05) {

@@ -102,7 +102,7 @@ test('the ground knows its landmarks', () => {
 
 test('the city only grows', () => {
   const b = raw('buildings.bin', Uint16Array);
-  const born = Array.from({ length: city.buildings }, (_, i) => b[i * 8 + 6]);
+  const born = Array.from({ length: city.buildings }, (_, i) => b[i * 8 + 6] % 4096);
   const standing = city.growth.years.map((y) => born.filter((v) => v <= y).length);
   standing.slice(1).forEach((n, i) => assert.ok(n > standing[i]));
   assert.equal(standing.at(-1), city.buildings);

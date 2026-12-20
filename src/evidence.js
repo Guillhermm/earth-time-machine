@@ -181,7 +181,9 @@ export const EVIDENCE = {
     today: [
       claim('evidence', 'O relevo, a cor do chão, as ruas e a planta dos prédios.', 'The relief, the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
       claim('reconstruction', 'A altura dos prédios.', 'The height of the buildings.', ['satellite'], ['Open Buildings', 'https://sites.research.google/gr/open-buildings/temporal']),
-      claim('illustration', 'As fachadas, com portas, janelas, sacadas, lojas e cores, os telhados, as calçadas, as árvores, as palmeiras e o chão visto de perto dentro da mata.', 'The fronts, with their doors, windows, balconies, shops and colors, the roofs, the sidewalks, the trees, the palms and the forest floor seen up close.'),
+      claim('evidence', 'Onde a costa é de pedra: pontas e ilhas fora das praias mapeadas.', 'Where the shore is rock: headlands and islands away from the mapped beaches.', [], ['OpenStreetMap', 'https://www.openstreetmap.org/copyright']),
+      claim('reconstruction', 'Os prédios sobre a ponta oeste da Tabatinga: o contorno vem de satélite; a altura e as cores, de fotos de 2005.', 'The buildings on the headland at the west end of Tabatinga: the outline comes from satellites, the height and colors from photos of 2005.', ['satellite'], ['Silvio Emanuel Ferna…, Wikimedia Commons', 'https://commons.wikimedia.org/wiki/File:Praia_de_Tabatinga_-_panoramio.jpg']),
+      claim('illustration', 'A forma de cada pedra, as fachadas, com portas, janelas, sacadas, lojas e cores, os telhados, as calçadas, as árvores, as palmeiras e o chão visto de perto dentro da mata.', 'The shape of each rock, the fronts, with their doors, windows, balconies, shops and colors, the roofs, the sidewalks, the trees, the palms and the forest floor seen up close.'),
       waves,
       breeze,
     ],

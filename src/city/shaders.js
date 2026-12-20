@@ -11,7 +11,7 @@ uniform vec3 haze, zenith;
 uniform float beasts;
 uniform float shares[5];
 uniform float time, swell, thrown;
-uniform sampler2D ground, today, before, growth, y1975, y2000, arrival;
+uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -47,6 +47,14 @@ vec3 groundAt(vec2 uv, vec2 dx, vec2 dy) {
   if (moment.y >= 1.0) return textureGrad(before, uv, dx, dy).rgb;
   vec3 now = groundNow(uv, dx, dy);
   return moment.y > 0.0 ? mix(now, textureGrad(before, uv, dx, dy).rgb, moment.y) : now;
+}
+// Gneiss: pale pink and gray in bands, with rust where water runs, and lichen.
+vec3 gneiss(vec3 p) {
+  float band = noise(vec2(dot(p, vec3(0.5, 1.6, 0.3)) * 2.2 + noise(p.xz * 0.5) * 2.0, dot(p.xz, vec2(0.2, -0.4))));
+  vec3 c = mix(vec3(0.50, 0.46, 0.42), vec3(0.66, 0.55, 0.47), noise(p.xz * 0.16 + p.y * 0.2));
+  c *= 0.82 + 0.34 * band;
+  c = mix(c, vec3(0.56, 0.36, 0.23), 0.5 * smoothstep(0.66, 0.85, noise(p.xz * 0.45 + 9.0)));
+  return mix(c, vec3(0.66, 0.64, 0.58), 0.22 * smoothstep(0.62, 0.8, noise(p.xz * 1.6 + p.y)));
 }
 // One wind moves the clouds, their shadows, the trees and the ripples. It comes from the east-northeast, as it does here on average.
 const vec2 WIND = vec2(-0.87, 0.49);
@@ -124,6 +132,10 @@ void main() {
   float patches = bare > 0.0 ? noise(spot.xz / 260.0) * 0.6 + noise(spot.xz / 70.0) * 0.4 : 0.5;
   if (moment.w > 0.0) land = mix(land, jungle(spot.xz), moment.w * smoothstep(60.0, 8.0, raw));
   land *= mix(vec3(1.0), vec3(0.86, 0.95, 1.0), moment.w);
+  float stone = abs(raw - 14.0) < 22.0 && bare <= 0.0 ? textureLod(stony, uv, 0.0).r : 0.0;
+  // The shoreline of the satellite and that of the terrain differ by a few meters, which leaves sea color on land.
+  if (stone > 0.0) land = mix(land, jungle(spot.xz) * (0.75 + 0.5 * grain), smoothstep(36.0, 26.0, raw) * smoothstep(0.0, 0.3, stone) * smoothstep(0.95, 1.25, land.b / max(land.r, 0.01)) * smoothstep(0.0, 0.5, raw));
+  if (stone > 0.0) land = mix(land, gneiss(vec3(spot.x, raw, spot.z)) * 0.92, smoothstep(0.25, 0.7, stone) * smoothstep(7.0, 2.5, raw + 4.0 * (noise(spot.xz * 0.11) - 0.5)));
   float steep = 1.0 - n.y;
   vec3 rock = mix(vec3(0.42, 0.38, 0.34), vec3(0.55, 0.49, 0.42), patches);
   if (cover.x > 0.0) {
@@ -197,6 +209,8 @@ void main() {
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
   float foam = surf * sets * smoothstep(0.0, 0.03 + crowded * 2.0, since) * (exp(-max(ragged, 0.0) * 22.0) + 0.75 * exp(-since * 4.0) * smoothstep(0.35 + 0.5 * since, 1.0, lace));
   foam = max(foam, shore * smoothstep(0.22, 0.0, abs(depth - 0.04)) * clamp(lace, 0.0, 1.0) * 0.9);
+  // Against rock the swell breaks into white water that comes and goes with each crest.
+  if (stone > 0.0) foam = max(foam, crisp * smoothstep(0.35, 0.9, stone) * smoothstep(1.5, 0.1, depth) * (0.25 + 0.55 * exp(-since * 3.0)) * smoothstep(0.25, 1.0, lace + 0.3 * noise(w * 0.3 + time * 0.2)));
   water = mix(water, vec3(0.95), min(foam, 1.0) * 0.85 * exp(-far / 6000.0));
 
   color = vec4(hazed(shaded(mix(land, water, smoothstep(-0.03, 0.06, depth)), spot, 0.12), spot), 1.0);
@@ -219,18 +233,21 @@ void main() {
   vec2 center = place * span;
   float tall = turnTall.y * 655.35, luck = bornLuck.y, born = bornLuck.x * 65535.0;
   // The map starts in 1975, so anything older leaves gradually between that year and the empty shore.
+  // Styles read from photos: 1 the stepped rows on the Tabatinga headland, 2 the tiled blocks below them.
+  float style = floor(born / 4096.0);
+  born -= style * 4096.0;
   if (born <= 1975.0) born = 1900.0 + 70.0 * luck;
   float rise = clamp((moment.x - born) / 1.5 + 1.0, 0.0, 1.0);
   vec2 s = size * 655.35;
-  bool house = tall <= 7.0 && s.x * s.y <= 420.0;
+  bool house = style > 0.5 || tall <= 7.0 && s.x * s.y <= 420.0;
   bool sideways = s.y > s.x;
   float lengthy = max(s.x, s.y), narrow = min(s.x, s.y);
   level = corner.y;
   vec2 at = corner.xz * vec2(lengthy, narrow);
-  float h = level < 0.5 ? -1.5 : tall;
+  float sunk = style > 0.5 ? 7.0 : 1.5, h = level < 0.5 ? -sunk : tall;
   if (level > 7.5) {
     // Towers carry a machine room, some lower roofs a water tank.
-    bool tower = tall > 12.0, tank = !house && !tower && fract(luck * 31.7) < 0.45 && narrow > 5.0;
+    bool tower = tall > 12.0 && !house, tank = !house && !tower && fract(luck * 31.7) < 0.45 && narrow > 5.0;
     at = tower ? corner.xz * vec2(min(6.0, lengthy * 0.4), min(4.5, narrow * 0.45)) : corner.xz * 1.2 + vec2(lengthy, narrow) * 0.22;
     h = tall - 0.8 + (level > 8.5 && (tower || tank) ? (tower ? 3.4 : 1.5) : 0.0);
   } else if (house) {
@@ -251,8 +268,8 @@ void main() {
   float a = turnTall.x * 3.14159265;
   float base = heightAt(center);
   local = vec3(at.x, h, at.y);
-  spot = vec3(center.x + at.x * cos(a) - at.y * sin(a), base - 1.5 + (h + 1.5) * rise, center.y + at.x * sin(a) + at.y * cos(a));
-  trait = vec3(luck, house ? 1.0 : 0.0, tall);
+  spot = vec3(center.x + at.x * cos(a) - at.y * sin(a), base - sunk + (h + sunk) * rise, center.y + at.x * sin(a) + at.y * cos(a));
+  trait = vec3(luck, house ? 1.0 + style : 0.0, tall);
   plan = vec4(cos(a), sin(a), s);
   // Never leave the viewer shut inside a building.
   vec2 off = eye.xz - center;
@@ -276,13 +293,13 @@ vec3 turned(vec3 v) { return vec3(v.x * plan.x + v.z * plan.y, v.y, -v.x * plan.
 // Doors, windows, shops and balconies are holes the view goes into, worked out here instead of built from triangles.
 vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
   float luck = trait.x, tall = trait.z;
-  bool house = trait.y > 0.5, across = abs(n.x) > abs(n.z);
+  bool house = trait.y > 0.5 && trait.y < 1.5, across = abs(n.x) > abs(n.z);
   float face = across ? (n.x > 0.0 ? 0.0 : 1.0) : (n.z > 0.0 ? 2.0 : 3.0);
   float wide = across ? plan.w : plan.z;
   vec3 side = across ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
   float ambient = 0.69, direct = 0.46 * max(dot(n, light), 0.0);
 
-  float v = local.y, roofline = house ? tall : tall - 0.7;
+  float v = local.y, roofline = trait.y > 0.5 ? tall : tall - 0.7;
   float bays = max(1.0, floor(wide / 3.1)), bay = wide / bays;
   float floors = max(1.0, floor(roofline / 2.8)), storey = roofline / floors;
   float u = dot(local, side) + wide * 0.5;
@@ -297,7 +314,7 @@ vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
   wall *= 0.97 + 0.06 * noise(vec2(u, v) * 22.0) * fine;
   if (house && fract(luck * 23.0) < 0.5) wall *= mix(vec3(1.0), vec3(0.66, 0.58, 0.54), step(v, 0.75) * fine);
   ambient *= 0.72 + 0.28 * smoothstep(-0.2, 1.6, v);
-  float eaves = house ? smoothstep(0.75, 0.05, tall - v) : 0.0;
+  float eaves = trait.y > 0.5 ? smoothstep(0.75, 0.05, tall - v) : 0.0;
   direct *= 1.0 - eaves;
   ambient *= 1.0 - 0.22 * eaves;
   // Floor lines show on towers.
@@ -314,9 +331,9 @@ vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
     float door = floor(fract(luck * 91.0) * bays);
     if (cell.x == door) { kind = 2.0; gape = 0.45; low = 0.0; high = 2.1; deep = 0.14; }
     else if (cell.x == mod(door + 1.0, bays) && bay > 2.7) { kind = 3.0; gape = 1.25; low = 0.0; high = 2.25; deep = 0.2; }
-  } else if (!house && street && (tall > 12.0 || fract(luck * 7.3) < 0.55)) {
+  } else if (!house && trait.y < 1.5 && street && (tall > 12.0 || fract(luck * 7.3) < 0.55)) {
     kind = 4.0; gape = bay * 0.43; low = 0.0; high = min(2.5, storey - 0.7); deep = 0.35;
-  } else if (!house && tall > 9.0 && column > 0.45 && (face < 1.5) == (fract(luck * 3.9) < 0.5)) {
+  } else if (!house && tall > 9.0 && (trait.y > 1.5 ? column > 0.25 && face > 1.5 : column > 0.45 && (face < 1.5) == (fract(luck * 3.9) < 0.5))) {
     kind = 5.0; gape = bay * 0.43; low = 0.12; high = storey - 0.3; deep = 1.3;
   }
   if (kind < 0.5) return plain;
@@ -408,15 +425,17 @@ void main() {
   vec3 wall = mix(vec3(0.93, 0.90, 0.84), vec3(0.86, 0.80, 0.70), pick);
   float paint = fract(luck * 7.7);
   if (paint > 0.80) wall = paint > 0.95 ? vec3(0.62, 0.72, 0.76) : paint > 0.90 ? vec3(0.90, 0.76, 0.48) : paint > 0.86 ? vec3(0.76, 0.53, 0.42) : vec3(0.80, 0.70, 0.60);
+  if (trait.y > 1.5) wall = trait.y < 2.5 ? mix(mix(vec3(0.84, 0.74, 0.58), vec3(0.74, 0.57, 0.40), step(0.35, pick)), vec3(0.60, 0.40, 0.30), step(0.72, pick)) : vec3(0.94, 0.92, 0.87);
   // Towers are seldom painted in strong colors.
-  if (trait.z > 12.0) wall = mix(wall, vec3(0.90, 0.88, 0.83), 0.7);
+  else if (trait.z > 12.0) wall = mix(wall, vec3(0.90, 0.88, 0.83), 0.7);
   vec3 c;
   if (level > 7.5) {
     bool tower = trait.z > 12.0;
     c = (tower ? wall * 0.95 : vec3(0.30, 0.44, 0.58)) * (0.69 + 0.46 * max(dot(n, light), 0.0));
   } else if (n.y > 0.5) {
     vec3 clay = mix(vec3(0.70, 0.40, 0.28), vec3(0.58, 0.34, 0.26), pick);
-    clay = mix(clay, vec3(0.66, 0.65, 0.62), step(0.72, fract(luck * 5.1)));
+    clay = mix(clay, vec3(0.66, 0.65, 0.62), trait.y > 1.5 ? 0.0 : step(0.72, fract(luck * 5.1)));
+    if (trait.y > 1.5) clay = trait.y < 2.5 ? mix(vec3(0.84, 0.80, 0.74), vec3(0.74, 0.68, 0.60), pick) : vec3(0.80, 0.45, 0.30);
     vec3 slab = mix(vec3(0.74, 0.73, 0.70), vec3(0.60, 0.60, 0.59), pick);
     float mold = grain < 0.7 ? noise(local.xz * 0.9 + luck * 50.0) * 0.6 + noise(local.xz * 4.3) * 0.4 : 0.5;
     float gain = 1.0;
@@ -545,6 +564,66 @@ void main() {
   float leaf = noise(spot.xz * 2.3 + spot.y * 1.7) * 0.6 + noise(spot.zy * 5.0 + spot.x) * 0.4;
   vec3 c = tint * (0.45 + 0.6 * up) * (0.65 + 0.5 * max(dot(n, sun), 0.0)) * (0.7 + 0.6 * leaf);
   if (bark) c = vec3(0.34, 0.28, 0.21) * (0.55 + 0.5 * max(dot(n, sun), 0.0));
+  color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+}`;
+
+export const ROCK_VERTEX = `${COMMON}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec4 place;
+layout(location = 2) in vec4 body;
+uniform float detail, close;
+out vec3 spot;
+out vec3 facing;
+out float luck;
+// A ball with a few flat breaks and some lumps.
+vec3 broken(vec3 d) {
+  vec3 q = d * (0.93 + 0.09 * sin(dot(d, vec3(2.3, 1.1, 3.1)) + luck * 40.0) + 0.05 * sin(dot(d, vec3(-5.1, 4.3, 2.7)) + luck * 90.0));
+  for (int i = 0; i < 5; i++) {
+    vec3 r = fract(luck * vec3(13.7, 57.1, 91.3) + float(i) * vec3(0.37, 0.61, 0.83)) * 2.0 - 1.0;
+    r.y = r.y * 0.6 + 0.25;
+    vec3 n = normalize(r + 0.001);
+    float over = dot(q, n) - (0.60 + 0.28 * fract(luck * 31.0 + float(i) * 0.71));
+    q -= n * max(over, 0.0) * 0.88;
+  }
+  return q * body.xyz;
+}
+void main() {
+  luck = body.w;
+  if (abs(detail - step(distance(place.xyz, eye), close)) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 q = broken(corner);
+  vec3 u = normalize(cross(corner, abs(corner.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), v = cross(corner, u);
+  vec3 n = normalize(cross(broken(normalize(corner + u * 0.12)) - q, broken(normalize(corner + v * 0.12)) - q));
+  if (dot(n, corner) < 0.0) n = -n;
+  mat2 turn = mat2(cos(place.w), sin(place.w), -sin(place.w), cos(place.w));
+  q.xz = turn * q.xz;
+  n.xz = turn * n.xz;
+  facing = n;
+  spot = place.xyz + q;
+  gl_Position = camera * vec4(spot, 1.0);
+}`;
+
+export const ROCK_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec3 facing;
+in float luck;
+out vec4 color;
+void main() {
+  float grain = length(fwidth(spot)), fine = 1.0 - smoothstep(0.05, 0.4, grain);
+  vec3 n = normalize(facing);
+  if (fine > 0.0) {
+    vec3 p = spot * 2.6;
+    n = normalize(n + fine * 0.55 * (vec3(noise(p.xy), noise(p.yz + 7.0), noise(p.xz + 3.0)) - 0.5) + fine * 0.35 * (vec3(noise(p.yx * 3.7), noise(p.zy * 3.7), noise(p.zx * 3.7)) - 0.5));
+  }
+  vec3 c = gneiss(spot) * (0.86 + 0.28 * luck);
+  // Cracks, then the dark belt that the tide keeps wet, with algae in it.
+  float crack = abs(noise(spot.xz * 0.55 + spot.y * 0.4 + luck * 50.0) - 0.5);
+  c *= 1.0 - 0.22 * smoothstep(0.03, 0.0, crack) * fine;
+  float wet = smoothstep(1.5, 0.5, spot.y - moment.z + 0.9 * (noise(spot.xz * 0.7) - 0.5));
+  vec3 algae = mix(vec3(0.15, 0.14, 0.11), vec3(0.25, 0.28, 0.11), smoothstep(0.5, 0.75, noise(spot.xz * 1.1 + 4.0)));
+  c = mix(c, algae, wet * 0.82);
+  c *= (0.50 + 0.16 * n.y + 0.56 * max(dot(n, sun), 0.0));
+  vec3 look = normalize(spot - eye);
+  c += wet * 0.25 * pow(max(dot(reflect(look, n), sun), 0.0), 24.0);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 

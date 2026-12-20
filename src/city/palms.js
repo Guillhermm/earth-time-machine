@@ -1,6 +1,6 @@
 // Where the coconut palms of the beach stand, and the shape of one.
 
-const hash = (a, b, c) => {
+export const hash = (a, b, c) => {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(c + 1, 0x27d4eb2f);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
@@ -11,9 +11,9 @@ const REACH = 75;
 const COMPASS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 const BLOCK = 200;
 
-// Low ground close to the sea, in loose groups, away from buildings and streets.
+// Low ground close to the sea, in loose groups, away from buildings, streets and rocks.
 // Each palm is x, z, a number of its own and the direction of the sea, sorted into blocks.
-export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads }) => {
+export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [] }) => {
   const [cw, cd] = [width / cols, depth / rows];
   const at = (x, z) => ground[Math.min(rows - 1, Math.max(0, Math.floor(z / cd))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cw)))];
   const low = (h) => h > 1.2 && h < 8;
@@ -49,6 +49,8 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads 
     const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 3);
     for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), roads[i + 4] / 200 + 2.5);
   }
+
+  for (let i = 0; i < shore.length; i += 3) clear(shore[i] * sx, shore[i + 1] * sz, 30);
 
   const groups = new Map();
   [...bins.values()].flat().forEach((p) => {
