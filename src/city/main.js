@@ -119,10 +119,19 @@ const start = async () => {
   const zoomAt = (factor, px, py) => move(zoomAbout(view, px === undefined ? null : groundUnder(px, py), factor));
   const reach = () => Math.max(view.distance * 8, 400);
 
-  // A drag holds the ground where it began, and that spot stays under the pointer.
+  // The main button turns the view around the point looked at. A pan holds the ground where it began, and that spot stays under the pointer.
   const fingers = new Map();
-  const hold = (id, x, y, turn) => fingers.set(id, { x, y, turn, anchor: turn ? null : groundUnder(x, y) });
-  const regrip = () => fingers.forEach((f, id) => hold(id, f.x, f.y, f.turn));
+  let pair = null;
+  const hold = (id, x, y, pan) => fingers.set(id, { x, y, pan, anchor: pan ? groundUnder(x, y) : null });
+  const middle = () => { const [a, b] = [...fingers.values()]; return [(a.x + b.x) / 2, (a.y + b.y) / 2]; };
+  const regrip = () => {
+    fingers.forEach((f, id) => hold(id, f.x, f.y, f.pan));
+    pair = fingers.size === 2 ? groundUnder(...middle()) : null;
+  };
+  const grab = (anchor, px, py) => {
+    const to = levelHit(eyeNow(), rayAt(px, py), anchor.y, reach());
+    move({ x: view.x + anchor.x - to.x, z: view.z + anchor.z - to.z });
+  };
   const lift = (e) => { if (fingers.delete(e.pointerId)) regrip(); };
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
@@ -132,6 +141,7 @@ const start = async () => {
     if (fingers.size > 1) regrip();
   });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => canvas.addEventListener(type, lift));
+  // Two fingers pinch to zoom, twist to turn, and move together to pan.
   canvas.addEventListener('pointermove', (e) => {
     const was = fingers.get(e.pointerId);
     if (!was) return;
@@ -142,13 +152,11 @@ const start = async () => {
       const [a, b] = [Math.atan2(was.y - other.y, was.x - other.x), Math.atan2(e.clientY - other.y, e.clientX - other.x)];
       const twist = ((((b - a) * 180) / Math.PI + 540) % 360) - 180;
       const pinch = Math.hypot(was.x - other.x, was.y - other.y) / Math.max(1, Math.hypot(e.clientX - other.x, e.clientY - other.y));
-      zoomAt(pinch, (e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
-      move({ yaw: view.yaw - twist, pitch: view.pitch + dy * 0.1 });
-    } else if (was.turn) turnBy(dx, dy);
-    else if (was.anchor) {
-      const to = levelHit(eyeNow(), rayAt(e.clientX, e.clientY), was.anchor.y, reach());
-      move({ x: view.x + was.anchor.x - to.x, z: view.z + was.anchor.z - to.z });
-    } else panBy(dx, dy);
+      move({ ...zoomAbout(view, pair, pinch), yaw: view.yaw - twist });
+      if (pair) grab(pair, ...middle());
+    } else if (!was.pan) turnBy(dx, dy);
+    else if (was.anchor) grab(was.anchor, e.clientX, e.clientY);
+    else panBy(dx, dy);
   });
   window.addEventListener('blur', () => fingers.clear());
   // Names lie over the scene, and the wheel has to work on them too.
