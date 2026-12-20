@@ -1,5 +1,6 @@
 import { readAddress, writeAddress } from '../address.js';
 import { approach } from '../city/timeline.js';
+import { watchContext } from '../context.js';
 import { createPins, uncrowd } from '../pins.js';
 import { PLACES } from '../places.js';
 import { createShell } from '../shell.js';
@@ -34,6 +35,7 @@ const start = async () => {
   const canvas = $('scene');
   const planet = createPlanet(canvas, { world, region, ice, wind, bounds });
   if (!planet) throw new Error('no WebGL 2');
+  watchContext(canvas, { lost: () => { $('status').textContent = strings[lang].broken; } });
 
   const aspect = () => canvas.clientWidth / canvas.clientHeight;
   const arrivedAt = STOPS.findIndex((s) => s.id === toPlanetStop(address.time));

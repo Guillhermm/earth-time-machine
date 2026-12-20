@@ -608,23 +608,45 @@ const poolTerrace = ({ shapes, deck, tents, top }) => {
   return { body: [...bank, ...level(ears(shapes.reduce((around, line) => pierced(around, line), deck)), top, DECK), ...sides, ...shapes.flatMap((line) => basin(line, top)), ...tents.flatMap(([x, z]) => tent(x, z, 2.6, top))] };
 };
 
-// A whaleback of granite along a river bank, after photos of the mouth of the Tabatinga: it rises out of the water and runs
-// back under the trees. path follows the bank with the land on its right. Each corner keeps in its color where it lies on
-// the rock, meters along and across, so stains run down the face.
-const LEDGE = [[-2.4, -0.6], [-1.4, -0.2], [-0.5, 0.3], [0.5, 0.95], [1.5, 1.6], [2.5, 2.15], [3.6, 2.5], [5.0, 2.65], [6.6, 2.6], [8.0, 2.2], [9.2, 1.3], [10.2, 0.4], [11.0, -0.3]];
-// Loose blocks at its foot, along the ledge and across it, with their size.
-const BLOCKS = [[0.12, -1.9, 0.8], [0.3, -2.4, 0.6], [0.52, -1.5, 1.0], [0.6, -2.7, 0.5], [0.78, -2.0, 0.7], [0.9, -1.3, 0.9]];
+// A whaleback of granite along a river bank, after photos of the mouth of the Tabatinga: a rounded lip at the water, a smooth
+// face sloping up some 3 m to the trees, and dirt and leaves under them. path follows the bank with the land on its right. Each
+// corner keeps in its color where it lies on the rock, meters along and across, so stains run down the face.
+const LEDGE = [[-1.6, -0.7], [-0.9, -0.25], [-0.6, 0.05], [-0.68, 0.3], [-0.55, 0.55], [-0.2, 0.75], [0.5, 1.0], [1.5, 1.4], [2.5, 1.8], [3.5, 2.2],
+  [4.5, 2.55], [5.5, 2.85], [6.5, 3.05], [7.5, 3.15], [8.5, 3.1], [9.3, 2.85], [10.0, 2.3], [10.6, 1.5], [11.1, 0.6], [11.5, 0.1], [12.5, 0.12], [14.0, 0.1], [16.0, 0.08]];
+// Past the crest the sheet is the forest floor, a hand above the ground.
+export const LEDGE_SOIL = 11.3;
+// Loose blocks, along the ledge and across it, with their size: a few in the water by the lip, a heap where the rock meets the
+// sea, and some under the trees, as in the photos.
+const BLOCKS = [[0.15, -1.6, 0.7], [0.42, -1.4, 0.9], [0.7, -1.8, 0.6], [0.3, 9.8, 1.1], [0.55, 10.4, 1.4], [0.8, 9.6, 1.0],
+  [0.9, -0.6, 1.0], [0.93, 5.5, 0.8], [0.95, 1.5, 1.1], [0.98, -1.9, 0.7], [1.0, 3.5, 0.9]];
+// A broken block of granite: three rings of five corners knocked about, wide at the waist and drawn in at the top, with flat faces.
+const chunk = ([x, y, z], size, seed, paint) => {
+  const luck = (k) => { const v = sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const rings = [[-0.35, 0.8], [0.25, 1.0], [0.7, 0.55]].map(([up, wide], r) => Array.from({ length: 5 }, (_, k) => {
+    const a = (k + 0.5 * luck(r * 5 + k)) * 1.2566 + luck(40) * 6.28;
+    const reach = size * 0.55 * wide * (0.6 + 0.8 * luck(r * 5 + k + 15));
+    // The top leans one way, so no face lies flat.
+    const tilt = (cos(a - luck(41) * 6.28) * 0.15) * (r === 2 ? 1 : 0);
+    return [x + cos(a) * reach, y + size * (up + tilt + 0.3 * (luck(r * 5 + k + 30) - 0.5) * (r ? 1 : 0)), z + sin(a) * reach * 0.8];
+  }));
+  const top = rings[2].reduce((m, p) => m.map((v, i) => v + p[i] / 5), [0, 0, 0]);
+  return [
+    ...[0, 1].flatMap((r) => rings[r].flatMap((p, k) => quad(p, rings[r][(k + 1) % 5], rings[r + 1][(k + 1) % 5], rings[r + 1][k], paint))),
+    ...rings[2].flatMap((p, k) => tri(p, rings[2][(k + 1) % 5], top, paint)),
+  ];
+};
 const ledge = ({ path }) => {
   const all = stations(path);
   const length = all.at(-1).far;
   const rows = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]).map(({ x, z, nx, nz, far }) => {
     const ends = min(1, far / 8, (length - far) / 8);
-    const swell = 0.85 + 0.18 * sin(far * 0.37) + 0.1 * sin(far * 1.13 + 1) + 0.05 * sin(far * 2.9);
-    return LEDGE.map(([across, up], k) => {
-      // The foot stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
-      const rough = min(1, max(0, (across + 0.5) / 2.5)) * (k < LEDGE.length - 1 ? 1 : 0);
+    const swell = 0.95 + 0.08 * sin(far * 0.23) + 0.04 * sin(far * 0.71 + 1) + 0.015 * sin(far * 2.9);
+    return LEDGE.map(([across, up]) => {
+      if (across > LEDGE_SOIL) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
+      // The lip stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
+      const rough = min(1, max(0, across / 2));
       const lumps = 0.07 * sin(across * 2.3 + far * 1.7) + 0.04 * sin(across * 5.1 - far * 3.3);
-      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps);
+      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps) - 0.8 * (1 - ends) * (1 - rough);
       return [x + nx * across, y, z + nz * across, across];
     });
   });
@@ -637,11 +659,17 @@ const ledge = ({ path }) => {
     return n.map((v) => (v / l) * Math.sign(n[1] || 1));
   };
   const corner = (i, k) => { const [x, y, z, across] = rows[i][k]; return [x, y, z, ...normal(i, k), y, i, across, 6]; };
-  const blocks = BLOCKS.flatMap(([share, across, size]) => {
-    const { x, z, nx, nz } = every(path, 1, share * length)[0];
-    const rock = blob([x + nx * across, size * 0.15, z + nz * across], [size, size * 0.7, size * 0.8], [0, 0, 0, 6], 9, 6);
-    for (let v = 0; v < rock.length; v += 10) [rock[v + 6], rock[v + 7], rock[v + 8]] = [rock[v + 1], rock[v], rock[v + 2]];
-    return rock;
+  // Where the rock's face is, at a row and a distance across, so a block sits on it rather than inside it.
+  const face = (row, across) => {
+    const k = max(1, row.findIndex(([, , , a], j) => j > 4 && a >= across));
+    const [p, q] = [row[k - 1], row[k]];
+    return p[1] + (q[1] - p[1]) * min(1, max(0, (across - p[3]) / (q[3] - p[3] || 1)));
+  };
+  const blocks = BLOCKS.flatMap(([share, across, size], n) => {
+    const i = Math.round(share * (rows.length - 1));
+    const { x, z, nx, nz } = every(path, 1, min(share * length, length - 0.01))[0];
+    const base = across < -0.6 ? -0.1 : max(face(rows[i], across), 0);
+    return chunk([x + nx * across, base, z + nz * across], size, n + 1, [base + size * 0.5, i, min(across, 10), 6]);
   });
   return {
     body: [
@@ -679,10 +707,12 @@ export const landmarkMesh = (one) => Object.fromEntries(Object.entries(MODELS[on
 
 // Trees of the squares and of the groves, in the rows that palms.js keeps: place, a number of its own and a heading, which here says the kind of tree.
 const COMMON = -10;
+// A tree that leans out over open ground carries its heading in degrees below this.
+export const LEANING = -100;
 export const treesOf = (placed) => [
   ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
     .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
-  ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, COMMON])),
+  ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b, lean], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, lean === undefined ? COMMON : LEANING - lean])),
   ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => {
     const { beds, trees } = plazaPlaces(one);
     return [...beds.filter(({ kind }) => kind === 'tree'), ...trees].map((t, i) => [one.x + t.x, one.z + t.z, (i * 0.37 + 0.2) % 1, COMMON]);

@@ -6,7 +6,8 @@ In Sentinel-2 the forest runs down to the water along the last 300 m of the rive
 corner where the river leaves it for the open sand, and from there along the foot of the headland. Photos taken from the
 river at that corner show a bare granite ledge sloping into the water under the trees. The color picture the model reads is
 too coarse to see a strip that narrow, so the trees are listed here, one every 4.5 m or so, kept off the water, the road,
-the sand and the ledge. Both entries are replaced on each run.
+the sand and the ledge. The ones nearest the water lean out over it, and a row stands along the back of the ledge, where the
+photos show the trees hanging over the rock. Both entries are replaced on each run.
 """
 import json, math, random, struct, sys
 from pathlib import Path
@@ -25,8 +26,12 @@ HALF_RIVER = 5
 HALF = HALF_RIVER + 0.5
 # Meters from the middle of each line that stay clear of trunks. Crowns lean over the water and the road, as they do there.
 OFF_RIVER, OFF_ROAD, OFF_COAST = 8, 7, 3
-# The ledge runs this far along the bank, up from the corner and down past it, and reaches this far inland.
-LEDGE_UP, LEDGE_DOWN, LEDGE_DEEP = 42, 7, 6.5
+# The ledge runs this far along the bank, up from the corner and down past it, and reaches this far inland, to its crest; the
+# row behind it stands this far from its line, one tree every EDGE_STEP.
+LEDGE_UP, LEDGE_DOWN, LEDGE_DEEP = 42, 7, 11.5
+EDGE, EDGE_STEP = 12.5, 3.4
+# Trees this near the bank or the shore lean toward the water.
+LEAN = 14
 # Along the foot of the headland the woods go on this far from the corner.
 HEADLAND = 90
 
@@ -45,6 +50,10 @@ def way(i):
 
 def lonlat(p):
     return [round(p[0] / MX + LON, 6), round(p[1] / MY + LAT, 6)]
+
+
+def lonlat_back(t):
+    return ((t[0] - LON) * MX, (t[1] - LAT) * MY)
 
 
 def near(p, line):
@@ -108,8 +117,23 @@ for far in range(int(corner_far - LEDGE_UP), int(corner_far + LEDGE_DOWN) + 1):
 if road_side > 0:
     ledge.reverse()
 
+def toward_water(p):
+    """The heading, in degrees, from p to the nearest point of the river or the shore, in the model's frame, where z runs south."""
+    best = min((math.dist(p, q), q) for line in [river, *coast] for a, b in zip(line, line[1:]) for q in [a, b, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)])[1]
+    return round(math.degrees(math.atan2(-(best[1] - p[1]), best[0] - p[0])) % 360, 1)
+
+
 luck = random.Random(7)
 trees = []
+far = 1.0
+while far < len(ledge) - 2:
+    (x, z), (lx, lz) = at(ledge, far + luck.uniform(-0.8, 0.8))
+    # The land lies on the right of the ledge's line.
+    back = EDGE + luck.uniform(-0.6, 0.9)
+    p = (x - lx * back, z - lz * back)
+    if near(p, road)[0] > OFF_ROAD:
+        trees.append([*lonlat(p), toward_water(p)])
+    far += EDGE_STEP
 xs = [p[0] for p in river[-40:]] + [corner[0] - HEADLAND, corner[0] + 60]
 zs = [p[1] for p in river[-40:]] + [corner[1] - HEADLAND, corner[1] + 40]
 z = min(zs) - 40
@@ -128,8 +152,8 @@ while z < max(zs) + 40:
         clear = to_river > OFF_RIVER and off_water(p) > OFF_RIVER - HALF_RIVER and to_road > OFF_ROAD and all(near(p, line)[0] > OFF_COAST for line in coast)
         # Trunks keep off the bare face of the ledge; behind its crest they may stand.
         rock, _, _ = near(p, ledge)
-        if (bank or foot) and on_land and clear and rock > LEDGE_DEEP:
-            trees.append(lonlat(p))
+        if (bank or foot) and on_land and clear and rock > LEDGE_DEEP and min(math.dist(p, lonlat_back(t)) for t in trees[:200] or [[0, 0]]) > 3:
+            trees.append([*lonlat(p), toward_water(p)] if min(to_river - HALF_RIVER, shore) < LEAN else lonlat(p))
         x += STEP
     z += STEP
 

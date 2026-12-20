@@ -2,6 +2,7 @@ import { createScene } from './scene.js';
 import { readAddress, writeAddress } from '../address.js';
 import { STOPS, approach, momentAt } from './timeline.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
+import { watchContext } from '../context.js';
 import { strings } from './strings.js';
 import { toPlanetStop } from '../planet/timeline.js';
 import { createShell, round } from '../shell.js';
@@ -31,6 +32,7 @@ const start = async () => {
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10),
   });
   if (!scene) throw new Error('no WebGL 2');
+  watchContext($('scene'), { lost: () => { $('status').textContent = strings[lang].broken; } });
 
   const canvas = $('scene');
   const spots = views.map((v) => ({ ...v, ...toWorld(city, v) }));

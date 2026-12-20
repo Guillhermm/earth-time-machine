@@ -12,6 +12,10 @@ Cities can be pinned to the globe from search, one by one or all at once. Pinned
 
 `/` opens the planet and `/city.html` the city. They pass each other the time, the language and the destination in the address: `?time=pangaea&lang=pt`, plus `place` or `continent` for the planet and `spot` for the city.
 
+## Where the idea came from
+
+The idea came from a conversation between Guilherme Almeida Zeni and his friend Kaue Melo about the philosophy of science: what a hypothesis is, and what happens when science is treated as absolute truth that cannot be questioned, when hypotheses so often carry what people already believe. They used geology as the object of that discussion. That is why each claim on screen says whether it is evidence, reconstruction, hypothesis or illustration.
+
 ## Run
 
 ```sh
@@ -25,14 +29,17 @@ No build step and no dependencies. It needs Node 24 for the tests, Python 3 for 
 
 | File | Job |
 |---|---|
-| `src/shell.js`, `src/shell-strings.js`, `styles/app.css` | Search, timeline, evidence panel, help and buttons |
+| `src/shell.js`, `src/shell-strings.js`, `styles/app.css` | Search, timeline, evidence panel, help, buttons, the credit line at the foot of both pages and the licenses in the credits panel |
 | `src/search.js` | What can be found, and how it is matched. Nothing is sent anywhere |
 | `src/pace.js` | Lowers the resolution when frames take too long |
 | `src/evidence.js` | The claims behind each time, their level, how they were dated and their source |
 | `src/pins.js` | Which cities are pinned to the globe, and which names fit. The city page does not use it |
 | `src/places.js`, `data/places.json` | The cities on offer, and where each one was every 5 million years, made by `tools/build-places.mjs` |
 | `src/address.js` | What the planet and the city hand each other |
-| `icons.svg` | Icons |
+| `src/context.js` | Cancels a lost WebGL context and reloads the page when the browser restores it |
+| `icons.svg`, `icon.svg` | Icons |
+| `404.html` | The page Vercel serves for an address that does not exist |
+| `robots.txt` | Lets crawlers in, keeps them out of `data/` |
 
 ## The planet
 
@@ -75,7 +82,7 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `data/city/caraguatatuba/pools.json`, `lawn.webp`, `palms.bin` | Swimming pools, lawns and coconut palms of Tabatinga and the terrace on its headland, made by `tools/build_tabatinga.py`, which also puts the mapped houses of Costa Verde in place |
 | `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`, and the ground of 1975 and 2000, made by `tools/build_years.py`, the buildings on the Tabatinga headland, put right by `tools/build_landmarks.py`, and the rocky shore, made by `tools/build_shore.py`; `views.json` and `landmarks.json`, with the place, heading and years of each landmark, are written by hand, except the walks and medians of the seafront, and the walk, square and coconut grove of Martim de Sá, which `tools/build_seafront.py` lays from the street map, and the woods and the granite ledge by the Rio Tabatinga, which `tools/build_bank_woods.py` lays between the river and the road and along the foot of the headland |
 
-`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py`, `tools/build_water.py`, `tools/build_landmarks.py`, `tools/build_shore.py`, `tools/build_beach.py`, `tools/build_seafront.py <roads.json> data/city/caraguatatuba` and `tools/build_monuments.py` run after it, in this order, and then `python tools/build_gates.py <gated.json> <roads.json> data/city/caraguatatuba`. `python tools/build_tabatinga.py <tabatinga.json> data/city/caraguatatuba` comes last, once, right after it, then `python tools/build_bank_woods.py <near.json> data/city/caraguatatuba`. `build_monuments.py` clears the guessed buildings from where the landmarks stand, along the walks and medians too, and levels the hilltop. Each script lists the files it expects. They need `numpy`, `scipy` and `pillow`, and `build_gates.py` also `matplotlib`.
+`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py`, `tools/build_water.py`, `tools/build_landmarks.py`, `tools/build_shore.py`, `tools/build_beach.py`, `tools/build_seafront.py <roads.json> data/city/caraguatatuba` and `tools/build_monuments.py` run after it, in this order, and then `python tools/build_gates.py <gated.json> <roads.json> data/city/caraguatatuba`. `python tools/build_tabatinga.py <tabatinga.json> data/city/caraguatatuba` comes once, right after it, then `python tools/tidy_buildings.py data/city/caraguatatuba` and `python tools/build_bank_woods.py <near.json> data/city/caraguatatuba`. `build_monuments.py` clears the guessed buildings from where the landmarks stand, along the walks and medians too, and levels the hilltop. `tidy_buildings.py` goes after every script that writes `buildings.bin`: it leaves out footprints standing in a river, reaching more than 1.5 m into a street or covering a larger neighbor, and pushes back those that only graze a street. The first run took 88,660 buildings down to 71,432; a second run changes nothing. Each script lists the files it expects. They need `numpy`, `scipy` and `pillow`, and `build_gates.py` also `matplotlib`.
 
 Up close, fronts are worked out per pixel from the size of each building: windows, doors, shops and balconies are holes the view goes into, so they have depth without extra triangles or images. Buildings within 500 m also get eaves, parapets, machine rooms and water tanks. Shadows on the ground are the same shapes flattened along the sunlight, and they do not climb walls. None of this copies a real front, except for the main church, modeled after photos.
 
@@ -94,3 +101,15 @@ Add it to `src/places.js`, then run `node tools/build-places.mjs > data/places.j
 ## What is real and what is not
 
 `src/evidence.js` answers that claim by claim, and the tests require a source for everything called evidence. Radiocarbon is never cited beyond 50,000 years. The city model starts from measured ground. Data sources, wider support and open checks are in [SOURCES.md](SOURCES.md).
+
+## Deploy
+
+A static site on Vercel, with no build step: the repository root is the output. `vercel.json` sets the response headers (Content-Security-Policy with `frame-ancestors 'none'`, HSTS, `nosniff`, referrer and permissions policies) and the cache. Pages, scripts and styles are `no-cache`, because modules keep their names between versions. `data/` and `fonts/` also keep their names while their content changes, so they get `max-age=3600, must-revalidate`: an hour without asking, then a conditional request. `.vercelignore` keeps `tools/`, `test/` and `package.json` out of the deployment. The Content-Security-Policy in the `<meta>` tag of each page and the one in `vercel.json` must stay equal apart from `frame-ancestors`, which a `<meta>` cannot set; a test checks it.
+
+## License
+
+The code is under the MIT license, in `LICENSE`. Copyright (c) 2026 Guilherme Almeida Zeni.
+
+## Data license
+
+The databases in `data/city/` derived from OpenStreetMap and Microsoft building footprints are under the ODbL 1.0. The rest of `data/` keeps the license of its source, listed in `SOURCES.md`. The full note, with the Copernicus credit, is in `DATA-LICENSE.md`. The fonts are under the SIL Open Font License 1.1, in `fonts/OFL.txt`.

@@ -1,6 +1,6 @@
 import { EVIDENCE, LEVELS, METHODS } from './evidence.js';
 import { FAMOUS, FILTERS, everything, search } from './search.js';
-import { strings as words } from './shell-strings.js';
+import { LINKS, strings as words } from './shell-strings.js';
 
 const CARBON_LIMIT = 50000;
 
@@ -13,6 +13,9 @@ const make = (tag, props = {}, ...children) => {
   node.append(...children.filter((c) => c !== null && c !== undefined));
   return node;
 };
+
+const external = (text, href) => make('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+const rich = (parts) => parts.map((part) => (Array.isArray(part) ? external(...part) : part));
 
 const icon = (name) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -75,7 +78,8 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
 
   const sheet = (id, opener) => ({ opener, node: make('section', { id, class: 'sheet glass', role: 'dialog', tabindex: '-1', hidden: true, 'aria-labelledby': `${id}-title` }) });
   const sheets = { evidence: sheet('evidence', how), about: sheet('about', about) };
-  document.body.append(brand, ...(path ? [path] : []), finder, rail, ...Object.values(sheets).map((s) => s.node), dock);
+  const credit = make('p', { id: 'credit' });
+  document.body.append(brand, ...(path ? [path] : []), finder, rail, ...Object.values(sheets).map((s) => s.node), dock, credit);
   document.body.dataset.page = page;
 
   const closeSheets = (refocus = false) => Object.values(sheets).forEach(({ node, opener }) => {
@@ -118,7 +122,8 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
   const describe = () => {
     const t = words[lang];
     const other = make('button', { type: 'button', class: 'plain', lang: lang === 'pt' ? 'en' : 'pt-BR', onclick: () => change() }, t.language[1]);
-    sheets.about.node.replaceChildren(heading('about', t.about), make('p', {}, strings[lang].help), make('p', {}, t.scale), make('p', {}, strings[lang].credits), other);
+    sheets.about.node.replaceChildren(heading('about', t.about), make('p', {}, strings[lang].help), make('p', {}, t.scale), make('p', {}, strings[lang].credits), ...t.legal.map((parts) => make('p', {}, ...rich(parts))), other);
+    credit.replaceChildren(...rich(t.credit[page]), ' · ', t.credit.made, external(t.author, LINKS.repo), ' · ', external(t.credit.source, LINKS.repo));
   };
 
   const mark = (i) => {

@@ -1,4 +1,5 @@
 import { PERIOD } from './swell.js';
+import { LEANING, LEDGE_SOIL } from './landmarks.js';
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -1004,6 +1005,12 @@ void main() {
   float kind = listed > 0.5 ? step(0.0, place.w + 9.0) : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5);
   float size = (kind < 0.5 ? 3.6 + 3.2 * t.luck.y : kind < 1.5 ? 3.6 + 2.2 * t.luck.y : 2.8 + 1.0 * t.luck.y) * t.grow;
   float tall = (kind < 0.5 ? 9.0 + 7.0 * t.luck.x : kind < 1.5 ? 6.0 + 3.0 * t.luck.x : 12.0 + 6.0 * t.luck.x) * t.grow;
+  // On a forest edge the trees lean out over the open side, with their crowns low and wide, as over the Tabatinga.
+  float edge = listed * step(place.w, ${(LEANING + 0.5).toFixed(1)});
+  float heading = radians(${LEANING.toFixed(1)} - place.w);
+  vec2 out_ = vec2(cos(heading), sin(heading));
+  size *= 1.0 + 0.3 * edge;
+  tall *= 1.0 - 0.25 * edge;
   float turn = t.luck.x * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   leaf = vec4(corner.xy, card.yz);
@@ -1043,9 +1050,13 @@ void main() {
     vec3 u = normalize(cross(skew, vec3(card.z - 0.5, 0.31, card.y - 0.5))), v = cross(skew, u);
     drift = (u * corner.x + v * corner.y) * wide;
   }
+  // Crowns hang lower, hiding the trunks.
+  if (card.x > 0.5) at.y = mix(at.y, 0.18 + at.y * 0.8, edge);
   at.xz = spin * at.xz;
   facing.xz = spin * facing.xz;
   spot = vec3(t.p.x, t.h - 0.2, t.p.y) + at * vec3(size, tall, size) + drift;
+  // The trunk bends out and the crown follows it, more the higher it goes.
+  spot.xz += edge * out_ * (0.45 * at.y * tall + 0.25 * size * max(dot(at.xz, out_), 0.0));
   float blow = gust(t.p), give = at.y * at.y;
   spot.xz += WIND * give * (1.3 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
   spot += card.x * 0.10 * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + corner.z * 1.7 + corner.x);
@@ -1541,10 +1552,10 @@ void main() {
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
   if (dye.a > 5.5) {
-    // Granite of the river bank, after photos of the mouth of the Tabatinga: pale gray where the sun dries it, streaked dark
-    // where rain runs down, black and slick for a hand above the water. Heights come from the ground here rather than the
-    // corners, so the waterline is a smooth curve; the water level is guessed as the stream guesses it, from the lowest
-    // ground nearby.
+    // Granite of the river bank, after photos of the mouth of the Tabatinga: warm tan where the sun dries it, gray and streaked
+    // dark where rain runs down, broken by long cracks along the bank, with a pale band of salt above a dark wet line. Heights
+    // come from the ground here rather than the corners, so the waterline is a smooth curve; the water level is guessed as the
+    // stream guesses it, from the lowest ground nearby.
     float h = spot.y - heightAt(spot.xz);
     if (h < -0.08) discard;
     float level = heightAt(spot.xz);
@@ -1562,19 +1573,29 @@ void main() {
     vec2 bq = q * 1.6;
     float e = 0.15;
     vec2 bump = vec2(noise(bq + vec2(e, 0.0)) - noise(bq - vec2(e, 0.0)), noise(bq + vec2(0.0, e)) - noise(bq - vec2(0.0, e))) / (2.0 * e);
-    // A few long joints across the sheet.
-    float joint = smoothstep(0.012, 0.0, abs(noise(q * vec2(0.05, 0.11) + 7.0) - 0.5)) * smoothstep(0.1, 0.6, above);
-    n = normalize(n - vec3(bump.x, 0.0, bump.y) * 0.14);
+    n = normalize(n - vec3(bump.x, 0.0, bump.y) * 0.10);
     float grain = mix(noise(q * 4.0 + spot.y * 2.0), 0.5, smoothstep(10.0, 40.0, distance(spot, eye)));
-    vec3 c = mix(vec3(0.46, 0.46, 0.44), vec3(0.62, 0.60, 0.56), noise(q * 0.35 + 4.0)) * (0.92 + 0.16 * grain);
+    vec3 c = mix(vec3(0.36, 0.33, 0.30), vec3(0.63, 0.54, 0.42), smoothstep(0.3, 0.7, noise(q * 0.22 + 4.0))) * (0.9 + 0.2 * grain);
     // Stains run down the face: across the bank they change fast, down it slowly. dye.yz is meters along and across.
-    float run = noise(vec2(dye.y * 1.1, dye.z * 0.12 + noise(q * 0.2) * 0.6));
-    c = mix(c, vec3(0.25, 0.25, 0.23), 0.65 * smoothstep(0.55, 0.85, run) * smoothstep(0.3, 1.2, above));
-    c = mix(c, vec3(0.62, 0.50, 0.36), 0.4 * smoothstep(0.35, 0.15, run) * smoothstep(0.6, 1.5, above));
-    c *= 1.0 - 0.35 * joint;
-    float wet = smoothstep(1.3, 0.35, above + 0.2 * (noise(q * vec2(0.6, 2.0)) - 0.5));
-    c = mix(c, vec3(0.20, 0.20, 0.17), 0.85 * wet);
-    c = mix(c, vec3(0.10, 0.12, 0.08), 0.6 * smoothstep(0.3, 0.0, above));
+    float run = noise(vec2(dye.y * 0.9, dye.z * 0.12 + noise(q * 0.2) * 0.6));
+    c = mix(c, vec3(0.27, 0.26, 0.25), 0.75 * smoothstep(0.5, 0.75, run) * smoothstep(0.3, 1.2, above));
+    c = mix(c, vec3(0.58, 0.57, 0.54), 0.45 * smoothstep(0.4, 0.2, run));
+    // Two long cracks along the bank, low on the face and halfway up, each broken here and there.
+    float crack = 0.0;
+    for (int k = 0; k < 2; k++) {
+      float at = (k == 0 ? 1.3 : 4.6) + 0.5 * noise(vec2(dye.y * 0.08, float(k) * 9.0 + 1.0));
+      crack = max(crack, smoothstep(0.05, 0.015, abs(dye.z - at)) * smoothstep(0.35, 0.55, noise(vec2(dye.y * 0.1, float(k) * 5.0 + 5.0))));
+    }
+    c *= 1.0 - 0.35 * crack * smoothstep(30.0, 12.0, distance(spot, eye));
+    float salt = smoothstep(0.15, 0.35, above) * smoothstep(1.0, 0.5, above + 0.15 * (noise(q * vec2(0.6, 2.0)) - 0.5));
+    c = mix(c, vec3(0.64, 0.63, 0.60), 0.45 * salt);
+    float wet = smoothstep(0.35, 0.1, above);
+    c = mix(c, vec3(0.15, 0.14, 0.12), 0.85 * wet);
+    // Over the crest, the forest floor: dark earth under fallen leaves, with roots across it.
+    float floor_ = smoothstep(${(LEDGE_SOIL - 0.6).toFixed(2)}, ${(LEDGE_SOIL + 0.2).toFixed(2)}, dye.z);
+    float roots = smoothstep(0.03, 0.0, abs(noise(q * vec2(0.9, 0.3) + 11.0) - 0.5)) * floor_;
+    vec3 earth = mix(vec3(0.22, 0.16, 0.10), vec3(0.45, 0.35, 0.21), smoothstep(0.35, 0.7, noise(q * 1.4 + 2.0))) * (0.85 + 0.3 * grain);
+    c = mix(mix(c, earth, floor_), vec3(0.17, 0.12, 0.08), 0.7 * roots);
     float light = 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
     vec3 look = normalize(spot - eye);
     // Wet rock shines.

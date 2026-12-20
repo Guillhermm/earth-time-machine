@@ -1,3 +1,20 @@
+export const LINKS = {
+  repo: 'https://github.com/Guillhermm/earth-time-machine',
+  osm: 'https://www.openstreetmap.org/copyright',
+  copernicus: 'https://www.copernicus.eu',
+  copdem: 'https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf',
+  gmrt: 'https://www.gmrt.org/about/terms_of_use.php',
+  ghsl: 'https://ghsl.jrc.ec.europa.eu',
+  odbl: 'https://opendatacommons.org/licenses/odbl/1-0/',
+  ccby: 'https://creativecommons.org/licenses/by/4.0/',
+  ofl: 'https://openfontlicense.org',
+  nasa: 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/',
+  paleomap: 'https://doi.org/10.5281/zenodo.5460860',
+  microsoft: 'https://github.com/microsoft/GlobalMLBuildingFootprints',
+};
+const L = LINKS;
+const COPDEM = 'produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved';
+
 const pt = {
   earth: 'A Terra',
   search: 'Buscar lugar, época ou evento',
@@ -26,6 +43,21 @@ const pt = {
   source: 'Fonte',
   close: 'Fechar',
   scale: 'Na linha do tempo, os espaços entre as épocas não estão em escala.',
+  author: 'Guilherme Almeida Zeni',
+  credit: {
+    planet: [['Imagem: NASA', L.nasa], ' · ', ['Mapas do passado: PALEOMAP', L.paleomap]],
+    city: [['© colaboradores do OpenStreetMap', L.osm], ' · ', ['Contém dados Copernicus Sentinel modificados 2026', L.copernicus]],
+    made: 'Feito por ',
+    source: 'código',
+  },
+  legal: [
+    ['Relevo: ', COPDEM, '. As organizações responsáveis pelo programa Copernicus, por lei ou por delegação, não têm responsabilidade alguma por qualquer uso do Copernicus WorldDEM-30 (', ['licença', L.copdem], ').'],
+    ['Fundo do mar: ', ['GMRT', L.gmrt], ', CC BY 4.0. Ryan, W. B. F. e outros (2009), Global Multi-Resolution Topography (GMRT) synthesis data set, Geochem. Geophys. Geosyst., 10, Q03014, doi:10.1029/2008GC002332.'],
+    ['Crescimento urbano: ', ['GHSL', L.ghsl], ', Comissão Europeia, Centro Comum de Pesquisa (JRC), CC BY 4.0. Pesaresi, M., Politis, P. (2023), GHS-BUILT-S R2023A, doi:10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA.'],
+    ['Ruas, rios e costa: © ', ['colaboradores do OpenStreetMap', L.osm], ', ODbL. Prédios: ', ['Microsoft', L.microsoft], ', ODbL. Os bancos de dados derivados deles em data/ seguem a ', ['ODbL 1.0', L.odbl], '.'],
+    ['Fontes Young Serif e Schibsted Grotesk, ', ['SIL Open Font License 1.1', L.ofl], '.'],
+    ['Privacidade: nada é coletado. As cidades fixadas no globo ficam só no armazenamento local deste navegador.'],
+  ],
 };
 
 const en = {
@@ -56,6 +88,21 @@ const en = {
   source: 'Source',
   close: 'Close',
   scale: 'On the timeline, the gaps between times are not to scale.',
+  author: 'Guilherme Almeida Zeni',
+  credit: {
+    planet: [['Image: NASA', L.nasa], ' · ', ['Maps of the past: PALEOMAP', L.paleomap]],
+    city: [['© OpenStreetMap contributors', L.osm], ' · ', ['Contains modified Copernicus Sentinel data 2026', L.copernicus]],
+    made: 'Made by ',
+    source: 'source',
+  },
+  legal: [
+    ['Terrain: ', COPDEM, '. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30 (', ['licence', L.copdem], ').'],
+    ['Seabed: ', ['GMRT', L.gmrt], ', CC BY 4.0. Ryan, W. B. F., et al. (2009), Global Multi-Resolution Topography (GMRT) synthesis data set, Geochem. Geophys. Geosyst., 10, Q03014, doi:10.1029/2008GC002332.'],
+    ['Urban growth: ', ['GHSL', L.ghsl], ', European Commission, Joint Research Centre (JRC), CC BY 4.0. Pesaresi, M., Politis, P. (2023), GHS-BUILT-S R2023A, doi:10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA.'],
+    ['Streets, rivers and coast: © ', ['OpenStreetMap contributors', L.osm], ', ODbL. Buildings: ', ['Microsoft', L.microsoft], ', ODbL. The databases derived from them in data/ are under the ', ['ODbL 1.0', L.odbl], '.'],
+    ['Fonts Young Serif and Schibsted Grotesk, ', ['SIL Open Font License 1.1', L.ofl], '.'],
+    ['Privacy: nothing is collected. The cities pinned to the globe stay only in this browser\'s local storage.'],
+  ],
 };
 
 export const strings = { pt, en };

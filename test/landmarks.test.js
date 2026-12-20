@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
+import { LEANING, LEDGE_SOIL, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
 import { ears, pierced } from '../src/city/shapes.js';
 import { shareCorners } from '../src/city/cull.js';
 import { readBeach } from '../src/city/beach.js';
@@ -106,10 +106,18 @@ test('a granite ledge lines the south bank at the corner of the mouth, under the
   const rock = corners(landmarkMesh(ledge).body);
   assert.ok(rock.every((v) => v[9] === 6), 'every corner is granite');
   const heights = rock.map((v) => v[1]);
-  assert.ok(Math.max(...heights) > 2 && Math.max(...heights) < 3, 'it stands between 2 and 3 m');
+  assert.ok(Math.max(...heights) > 2.8 && Math.max(...heights) < 4, 'it rises 3 to 4 m to the trees');
   assert.ok(Math.min(...heights) < 0, 'its foot is under the ground and the water');
   const woods = world(find('tabatingaWoods'));
-  woods.forEach(([x, z]) => assert.ok(nearest(line, x, z) > 6, 'no trunk on its face'));
+  woods.forEach(([x, z]) => assert.ok(nearest(line, x, z) > LEDGE_SOIL - 0.5, 'no trunk on its face'));
+  const leaning = woods.filter((t) => t.length === 3);
+  assert.ok(leaning.length > woods.length / 2, 'most trees by the water lean out over it');
+  leaning.filter(([x, z]) => nearest(line, x, z) < LEDGE_SOIL + 3).forEach(([x, z, heading]) => {
+    const [dx, dz] = [Math.cos((heading * Math.PI) / 180), Math.sin((heading * Math.PI) / 180)];
+    assert.ok(nearest(line, x + dx * 3, z + dz * 3) < nearest(line, x, z), 'the row behind the rock leans out over it');
+  });
+  const codes = treesOf([find('tabatingaWoods')]).map((t) => t[3]);
+  assert.equal(codes.filter((c) => c <= LEANING).length, leaning.length, 'each heading reaches the shader as a code below LEANING');
 });
 
 const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));
