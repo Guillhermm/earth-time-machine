@@ -22,12 +22,12 @@ const bytes = (name) => load(name).then((r) => r.arrayBuffer());
 const image = (name) => load(name).then((r) => r.blob()).then((b) => createImageBitmap(b));
 
 const start = async () => {
-  const [city, views, ground, growth, buildings, roads, shore, streams, bridges, beach, banks, today, before, y1975, y2000] = await Promise.all([
-    load('city.json').then((r) => r.json()), load('views.json').then((r) => r.json()),
+  const [city, views, landmarks, ground, growth, buildings, roads, shore, streams, bridges, beach, banks, today, before, y1975, y2000] = await Promise.all([
+    load('city.json').then((r) => r.json()), load('views.json').then((r) => r.json()), load('landmarks.json').then((r) => r.json()),
     bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), image('water.webp'), image('today.webp'), image('before.webp'), image('y1975.webp'), image('y2000.webp'),
   ]);
   const scene = createScene($('scene'), {
-    city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), banks, today, before, y1975, y2000,
+    city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), landmarks, banks, today, before, y1975, y2000,
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10),
   });
   if (!scene) throw new Error('no WebGL 2');

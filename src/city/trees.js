@@ -45,7 +45,7 @@ export const leafyMesh = (cards, sides) => {
 const CELL = 8;
 
 // Cells of the planting grid whose tree would stand in a river (255) or in a street or house (128).
-export const takenCells = ({ width, depth, buildings, roads, streams }) => {
+export const takenCells = ({ width, depth, buildings, roads, streams, clear = [] }) => {
   const [cols, rows] = [Math.ceil(width / CELL), Math.ceil(depth / CELL)];
   const cells = new Uint8Array(cols * rows);
   const [sx, sz] = [width / 65535, depth / 65535];
@@ -71,6 +71,7 @@ export const takenCells = ({ width, depth, buildings, roads, streams }) => {
     const [cx, cz, r] = [buildings[k] * sx, buildings[k + 1] * sz, Math.hypot(buildings[k + 2], buildings[k + 3]) / 200 + 0.5];
     mark(cx - r, cz - r, cx + r, cz + r, 128, (x, z) => Math.hypot(x - cx, z - cz) < r);
   }
+  clear.forEach(({ x, z, clear: r }) => mark(x - r, z - r, x + r, z + r, 128, (a, b) => Math.hypot(a - x, b - z) < r));
   return { cells, cols, rows };
 };
 

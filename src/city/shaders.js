@@ -115,6 +115,7 @@ void main() {
 }`;
 
 export const TERRAIN_FRAGMENT = `${COMMON}
+uniform vec3 lawn;
 in vec3 spot;
 in float coarse;
 out vec4 color;
@@ -145,6 +146,8 @@ void main() {
   float close = exp(-far / 900.0);
   float bare = cover.x + cover.y + cover.z + cover.w;
   float grain = close > 0.02 || bare > 0.0 ? noise(spot.xz * 0.9) * 0.6 + noise(spot.xz * 4.0) * 0.4 : 0.5;
+  // The clearing on the hill with the statue, narrower than the pixels of the satellite.
+  if (surveyed > 0.5 && lawn.z > 0.0) land = mix(land, mix(vec3(0.27, 0.36, 0.15), vec3(0.42, 0.46, 0.22), grain), 0.8 * smoothstep(lawn.z, lawn.z * 0.75, distance(spot.xz, lawn.xy) + 9.0 * (noise(spot.xz * 0.12) - 0.5)));
   // Over forest the satellite sees crowns, so up close their dark green gives way to fallen leaves.
   float near = exp(-far / 120.0);
   if (near > 0.02) {
@@ -220,6 +223,8 @@ void main() {
   float depth = sea - raw;
   float surf = smoothstep(-0.5, 0.1, depth) * smoothstep(2.8, 1.2, depth) * step(-0.5, sea) * crisp;
   float shore = smoothstep(0.8, 0.0, abs(depth)) * crisp * step(-0.5, sea);
+  // On a flooded plain the same rise would run inland for hundreds of meters and comb the waterline.
+  shore *= smoothstep(0.006, 0.022, mix(length(n.xz) / n.y, 0.045, trust));
   depth += shore * 0.22 * sets * sin(turns * 6.2831853 - 1.2);
   land *= 1.0 - 0.28 * shore * smoothstep(-0.45, -0.1, depth);
   if (depth < -0.1) { color = vec4(hazed(shaded(land, spot, 0.26), spot), 1.0); return; }
@@ -574,6 +579,8 @@ void main() {
   // All the banks go down before any water, so one stretch does not draw its bank across the next.
   vec3 c = bed > 0.5 ? vec3(0.35, 0.29, 0.20) * (0.85 + 0.3 * noise(spot.xz * 3.0)) : brook(spot, (reach.w - abs(reach.y) + shift) / 4.0, flow);
   color = vec4(hazed(shaded(c, spot, 0.2), spot), bed > 0.5 ? 0.8 * smoothstep(-1.4, -0.2, deep) : smoothstep(-pixel, pixel, deep));
+  // With the sea higher than today, what it covers is no longer a river.
+  if (moment.z > 0.0) color.a *= smoothstep(0.2, 0.7, spot.y - moment.z);
 }`;
 
 export const BRIDGE_VERTEX = `${COMMON}
@@ -708,7 +715,7 @@ void main() {
   Tree t;
   if (!rooted(place, t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   // 0 the common tree of the forest, 1 the tropical almond that shades the beaches, 2 the cecropia, pale and open.
-  float kind = listed > 0.5 ? 1.0 : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5);
+  float kind = listed > 0.5 ? step(0.0, place.w + 9.0) : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5);
   float size = (kind < 0.5 ? 3.6 + 3.2 * t.luck.y : kind < 1.5 ? 3.6 + 2.2 * t.luck.y : 2.8 + 1.0 * t.luck.y) * t.grow;
   float tall = (kind < 0.5 ? 9.0 + 7.0 * t.luck.x : kind < 1.5 ? 6.0 + 3.0 * t.luck.x : 12.0 + 6.0 * t.luck.x) * t.grow;
   float turn = t.luck.x * 6.2832;
@@ -1106,5 +1113,58 @@ void main() {
     // Near the water a hull is darker and takes some of its color.
     c = mix(c * vec3(0.52, 0.66, 0.64), c, smoothstep(-0.1, 0.45, spot.y - moment.z));
   }
+  color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+}`;
+
+// A landmark. lies: every corner takes the height of its own spot, as paving and street furniture do.
+export const LANDMARK_VERTEX = `${COMMON}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 paint;
+uniform vec3 place;
+uniform float lies, floored;
+out vec3 spot;
+out vec3 facing;
+out vec4 dye;
+void main() {
+  mat2 spin = mat2(cos(place.z), sin(place.z), -sin(place.z), cos(place.z));
+  vec2 p = place.xy + spin * corner.xz;
+  facing = vec3(spin * normal.xz, normal.y).xzy;
+  spot = vec3(p.x, heightAt(lies > 0.5 ? p : place.xy) + corner.y, p.y);
+  dye = paint;
+  if (thrown > 0.0) spot = fallen(spot);
+  gl_Position = camera * vec4(spot, 1.0);
+  if (thrown > 0.0 || floored > 0.5) gl_Position.z -= (floored > 0.5 ? 0.0003 : 0.0010) * gl_Position.w;
+}`;
+export const LANDMARK_FRAGMENT = `${COMMON}
+in vec3 spot;
+in vec3 facing;
+in vec4 dye;
+out vec4 color;
+// Small stones laid by hand: light ones, with dark ones in waves on the squares and in bands along the street.
+vec3 mosaic(vec2 q, bool street) {
+  float pixel = max(fwidth(q.x), fwidth(q.y));
+  float dark;
+  if (street) {
+    float a = abs(fract((q.x + q.y) / 9.0) - 0.5) * 9.0, b = abs(fract((q.x - q.y) / 9.0) - 0.5) * 9.0;
+    dark = max(smoothstep(0.32 + pixel, 0.32, min(a, b)), step(3.1, abs(q.y)) * step(abs(q.y), 3.6));
+  } else {
+    float wave = fract((q.y + 1.5 * sin(q.x * 0.52)) / 5.6);
+    dark = smoothstep(0.0, pixel * 0.3 + 0.01, wave) * smoothstep(0.38 + pixel * 0.3, 0.37, wave);
+  }
+  vec3 c = mix(vec3(0.69, 0.66, 0.59), street ? vec3(0.40, 0.32, 0.29) : vec3(0.31, 0.31, 0.32), dark);
+  if (street) c = mix(c, vec3(0.50, 0.54, 0.56), step(3.6, abs(q.y)) * step(abs(q.y), 4.0));
+  float near = smoothstep(0.05, 0.015, pixel);
+  vec2 cell = q * 13.0 + 0.5 * vec2(noise(q * 9.0), noise(q * 9.0 + 7.0)), edge = abs(fract(cell) - 0.5);
+  c *= 1.0 + near * (0.22 * (hash(floor(cell)) - 0.5) - 0.35 * smoothstep(0.40, 0.5, max(edge.x, edge.y)));
+  return c * (0.93 + 0.14 * noise(q * 0.6));
+}
+void main() {
+  if (thrown > 0.0) { color = dusk(spot); return; }
+  vec3 n = normalize(facing);
+  if (dot(n, eye - spot) < 0.0) n = -n;
+  vec3 c = dye.a > 0.5 ? mosaic(dye.xy, dye.a > 1.5) : dye.rgb * (0.97 + 0.04 * noise(vec2(spot.x + spot.z, spot.y) * 1.7));
+  // Less sky reaches what looks down, and the ground gives some light back.
+  c *= 0.57 + 0.08 * n.y + 0.56 * max(dot(n, sun), 0.0) + 0.20 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;

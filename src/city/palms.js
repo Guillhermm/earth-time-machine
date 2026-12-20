@@ -30,7 +30,7 @@ export const inBlocks = (places) => {
 
 // Low ground close to the sea, in loose groups, away from buildings, streets, rivers and rocks.
 // Each palm is x, z, a number of its own and the direction of the sea, sorted into blocks.
-export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [], streams = [] }) => {
+export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [], streams = [], shading = [] }) => {
   const [cw, cd] = [width / cols, depth / rows];
   const at = (x, z) => ground[Math.min(rows - 1, Math.max(0, Math.floor(z / cd))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cw)))];
   const low = (h) => h > 1.2 && h < 8;
@@ -72,7 +72,7 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
   // One in six gives its place to a tropical almond, the other tree of these beaches.
   const [palms, almonds] = [[], []];
   [...bins.values()].flat().forEach((p) => (hash(Math.floor(p[0]), Math.floor(p[1]), 5) < 0.17 ? almonds : palms).push(p));
-  const shade = inBlocks(almonds);
+  const shade = inBlocks([...almonds, ...shading]);
   const { list, blocks } = inBlocks(palms);
   return { palms: list, blocks, radius: BLOCK * 0.75, shade };
 };

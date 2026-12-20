@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { landmarkMesh, placeLandmarks, treesOf } from '../src/city/landmarks.js';
+import { shareCorners } from '../src/city/cull.js';
+
+const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
+const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
+const city = json('city.json');
+const placed = placeLandmarks(json('landmarks.json'), city);
+const find = (id) => placed.find((l) => l.id === id);
+const numbers = (name) => { const file = readFileSync(new URL(name, folder)); return new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)); };
+
+test('every landmark is inside the city and made of whole triangles', () => {
+  assert.equal(new Set(placed.map((l) => l.id)).size, placed.length);
+  placed.forEach((one) => {
+    assert.ok(one.x > 0 && one.x < city.width && one.z > 0 && one.z < city.depth, one.id);
+    Object.values(landmarkMesh(one)).forEach((points) => {
+      assert.equal(points.length % 30, 0, one.id);
+      assert.ok(points.every(Number.isFinite), one.id);
+      assert.ok(shareCorners(points, 10).points.length / 10 < 65536, one.id);
+    });
+  });
+});
+
+const tallest = (points) => points.reduce((top, v, i) => (i % 10 === 1 ? Math.max(top, v) : top), 0);
+
+test('the saint of today is 20 m tall over the pedestal', () => {
+  const { body } = landmarkMesh(find('santoAntonio3'));
+  assert.ok(Math.abs(tallest(body) - 6.2 - 20) < 0.5, `${tallest(body)}`);
+});
+
+test('the hill never holds two monuments, and holds none in 2000', () => {
+  const saints = placed.filter((l) => l.id.startsWith('santoAntonio'));
+  const standing = (year) => saints.filter((l) => year >= l.from && year < l.to).map((l) => l.id);
+  for (let year = 1900; year < 2030; year += 0.5) assert.ok(standing(year).length < 2, `${year}`);
+  assert.deepEqual(standing(1975), ['santoAntonio1']);
+  assert.deepEqual(standing(2000), []);
+  assert.deepEqual(standing(2026), ['santoAntonio3']);
+});
+
+test('the church looks at its square', () => {
+  const [church, square] = [find('matriz'), find('pracaMatriz')];
+  const [dx, dz] = [square.x - church.x, square.z - church.z];
+  assert.ok((dx * Math.cos(church.turn) + dz * Math.sin(church.turn)) / Math.hypot(dx, dz) > 0.9);
+});
+
+test('no guessed building stands in the squares, in the church or on the hilltop', () => {
+  const table = numbers('buildings.bin');
+  assert.equal(table.length, city.buildings * 8);
+  [['pracaMatriz', 14], ['pracaCandidoMota', 13], ['santoAntonio3', 30]].forEach(([id, r]) => {
+    const { x, z } = find(id);
+    for (let i = 0; i < table.length; i += 8) assert.ok(Math.hypot((table[i] / 65535) * city.width - x, (table[i + 1] / 65535) * city.depth - z) > r, id);
+  });
+});
+
+test('the squares have trees, inside them', () => {
+  const trees = treesOf(placed);
+  assert.equal(trees.length, 16);
+  trees.forEach(([x, z]) => assert.ok(['pracaMatriz', 'pracaCandidoMota'].some((id) => Math.hypot(x - find(id).x, z - find(id).z) < 40)));
+});

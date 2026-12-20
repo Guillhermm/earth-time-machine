@@ -1,9 +1,8 @@
 import { inBlocks } from './palms.js';
-import { limb } from './trees.js';
+import { blob, box, plain, quad, rod, role, tri, turned } from './shapes.js';
 
 // Life on the beach: umbrellas, tables, people and boats. Everything looks along x.
-// Ten numbers per corner: place, normal, color, and a role the shader reads. 0 keeps the color, 1 and 5 take the colors of the thing,
-// 2 is skin, 3 shorts, 4 hair. A quarter or three quarters on top of a role swings with the steps.
+// The role of a corner, read by the shader: 0 keeps the color, 1 and 5 take the colors of the thing, 2 is skin, 3 shorts, 4 hair. A quarter or three quarters on top of a role swings with the steps.
 export const KINDS = ['umbrella', 'table', 'standing', 'sitting', 'walking', 'bathing', 'motorboat', 'yacht', 'fishing'];
 export const AFLOAT = 6;
 
@@ -11,39 +10,6 @@ const WHITE = [0.93, 0.93, 0.91];
 const GLASS = [0.07, 0.09, 0.11];
 const WOOD = [0.55, 0.42, 0.28];
 const STEEL = [0.72, 0.73, 0.74];
-const plain = (color) => [...color, 0];
-const role = (n) => [1, 1, 1, n];
-
-const minus = (a, b) => a.map((v, i) => v - b[i]);
-const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((c) => c / l); };
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const tri = (a, b, c, paint) => { const n = unit(cross(minus(b, a), minus(c, a))); return [a, b, c].flatMap((p) => [...p, ...n, ...paint]); };
-const quad = (a, b, c, d, paint) => [...tri(a, b, c, paint), ...tri(a, c, d, paint)];
-
-const rod = (path, sides, paint) => {
-  const corners = limb(path, sides);
-  return Array.from({ length: corners.length / 9 }, (_, i) => [...corners.slice(i * 9, i * 9 + 6), ...paint]).flat();
-};
-
-const blob = ([x, y, z], [rx, ry, rz], paint, around = 7, up = 5) => {
-  const at = (i, j) => {
-    const [u, v] = [(i / around) * Math.PI * 2, (j / up) * Math.PI];
-    const n = [Math.cos(u) * Math.sin(v), Math.cos(v), Math.sin(u) * Math.sin(v)];
-    return [x + n[0] * rx, y + n[1] * ry, z + n[2] * rz, ...unit([n[0] / rx, n[1] / ry, n[2] / rz]), ...paint];
-  };
-  return Array.from({ length: around * up }, (_, k) => [k % around, Math.floor(k / around)])
-    .flatMap(([i, j]) => [at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)].flat());
-};
-
-const box = ([x0, y0, z0], [x1, y1, z1], paint, lean = 0) => {
-  const p = (i, j, k) => [(i ? x1 : x0) + j * lean, j ? y1 : y0, k ? z1 : z0];
-  return [
-    quad(p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), paint), quad(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), paint),
-    quad(p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0), paint), quad(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), paint),
-    quad(p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0), paint), quad(p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1), paint),
-  ].flat();
-};
-
 const umbrella = () => {
   const rim = (i, r, y) => [Math.cos((i / 8) * Math.PI * 2) * r, y, Math.sin((i / 8) * Math.PI * 2) * r];
   return [
@@ -68,11 +34,6 @@ const chair = (x, z, seat, turn, paint) => {
   ].flat();
   return turned(parts, c, s, x, z);
 };
-const turned = (parts, c, s, x, z) => Array.from({ length: parts.length / 10 }, (_, i) => {
-  const [px, py, pz, nx, ny, nz, ...rest] = parts.slice(i * 10, i * 10 + 10);
-  return [px * c - pz * s + x, py, px * s + pz * c + z, nx * c - nz * s, ny, nx * s + nz * c, ...rest];
-}).flat();
-
 const table = () => [
   ...box([-0.36, 0.69, -0.36], [0.36, 0.72, 0.36], role(1)),
   ...[[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]].flatMap(([a, b]) => box([a - 0.02, -0.05, b - 0.02], [a + 0.02, 0.7, b + 0.02], role(1))),

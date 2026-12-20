@@ -1,0 +1,15 @@
+[
+  {"id": "matriz", "model": "church", "lon": -45.412103, "lat": -23.622219, "turn": -21.9, "from": 1900, "clear": 23},
+  {"id": "pracaMatriz", "model": "churchSquare", "lon": -45.411677, "lat": -23.62223, "turn": -32.4, "from": 1900, "clear": 30},
+  {"id": "coreto", "model": "bandstand", "lon": -45.411677, "lat": -23.62223, "turn": -32.4, "from": 1960},
+  {"id": "torneira", "model": "tap", "lon": -45.411456, "lat": -23.622102, "turn": -32.4, "from": 1958},
+  {"id": "pracaCandidoMota", "model": "fountainSquare", "lon": -45.410981, "lat": -23.621881, "turn": -27.2, "from": 1900, "clear": 34},
+  {"id": "fonte", "model": "fountain", "lon": -45.410981, "lat": -23.621881, "turn": -27.2, "from": 1965},
+  {"id": "relogioDeSol", "model": "sundial", "lon": -45.411189, "lat": -23.622057, "turn": 62.8, "from": 1957},
+  {"id": "calcadao", "model": "promenade", "path": [[-45.409767, -23.621416], [-45.409177, -23.622254], [-45.408984, -23.622543], [-45.408638, -23.623015], [-45.408533, -23.623157]], "from": 1995},
+  {"id": "mirante", "model": "summit", "lon": -45.40145, "lat": -23.60954, "turn": 0, "from": 1950, "clear": 40},
+  {"id": "santoAntonio1", "model": "first", "lon": -45.40145, "lat": -23.60954, "turn": 127, "from": 1950, "to": 1985},
+  {"id": "santoAntonio2", "model": "before", "lon": -45.40145, "lat": -23.60954, "turn": 127, "from": 2008.45, "to": 2023.3},
+  {"id": "santoAntonio3", "model": "today", "lon": -45.40145, "lat": -23.60954, "turn": 127, "from": 2023.5},
+  {"id": "rampa", "model": "ramp", "lon": -45.401732, "lat": -23.609281, "turn": 215, "from": 2000}
+]

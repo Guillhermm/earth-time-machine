@@ -1,0 +1,338 @@
+import { blob, box, lathe, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
+
+// Places built one by one after photos. Each model looks along x and stands on y = 0.
+// floor is paving laid on the ground, body is what stands. In a model that lies along the ground every corner takes the height of its
+// own spot. Roles: 0 keeps the color, 1 and 2 are stone mosaics whose pattern is drawn per pixel from the first two numbers of the color.
+const BLUE = plain([0.07, 0.41, 0.72]);
+const WHITE = plain([0.93, 0.93, 0.92]);
+const DARK = plain([0.07, 0.07, 0.08]);
+const TILE = plain([0.66, 0.37, 0.25]);
+const STEEL = plain([0.62, 0.64, 0.66]);
+const WOOD = plain([0.46, 0.31, 0.19]);
+const CONCRETE = plain([0.70, 0.68, 0.63]);
+const GRANITE = plain([0.64, 0.55, 0.49]);
+const LAWN = plain([0.30, 0.42, 0.17]);
+
+const { PI, cos, sin, abs, max, min } = Math;
+const between = (path, y) => {
+  const i = max(1, path.findIndex(([at]) => at >= y));
+  const [a, b] = [path[i - 1], path[i]];
+  const t = min(1, max(0, (y - a[0]) / (b[0] - a[0])));
+  return a.map((v, k) => v + (b[k] - v) * t * t * (3 - 2 * t));
+};
+const arch = (z, y0, y1, half, n = 10) => [[z - half, y0], ...Array.from({ length: n + 1 }, (_, i) => [z - cos((i / n) * PI) * half, y1 - half + sin((i / n) * PI) * half]), [z + half, y0]];
+const ring = (z, y, r, n = 18, from = 0, to = 1) => Array.from({ length: n + 1 }, (_, i) => { const a = (from + ((to - from) * i) / n) * PI * 2; return [z + cos(a) * r, y + sin(a) * r]; });
+const cross = (x, y, z, size, paint) => [
+  ...box([x - 0.07, y, z - 0.07], [x + 0.07, y + size, z + 0.07], paint),
+  ...box([x - 0.07, y + size * 0.6, z - size * 0.32], [x + 0.07, y + size * 0.6 + 0.14, z + size * 0.32], paint),
+  ...[[z - size * 0.32, y + size * 0.6 + 0.07], [z + size * 0.32, y + size * 0.6 + 0.07], [z, y + size]].flatMap(([w, v]) => blob([x, v, w], [0.1, 0.14, 0.14], paint, 6, 4)),
+];
+// A corner pillar whose foot spreads, as on the church.
+const pillar = (z, half, top, out) => [
+  ...slab([[z - half * 1.35, 0], [z - half * 1.3, 1.25], [z + half * 1.3, 1.25], [z + half * 1.35, 0]], -0.2, out + 0.16, BLUE),
+  ...slab([[z - half * 1.15, 1.25], [z - half, top], [z + half, top], [z + half * 1.15, 1.25]], -0.2, out, BLUE),
+  ...slab([[z - half * 1.2, top - 0.35], [z - half * 1.35, top], [z + half * 1.35, top], [z + half * 1.2, top - 0.35]], -0.2, out + 0.1, BLUE),
+];
+const gabled = ([x0, x1], [z0, z1], wall, top, over, roof) => {
+  const mid = (z0 + z1) / 2;
+  const drop = ((top - wall) / (mid - z0)) * over;
+  return [
+    ...quad([x0 - over, top, mid], [x1, top, mid], [x1, wall - drop, z0 - over], [x0 - over, wall - drop, z0 - over], roof),
+    ...quad([x0 - over, top, mid], [x1, top, mid], [x1, wall - drop, z1 + over], [x0 - over, wall - drop, z1 + over], roof),
+    ...tri([x0, wall, z0], [x0, wall, z1], [x0, top, mid], WHITE),
+  ];
+};
+
+const BODY = 2.3;
+const DOOR = [[1.75, 2.9], [1.2, 3.25], [0.5, 3.42], [0, 3.45], [-0.5, 3.42], [-1.2, 3.25], [-1.75, 2.9]];
+const GABLE = [[3.55, 9.35], [3.35, 9.45], [3.1, 10.1], [2.75, 10.55], [2.6, 11.05], [1.9, 11.35], [1.45, 11.2], [1.4, 11.75], [0.7, 11.95]];
+const church = () => {
+  const [left, right, tower] = [6.4, -6.6, -4.2];
+  const gable = [...GABLE, ...GABLE.toReversed().map(([s, y]) => [-s, y])].map(([s, y]) => [BODY + s, y]);
+  const clock = (y, z) => [
+    ...slab(ring(z, y, 0.56), 0, 0.1, DARK), ...slab(ring(z, y, 0.47), 0, 0.13, WHITE),
+    ...Array.from({ length: 12 }, (_, i) => (i / 6) * PI).flatMap((a) => trim([[z + cos(a) * 0.32, y + sin(a) * 0.32], [z + cos(a) * 0.43, y + sin(a) * 0.43]], 0.035, 0, 0.15, DARK)),
+    ...trim([[z, y], [z - 0.16, y + 0.2]], 0.03, 0, 0.16, DARK), ...trim([[z, y], [z + 0.05, y + 0.36]], 0.022, 0, 0.16, DARK),
+  ];
+  const opening = [
+    ...slab(arch(0, 9.7, 12.95, 0.98), -0.1, 0.12, BLUE), ...slab(arch(0, 9.9, 12.78, 0.78), -0.1, 0.16, WHITE),
+    ...slab([[-0.62, 9.95], [-0.62, 11.35], [0.62, 11.35], [0.62, 9.95]], 0, 0.19, plain([0.80, 0.78, 0.73])),
+    ...Array.from({ length: 9 }, (_, i) => 10.05 + i * 0.14).flatMap((y) => box([0.18, y, -0.58], [0.21, y + 0.05, 0.58], plain([0.66, 0.64, 0.60]))),
+    ...box([0.17, 9.95, -0.03], [0.23, 11.35, 0.03], BLUE),
+    ...box([-0.1, 9.55, -1.15], [0.28, 9.72, 1.15], BLUE),
+    ...turned(clock(12.0, 0), 1, 0, 0.12, 0),
+  ];
+  const ledge = (y, size, paint) => box([-4.8 - size, y, right - size], [size, y + 0.26, -1.8 + size], paint);
+  return [
+    ...box([-36, -2, -1.8], [0, 8.6, left], WHITE),
+    ...gabled([-36, -0.2], [-1.8, left], 8.6, 10.9, 0.45, TILE),
+    ...box([-4.8, -2, right], [0, 14, -1.8], WHITE),
+    ...slab([[BODY - 4.1, 8.5], [BODY - 4.1, 9.35], ...gable.toReversed(), [BODY + 4.1, 9.35], [BODY + 4.1, 8.5]], -0.45, 0, WHITE),
+    ...slab([[BODY - 4.1, 8.5], [BODY - 4.1, 9.35], ...gable.toReversed(), [BODY + 4.1, 9.35], [BODY + 4.1, 8.5]], 0, -0.45, WHITE),
+    ...trim(gable, 0.15, -0.55, 0.16, BLUE),
+    ...[-1, 1].flatMap((s) => [...trim(ring(BODY + s * 1.55, 11.02, 0.34, 14), 0.12, -0.5, 0.2, BLUE), ...slab(ring(BODY + s * 1.55, 11.02, 0.14, 8), -0.5, 0.18, WHITE), ...trim(ring(BODY + s * 3.12, 9.75, 0.22, 10), 0.09, -0.5, 0.2, BLUE)]),
+    ...trim([[BODY - 1.6, 11.82], [BODY - 0.7, 12.08], [BODY, 12.12], [BODY + 0.7, 12.08], [BODY + 1.6, 11.82]], 0.12, -0.6, 0.3, BLUE),
+    ...box([-0.05, 9.28, BODY - 3.5], [0.1, 9.4, BODY + 3.5], BLUE),
+    ...cross(-0.2, 12.2, BODY, 1.45, WHITE),
+    // Cornice over the whole front, in two blue ledges with a white strip between them.
+    ...box([-0.3, 7.35, right - 0.1], [0.16, 7.6, left + 0.1], BLUE),
+    ...box([-0.3, 8.05, right - 0.25], [0.35, 8.3, left + 0.25], BLUE),
+    ...box([-0.3, 8.3, right - 0.5], [0.62, 8.58, left + 0.5], BLUE),
+    ...[left - 0.45, -1.35, -2.25, right + 0.45].flatMap((z) => [...pillar(z, 0.42, 7.35, 0.2), ...box([-0.2, 7.6, z - 0.5], [0.3, 8.05, z + 0.5], BLUE)]),
+    // Pinnacles where the gable ends.
+    ...[left - 0.5, -1.45].flatMap((z) => [...box([-0.75, 8.58, z - 0.4], [0.2, 10.3, z + 0.4], BLUE), ...box([-0.85, 10.3, z - 0.52], [0.3, 10.5, z + 0.52], BLUE), ...lathe([-0.28, z], [[10.5, 0.16], [10.65, 0.16], [10.8, 0.3], [11, 0.26], [11.15, 0.1], [11.45, 0.02]], 8, BLUE)]),
+    // Door with its curved hood and the medallion above it.
+    ...slab([[BODY - 1.28, 0], [BODY - 1.28, 3.1], [BODY, 3.4], [BODY + 1.28, 3.1], [BODY + 1.28, 0]], 0, 0.16, BLUE),
+    ...slab([[BODY - 0.95, 0.35], ...ring(BODY, 1.9, 1.25, 8, 0.385, 0.115), [BODY + 0.95, 0.35]], 0, 0.18, plain([0.10, 0.06, 0.05])),
+    ...slab([[BODY - 0.93, 2.45], [BODY - 0.85, 2.82], [BODY, 3.12], [BODY + 0.85, 2.82], [BODY + 0.93, 2.45]], 0, 0.2, plain([0.26, 0.12, 0.08])),
+    ...trim(DOOR.map(([s, y]) => [BODY + s, y + 0.12]), 0.14, 0, 0.42, BLUE),
+    ...[-1.6, 1.6].flatMap((s) => lathe([0.24, BODY + s], [[3.2, 0.1], [3.4, 0.12], [3.65, 0.01]], 6, BLUE)),
+    ...slab(ring(BODY, 4.2, 0.34), 0, 0.1, BLUE), ...slab(ring(BODY, 4.2, 0.25), 0, 0.14, plain([0.74, 0.82, 0.88])),
+    ...[-2.4, 0, 2.4].flatMap((s) => {
+      const z = BODY + s;
+      return [
+        ...slab([[z - 0.7, 4.85], [z - 0.7, 6.5], [z, 6.72], [z + 0.7, 6.5], [z + 0.7, 4.85]], 0, 0.12, BLUE),
+        ...slab([[z - 0.48, 5.05], [z - 0.48, 6.2], [z, 6.36], [z + 0.48, 6.2], [z + 0.48, 5.05]], 0, 0.15, plain([0.13, 0.14, 0.17])),
+        ...[-0.24, 0, 0.24].flatMap((d) => box([0.14, 5.05, z + d - 0.015], [0.18, 6.22, z + d + 0.015], WHITE)),
+        ...[5.35, 5.65, 5.95].flatMap((y) => box([0.14, y, z - 0.48], [0.18, y + 0.03, z + 0.48], WHITE)),
+        ...trim([[z - 0.86, 6.5], [z - 0.45, 6.74], [z, 6.82], [z + 0.45, 6.74], [z + 0.86, 6.5]], 0.1, 0, 0.26, BLUE),
+        ...box([0, 4.72, z - 0.82], [0.24, 4.9, z + 0.82], BLUE),
+      ];
+    }),
+    // The upper tower, the same on its four sides.
+    ...[0, 1, 2, 3].flatMap((k) => turned([
+      ...turned(opening, 1, 0, 2.4, 0),
+      ...[-2.05, 2.05].flatMap((z) => [...box([2.3, 8.6, z - 0.36], [2.56, 13.6, z + 0.36], BLUE), ...box([2.3, 13.1, z - 0.46], [2.66, 13.45, z + 0.46], BLUE)]),
+    ], cos((k * PI) / 2), sin((k * PI) / 2), -2.4, tower)),
+    ...ledge(13.55, 0.22, BLUE), ...ledge(13.95, 0.45, BLUE), ...ledge(14.2, 0.78, BLUE),
+    ...box([-4.3, 14.45, right + 0.5], [-0.5, 14.85, -2.3], WHITE),
+    ...lathe([-2.4, tower], [[14.85, 1.55], [15.1, 1.35], [15.45, 1.0]], 8, BLUE), ...lathe([-2.4, tower], [[15.45, 1.22], [15.7, 1.22]], 8, WHITE),
+    ...lathe([-2.4, tower], [[15.7, 1.1], [15.95, 1.75], [16.3, 1.95], [16.65, 1.8], [16.95, 1.25]], 12, BLUE), ...lathe([-2.4, tower], [[16.95, 1.2], [17.12, 1.14]], 12, WHITE),
+    ...lathe([-2.4, tower], [[17.12, 1.1], [17.5, 0.72], [18.1, 0.46], [18.9, 0.28]], 12, BLUE),
+    ...blob([-2.4, 19.08, tower], [0.24, 0.24, 0.24], WHITE), ...cross(-2.4, 19.25, tower, 0.95, WHITE),
+    // Low wings on both sides, then the blue step and the rails.
+    ...box([-36, -2, -11], [-3, 5.6, -1.8], WHITE), ...box([-36, 5.6, -11], [-3, 5.7, -6.6], CONCRETE), ...box([-3.1, 5.5, -11.1], [-2.85, 5.85, -6.6], BLUE),
+    ...box([-38, -2, left], [-7, 4.6, 10.6], WHITE), ...quad([-38.3, 5.9, left], [-6.8, 5.9, left], [-6.8, 4.5, 11], [-38.3, 4.5, 11], TILE),
+    ...[-8.8].flatMap((z) => [...turned(slab(arch(z, 2.9, 4.7, 0.6), 0, 0.08, DARK), 1, 0, -3, 0), ...box([-3, -0.2, z - 1.1], [-2.9, 2.2, z + 1.1], WOOD)]),
+    ...box([-0.2, -1.5, right - 0.2], [0.75, 0.16, left + 0.2], BLUE), ...box([-0.2, -1.5, BODY - 2.6], [1.5, 0.32, BODY + 2.6], BLUE),
+    ...[-3.3, 3.3].flatMap((s) => {
+      const [a, b] = [BODY + s, BODY + s * 0.62];
+      return [0.5, 0.95].flatMap((y) => rod([[1.6, y, a, 0.03], [1.6, y + 0.1, b, 0.03]], 5, WHITE)).concat([a, (a + b) / 2, b].flatMap((z) => rod([[1.6, -0.2, z, 0.03], [1.6, 1.02, z, 0.03]], 5, WHITE)));
+    }),
+  ];
+};
+
+// Half widths of the habit, across and front to back, from the hem to the collar.
+const HABIT = [[0, 3.05, 2.45], [3.5, 2.85, 2.2], [9, 2.45, 1.85], [12.6, 2.12, 1.5], [13.1, 2.05, 1.45], [14.6, 2.5, 1.65], [16, 2.5, 1.45], [16.75, 1.6, 1.1], [17.3, 0.82, 0.82]];
+const friar = (paint) => {
+  const fold = (u, y) => {
+    const a = u * PI * 2;
+    return (1 - abs(sin(a * 7 + 0.9 * sin(a * 3) + y * 0.04))) ** 1.6;
+  };
+  const depth = (y) => (y < 13 ? 0.17 * (1 - y / 17) : 0.05);
+  const habit = (u, v) => {
+    const [y, wide, deep] = between(HABIT, v * 17.3);
+    const r = 1 - depth(y) * fold(u, y);
+    return [cos(u * PI * 2) * deep * r, y, sin(u * PI * 2) * wide * r];
+  };
+  const on = (angle, y, out) => { const [, wide, deep] = between(HABIT, y); return [cos(angle) * (deep + out), y, sin(angle) * (wide + out)]; };
+  const beads = (angle, from, to, n, r) => Array.from({ length: n }, (_, i) => blob(on(angle + 0.12 * sin(i * 0.4), from + ((to - from) * i) / (n - 1), 0.08), [r, r, r], paint, 5, 4)).flat();
+  const arm = (path) => rod(path, 12, paint);
+  return [
+    ...skin(habit, 140, 30, paint, (u, v) => 1 - (v < 0.75 ? 0.5 : 0.3) * fold(u, between(HABIT, v * 17.3)[0])),
+    ...[-0.8, 0.9].flatMap((z) => blob([2.2, 0.15, z], [0.95, 0.4, 0.5], paint, 9, 6)),
+    // Hood lying on the shoulders, rope at the waist, its end and the rosary.
+    ...skin((u, v) => { const [a, b] = [u * PI * 2, v * PI * 2]; const r = 1.2 + 0.42 * cos(b); return [cos(a) * r - 0.12, 16.75 + 0.42 * sin(b) - 0.2 * cos(a), sin(a) * r * 1.15]; }, 28, 8, paint),
+    ...skin((u, v) => { const [a, b] = [u * PI * 2, v * PI * 2]; return [cos(a) * (1.5 + 0.14 * cos(b)), 12.95 + 0.17 * sin(b), sin(a) * (2.12 + 0.14 * cos(b))]; }, 40, 6, paint),
+    ...rod([[12.9, 0.16], [9.5, 0.13], [6, 0.13], [2.6, 0.13]].map(([y, r]) => [...on(0.95, y, 0.1), r]), 6, paint),
+    ...[10.5, 7.5, 4.6, 2.6].flatMap((y) => blob(on(0.95, y, 0.12), [0.22, 0.28, 0.22], paint, 7, 5)),
+    ...beads(-0.75, 12.6, 3.4, 34, 0.14),
+    // Head: face, jaw, nose, brow, ears and the ring of hair around the shaved crown.
+    ...rod([[-0.05, 16.8, 0, 0.72], [0.05, 17.8, 0, 0.68]], 12, paint),
+    ...blob([0.1, 18.55, 0], [1.08, 1.42, 0.98], paint, 20, 14), ...blob([0.42, 17.85, 0], [0.68, 0.55, 0.66], paint, 12, 8),
+    ...blob([1.16, 18.45, 0], [0.24, 0.36, 0.15], paint, 8, 6), ...blob([0.98, 18.86, 0], [0.2, 0.11, 0.66], paint, 10, 6),
+    ...blob([1.04, 17.98, 0], [0.14, 0.09, 0.28], paint, 8, 5),
+    ...[-1, 1].flatMap((s) => [...blob([0.02, 18.5, s * 1.0], [0.22, 0.36, 0.12], paint, 8, 6), ...blob([1.0, 18.62, s * 0.36], [0.1, 0.1, 0.17], paint, 7, 5)]),
+    ...Array.from({ length: 30 }, (_, i) => 0.62 + (i / 29) * (2 * PI - 1.24)).flatMap((a, i) => [19.15, 18.75].flatMap((y, k) => blob([0.02 + cos(a) * (0.98 + k * 0.1), y + 0.12 * (i % 2), sin(a) * (0.9 + k * 0.08)], [0.24, 0.34, 0.24], paint, 6, 5))),
+    ...Array.from({ length: 9 }, (_, i) => -0.6 + i * 0.15).flatMap((a) => blob([cos(a) * 0.92, 19.42, sin(a) * 0.86], [0.2, 0.18, 0.2], paint, 6, 5)),
+    // The right arm holds lilies, the left one carries the Child.
+    ...arm([[0, 16.1, 2.1, 0.75], [-0.1, 14.4, 3.0, 0.85], [0.3, 12.7, 3.2, 0.92], [1.3, 13.1, 2.8, 0.95], [1.9, 13.5, 2.5, 0.8]]),
+    ...blob([1.75, 12.6, 2.75], [0.55, 1.1, 0.5], paint, 10, 7),
+    ...blob([2.35, 13.75, 2.3], [0.42, 0.42, 0.36], paint, 9, 7),
+    ...[[2.2, 17.4, 2.9], [2.7, 16.9, 2.4], [2.3, 16.6, 3.3], [2.7, 16.2, 2.8], [2.4, 17.1, 2.1]].flatMap(([x, y, z]) => [...rod([[2.3, 12.9, 2.35, 0.08], [x, y, z, 0.05]], 4, paint), ...lathe([x, z], [[y - 0.2, 0.04], [y + 0.15, 0.14], [y + 0.5, 0.34]], 6, paint)]),
+    ...arm([[0, 16.1, -2.1, 0.75], [-0.1, 14.6, -2.95, 0.85], [0.2, 13.3, -3.2, 0.95], [1.3, 13.4, -2.9, 0.9], [2.1, 13.6, -2.3, 0.6]]),
+    ...blob([0.9, 12.7, -3.0], [0.75, 1.3, 0.6], paint, 10, 7), ...blob([2.35, 13.75, -2.0], [0.35, 0.3, 0.45], paint, 8, 6),
+    ...skin((u, v) => { const a = u * PI * 2; const r = (0.98 - 0.12 * v - 0.5 * v ** 5) * (1 - 0.08 * abs(sin(a * 5))); return [1.0 + cos(a) * r * 0.8, 14.2 + v * 2.95, -3.0 + sin(a) * r]; }, 40, 8, paint),
+    ...rod([[1.0, 16.9, -3.0, 0.4], [1.02, 17.4, -3.02, 0.34]], 8, paint), ...blob([1.5, 14.55, -3.0], [1.15, 0.62, 1.0], paint, 14, 8),
+    ...blob([1.05, 18.0, -3.05], [0.74, 0.86, 0.68], paint, 14, 10), ...blob([0.95, 18.26, -3.05], [0.8, 0.72, 0.76], paint, 10, 7), ...blob([1.79, 17.9, -3.05], [0.12, 0.16, 0.09], paint, 6, 5),
+    ...[[-3.4, 1], [-2.6, 1.4]].flatMap(([z, x]) => [...arm([[1.1, 14.7, z, 0.5], [x + 1, 14.6, z, 0.42], [x + 1.05, 13.4, z + 0.1, 0.28], [x + 1.0, 12.9, z + 0.1, 0.22]]), ...blob([x + 1.25, 12.75, z + 0.1], [0.36, 0.16, 0.18], paint, 7, 5)]),
+    ...arm([[1.0, 16.8, -3.5, 0.28], [1.2, 16.6, -4.2, 0.24], [1.4, 17.6, -4.55, 0.18]]), ...blob([1.42, 17.85, -4.6], [0.16, 0.26, 0.2], paint, 7, 5),
+    ...arm([[1.1, 16.8, -2.5, 0.28], [1.6, 15.9, -2.3, 0.24], [2.0, 15.6, -2.8, 0.17]]),
+  ];
+};
+const stretched = (parts, k, lift) => parts.map((v, i) => (i % 10 > 2 ? v : v * k + (i % 10 === 1 ? lift : 0)));
+
+const lampPost = (x, z, tall) => [
+  ...rod([[x, -0.5, z, 0.14], [x, tall, z, 0.08]], 6, STEEL), ...box([x - 0.05, tall, z - 1.1], [x + 0.05, tall + 0.1, z + 1.1], STEEL),
+  ...[-0.8, 0.8].flatMap((d) => box([x + 0.02, tall + 0.1, z + d - 0.35], [x + 0.42, tall + 0.6, z + d + 0.35], DARK, -0.2)),
+];
+const fence = (path, rails, tall, paint) => path.slice(1).flatMap(([bx, bz], i) => {
+  const [ax, az] = path[i];
+  const n = max(1, Math.round(Math.hypot(bx - ax, bz - az) / 2));
+  const at = (k) => [ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n];
+  return [
+    ...Array.from({ length: n + 1 }, (_, k) => at(k)).flatMap(([x, z]) => box([x - 0.06, 0, z - 0.06], [x + 0.06, tall, z + 0.06], paint)),
+    ...rod([[ax, tall, az, 0.07], [bx, tall, bz, 0.07]], 5, paint),
+    ...Array.from({ length: rails }, (_, k) => (tall * (k + 1)) / (rails + 1)).flatMap((y) => rod([[ax, y, az, 0.015], [bx, y, bz, 0.015]], 3, STEEL)),
+  ];
+});
+const disc = (x, z, r, y, paint, n = 28) => Array.from({ length: n }, (_, i) => [i, i + 1].map((k) => [x + cos((k / n) * PI * 2) * r, y, z + sin((k / n) * PI * 2) * r])).flatMap(([a, b]) => tri([x, y, z], b, a, paint));
+
+const saint = (paint, k) => [
+  ...box([-4.6 * k, -3, -4.6 * k], [4.6 * k, 4.8 * k, 4.6 * k], WHITE), ...box([-3.8 * k, 4.8 * k, -3.8 * k], [3.8 * k, 6.2 * k, 3.8 * k], WHITE),
+  ...stretched(friar(paint), k, 6.2 * k),
+];
+const today = () => ({
+  body: [
+    ...saint(plain([0.80, 0.75, 0.66]), 1),
+    ...box([4.6, -3, -9], [10, 0.5, 9], WOOD),
+    ...turned(fence([[0, -9], [5.4, -9], [5.4, 9], [0, 9]], 4, 1.1, WOOD).map((v, i) => (i % 10 === 1 ? v + 0.5 : v)), 1, 0, 4.6, 0),
+    ...[[9, -12], [9, 12], [-9, -11], [-9, 11]].flatMap(([x, z]) => lampPost(x, z, 11)),
+  ],
+});
+// Bare ground in the middle of the clearing on the hilltop. The grass around it is painted on the ground itself.
+const summit = () => ({ floor: disc(0, 0, 15, 0.1, plain([0.66, 0.60, 0.52])) });
+// The first monument: a small saint on a tall square pillar over steps.
+const first = () => ({ body: [
+  ...[0, 1, 2].flatMap((i) => box([-1.5 + i * 0.35, i ? i * 0.22 : -2, -1.5 + i * 0.35], [1.5 - i * 0.35, (i + 1) * 0.22, 1.5 - i * 0.35], CONCRETE)),
+  ...box([-0.4, 0.66, -0.4], [0.4, 2.3, 0.4], CONCRETE), ...box([-0.5, 2.3, -0.5], [0.5, 2.42, 0.5], CONCRETE), ...stretched(friar(CONCRETE), 0.08, 2.42),
+] });
+
+const ramp = () => ({ body: [
+  ...box([-9, -0.2, -6], [1, 0.25, 6], plain([0.52, 0.60, 0.66])),
+  ...quad([1, 0.25, -2], [15, -2.2, -2], [15, -2.2, 2], [1, 0.25, 2], plain([0.52, 0.60, 0.66])), ...quad([1, -0.15, -2], [15, -2.6, -2], [15, -2.6, 2], [1, -0.15, 2], WOOD),
+  ...[-2, 2].flatMap((z) => quad([1, 0.25, z], [15, -2.2, z], [15, -2.6, z], [1, -0.15, z], WOOD)),
+  ...[[-1, 4.5], [-1, -4.5], [7, 0], [13, 0]].flatMap(([x, z]) => box([x - 0.45, -26, z - 0.45], [x + 0.45, x > 1 ? -1.1 - (x - 7) * 0.18 : -0.2, z + 0.45], WOOD)),
+] });
+
+const mosaic = (wide, deep) => {
+  const [n, m] = [wide, deep].map((v) => Math.ceil(v / 4));
+  const p = (i, j) => [(i / n - 0.5) * wide, 0.1, (j / m - 0.5) * deep];
+  const corner = ([x, y, z]) => [x, y, z, 0, 1, 0, x, z, 0, 1];
+  return Array.from({ length: n * m }, (_, k) => [k % n, Math.floor(k / n)]).flatMap(([i, j]) => [p(i, j), p(i, j + 1), p(i + 1, j), p(i + 1, j), p(i, j + 1), p(i + 1, j + 1)].flatMap(corner));
+};
+const bench = (x, z, turn) => turned([...box([-0.24, 0.1, -0.9], [0.24, 0.5, 0.9], CONCRETE), ...box([-0.32, 0.5, -1], [0.32, 0.6, 1], CONCRETE)], cos(turn), sin(turn), x, z);
+const lantern = (x, z) => [...rod([[x, 0, z, 0.07], [x, 3.6, z, 0.05]], 6, DARK), ...blob([x, 3.85, z], [0.26, 0.28, 0.26], plain([0.95, 0.94, 0.88]), 8, 6)];
+// A lawn behind a low stone wall, rounded at the ends.
+const bed = (x, z, wide, deep) => {
+  const n = 20;
+  const rim = (i, k, y) => { const a = (i / n) * PI * 2; const soft = (v) => Math.sign(v) * abs(v) ** 0.45; return [x + soft(cos(a)) * (wide / 2) * k, y, z + soft(sin(a)) * ((deep / 2) - (1 - k) * 0.5)]; };
+  const inner = 1 - 0.5 / (wide / 2);
+  return Array.from({ length: n }, (_, i) => [
+    quad(rim(i, 1, -0.3), rim(i + 1, 1, -0.3), rim(i + 1, 1, 0.65), rim(i, 1, 0.65), GRANITE), quad(rim(i, 1, 0.65), rim(i + 1, 1, 0.65), rim(i + 1, inner, 0.65), rim(i, inner, 0.65), CONCRETE),
+    tri(rim(i, inner, 0.62), rim(i + 1, inner, 0.62), [x, 0.75, z], LAWN),
+  ].flat()).flat();
+};
+
+const SQUARES = {
+  church: { wide: 54, deep: 32, beds: [[-17, -10, 15, 7], [8, -10.5, 20, 6], [-17, 10, 15, 7], [8, 10.5, 20, 6]], trees: [[-20, -10], [-14, -9], [3, -10], [12, -11], [-20, 10], [-13, 10], [2, 11], [13, 10]] },
+  fountain: { wide: 76, deep: 27, beds: [[-26, -8, 18, 6], [26, -8, 18, 6], [-34, 8, 7, 6], [-20, 8, 9, 6], [26, 8, 18, 6]], trees: [[-31, -8], [-23, -8], [21, -8], [30, -8], [-34, 8], [-20, 8], [22, 8], [31, 8]] },
+};
+const square = ({ wide, deep, beds }) => ({
+  floor: mosaic(wide, deep),
+  body: [
+    ...beds.flatMap(([x, z, w, d]) => [...bed(x, z, w, d), ...[-0.25, 0.25].flatMap((s) => bench(x + s * w, z - Math.sign(z) * (d / 2 + 0.7), PI / 2))]),
+    ...[-0.42, -0.14, 0.14, 0.42].flatMap((s) => [-1, 1].flatMap((side) => lantern(s * wide, side * (deep / 2 - 1)))),
+  ],
+});
+
+const POOL = plain([0.66, 0.78, 0.86]);
+const BASIN = plain([0.13, 0.36, 0.58]);
+const fountain = () => ({ body: [
+  ...lathe([0, 0], [[-1, 7.2], [0.62, 7.2], [0.62, 6.8], [0.3, 6.8]], 32, CONCRETE), ...disc(0, 0, 6.8, 0.3, POOL),
+  // A five-pointed star carries the bowl.
+  ...Array.from({ length: 10 }, (_, i) => [i, i + 1].map((k) => { const r = k % 2 ? 1.5 : 3.6; return [cos((k / 10) * PI * 2) * r, sin((k / 10) * PI * 2) * r]; })).flatMap(([[a, b], [c, d]]) => [...quad([a, 0.3, b], [c, 0.3, d], [c, 0.75, d], [a, 0.75, b], POOL), ...tri([0, 0.95, 0], [a, 0.75, b], [c, 0.75, d], BASIN)]),
+  ...lathe([0, 0], [[0.8, 1.5], [1.15, 1.5]], 20, BASIN), ...lathe([0, 0], [[1.15, 1.25], [1.55, 1.25]], 20, plain([0.62, 0.50, 0.24])),
+  ...lathe([0, 0], [[1.55, 1.45], [2.5, 2.2], [2.62, 2.2], [2.62, 2.0], [2.4, 1.9]], 28, BASIN), ...disc(0, 0, 1.95, 2.42, POOL),
+  ...rod([[0, 2.4, 0, 0.09], [0, 3.6, 0, 0.07]], 6, CONCRETE),
+] });
+
+// The first public tap, a white pillar under a blue spire.
+const tap = () => {
+  const side = [
+    ...slab([[-0.42, 1.95], ...ring(0, 1.95, 0.42, 10, 0.5, 0), [0.42, 1.95]], 0.3, 0.44, BLUE), ...slab(ring(0, 1.98, 0.27, 12), 0.3, 0.47, WHITE), ...slab(ring(0, 1.98, 0.12, 8), 0.3, 0.5, plain([0.75, 0.6, 0.25])),
+    ...slab([[-0.22, 0.75], [-0.22, 1.62], [0.22, 1.62], [0.22, 0.75]], 0.3, 0.41, BLUE), ...slab([[-0.17, 0.8], [-0.17, 1.57], [0.17, 1.57], [0.17, 0.8]], 0.3, 0.42, WHITE),
+  ];
+  return { body: [
+    ...box([-0.62, -0.6, -0.62], [0.62, 0.45, 0.62], BLUE), ...box([-0.4, 0.45, -0.4], [0.4, 2.0, 0.4], WHITE),
+    ...[0, 1, 2, 3].flatMap((k) => turned(side, cos((k * PI) / 2), sin((k * PI) / 2), 0, 0)),
+    ...box([0.4, -0.6, -0.36], [1.1, 0.45, 0.36], BLUE), ...box([0.45, 0.45, -0.28], [1.0, 0.72, 0.28], plain([0.45, 0.68, 0.85])), ...box([0.42, 0.72, -0.34], [1.05, 0.82, 0.34], BLUE),
+    ...lathe([0, 0], [[2.05, 0.56], [2.35, 0.46], [3.3, 0.06]], 4, BLUE), ...blob([0, 3.42, 0], [0.16, 0.16, 0.16], WHITE),
+  ] };
+};
+
+const sundial = () => ({ body: [
+  ...[[1.75, 0.18], [1.45, 0.38], [1.15, 0.58], [0.9, 0.76]].flatMap(([r, y]) => box([-r * 0.85, y === 0.18 ? -0.6 : y - 0.2, -r], [r * 0.85, y, r], GRANITE)),
+  ...box([-0.5, 0.76, -0.68], [0.5, 1.2, 0.68], CONCRETE), ...box([0.5, 0.82, -0.62], [0.52, 1.15, 0.62], plain([0.80, 0.52, 0.45])),
+  ...slab([[-0.36, 1.2], [-0.3, 2.95], [0.3, 2.95], [0.4, 1.2]], -0.34, 0.34, CONCRETE), ...slab([[-0.36, 1.2], [-0.3, 2.95], [0.3, 2.95], [0.4, 1.2]], 0.34, -0.34, CONCRETE),
+  ...box([0.34, 1.45, -0.24], [0.36, 2.75, 0.24], plain([0.86, 0.72, 0.64])), ...box([-0.4, 2.95, -0.36], [0.4, 3.02, 0.36], GRANITE),
+  ...slab([[-0.27, 3.02], [-0.27, 3.38], [0.29, 3.5], [0.29, 3.02]], -0.08, 0.08, WHITE), ...slab([[-0.27, 3.02], [-0.27, 3.38], [0.29, 3.5], [0.29, 3.02]], 0.08, -0.08, WHITE),
+] });
+
+const bandstand = () => {
+  const at = (i, r) => [cos(((i + 0.5) / 8) * PI * 2) * r, sin(((i + 0.5) / 8) * PI * 2) * r];
+  return { body: [
+    ...lathe([0, 0], [[-0.6, 3.3], [0.8, 3.3], [0.8, 0.01]], 8, WHITE), ...lathe([0, 0], [[0.72, 3.4], [0.86, 3.4], [0.86, 3.2]], 8, BLUE),
+    ...Array.from({ length: 8 }, (_, i) => at(i, 3.05)).flatMap(([x, z]) => rod([[x, 0.8, z, 0.09], [x, 3.5, z, 0.08]], 6, WHITE)),
+    ...fence(Array.from({ length: 8 }, (_, i) => at(i, 3.05)), 2, 0.9, BLUE).map((v, i) => (i % 10 === 1 ? v + 0.8 : v)),
+    ...lathe([0, 0], [[3.5, 3.2], [3.75, 3.6], [3.8, 3.5], [4.7, 1.6], [5.4, 0.15]], 8, BLUE), ...blob([0, 5.5, 0], [0.16, 0.2, 0.16], WHITE),
+  ] };
+};
+
+// The pedestrian street. path: places in meters around its middle.
+const promenade = (path) => {
+  const half = 4.6;
+  const way = path.slice(1).map(([bx, bz], i) => { const [ax, az] = path[i]; const l = Math.hypot(bx - ax, bz - az); return { ax, az, l, c: (bx - ax) / l, s: (bz - az) / l }; });
+  let along = 0;
+  const [floor, body] = [[], []];
+  way.forEach(({ ax, az, l, c, s }, k) => {
+    const n = Math.ceil(l / 5);
+    const corner = (i, side) => { const d = (i / n) * l; return [ax + c * d - s * side * half, 0.1, az + s * d + c * side * half, 0, 1, 0, along + d, side * half, 0, 2]; };
+    for (let i = 0; i < n; i++) floor.push(...[[i, -1], [i, 1], [i + 1, -1], [i + 1, -1], [i, 1], [i + 1, 1]].flatMap(([a, b]) => corner(a, b)));
+    for (let d = 8; d < l - 6; d += 16) {
+      const spot = (forward, side) => [ax + c * forward - s * side, az + s * forward + c * side];
+      const [bx, bz] = spot(d, 0.9);
+      body.push(...turned([...box([-0.3, 0.42, -0.9], [0.3, 0.5, 0.9], WOOD), ...box([-0.3, 0, -0.8], [0.3, 0.42, -0.65], DARK), ...box([-0.3, 0, 0.65], [0.3, 0.42, 0.8], DARK), ...box([-0.36, 0.5, -0.9], [-0.28, 0.95, 0.9], WOOD)], c, s, bx, bz));
+      const [lx, lz] = spot(d + 8, (d + k) % 32 < 16 ? -1.6 : 1.6);
+      body.push(...lantern(lx, lz));
+      const [px, pz] = spot(d + 4, -0.9);
+      body.push(...lathe([px, pz], [[0, 0.55], [0.55, 0.7], [0.55, 0.6]], 10, CONCRETE), ...blob([px, 0.85, pz], [0.62, 0.5, 0.62], plain([0.20, 0.34, 0.14]), 8, 6));
+    }
+    along += l;
+  });
+  return { floor, body };
+};
+
+const MODELS = {
+  church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, summit, today, first, ramp,
+  before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
+  churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
+  promenade: ({ path }) => promenade(path),
+};
+export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade']);
+
+export const placeLandmarks = (list, { west, east, north, south, width, depth }) => {
+  const at = ([lon, lat]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth];
+  return list.map((one) => {
+    const path = one.path?.map(at);
+    const [x, z] = path ? [0, 1].map((k) => (path[0][k] + path.at(-1)[k]) / 2) : at([one.lon, one.lat]);
+    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: path?.map(([a, b]) => [a - x, b - z]) };
+  });
+};
+
+export const landmarkMesh = (one) => Object.fromEntries(Object.entries(MODELS[one.model](one)).map(([name, points]) => [name, new Float32Array(points)]));
+
+// Trees of the squares, in the rows that palms.js keeps: place, a number of its own and a heading, which here says the kind of tree.
+const COMMON = -10;
+export const treesOf = (placed) => placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
+  .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON]));

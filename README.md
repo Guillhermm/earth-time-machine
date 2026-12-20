@@ -59,6 +59,8 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/swell.js`, `src/city/swell-worker.js` | When each wave crest reaches each point of the bay, computed once in the background |
 | `src/city/palms.js` | Where the beach palms stand and the shape of one |
 | `src/city/trees.js` | The shape of the broad-leaved trees, the drawings of their leaves, and the places where none may stand |
+| `src/city/shapes.js` | Boxes, rods, balls, bent sheets and cut-out fronts that the models are made of |
+| `src/city/landmarks.js` | The main church, the squares, the pedestrian street and the monuments, modeled one by one |
 | `src/city/beach.js` | The shape of umbrellas, tables, people and boats |
 | `src/city/rocks.js` | Where the rocks of the shore lie and the ball they are cut from |
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
@@ -67,11 +69,11 @@ Known limits: the maps of the past have one point every 28 km or so and one map 
 | `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |
 | `src/city/main.js`, `src/city/strings.js` | Controls and text, in Portuguese and English |
 | `data/city/caraguatatuba/beach.bin` | Boats where a satellite saw them, umbrellas and people by rule, made by `tools/build_beach.py` |
-| `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`, and the ground of 1975 and 2000, made by `tools/build_years.py`, the buildings on the Tabatinga headland, put right by `tools/build_landmarks.py`, and the rocky shore, made by `tools/build_shore.py`; `views.json` is written by hand |
+| `data/city/caraguatatuba/` | Ground, buildings, streets, growth and colors, made by `tools/build_city.py`, and the ground of 1975 and 2000, made by `tools/build_years.py`, the buildings on the Tabatinga headland, put right by `tools/build_landmarks.py`, and the rocky shore, made by `tools/build_shore.py`; `views.json` and `landmarks.json`, with the place, heading and years of each landmark, are written by hand |
 
-`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py`, `tools/build_water.py`, `tools/build_landmarks.py`, `tools/build_shore.py` and `tools/build_beach.py` run after it, in this order. Each script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
+`python tools/build_city.py <sources> data/city/caraguatatuba` rebuilds the data. `tools/build_years.py`, `tools/build_water.py`, `tools/build_landmarks.py`, `tools/build_shore.py`, `tools/build_beach.py` and `tools/build_monuments.py` run after it, in this order. The last one clears the guessed buildings from where the landmarks stand and levels the hilltop. Each script lists the files it expects. It needs `numpy`, `scipy` and `pillow`.
 
-Up close, fronts are worked out per pixel from the size of each building: windows, doors, shops and balconies are holes the view goes into, so they have depth without extra triangles or images. Buildings within 500 m also get eaves, parapets, machine rooms and water tanks. Shadows on the ground are the same shapes flattened along the sunlight, and they do not climb walls. None of this copies a real front.
+Up close, fronts are worked out per pixel from the size of each building: windows, doors, shops and balconies are holes the view goes into, so they have depth without extra triangles or images. Buildings within 500 m also get eaves, parapets, machine rooms and water tanks. Shadows on the ground are the same shapes flattened along the sunlight, and they do not climb walls. None of this copies a real front, except for the main church, modeled after photos.
 
 One wind moves the city: the same gusts cross the trees, ruffle the water and go with the clouds, whose shadows fall on the ground. Waves follow the eikonal equation over the measured seabed, so their crests turn toward each beach and wrap around islands. The wave height is shading, not geometry. With reduced motion on, everything stands still.
 

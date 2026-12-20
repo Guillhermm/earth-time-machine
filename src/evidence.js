@@ -72,6 +72,9 @@ const ground2000 = claim('reconstruction', 'Matas, campos e clareiras vêm de um
 const PSL = ['NCEP/NCAR Reanalysis, NOAA PSL', 'https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html'];
 const windPast = claim('illustration', 'O vento que leva as nuvens. São as faixas de vento de hoje, porque ninguém mediu as de antes.', 'The wind that carries the clouds. These are today\'s wind belts, because nobody measured the older ones.', [], PSL);
 const waves = claim('reconstruction', 'As ondas dobram até ficar de frente para a praia. A velocidade de cada uma vem da profundidade medida da baía.', 'The waves bend until they face the beach. The speed of each one comes from the measured depth of the bay.', [], ['GMRT', 'https://www.gmrt.org']);
+const monuments = claim('evidence', 'O Morro Santo Antônio já teve três monumentos: um pequeno, do começo dos anos 1950, destruído por vândalos; um de uns 15 m, de 2008; e o de 20 m, inaugurado em 8 de julho de 2023.', 'Santo Antônio hill has had three monuments: a small one from the early 1950s, destroyed by vandals; one of about 15 m, from 2008; and the one of 20 m, opened on 8 July 2023.', [], ['Notícias das Praias', 'https://noticiasdaspraias.com/2023/07/07/missa-campal-inaugura-novo-monumento-de-santo-antonio-em-caraguatatuba/']);
+const landmarks = claim('reconstruction', 'A igreja matriz, a fonte, a torneira, o relógio de sol, o calçadão e a estátua foram modelados por fotos, no lugar que o mapa dá. As medidas são estimadas nas fotos, menos a altura da estátua e a do relógio de sol. Fundos e laterais da igreja são inventados.', 'The main church, the fountain, the public tap, the sundial, the pedestrian street and the statue were modeled after photos, at the places the map gives. Sizes are estimated from the photos, except the height of the statue and of the sundial. The back and sides of the church are invented.', [], ['Fala Caraguá', 'https://falacaragua.com.br/2020/10/obelisco-relogio-do-sol/']);
+const squares = claim('illustration', 'O coreto, os canteiros, as árvores, os bancos e o desenho em ondas do piso das praças.', 'The bandstand, flower beds, trees, benches and the wave pattern on the floor of the squares.');
 const crowd = claim('illustration', 'A gente, os guarda-sóis e as mesas na praia. Ninguém foi contado.', 'The people, umbrellas and tables on the beach. Nobody was counted.');
 const breeze = claim('illustration', 'O vento nas árvores, as nuvens, e o tamanho e a direção das ondas em mar aberto. O vento sopra de leste-nordeste, a média atual da região.', 'The wind in the trees, the clouds, and the size and direction of the waves offshore. The wind blows from the east-northeast, the average in the region today.', [], PSL);
 
@@ -176,6 +179,9 @@ export const EVIDENCE = {
       ground1975,
       claim('evidence', 'Os contornos da Tamoios abriram em 2023 e 2024, e a nova subida da serra em 2022. Nenhum deles aparece aqui.', 'The Tamoios bypasses opened in 2023 and 2024, and the new climb of the range in 2022. None of them is drawn here.', [], ['Concessionária Tamoios', 'https://www23.concessionariatamoios.com.br/noticias/show/1283/nova-serra-da-tamoios-e-inaugurada']),
       claim('illustration', 'O traçado das ruas pequenas é o de hoje. Algumas podem não existir ainda.', 'The layout of small streets is today\'s. Some may not exist yet.'),
+      monuments,
+      landmarks,
+      squares,
       crowd,
       waves,
       breeze,
@@ -188,6 +194,9 @@ export const EVIDENCE = {
       claim('reconstruction', 'Os prédios sobre a ponta oeste da Tabatinga: o contorno vem de satélite; a altura e as cores, de fotos de 2005.', 'The buildings on the headland at the west end of Tabatinga: the outline comes from satellites, the height and colors from photos of 2005.', ['satellite'], ['Silvio Emanuel Ferna…, Wikimedia Commons', 'https://commons.wikimedia.org/wiki/File:Praia_de_Tabatinga_-_panoramio.jpg']),
       claim('evidence', 'Onde os barcos estão no mar: são os da manhã de 19 de julho de 2026, vistos por satélite. O modelo de cada um é inventado.', 'Where the boats are at sea: those of the morning of 19 July 2026, seen by satellite. The model of each is invented.', ['satellite'], ['Sentinel-2', 'https://registry.opendata.aws/sentinel-2-l2a-cogs/']),
       claim('illustration', 'A largura da maioria dos rios, a forma de cada pedra, as fachadas, com portas, janelas, sacadas, lojas e cores, os telhados, as calçadas, o lugar e a espécie de cada árvore e palmeira, e o chão visto de perto dentro da mata.', 'The width of most rivers, the shape of each rock, the fronts, with their doors, windows, balconies, shops and colors, the roofs, the sidewalks, the place and kind of each tree and palm, and the forest floor seen up close.'),
+      monuments,
+      landmarks,
+      squares,
       crowd,
       waves,
       breeze,

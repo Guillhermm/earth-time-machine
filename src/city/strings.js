@@ -10,7 +10,7 @@ const pt = {
   credits: 'Contém dados Copernicus modificados (2026) e Copernicus DEM. Prédios: Microsoft, ODbL. Ruas, rios e costa: © colaboradores do OpenStreetMap, ODbL. Alturas: Google Open Buildings, CC BY 4.0. Crescimento: GHSL, Comissão Europeia. Chão de 1975 e 2000: Landsat, cortesia do USGS. Fundo do mar: GMRT. Vento: NOAA PSL, Boulder, Colorado, EUA, https://psl.noaa.gov.',
   tags: { magma: 'Oceano de magma', gondwanaIce: 'Gelo em Gondwana', pangaea: 'Pangeia', atlantic: 'Nasce o Atlântico', chicxulub: 'Asteroide', iceAge: 'Era do gelo', highSea: 'Mar alto', tupi: 'Antes da cidade', y1975: '1975', y2000: '2000', today: 'Hoje' },
   names: {
-    all: 'A cidade inteira', centro: 'Centro', indaia: 'Praia do Indaiá', santoAntonio: 'Morro Santo Antônio', martim: 'Martim de Sá', brava: 'Praia Brava',
+    all: 'A cidade inteira', centro: 'Centro', indaia: 'Praia do Indaiá', santoAntonio: 'Morro Santo Antônio', matriz: 'Igreja Matriz', martim: 'Martim de Sá', brava: 'Praia Brava',
     massaguacu: 'Massaguaçu', cocanha: 'Cocanha', tabatinga: 'Tabatinga', portoNovo: 'Porto Novo', serra: 'Serra do Mar',
   },
   stops: {
@@ -40,7 +40,7 @@ const en = {
   credits: 'Contains modified Copernicus Sentinel data (2026) and Copernicus DEM. Buildings: Microsoft, ODbL. Streets, rivers and coast: © OpenStreetMap contributors, ODbL. Heights: Google Open Buildings, CC BY 4.0. Growth: GHSL, European Commission. Ground of 1975 and 2000: Landsat, courtesy of the U.S. Geological Survey. Seabed: GMRT. Wind: data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at https://psl.noaa.gov.',
   tags: { magma: 'Magma ocean', gondwanaIce: 'Gondwana ice', pangaea: 'Pangaea', atlantic: 'Atlantic opens', chicxulub: 'Asteroid', iceAge: 'Ice age', highSea: 'High sea', tupi: 'Before the city', y1975: '1975', y2000: '2000', today: 'Today' },
   names: {
-    all: 'The whole city', centro: 'Downtown', indaia: 'Indaiá beach', santoAntonio: 'Santo Antônio hill', martim: 'Martim de Sá', brava: 'Brava beach',
+    all: 'The whole city', centro: 'Downtown', indaia: 'Indaiá beach', santoAntonio: 'Santo Antônio hill', matriz: 'Main church', martim: 'Martim de Sá', brava: 'Brava beach',
     massaguacu: 'Massaguaçu', cocanha: 'Cocanha', tabatinga: 'Tabatinga', portoNovo: 'Porto Novo', serra: 'Serra do Mar',
   },
   stops: {

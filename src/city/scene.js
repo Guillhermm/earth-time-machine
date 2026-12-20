@@ -5,6 +5,7 @@ import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
+import { LAID, landmarkMesh, placeLandmarks, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, layRocks, stain } from './rocks.js';
@@ -26,6 +27,8 @@ const SHADOWS = 900;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
 const BOATS = 5000;
+const MONUMENTS = 7000;
+const PAVED = 2600;
 const SUN = [0.52, 0.66, -0.54];
 
 const invert = (m) => {
@@ -136,7 +139,7 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, banks, today, before, y1975, y2000 }) => {
+export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, landmarks, banks, today, before, y1975, y2000 }) => {
   let ground = measured;
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -164,7 +167,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
-  const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams });
+  const placed = placeLandmarks(landmarks, city);
+  const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: placed.filter((l) => l.clear) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
@@ -242,6 +246,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
     tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
     leafy: build(gl, source.LEAFY_VERTEX, source.LEAFY_FRAGMENT),
+    landmark: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT),
     thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
     rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
@@ -259,7 +264,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed) });
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
   gl.bufferData(gl.ARRAY_BUFFER, shore.palms, gl.STATIC_DRAW);
@@ -292,6 +297,10 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     gl.enableVertexAttribArray(3);
     gl.vertexAttribDivisor(3, 1);
     return { ...places, ...shape, where, within: kind >= AFLOAT ? BOATS : kind < 2 ? UMBRELLAS : PEOPLE };
+  });
+  const monuments = placed.map((one) => {
+    const parts = Object.fromEntries(Object.entries(landmarkMesh(one)).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
+    return { ...one, ...parts, lies: LAID.has(one.model) ? 1 : 0 };
   });
   const shading = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, shading);
@@ -386,6 +395,8 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     gl.enable(gl.DEPTH_TEST);
 
     at = use(programs.land);
+    const clearing = placed.find((l) => l.model === 'summit' && moment.year >= l.from);
+    gl.uniform3f(at('lawn'), clearing?.x ?? 0, clearing?.z ?? 0, clearing?.clear ?? 0);
     gl.bindVertexArray(land.array);
     const paint = (x, y, size) => {
       const wide = size * cell;
@@ -436,6 +447,21 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.bindVertexArray(bridge.array);
       scatter(bridge.count, city.bridges);
     }
+
+    const honor = (part, cast) => {
+      at = use(programs.landmark, cast);
+      monuments.forEach(({ x, z, turn, from, to, lies, [part]: shape }) => {
+        if (!shape || moment.year < from || moment.year >= to) return;
+        const away = Math.hypot(x - eye[0], z - eye[2], clearance);
+        if (away > (cast || (lies || part === 'floor' ? PAVED : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130)) return;
+        gl.uniform3f(at('place'), x, z, turn);
+        gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
+        gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
+        gl.bindVertexArray(shape.array);
+        gl.drawElements(gl.TRIANGLES, shape.count, gl.UNSIGNED_SHORT, 0);
+      });
+    };
+    if (surveyed) honor('floor', 0);
 
     const build3d = (cast) => {
       use(programs.box, cast);
@@ -575,12 +601,14 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         if (moment.year > 1900) build3d(SHADOWS);
         grow(SHADOWS / 4);
         if (surveyed) visit(SHADOWS / 4);
+        if (surveyed) honor('body', SHADOWS);
         gl.disable(gl.STENCIL_TEST);
       });
     }
     if (moment.year > 1900) build3d(0);
     grow(0);
     if (surveyed) visit(0);
+    if (surveyed) honor('body', 0);
     return { camera, eye };
   };
 

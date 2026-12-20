@@ -1,0 +1,74 @@
+import { limb } from './trees.js';
+
+// Ten numbers per corner: place, normal, color, and a role that each shader reads in its own way.
+export const plain = (color) => [...color, 0];
+export const role = (n) => [1, 1, 1, n];
+
+export const minus = (a, b) => a.map((v, i) => v - b[i]);
+export const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((c) => c / l); };
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const tri = (a, b, c, paint) => { const n = unit(cross(minus(b, a), minus(c, a))); return [a, b, c].flatMap((p) => [...p, ...n, ...paint]); };
+export const quad = (a, b, c, d, paint) => [...tri(a, b, c, paint), ...tri(a, c, d, paint)];
+
+export const rod = (path, sides, paint) => {
+  const corners = limb(path, sides);
+  return Array.from({ length: corners.length / 9 }, (_, i) => [...corners.slice(i * 9, i * 9 + 6), ...paint]).flat();
+};
+
+export const blob = ([x, y, z], [rx, ry, rz], paint, around = 7, up = 5) => {
+  const at = (i, j) => {
+    const [u, v] = [(i / around) * Math.PI * 2, (j / up) * Math.PI];
+    const n = [Math.cos(u) * Math.sin(v), Math.cos(v), Math.sin(u) * Math.sin(v)];
+    return [x + n[0] * rx, y + n[1] * ry, z + n[2] * rz, ...unit([n[0] / rx, n[1] / ry, n[2] / rz]), ...paint];
+  };
+  return Array.from({ length: around * up }, (_, k) => [k % around, Math.floor(k / around)])
+    .flatMap(([i, j]) => [at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)].flat());
+};
+
+export const box = ([x0, y0, z0], [x1, y1, z1], paint, lean = 0) => {
+  const p = (i, j, k) => [(i ? x1 : x0) + j * lean, j ? y1 : y0, k ? z1 : z0];
+  return [
+    quad(p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), paint), quad(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), paint),
+    quad(p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0), paint), quad(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), paint),
+    quad(p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0), paint), quad(p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1), paint),
+  ].flat();
+};
+
+export const turned = (parts, c, s, x, z) => Array.from({ length: parts.length / 10 }, (_, i) => {
+  const [px, py, pz, nx, ny, nz, ...rest] = parts.slice(i * 10, i * 10 + 10);
+  return [px * c - pz * s + x, py, px * s + pz * c + z, nx * c - nz * s, ny, nx * s + nz * c, ...rest];
+}).flat();
+
+// A bent sheet: f gives a point for u and v from 0 to 1, and the normal follows the bend. shade darkens what lies deep in a fold.
+export const skin = (f, nu, nv, paint, shade = () => 1) => {
+  const at = (i, j) => {
+    const [u, v] = [i / nu, j / nv];
+    const n = unit(cross(minus(f(u + 1e-3, v), f(u - 1e-3, v)), minus(f(u, Math.min(1, v + 1e-3)), f(u, Math.max(0, v - 1e-3)))));
+    const k = shade(u, v);
+    return [...f(u, v), ...n, ...paint.slice(0, 3).map((c) => c * k), paint[3]];
+  };
+  return Array.from({ length: nu * nv }, (_, k) => [k % nu, Math.floor(k / nu)])
+    .flatMap(([i, j]) => [at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)].flat());
+};
+
+// Turned on a lathe around the upright through x and z. path: height and radius.
+export const lathe = ([x, z], path, sides, paint) => path.slice(1).flatMap(([y1, r1], k) => {
+  const [y0, r0] = path[k];
+  const p = (i, y, r) => [x + Math.cos(((i + 0.5) / sides) * Math.PI * 2) * r, y, z + Math.sin(((i + 0.5) / sides) * Math.PI * 2) * r];
+  return Array.from({ length: sides }, (_, i) => quad(p(i, y0, r0), p(i, y1, r1), p(i + 1, y1, r1), p(i + 1, y0, r0), paint)).flat();
+});
+
+// What follows is drawn on a front, as pairs of z and y, and given a thickness along x.
+export const slab = (outline, x0, x1, paint) => {
+  const mid = [0, 1].map((k) => outline.reduce((sum, p) => sum + p[k], 0) / outline.length);
+  return outline.flatMap(([z, y], i) => {
+    const [w, v] = outline[(i + 1) % outline.length];
+    return [...tri([x1, y, z], [x1, v, w], [x1, mid[1], mid[0]], paint), ...quad([x0, y, z], [x0, v, w], [x1, v, w], [x1, y, z], paint)];
+  });
+};
+export const trim = (path, half, x0, x1, paint) => path.slice(1).flatMap(([w, v], i) => {
+  const [z, y] = path[i];
+  const l = Math.hypot(w - z, v - y) || 1;
+  const [a, b] = [(-(v - y) / l) * half, ((w - z) / l) * half];
+  return slab([[z + a, y + b], [w + a, v + b], [w - a, v - b], [z - a, y - b]], x0, x1, paint);
+});
