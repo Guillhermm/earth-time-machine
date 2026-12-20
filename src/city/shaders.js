@@ -54,6 +54,17 @@ vec3 groundNow(vec2 uv, vec2 dx, vec2 dy) {
 }
 // Meters to the sea and to wide rivers, positive on land, and the share of mapped beach.
 vec3 bankAt(vec2 uv) { return (textureLod(banks, uv, 0.0).rgb * 255.0 - vec3(128.0, 128.0, 0.0)) * vec3(0.5, 0.5, 1.0 / 255.0); }
+// Before the city the plain was not all tall forest (Mantovani 1992): mangrove on the tidal flats by the river mouths, and behind
+// the beach creeping plants on the sand, then the jundu, a thicket that rises away from the sea, then restinga forest, lower than
+// that of the hills. h is the ground's height above today's sea; it only holds while the sea stands near today's level.
+float tidal() { return moment.y * surveyed * smoothstep(4.0, 1.0, abs(moment.z)); }
+float mangal(vec3 bank, float h) { return tidal() * smoothstep(1.8, 1.2, h) * smoothstep(63.0, 35.0, bank.y) * step(12.0, bank.x); }
+float strand(vec3 bank, float h) { return tidal() * step(0.0, bank.x) * smoothstep(6.0, 3.0, h) * (1.0 - smoothstep(0.2, 0.6, bank.z)); }
+// How tall the wild trees grow here, against those of the hills.
+float wildHeight(vec3 bank, float h) {
+  float jundu = mix(1.0, 0.2 + 0.8 * smoothstep(15.0, 63.0, bank.x), strand(bank, h));
+  return jundu * mix(1.0, 0.7, tidal() * smoothstep(10.0, 4.0, h)) * mix(1.0, 0.5, mangal(bank, h));
+}
 // Height of the ground for the waterline. On low shores the mapped one replaces the one that the 28 m grid would draw.
 float shoreGround(vec2 uv, float coarse, vec3 bank, out float trust) {
   // Seaward of it the grid may still hold a bump of sand a few meters high, which is water all the same.
@@ -266,6 +277,11 @@ void main() {
   land *= 1.0 + (grain - 0.5) * 0.5 * close;
   float patches = bare > 0.0 ? noise(spot.xz / 260.0) * 0.6 + noise(spot.xz / 70.0) * 0.4 : 0.5;
   if (moment.w > 0.0) land = mix(land, jungle(spot.xz), moment.w * smoothstep(60.0, 8.0, raw));
+  if (moment.y > 0.0 && surveyed > 0.0) {
+    float wet = mangal(bank, coarse), shore = strand(bank, coarse) * smoothstep(20.0, 5.0, bank.x);
+    land = mix(land, mix(vec3(0.27, 0.24, 0.17), vec3(0.17, 0.22, 0.11), smoothstep(0.4, 0.6, noise(spot.xz / 9.0))), wet);
+    land = mix(land, mix(vec3(0.62, 0.58, 0.44), vec3(0.42, 0.46, 0.26), noise(spot.xz / 5.0)), shore);
+  }
   land *= mix(vec3(1.0), vec3(0.86, 0.95, 1.0), moment.w);
   float stone = abs(raw - 14.0) < 22.0 && bare <= 0.0 ? textureLod(stony, uv, 0.0).r : 0.0;
   stone *= 1.0 - smoothstep(0.2, 0.6, bank.z);
@@ -930,6 +946,7 @@ bool rooted(vec4 place, out Tree t) {
   float held = pine > 0.5 ? 0.0 : texelFetch(taken, clamp(ivec2(t.cell), ivec2(0), textureSize(taken, 0) - 1), 0).r;
   if (surveyed > 0.0 && (held > 0.75 || (held > 0.25 && moment.x > 1950.0))) return false;
   if (surveyed > 0.0 && (min(bankAt(uv).x, bankAt(uv).y) < 2.0 || bankAt(uv).z > 0.5)) return false;
+  if (surveyed > 0.0 && strand(bankAt(uv), t.h) > 0.5 && bankAt(uv).x < 15.0) return false;
   t.c = groundAt(uv, vec2(0.0), vec2(0.0));
   t.c = mix(t.c, jungle(t.p), max(cover.x, moment.w * smoothstep(60.0, 8.0, t.h)));
   t.grow = wooded(t.c) * step(0.6 - 120.0 * moment.w, t.h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
@@ -952,6 +969,7 @@ void main() {
   if (!rooted(vec4(0.0), t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float size = (3.6 + 3.2 * t.luck.y + pine * 1.6) * t.grow;
   float tall = (9.0 + 7.0 * t.luck.x + pine * 16.0) * t.grow;
+  if (surveyed > 0.0 && pine < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
   up = corner.y;
   float lump = mix(0.78 + 0.5 * hash(t.cell + corner.xz * 7.0 + corner.y), 1.0, pine);
   facing = pine > 0.5 ? normal : normalize(vec3(corner.x, (corner.y - 0.45) * 0.9, corner.z));
@@ -1005,6 +1023,7 @@ void main() {
   float kind = listed > 0.5 ? step(0.0, place.w + 9.0) : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5);
   float size = (kind < 0.5 ? 3.6 + 3.2 * t.luck.y : kind < 1.5 ? 3.6 + 2.2 * t.luck.y : 2.8 + 1.0 * t.luck.y) * t.grow;
   float tall = (kind < 0.5 ? 9.0 + 7.0 * t.luck.x : kind < 1.5 ? 6.0 + 3.0 * t.luck.x : 12.0 + 6.0 * t.luck.x) * t.grow;
+  if (surveyed > 0.0 && listed < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
   // On a forest edge the trees lean out over the open side, with their crowns low and wide, as over the Tabatinga.
   float edge = listed * step(place.w, ${(LEANING + 0.5).toFixed(1)});
   float heading = radians(${LEANING.toFixed(1)} - place.w);

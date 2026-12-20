@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EVIDENCE } from '../src/evidence.js';
 import { strings } from '../src/city/strings.js';
+import { TERRAIN_VERTEX as COMMON_SOURCE } from '../src/city/shaders.js';
 
 const claims = Object.values(EVIDENCE).flatMap((scope) => Object.values(scope).flat());
 const texts = (lang) => JSON.stringify(claims.map((c) => c.text[lang]));
@@ -49,6 +50,18 @@ test('the 1500 stop names restinga, mangrove and Tupinambá land, in both langua
   assert.ok(/manguezal/.test(flat('pt')) && /mangrove/.test(flat('en')));
   assert.ok(/tupinambá/.test(flat('pt')) && /Tupinambá/.test(flat('en')));
   assert.ok(!/mata da serra até a areia|forest from the mountains to the sand/.test(`${flat('pt')} ${flat('en')}`));
+});
+
+test('the 1500 sources say what they are cited for, and the drawing claim matches the drawing', () => {
+  const tupi = claims.filter((c) => c.text.en.includes('Tupinambá'));
+  assert.ok(tupi.every((c) => !c.source?.[1].includes('redalyc')), 'Gianesella 2012 does not place the Tupinambá boundary at the Juqueriquerê');
+  assert.ok(tupi.some((c) => c.source?.[0].startsWith('Grinet 2015')));
+  assert.ok(!/whole plain is drawn as forest|planície toda é desenhada como mata/.test(`${flat('pt')} ${flat('en')}`));
+});
+
+test('the belts of 1500 follow the moment that puts back the land cover, not the ice-age forest', () => {
+  const tidal = COMMON_SOURCE.match(/float tidal\(\) \{[^}]*\}/)[0];
+  assert.ok(tidal.includes('moment.y') && !tidal.includes('moment.w'), 'moment.y is natural, moment.w is cool');
 });
 
 test('the mid-Holocene stop carries the earlier-peak caveat', () => {
