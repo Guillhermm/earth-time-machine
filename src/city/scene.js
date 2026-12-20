@@ -5,7 +5,7 @@ import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
-import { LAID, landmarkMesh, placeLandmarks, treesOf } from './landmarks.js';
+import { LAID, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
@@ -187,7 +187,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   const placed = placeLandmarks(landmarks, city);
-  const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: placed.filter((l) => l.clear) });
+  const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed)] });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
@@ -306,7 +306,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, cleared: placed.filter((l) => l.model === 'pool') });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed)] });
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
   gl.bufferData(gl.ARRAY_BUFFER, shore.palms, gl.STATIC_DRAW);
@@ -371,7 +371,9 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   });
   const monuments = placed.map((one) => {
     const parts = Object.fromEntries(Object.entries(landmarkMesh(one)).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
-    return { ...one, ...parts, lies: LAID.has(one.model) ? 1 : 0 };
+    // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
+    const reach = Math.max(0, ...(one.path ?? []).map(([a, b]) => Math.hypot(a, b)));
+    return { ...one, ...parts, reach, lies: LAID.has(one.model) ? 1 : 0 };
   });
   const shading = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, shading);
@@ -528,10 +530,10 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
 
     const honor = (part, cast) => {
       at = use(programs.landmark, cast);
-      monuments.forEach(({ model, x, z, turn, from, to, lies, [part]: shape }) => {
+      monuments.forEach(({ model, x, z, turn, from, to, lies, reach, [part]: shape }) => {
         if (!shape || moment.year < from || moment.year >= to || (cast && model === 'pool')) return;
-        const away = Math.hypot(x - eye[0], z - eye[2], clearance);
-        if (away > (cast || (lies || part === 'floor' ? PAVED : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130)) return;
+        const away = Math.hypot(x - eye[0], z - eye[2], clearance) - reach;
+        if (away > (cast || (lies || part === 'floor' ? PAVED : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130 + reach)) return;
         gl.uniform3f(at('place'), x, z, turn);
         gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
         gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);

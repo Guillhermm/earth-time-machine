@@ -313,6 +313,112 @@ const promenade = (path) => {
   return { floor, body };
 };
 
+// Along a way of the seafront: each corner of the path with the distance to it and the direction across, averaged at the bends
+// so that strips laid on both sides meet without cracks. A third number in a corner is kept, as the median keeps its width there.
+const stations = (path) => {
+  let far = 0;
+  return path.map(([x, z, ...rest], i) => {
+    const [a, b] = [path[Math.max(0, i - 1)], path[Math.min(path.length - 1, i + 1)]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    if (i) far += Math.hypot(x - path[i - 1][0], z - path[i - 1][1]);
+    return { x, z, far, nx: -(b[1] - a[1]) / l, nz: (b[0] - a[0]) / l, c: (b[0] - a[0]) / l, s: (b[1] - a[1]) / l, rest };
+  });
+};
+const open = (gaps, d) => !gaps.some(([a, b]) => d > a && d < b);
+// A strip lying on the ground from a to b across the way, at height y. paint gives the color of a corner from its distance along
+// and across. Pieces are short so the ground under them is followed, and those inside a gap, where a street crosses, are left out.
+const strip = (path, a, b, paint, { gaps = [], y = 0.1, width } = {}) => stations(path).flatMap((q, i, all) => {
+  if (!i) return [];
+  const p = all[i - 1];
+  const n = Math.max(1, Math.ceil((q.far - p.far) / 3));
+  return Array.from({ length: n }, (_, k) => [k / n, (k + 1) / n]).filter(([t0, t1]) => open(gaps, p.far + ((t0 + t1) / 2) * (q.far - p.far))).flatMap((ts) => {
+    const corner = (t, side) => {
+      const lerp = (u, v) => u + (v - u) * t;
+      const across = width ? lerp(width(p), width(q)) * side : side;
+      const [x, z, far] = [lerp(p.x, q.x) + lerp(p.nx, q.nx) * across, lerp(p.z, q.z) + lerp(p.nz, q.nz) * across, lerp(p.far, q.far)];
+      return [x, y, z, 0, 1, 0, ...paint(far, across)];
+    };
+    const [t0, t1] = ts;
+    return [[t0, a], [t0, b], [t1, a], [t1, a], [t0, b], [t1, b]].flatMap(([t, side]) => corner(t, side));
+  });
+});
+// Places every step along a way, outside the gaps, with the direction of the way there.
+const every = (path, step, from, gaps = []) => {
+  const all = stations(path);
+  const spots = [];
+  for (let d = from; d < all.at(-1).far; d += step) {
+    const i = Math.max(1, all.findIndex((q) => q.far >= d));
+    const [p, q] = [all[i - 1], all[i]];
+    const t = (d - p.far) / (q.far - p.far || 1);
+    if (open(gaps, d)) spots.push({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t, nx: p.nx, nz: p.nz, c: p.c, s: p.s, wide: p.rest[0] + ((q.rest[0] ?? 0) - (p.rest[0] ?? 0)) * t, far: d });
+  }
+  return spots;
+};
+
+// The lamp posts of the seafront: a pale pole under two red wings spread like a gull's, crossing the way.
+const RED = plain([0.72, 0.09, 0.10]);
+const POLE = plain([0.78, 0.78, 0.76]);
+const wing = (side) => [[0, 0], [1.1, 0.62], [2.3, 1.2]].slice(1).flatMap(([z, y], i, all) => {
+  const [w, v] = i ? all[i - 1] : [0, 0];
+  const [thin0, thin1] = [0.26 - w * 0.08, 0.26 - z * 0.08];
+  return slab([[w * side, 9.0 + v], [z * side, 9.0 + y], [z * side, 9.0 + y + thin1], [w * side, 9.0 + v + thin0]], -0.05, 0.05, RED);
+});
+const gull = ({ x, z, c, s }) => turned([...rod([[0, 0, 0, 0.13], [0, 9.15, 0, 0.08]], 8, POLE), ...wing(1), ...wing(-1), ...box([-0.12, 8.75, -0.18], [0.12, 8.95, 0.18], DARK)], c, s, x, z);
+
+const STONE = [[0.88, 0.86, 0.80], [0.10, 0.10, 0.11]];
+const BIKE = [0.33, 0.32, 0.33, 0];
+// The walk along the beach, in white and black stones laid in waves. bike adds the cycle path on the side the sign of it says.
+const waves = ({ path, half, bike = 0, gaps = [], lamps }) => ({
+  floor: [
+    ...strip(path, -half, half, (far, across) => [far, across, 0, 4], { gaps }),
+    ...(bike ? strip(path, Math.sign(bike) * half, Math.sign(bike) * (half + Math.abs(bike)), () => BIKE, { gaps }) : []),
+  ],
+  body: lamps ? every(path, 30, 12, gaps).flatMap(({ x, z, nx, nz, c, s }) => gull({ x: x - Math.sign(bike) * nx * half * 0.4, z: z - Math.sign(bike) * nz * half * 0.4, c, s })) : [],
+});
+
+// The middle of the avenue: a lawn with palms and lamp posts between two rows of parking. Each corner of path gives the half
+// width there; where it is narrow only the lawn is left.
+const LAWN_HALF = 1.1;
+const median = ({ path, gaps = [] }) => {
+  const lawn = (q) => Math.min(LAWN_HALF, q.rest[0]);
+  const grass = () => [...LAWN.slice(0, 3), 0];
+  return {
+    floor: [
+      ...strip(path, -1, 1, grass, { gaps, y: 0.25, width: lawn }),
+      ...[-1, 1].flatMap((side) => strip(path, side * 0.0001, side, (far, across) => [far, across, 0, 5], { gaps, width: (q) => q.rest[0] })),
+    ],
+    body: [
+      ...[-1, 1].flatMap((side) => strip(path, side, side * 1.08, () => [...CONCRETE.slice(0, 3), 0], { gaps, y: 0.25, width: lawn })),
+      ...every(path, 30, 15, gaps).flatMap(gull),
+    ],
+  };
+};
+export const palmsOf = (placed) => placed.filter(({ model }) => model === 'median').flatMap(({ x, z, path, gaps }) => every(path, 15, 7.5, (gaps ?? []).map(([a, b]) => [a - 3, b + 3]))
+  .filter(({ wide }) => wide > 0.6).map((p) => [x + p.x, z + p.z]));
+// Where nothing else may grow: along the walks and the medians.
+export const keptClear = (placed) => placed.filter(({ model }) => model === 'waves' || model === 'median').flatMap(({ x, z, path, half, bike }) => every(path, 4, 0)
+  .map((p) => ({ x: x + p.x, z: z + p.z, clear: (half ?? p.wide) + Math.abs(bike ?? 0) })));
+
+// The roof over the Praça da Cultura, 120 by 30 m: four brown slopes on steel columns, open at the sides.
+const ROOF = plain([0.40, 0.28, 0.21]);
+const stageRoof = () => {
+  const [a, b, eave, ridge] = [60, 15, 6.5, 11.5];
+  const e = (i, k) => [i * a, eave, k * b];
+  const r = (i) => [i * (a - b), ridge, 0];
+  const columns = [];
+  for (let u = -a + 2; u <= a - 2; u += 116 / 11) [-1, 1].forEach((k) => columns.push(...box([u - 0.2, 0, k * (b - 1) - 0.2], [u + 0.2, eave, k * (b - 1) + 0.2], STEEL)));
+  [-1, 1].forEach((i) => [-b / 3, b / 3].forEach((w) => columns.push(...box([i * (a - 1) - 0.2, 0, w - 0.2], [i * (a - 1) + 0.2, eave, w + 0.2], STEEL))));
+  return {
+    floor: quad([-a, 0.1, -b], [-a, 0.1, b], [a, 0.1, b], [a, 0.1, -b], CONCRETE),
+    body: [
+      ...quad(e(-1, -1), e(1, -1), r(1), r(-1), ROOF), ...quad(e(1, 1), e(-1, 1), r(-1), r(1), ROOF),
+      ...tri(e(-1, 1), e(-1, -1), r(-1), ROOF), ...tri(e(1, -1), e(1, 1), r(1), ROOF),
+      ...[[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]].flatMap(([i, k, j, l]) => quad([i * a, eave - 0.5, k * b], [j * a, eave - 0.5, l * b], e(j, l), e(i, k), DARK)),
+      ...columns,
+    ],
+  };
+};
+
 // The way into a gated community, seen from the street, which is toward x. What the real ones look like is not recorded, so these are plain.
 const PLASTER = plain([0.84, 0.81, 0.74]);
 const post = (x, z, top) => [...box([x - 0.32, -1, z - 0.32], [x + 0.32, top, z + 0.32], PLASTER), ...box([x - 0.4, top, z - 0.4], [x + 0.4, top + 0.1, z + 0.4], CONCRETE)];
@@ -440,15 +546,16 @@ const MODELS = {
   pool, poolTerrace,
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
+  waves, median, stageRoof,
 };
-export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade']);
+export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median']);
 
 export const placeLandmarks = (list, { west, east, north, south, width, depth }) => {
-  const at = ([lon, lat]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth];
+  const at = ([lon, lat, ...rest]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth, ...rest];
   return list.map((one) => {
     const path = one.path?.map(at);
     const [x, z] = path ? [0, 1].map((k) => (path[0][k] + path.at(-1)[k]) / 2) : at([one.lon, one.lat]);
-    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: path?.map(([a, b]) => [a - x, b - z]) };
+    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: path?.map(([a, b, ...rest]) => [a - x, b - z, ...rest]) };
   });
 };
 

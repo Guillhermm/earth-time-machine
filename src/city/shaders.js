@@ -1364,10 +1364,35 @@ vec3 mosaic(vec2 q, bool street) {
   c *= 1.0 + near * (0.22 * (hash(floor(cell)) - 0.5) - 0.35 * smoothstep(0.40, 0.5, max(edge.x, edge.y)));
   return c * (0.93 + 0.14 * noise(q * 0.6));
 }
+// The seafront walk: white and black stones in broad waves that run along it. q is the distance along and across.
+vec3 seafront(vec2 q) {
+  float pixel = max(fwidth(q.x), fwidth(q.y));
+  float band = fract((q.y + 0.85 * sin(q.x * 0.72)) / 2.8);
+  float dark = smoothstep(0.5 - pixel, 0.5 + pixel, band) * smoothstep(1.0, 1.0 - pixel * 2.0, band);
+  vec3 c = mix(vec3(0.84, 0.82, 0.76), vec3(0.12, 0.12, 0.13), dark);
+  float near = smoothstep(0.05, 0.015, pixel);
+  vec2 cell = q * 12.0 + 0.5 * vec2(noise(q * 9.0), noise(q * 9.0 + 7.0)), edge = abs(fract(cell) - 0.5);
+  c *= 1.0 + near * (0.18 * (hash(floor(cell)) - 0.5) - 0.3 * smoothstep(0.40, 0.5, max(edge.x, edge.y)));
+  return c * (0.92 + 0.14 * noise(q * 0.5));
+}
+// Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
+vec3 parking(vec2 q) {
+  float pixel = max(fwidth(q.x), fwidth(q.y));
+  float away = abs(q.y);
+  float line = smoothstep(0.08 + pixel, 0.08, abs(fract((q.x - away * 0.6) / 2.6) - 0.5) * 2.6) * step(1.6, away) * step(away, 6.0);
+  vec3 c = vec3(0.30, 0.30, 0.31) * (0.9 + 0.2 * noise(q * 0.4));
+  return mix(c, vec3(0.82, 0.82, 0.80), line);
+}
 void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+  if (dye.a > 3.5) {
+    vec3 c = dye.a > 4.5 ? parking(dye.xy) : seafront(dye.xy);
+    c *= 0.57 + 0.08 * n.y + 0.56 * max(dot(n, sun), 0.0) + 0.20 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 2.5) {
     // A pool: pale tiles seen through water that never quite rests.
     vec2 q = spot.xz;

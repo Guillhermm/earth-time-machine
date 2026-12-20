@@ -30,7 +30,7 @@ export const inBlocks = (places) => {
 
 // Low ground close to the sea, in loose groups, away from buildings, streets, rivers and rocks.
 // Each palm is x, z, a number of its own and the direction of the sea, sorted into blocks.
-export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [], streams = [], shading = [], garden = [], cleared = [] }) => {
+export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads, shore = [], streams = [], shading = [], garden = [], lined = [], cleared = [] }) => {
   const [cw, cd] = [width / cols, depth / rows];
   const at = (x, z) => ground[Math.min(rows - 1, Math.max(0, Math.floor(z / cd))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cw)))];
   const low = (h) => h > 1.2 && h < 8;
@@ -75,6 +75,8 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
   [...bins.values()].flat().forEach((p) => (hash(Math.floor(p[0]), Math.floor(p[1]), 5) < 0.17 ? almonds : palms).push(p));
   // Those of the gardens of Tabatinga come with the city, already clear of everything.
   for (let i = 0; i < garden.length; i += 2) { const luck = hash(garden[i], garden[i + 1], 9); palms.push([garden[i] * sx, garden[i + 1] * sz, luck, luck * 40]); }
+  // Those planted in rows, as in the middle of the avenue, stand where they were put.
+  lined.forEach(([x, z]) => { const luck = hash(Math.floor(x * 10), Math.floor(z * 10), 9); palms.push([x, z, luck, luck * 40]); });
   const shade = inBlocks([...almonds, ...shading]);
   const { list, blocks } = inBlocks(palms);
   return { palms: list, blocks, radius: BLOCK * 0.75, shade };

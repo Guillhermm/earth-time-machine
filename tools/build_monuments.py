@@ -28,7 +28,7 @@ x, z, wide, deep = table[:, 0] / 65535 * WIDTH, table[:, 1] / 65535 * DEPTH, tab
 reach = np.minimum(wide, deep) * 0.4
 gone = np.zeros(len(table), bool)
 # Half sizes along and across the way each model looks, and how far ahead of its place the middle is.
-ROOM = {'church': (21, 11.5, -19), 'churchSquare': (28, 17, 0), 'fountainSquare': (39, 15, 0)}
+ROOM = {'church': (21, 11.5, -19), 'churchSquare': (28, 17, 0), 'fountainSquare': (39, 15, 0), 'stageRoof': (60, 15, 0)}
 for m in marks:
     if m['model'] in ROOM:
         a, b, ahead = ROOM[m['model']]
@@ -36,10 +36,11 @@ for m in marks:
         u = (x - cx) * math.cos(t) + (z - cz) * math.sin(t) - ahead
         v = -(x - cx) * math.sin(t) + (z - cz) * math.cos(t)
         gone |= (abs(u) < a + reach) & (abs(v) < b + reach)
-    for (ax, az), (bx, bz) in zip(*[[local(*p) for p in m.get('path', [])][i:] for i in (0, 1)]):
+    # A median gives its half width at each corner, a walk once for all, with the cycle path beside it.
+    for (ax, az, wide), (bx, bz, _) in zip(*[[(*local(*p[:2]), p[2] if len(p) > 2 else m.get('half', 4.6)) for p in m.get('path', [])][i:] for i in (0, 1)]):
         dx, dz = bx - ax, bz - az
         t = np.clip(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1)
-        gone |= np.hypot(x - ax - t * dx, z - az - t * dz) < 4.6 + reach
+        gone |= np.hypot(x - ax - t * dx, z - az - t * dz) < wide + abs(m.get('bike', 0)) + reach
 table[~gone].tofile(city / 'buildings.bin')
 meta['buildings'] = int((~gone).sum())
 (city / 'city.json').write_text(json.dumps(meta, indent=2) + '\n')
