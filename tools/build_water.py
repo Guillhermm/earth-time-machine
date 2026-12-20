@@ -18,14 +18,12 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
-from places import utm
+from places import MOUTHS, utm
 
 WIDTHS = {'river': 8, 'canal': 5, 'stream': 2.6, 'drain': 2, 'ditch': 1.6}
 NAMED = {'Rio Juqueriquerê': 26, 'Rio Camburu': 14, 'Rio Tabatinga': 10, 'Rio Mocooca': 9, 'Rio Santo Antônio': 12, 'Rio Guaxinduba': 10, 'Rio Cocanha': 8, 'Riacho do Ipiranga': 5.5}
 DUG = 32768
 DECKS = {'trunk': 13, 'primary': 12, 'secondary': 11, 'tertiary': 10, 'residential': 8.5, 'unclassified': 7.5, 'service': 6, 'footway': 2.5, 'path': 2, 'cycleway': 3, 'pedestrian': 4, 'trunk_link': 8, 'motorway': 13}
-# Follows the woods and then turns west over the flat that the tide leaves wet, as in the Sentinel-2 images of 2025 and 2026.
-MOUTHS = {'Rio Tabatinga': [(-45.27637, -23.57842), (-45.27663, -23.57866), (-45.2769, -23.57874), (-45.2772, -23.57878), (-45.2775, -23.5788), (-45.2781, -23.57878)]}
 # Wet sand is darker than this in red, from 0 to 255, and sand that stays dry is lighter.
 WET = 205
 COLS, ROWS = 4096, 2920

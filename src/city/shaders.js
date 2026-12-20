@@ -61,36 +61,51 @@ float shoreGround(vec2 uv, float coarse, vec3 bank, out float trust) {
   if (bank.x < 4.0 && coarse > 0.1) trust *= 1.0 - smoothstep(0.1, 0.4, coarse) * smoothstep(0.3, 0.6, textureLod(stony, uv, 0.0).r) * (1.0 - smoothstep(0.2, 0.6, bank.z));
   return mix(coarse, bank.x > 0.0 ? 0.045 * bank.x : 0.035 * bank.x, trust);
 }
-// River water moving downstream at speed m/s along flow, tea colored from the forest, with the sky on top.
-vec3 brook(vec3 p, vec2 flow, float speed) {
-  vec3 look = normalize(p - eye);
-  float far = distance(p, eye);
-  vec2 side = vec2(-flow.y, flow.x);
-  float u = dot(p.xz, flow), v = dot(p.xz, side), run = time * speed;
-  // Ripples are drawn out along the current and drift with it, two sizes at two paces.
-  float big = noise(vec2((u - run) * 0.22, v * 0.9)), small = noise(vec2((u - run * 1.4) * 0.9, v * 3.2) + 7.0);
-  float swirl = noise(vec2((u - run * 0.8) * 0.5, v * 0.5) + 3.0);
-  float strength = 0.06 * mix(0.6, 1.0, exp(-far / 500.0));
-  vec2 tilt = strength * (side * (big - 0.5 + 0.6 * (small - 0.5)) + flow * 0.5 * (swirl - 0.5));
-  vec3 n = normalize(vec3(tilt.x, 1.0, tilt.y));
-  vec3 up = reflect(look, n);
-  vec3 sky = mix(haze * 0.95, zenith, clamp(up.y * 1.5, 0.0, 1.0));
-  // Low down the water mirrors banks and trees, not sky. Measured on the still surface, or each ripple would flip between the two.
-  sky = mix(sky, vec3(0.20, 0.25, 0.16), 0.55 * smoothstep(0.2, 0.0, -look.y) * (0.85 + 0.3 * big));
-  float mirror = 0.03 + 0.97 * pow(1.0 - max(dot(-look, n), 0.0), 5.0);
-  // The sun breaks into sparkles on the ripples, never into a sheet of light.
-  float sparkle = smoothstep(0.62, 0.9, noise(vec2((u - run) * 5.0, v * 5.0) + 11.0));
-  vec3 c = mix(vec3(0.34, 0.25, 0.12), sky, mirror) + pow(max(dot(up, sun), 0.0), 900.0) * sparkle * 1.4;
-  // Now and then a thin line of bubbles drifts down with the current.
-  float line = 1.0 - smoothstep(0.0, 0.06, abs(noise(vec2((u - run) * 0.12, v * 0.35) + 5.0) - 0.5));
-  return c + vec3(0.85, 0.83, 0.76) * 0.09 * line * smoothstep(0.55, 0.8, big) * exp(-far / 600.0);
-}
 // Trees grow where the picture is a dark enough green.
 float wooded(vec3 c) { return smoothstep(1.02, 1.14, c.g / max(c.r, 0.01)) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * smoothstep(0.40, 0.28, c.g); }
 vec3 groundAt(vec2 uv, vec2 dx, vec2 dy) {
   if (moment.y >= 1.0) return textureGrad(before, uv, dx, dy).rgb;
   vec3 now = groundNow(uv, dx, dy);
   return moment.y > 0.0 ? mix(now, textureGrad(before, uv, dx, dy).rgb, moment.y) : now;
+}
+// River water moving downstream at speed m/s. q is meters along and across the current, depth how deep the water is there.
+// Over a shallow sandy bed the water is gold, deeper it turns to tea; on top lie the sky and, low down, the trees of the banks.
+float ripple(vec2 q, float run, float fine) {
+  return 0.5 * noise(vec2((q.x - run) * 0.3, q.y * 0.8))
+    + 0.3 * noise(vec2((q.x - run * 1.3) * 1.1, q.y * 2.4) + 7.0)
+    + 0.2 * fine * noise(vec2((q.x - run * 1.6) * 3.2, q.y * 5.5) + 3.0);
+}
+vec3 brook(vec3 p, vec2 flow, vec2 q, float speed, float depth) {
+  vec3 look = normalize(p - eye);
+  // How many meters one pixel spans there, stretched on water seen low. No derivatives: this runs in vertex shaders too.
+  float far = distance(p, eye), pixel = far * 0.0008 / max(-look.y, 0.08);
+  vec2 side = vec2(-flow.y, flow.x);
+  float run = time * speed, fine = smoothstep(0.25, 0.06, pixel);
+  float h = ripple(q, run, fine);
+  vec2 slope = vec2(ripple(q + vec2(0.05, 0.0), run, fine) - h, ripple(q + vec2(0.0, 0.05), run, fine) - h) / 0.05;
+  slope *= 0.16 * smoothstep(1.2, 0.1, pixel);
+  vec3 n = normalize(vec3(-(flow * slope.x + side * slope.y), 1.0).xzy);
+  vec3 up = reflect(look, n);
+  vec3 sky = mix(haze * 0.97, zenith, clamp(up.y * 1.6, 0.0, 1.0));
+  // What a ray that leaves the water low would meet: the woods of the bank, read from the picture a few steps away.
+  vec2 out2 = normalize(up.xz + 1e-4);
+  float woods = wooded(groundAt((p.xz + out2 * 10.0) / span, vec2(0.0), vec2(0.0)));
+  sky = mix(sky, vec3(0.07, 0.10, 0.05), woods * smoothstep(0.75, 0.15, up.y));
+  float mirror = 0.02 + 0.98 * pow(1.0 - max(dot(-look, n), 0.0), 5.0);
+  // The bed, seen through the water a little off from where the eye meets the surface: sand in ripples across the current.
+  float cosine = sqrt(max(0.0, 1.0 - (1.0 - look.y * look.y) / 1.77));
+  vec2 b = p.xz + look.xz / max(cosine, 0.3) * depth * 0.75 + slope * 0.08 * depth;
+  vec2 bq = vec2(dot(b, flow), dot(b, side));
+  float marks = smoothstep(0.12, 0.03, pixel) * (noise(bq * vec2(2.6, 0.9)) - 0.5);
+  vec3 bed = vec3(0.62, 0.52, 0.35) * (0.82 + 0.3 * noise(b * 0.45)) * (1.0 + 0.25 * marks);
+  // The tea of the forest takes the blue out first, then the green.
+  vec3 through = exp(-depth / max(cosine, 0.3) * vec3(0.9, 1.2, 1.9));
+  vec3 body = bed * through * 0.9 + vec3(0.22, 0.17, 0.10) * (1.0 - through);
+  float sparkle = smoothstep(0.62, 0.9, noise(vec2((q.x - run) * 5.0, q.y * 5.0) + 11.0));
+  vec3 c = mix(body, sky, mirror) + pow(max(dot(up, sun), 0.0), 700.0) * sparkle * 1.6 * (1.0 - woods * 0.6);
+  // Now and then a thin line of bubbles drifts down with the current.
+  float line = 1.0 - smoothstep(0.0, 0.06, abs(noise(vec2((q.x - run) * 0.12, q.y * 0.35) + 5.0) - 0.5));
+  return c + vec3(0.85, 0.83, 0.76) * 0.08 * line * smoothstep(0.55, 0.8, h) * smoothstep(0.1, 0.3, depth) * exp(-far / 600.0);
 }
 // Gneiss: pale pink and gray in bands, with rust where water runs, and lichen.
 vec3 gneiss(vec3 p) {
@@ -309,7 +324,7 @@ void main() {
   if (bank.y < 3.0 && bare <= 0.0 && sea - raw < 0.0) {
     vec3 mud = vec3(0.36, 0.30, 0.21) * light;
     land = mix(land, mud, smoothstep(3.0, 0.5, bank.y) * 0.8);
-    land = mix(land, brook(spot, vec2(0.6, 0.8), 0.05), smoothstep(0.4, -0.4, bank.y));
+    land = mix(land, brook(spot, vec2(0.6, 0.8), vec2(dot(spot.xz, vec2(0.6, 0.8)), dot(spot.xz, vec2(-0.8, 0.6))), 0.05, clamp(-bank.y * 0.15, 0.0, 2.0)), smoothstep(0.4, -0.4, bank.y));
     ${dry ? 'if (bank.y < 0.0) discard;' : ''}
     if (bank.y < 0.0) { color = vec4(hazed(shaded(land, spot, 0.12), spot), 1.0); return; }
   }
@@ -691,73 +706,167 @@ export const STREAM_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec2 wideAlong;
+layout(location = 3) in vec4 upstream;
+layout(location = 4) in vec4 downstream;
 out vec3 spot;
-out vec4 reach;
-flat out vec2 flow;
+// The stretch and two more on each side of it, so that where stretches overlap each reads the same river.
+flat out vec4 back, middle, ahead;
+flat out vec3 lowBack, lowAhead;
+flat out vec2 sized;
+// The water at a point of the river: the lowest ground close around it, the same for every stretch that reads that point.
+float waterAt(vec2 p) {
+  float h = min(heightAt(p), min(min(heightAt(p + vec2(4.0, 0.0)), heightAt(p - vec2(4.0, 0.0))), min(heightAt(p + vec2(0.0, 4.0)), heightAt(p - vec2(0.0, 4.0)))));
+  return max(h, moment.z - 0.6) + 0.2;
+}
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
-  float size = max(distance(a, b), 0.01), wide = wideAlong.x * 655.35, rim = wide * 0.5 + 1.6, s = wideAlong.y * 65535.0;
+  back = upstream * span.xyxy;
+  middle = vec4(a, b);
+  ahead = downstream * span.xyxy;
+  lowBack = vec3(waterAt(back.xy), waterAt(back.zw), waterAt(a));
+  lowAhead = vec3(waterAt(b), waterAt(ahead.xy), waterAt(ahead.zw));
+  float size = max(distance(a, b), 0.01), wide = wideAlong.x * 655.35, rim = wide * 0.5 + 5.0, s = wideAlong.y * 65535.0;
   bool dug = s >= 32768.0;
-  flow = (b - a) / size;
+  sized = vec2(wide * 0.5, mod(s, 32768.0));
+  vec2 flow = (b - a) / size;
   float along = mix(-rim, size + rim, corner.x), across = corner.z * 2.0 * rim;
   vec2 p = a + flow * along + vec2(-flow.y, flow.x) * across;
-  reach = vec4(along, across, size, wide * 0.5);
-  // The banks stay level with the middle, or the water would tilt with the ground.
-  float h = max(heightAt(a + flow * along), moment.z - 0.6);
-  spot = vec3(p.x, h + 0.2, p.y);
+  float h = mix(lowBack.z, lowAhead.x, clamp(along / size, 0.0, 1.0));
+  spot = vec3(p.x, h, p.y);
   // Drawn as if closer, at the same place on screen: the river cuts into sloping ground instead of vanishing under it.
   gl_Position = camera * vec4(mix(spot, eye, min(0.3, 2.2 / distance(spot, eye))), 1.0);
   gl_Position.z -= 0.0005 * gl_Position.w;
-  if (h < moment.z - 0.6 || (dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if ((dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 export const STREAM_FRAGMENT = `${COMMON}
 in vec3 spot;
-in vec4 reach;
-flat in vec2 flow;
-// Stretches overlap where they meet. Step 0 claims each spot for the stretch it lies deepest in, step 1 paints the spot once,
+flat in vec4 back, middle, ahead;
+flat in vec3 lowBack, lowAhead;
+flat in vec2 sized;
+// Stretches overlap where they meet. Step 0 marks the spots any of them covers, step 1 paints each spot once,
 // step 2 gives the ground back its own depth, so nothing standing by the river is cut by the water drawn in front of it.
 uniform float step;
 out vec4 color;
-// Stretches lie at slightly different heights, so the claim is made at a height all of them share along this ray,
-// brought nearer by how deep in the stretch the spot lies.
-float claim(vec3 p, float deep) {
-  vec3 dir = normalize(p - eye);
-  float far = distance(p, eye);
-  float t = dir.y < -0.002 ? clamp((max(heightAt(p.xz), moment.z - 0.6) + 0.2 - eye.y) / dir.y, 0.3, far * 4.0) : far;
-  t = t * (1.0 - min(0.3, 2.2 / t)) - 0.02 * clamp(deep + 2.0, 0.0, 40.0);
-  vec4 q = camera * vec4(eye + dir * max(t, 0.2), 1.0);
-  return clamp(q.z / q.w * 0.5 + 0.5, 0.0, 1.0);
+const float CUT = 0.3;
+struct Near { float off, along, level; vec2 axis, flow; };
+vec2 pts[6];
+float low[6], s[6];
+void chain() {
+  pts = vec2[6](back.xy, back.zw, middle.xy, middle.zw, ahead.xy, ahead.zw);
+  low = float[6](lowBack.x, lowBack.y, lowBack.z, lowAhead.x, lowAhead.y, lowAhead.z);
+  s[2] = sized.y;
+  s[1] = s[2] - distance(pts[1], pts[2]);
+  s[0] = s[1] - distance(pts[0], pts[1]);
+  s[3] = s[2] + distance(pts[2], pts[3]);
+  s[4] = s[3] + distance(pts[3], pts[4]);
+  s[5] = s[4] + distance(pts[4], pts[5]);
+}
+// The water level under a point, read off the straight stretches: enough to find where a ray meets the water.
+float levelAt(vec2 p) {
+  float best = 1e9, level = low[2];
+  for (int i = 1; i < 4; i++) {
+    vec2 d = pts[i + 1] - pts[i];
+    float k = clamp(dot(p - pts[i], d) / max(dot(d, d), 1e-4), 0.0, 1.0), off = distance(p, pts[i] + d * k);
+    if (off < best) { best = off; level = mix(low[i], low[i + 1], k); }
+  }
+  return level;
+}
+// The river runs along a smooth curve through the middles of the stretches, bent at each mapped point: OpenStreetMap
+// draws rivers with corners that the water does not have. Four bends are known here, enough for every spot this stretch covers.
+Near nearest(vec2 p) {
+  Near best = Near(1e9, 0.0, low[2], pts[2], normalize(pts[3] - pts[2] + 1e-6));
+  for (int k = 1; k < 5; k++) {
+    vec2 p0 = (pts[k - 1] + pts[k]) * 0.5, p1 = pts[k], p2 = (pts[k] + pts[k + 1]) * 0.5;
+    vec3 l = vec3((low[k - 1] + low[k]) * 0.5, low[k], (low[k] + low[k + 1]) * 0.5);
+    vec3 a = vec3((s[k - 1] + s[k]) * 0.5, s[k], (s[k] + s[k + 1]) * 0.5);
+    // The curve keeps inside the triangle of its three points: skip it when that is farther than the best so far.
+    vec2 c0 = p0 - p, c1 = p1 - p, c2 = p2 - p;
+    vec2 lo = min(min(c0, c1), c2), hi = max(max(c0, c1), c2);
+    if (length(max(max(lo, -hi), 0.0)) > best.off) continue;
+    vec2 from = p0;
+    float fromLevel = l.x, fromAlong = a.x;
+    for (int j = 1; j <= 4; j++) {
+      float u = float(j) * 0.25, w0 = (1.0 - u) * (1.0 - u), w1 = 2.0 * u * (1.0 - u), w2 = u * u;
+      vec2 to = p0 * w0 + p1 * w1 + p2 * w2;
+      float toLevel = dot(l, vec3(w0, w1, w2)), toAlong = dot(a, vec3(w0, w1, w2));
+      vec2 d = to - from;
+      float size = length(d);
+      if (size > 0.01) {
+        float q = clamp(dot(p - from, d) / (size * size), 0.0, 1.0);
+        vec2 axis = from + d * q;
+        float off = distance(p, axis);
+        // Ties go upstream, which every stretch that sees both agrees on.
+        if (off < best.off) best = Near(off, mix(fromAlong, toAlong, q), mix(fromLevel, toLevel, q), axis, d / size);
+      }
+      from = to;
+      fromLevel = toLevel;
+      fromAlong = toAlong;
+    }
+  }
+  return best;
 }
 void main() {
-  float off = length(vec2(reach.x - clamp(reach.x, 0.0, reach.z), reach.y));
-  float shift = 0.5 * (noise(spot.xz * 0.6) - 0.5) * min(reach.w, 2.0), pixel = fwidth(off);
-  float deep = reach.w - off + shift;
+  vec3 dir = normalize(spot - eye);
+  // Each stretch reads the pixel where the ray meets the water, not where its flat strip happens to be drawn.
+  chain();
+  float t = distance(spot, eye);
+  if (dir.y < -0.002) for (int i = 0; i < 3; i++) t = clamp((levelAt(eye.xz + dir.xz * t) - eye.y) / dir.y, 0.3, t * 4.0);
+  vec3 p = eye + dir * t;
+  Near at = nearest(p.xz);
+  vec2 flow = at.flow, side = vec2(-flow.y, flow.x), axis = at.axis;
+  float off = at.off, along = at.along, across = dot(p.xz - axis, side), reach = sized.x;
+  // The banks wander slowly, as a current leaves them, with a little grit on the edge.
+  float shift = min(reach * 0.3, 1.2) * (noise(p.xz * 0.05) - 0.5) * 2.0 + 0.14 * (noise(p.xz * 0.6) - 0.5);
+  float deep = reach - off + shift, pixel = fwidth(deep);
   if (deep < -1.8) discard;
   if (step > 1.5) {
-    vec4 ground = camera * vec4(spot.x, min(heightAt(spot.xz), spot.y), spot.z, 1.0);
+    // The water stands in depth only where it is drawn: past its edge a rock lower than the water's level would be hidden behind
+    // water nobody sees.
+    vec4 ground = camera * vec4(p.x, deep > 0.0 ? min(heightAt(p.xz), p.y) : heightAt(p.xz), p.z, 1.0);
     gl_FragDepth = clamp(ground.z / ground.w * 0.5 + 0.5, 0.0, 1.0);
     color = vec4(0.0);
     return;
   }
-  gl_FragDepth = claim(spot, deep);
-  if (step < 0.5) { color = vec4(0.0); return; }
-  vec3 bank = surveyed > 0.0 ? bankAt(spot.xz / span) : vec3(99.0, 99.0, 0.0);
+  // The ground is drawn in triangles 28 m wide, which bridge a narrow bed. The water is pulled halfway to the eye to stand above them,
+  // and ground that truly rises between it and the eye hides it all the same.
+  float near = t * 0.5;
+  vec4 q = camera * vec4(eye + dir * max(near, 0.2), 1.0);
+  gl_FragDepth = clamp(q.z / q.w * 0.5 + 0.5 - (step > 0.5 ? 2e-7 : 0.0), 0.0, 1.0);
+  if (step < 0.5) {
+    for (int i = 1; i <= 6; i++) {
+      vec3 s = eye + dir * mix(near, t, float(i) / 7.0);
+      if (s.y < heightAt(s.xz) - 0.25) discard;
+    }
+    color = vec4(0.0);
+    return;
+  }
+  vec3 bank = surveyed > 0.0 ? bankAt(p.xz / span) : vec3(99.0, 99.0, 0.0);
+  // The current ate a step a hand high into the bank. Its face shows on the far side; on the near side its top hides the water's edge.
+  vec2 outward = (p.xz - axis) / max(off, 1e-3);
+  vec2 toEye = normalize(eye.xz - p.xz + 1e-4);
+  float facing = dot(-outward, toEye), lean = max(-dir.y, 0.03) / sqrt(max(1.0 - dir.y * dir.y, 1e-4));
+  float face = min(CUT * abs(facing) / lean, 1.5);
+  float edge = facing < 0.0 ? face : 0.0, seen = facing > 0.0 ? face : 0.0;
+  float depthm = mix(0.35, 1.2, smoothstep(2.0, 12.0, reach)) * (1.0 - exp(-max(deep - edge, 0.0) / max(0.25 * reach, 0.4)));
   // Narrow streams run faster than broad rivers.
-  vec3 c = brook(spot, flow, mix(0.9, 0.35, smoothstep(2.0, 12.0, reach.w)));
-  // Over a tidal flat the water is a few inches deep, and the sand shows through.
-  c = mix(c, vec3(0.55, 0.50, 0.38), 0.3 * smoothstep(0.80, 0.97, bank.z));
-  // Thin at the edges, so the bed shows there.
-  float water = 0.95 * smoothstep(0.0, min(1.6, reach.w), deep) * smoothstep(-pixel, pixel, deep) * smoothstep(-11.0, 0.0, bank.x);
-  // The ground by the water is wet, and where the current ate into sand it left a cut a hand high.
-  float cut = deep < 0.0 ? smoothstep(-0.2, -0.02, deep) : 1.0 - smoothstep(0.0, 0.12, deep);
-  float dark = (0.24 * smoothstep(-1.8, -0.2, deep) + 0.3 * cut * (0.5 + 0.5 * noise(spot.xz * 1.7))) * smoothstep(-1.0, 3.0, bank.x) * exp(-distance(spot, eye) / 6000.0);
-  // The water lies over the darkened ground: one color and one coverage that blend to both.
-  float a = water + dark * (1.0 - water);
+  vec3 c = brook(p, flow, vec2(along, across), mix(0.9, 0.35, smoothstep(2.0, 12.0, reach)), depthm);
+  float water = smoothstep(edge - pixel, edge + pixel, deep) * smoothstep(-11.0, 0.0, bank.x);
+  // The face of the step: wet sand standing up, lit or not by the sun.
+  vec3 sand = vec3(0.50, 0.43, 0.32) * (0.85 + 0.3 * noise(p.xz * vec2(3.0, 0.7)));
+  vec3 wall = sand * (0.45 + 0.5 * max(dot(normalize(vec3(-outward.x, 0.25, -outward.y)), sun), 0.0));
+  float cut = smoothstep(-seen - pixel, -seen + pixel, deep) * (1.0 - water) * float(seen > 0.01);
+  // Beyond the step the sand is damp for a stride or two.
+  float damp = 0.22 * smoothstep(-1.8, -0.3, deep) * (1.0 - cut) * (1.0 - water);
+  float fade = smoothstep(-1.0, 3.0, bank.x) * exp(-distance(p, eye) / 6000.0);
+  cut *= fade;
+  damp *= fade;
   // With the sea higher than today, what it covers is no longer a river.
-  if (moment.z > 0.0) a *= smoothstep(0.2, 0.7, spot.y - moment.z);
+  float a = water + cut + damp;
+  if (moment.z > 0.0) a *= smoothstep(0.2, 0.7, p.y - moment.z);
   if (a < 0.003) discard;
-  color = vec4(hazed(shaded(c, spot, 0.2), spot) * water / max(water + dark * (1.0 - water), 1e-4), a);
+  vec3 rgb = (hazed(shaded(c, p, 0.2), p) * water + hazed(shaded(wall, p, 0.2), p) * cut) / max(water + cut + damp, 1e-4);
+  color = vec4(rgb, a);
 }`;
 
 export const BRIDGE_VERTEX = `${COMMON}
@@ -1376,6 +1485,12 @@ void main() {
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0 || floored > 0.5) gl_Position.z -= (floored > 0.5 ? 0.0003 : 0.0010) * gl_Position.w;
+  // Bank rock: the ground's 28 m triangles stand above heightAt by the river and would bite straight notches out of its foot,
+  // so its depth is taken half a meter nearer the eye.
+  if (paint.a > 5.5) {
+    vec4 nearer = camera * vec4(spot + normalize(eye - spot) * min(0.5, 0.05 * distance(eye, spot)), 1.0);
+    gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+  }
 }`;
 export const LANDMARK_FRAGMENT = `${COMMON}
 in vec3 spot;
@@ -1423,9 +1538,51 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+  if (dye.a > 5.5) {
+    // Granite of the river bank, after photos of the mouth of the Tabatinga: pale gray where the sun dries it, streaked dark
+    // where rain runs down, black and slick for a hand above the water. Heights come from the ground here rather than the
+    // corners, so the waterline is a smooth curve; the water level is guessed as the stream guesses it, from the lowest
+    // ground nearby.
+    float h = spot.y - heightAt(spot.xz);
+    if (h < -0.08) discard;
+    float level = heightAt(spot.xz);
+    for (int k = 0; k < 4; k++) {
+      vec2 d = vec2(k == 0 ? 5.0 : k == 1 ? -5.0 : 0.0, k == 2 ? 5.0 : k == 3 ? -5.0 : 0.0);
+      level = min(level, heightAt(spot.xz + d));
+    }
+    level = max(level, moment.z - 0.6) + 0.2;
+    // Noise wants small numbers: at city coordinates its finest octaves turn to speckle.
+    vec2 q = mod(spot.xz, 512.0);
+    float above = spot.y - level + 0.08 * (noise(q * 1.7 + time * 0.3) - 0.5);
+    // Under the water the river is drawn instead: its own surface stands in depth there, and a rock deeper than it would show
+    // only where that surface happens to stop.
+    if (above < 0.0) discard;
+    vec2 bq = q * 1.6;
+    float e = 0.15;
+    vec2 bump = vec2(noise(bq + vec2(e, 0.0)) - noise(bq - vec2(e, 0.0)), noise(bq + vec2(0.0, e)) - noise(bq - vec2(0.0, e))) / (2.0 * e);
+    // A few long joints across the sheet.
+    float joint = smoothstep(0.012, 0.0, abs(noise(q * vec2(0.05, 0.11) + 7.0) - 0.5)) * smoothstep(0.1, 0.6, above);
+    n = normalize(n - vec3(bump.x, 0.0, bump.y) * 0.14);
+    float grain = mix(noise(q * 4.0 + spot.y * 2.0), 0.5, smoothstep(10.0, 40.0, distance(spot, eye)));
+    vec3 c = mix(vec3(0.46, 0.46, 0.44), vec3(0.62, 0.60, 0.56), noise(q * 0.35 + 4.0)) * (0.92 + 0.16 * grain);
+    // Stains run down the face: across the bank they change fast, down it slowly. dye.yz is meters along and across.
+    float run = noise(vec2(dye.y * 1.1, dye.z * 0.12 + noise(q * 0.2) * 0.6));
+    c = mix(c, vec3(0.25, 0.25, 0.23), 0.65 * smoothstep(0.55, 0.85, run) * smoothstep(0.3, 1.2, above));
+    c = mix(c, vec3(0.62, 0.50, 0.36), 0.4 * smoothstep(0.35, 0.15, run) * smoothstep(0.6, 1.5, above));
+    c *= 1.0 - 0.35 * joint;
+    float wet = smoothstep(1.3, 0.35, above + 0.2 * (noise(q * vec2(0.6, 2.0)) - 0.5));
+    c = mix(c, vec3(0.20, 0.20, 0.17), 0.85 * wet);
+    c = mix(c, vec3(0.10, 0.12, 0.08), 0.6 * smoothstep(0.3, 0.0, above));
+    float light = 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    vec3 look = normalize(spot - eye);
+    // Wet rock shines.
+    c = c * light + wet * 0.2 * pow(max(dot(reflect(look, n), sun), 0.0), 40.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 3.5) {
     vec3 c = dye.a > 4.5 ? parking(dye.xy) : seafront(dye.xy);
-    c *= 0.57 + 0.08 * n.y + 0.56 * max(dot(n, sun), 0.0) + 0.20 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
@@ -1449,7 +1606,7 @@ void main() {
   }
   vec3 c = dye.a > 0.5 ? mosaic(dye.xy, dye.a > 1.5) : dye.rgb * (0.97 + 0.04 * noise(vec2(spot.x + spot.z, spot.y) * 1.7));
   // Less sky reaches what looks down, and the ground gives some light back.
-  c *= 0.57 + 0.08 * n.y + 0.56 * max(dot(n, sun), 0.0) + 0.20 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+  c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 

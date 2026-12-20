@@ -540,6 +540,52 @@ const poolTerrace = ({ shapes, deck, tents, top }) => {
   return { body: [...bank, ...level(ears(shapes.reduce((around, line) => pierced(around, line), deck)), top, DECK), ...sides, ...shapes.flatMap((line) => basin(line, top)), ...tents.flatMap(([x, z]) => tent(x, z, 2.6, top))] };
 };
 
+// A whaleback of granite along a river bank, after photos of the mouth of the Tabatinga: it rises out of the water and runs
+// back under the trees. path follows the bank with the land on its right. Each corner keeps in its color where it lies on
+// the rock, meters along and across, so stains run down the face.
+const LEDGE = [[-2.4, -0.6], [-1.4, -0.2], [-0.5, 0.3], [0.5, 0.95], [1.5, 1.6], [2.5, 2.15], [3.6, 2.5], [5.0, 2.65], [6.6, 2.6], [8.0, 2.2], [9.2, 1.3], [10.2, 0.4], [11.0, -0.3]];
+// Loose blocks at its foot, along the ledge and across it, with their size.
+const BLOCKS = [[0.12, -1.9, 0.8], [0.3, -2.4, 0.6], [0.52, -1.5, 1.0], [0.6, -2.7, 0.5], [0.78, -2.0, 0.7], [0.9, -1.3, 0.9]];
+const ledge = ({ path }) => {
+  const all = stations(path);
+  const length = all.at(-1).far;
+  const rows = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]).map(({ x, z, nx, nz, far }) => {
+    const ends = min(1, far / 8, (length - far) / 8);
+    const swell = 0.85 + 0.18 * sin(far * 0.37) + 0.1 * sin(far * 1.13 + 1) + 0.05 * sin(far * 2.9);
+    return LEDGE.map(([across, up], k) => {
+      // The foot stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
+      const rough = min(1, max(0, (across + 0.5) / 2.5)) * (k < LEDGE.length - 1 ? 1 : 0);
+      const lumps = 0.07 * sin(across * 2.3 + far * 1.7) + 0.04 * sin(across * 5.1 - far * 3.3);
+      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps);
+      return [x + nx * across, y, z + nz * across, across];
+    });
+  });
+  const normal = (i, k) => {
+    const [a, b] = [rows[max(0, i - 1)][k], rows[min(rows.length - 1, i + 1)][k]];
+    const [c, d] = [rows[i][max(0, k - 1)], rows[i][min(LEDGE.length - 1, k + 1)]];
+    const along = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], over = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
+    const n = [along[1] * over[2] - along[2] * over[1], along[2] * over[0] - along[0] * over[2], along[0] * over[1] - along[1] * over[0]];
+    const l = Math.hypot(...n) || 1;
+    return n.map((v) => (v / l) * Math.sign(n[1] || 1));
+  };
+  const corner = (i, k) => { const [x, y, z, across] = rows[i][k]; return [x, y, z, ...normal(i, k), y, i, across, 6]; };
+  const blocks = BLOCKS.flatMap(([share, across, size]) => {
+    const { x, z, nx, nz } = every(path, 1, share * length)[0];
+    const rock = blob([x + nx * across, size * 0.15, z + nz * across], [size, size * 0.7, size * 0.8], [0, 0, 0, 6], 9, 6);
+    for (let v = 0; v < rock.length; v += 10) [rock[v + 6], rock[v + 7], rock[v + 8]] = [rock[v + 1], rock[v], rock[v + 2]];
+    return rock;
+  });
+  return {
+    body: [
+      ...rows.slice(1).flatMap((row, j) => row.slice(1).flatMap((_, m) => {
+        const [i, k] = [j + 1, m + 1];
+        return [[i - 1, k - 1], [i, k - 1], [i, k], [i - 1, k - 1], [i, k], [i - 1, k]].flatMap(([a, b]) => corner(a, b));
+      })),
+      ...blocks,
+    ],
+  };
+};
+
 const MODELS = {
   church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, mainGate, gate: () => gate(), narrowGate: () => gate(2.6), summit, today, first, ramp,
   before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
@@ -548,8 +594,9 @@ const MODELS = {
   promenade: ({ path }) => promenade(path),
   waves, median, stageRoof,
   grove: () => ({}),
+  ledge,
 };
-export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median']);
+export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge']);
 
 export const placeLandmarks = (list, { west, east, north, south, width, depth }) => {
   const at = ([lon, lat, ...rest]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth, ...rest];

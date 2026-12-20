@@ -77,7 +77,13 @@ const offWays = (name, x, z) => {
   return best;
 };
 
-test('the woods by the Rio Tabatinga stand on its bank, off the water and the road', () => {
+// Where the forest ends at the Rio Tabatinga in Sentinel-2, the second point of its mouth in tools/places.py.
+const corner = (() => {
+  const [lon, lat] = [-45.27663, -23.57866];
+  return [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth];
+})();
+
+test('the woods by the Rio Tabatinga stand on its bank and at the foot of the headland, off the water and the road', () => {
   const woods = find('tabatingaWoods');
   assert.ok(woods.path.length > 100);
   const river = offWays('streams.bin', woods.x, woods.z);
@@ -86,8 +92,23 @@ test('the woods by the Rio Tabatinga stand on its bank, off the water and the ro
     const [x, z] = [woods.x + a, woods.z + b];
     assert.ok(offWays('streams.bin', x, z) > 2.5, 'no trunk in the water');
     assert.ok(offWays('roads.bin', x, z) > 2.5, 'no trunk on the road');
-    assert.ok(offWays('streams.bin', x, z) < 40, 'every tree is on the bank');
+    assert.ok(offWays('streams.bin', x, z) < 40 || Math.hypot(x - corner[0], z - corner[1]) < 95, 'every tree is on the bank or by the mouth');
   });
+  assert.ok(woods.path.some(([a, b]) => Math.hypot(woods.x + a - corner[0], woods.z + b - corner[1]) < 20), 'the woods reach the corner of the mouth');
+});
+
+test('a granite ledge lines the south bank at the corner of the mouth, under the trees and into the water', () => {
+  const ledge = find('tabatingaLedge');
+  const line = world(ledge);
+  assert.ok(line.some(([x, z]) => Math.hypot(x - corner[0], z - corner[1]) < 10), 'it reaches the corner');
+  line.forEach(([x, z]) => assert.ok(offWays('streams.bin', x, z) < 4, 'it follows the bank'));
+  const rock = corners(landmarkMesh(ledge).body);
+  assert.ok(rock.every((v) => v[9] === 6), 'every corner is granite');
+  const heights = rock.map((v) => v[1]);
+  assert.ok(Math.max(...heights) > 2 && Math.max(...heights) < 3, 'it stands between 2 and 3 m');
+  assert.ok(Math.min(...heights) < 0, 'its foot is under the ground and the water');
+  const woods = world(find('tabatingaWoods'));
+  woods.forEach(([x, z]) => assert.ok(nearest(line, x, z) > 6, 'no trunk on its face'));
 });
 
 const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));

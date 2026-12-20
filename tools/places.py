@@ -1,5 +1,9 @@
-"""Where a point of the city lies on the UTM 23S grid of the satellite images."""
+"""Where a point of the city lies on the UTM 23S grid of the satellite images, and how the mapped rivers end."""
 import numpy as np
+
+# The last stretch of a river beyond OpenStreetMap, lon and lat. The Tabatinga follows the woods and then turns west over
+# the flat that the tide leaves wet, as in the Sentinel-2 images of 2025 and 2026.
+MOUTHS = {'Rio Tabatinga': [(-45.27637, -23.57842), (-45.27663, -23.57866), (-45.2769, -23.57874), (-45.2772, -23.57878), (-45.2775, -23.5788), (-45.2781, -23.57878)]}
 
 
 def utm(lon, lat):

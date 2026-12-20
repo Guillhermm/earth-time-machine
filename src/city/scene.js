@@ -9,6 +9,7 @@ import { LAID, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from 
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
+import { STRIDE, chained } from './streams.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -269,7 +270,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
   const road = mesh(flat, roads, [[4, 0], [2, 8]], 12);
-  const stream = mesh(flat, streams, [[4, 0], [2, 8]], 12);
+  const stream = mesh(flat, chained(streams), [[4, 0], [2, 8], [4, 12], [4, 20]], STRIDE * 2);
   const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
@@ -514,12 +515,14 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
       gl.colorMask(false, false, false, false);
       pass(0);
       gl.colorMask(true, true, true, true);
+      // The stretch that claimed a spot paints it, a hair nearer than its claim; the stencil lets only the first of a tie through.
       gl.stencilFunc(gl.EQUAL, 1, 255);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-      gl.depthFunc(gl.EQUAL);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      gl.depthFunc(gl.LEQUAL);
       blend(() => pass(1));
       gl.colorMask(false, false, false, false);
       gl.depthFunc(gl.ALWAYS);
+      gl.stencilFunc(gl.NOTEQUAL, 0, 255);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
       pass(2);
       gl.colorMask(true, true, true, true);
@@ -546,7 +549,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     const honor = (part, cast) => {
       at = use(programs.landmark, cast);
       monuments.forEach(({ model, x, z, turn, from, to, lies, reach, [part]: shape }) => {
-        if (!shape || moment.year < from || moment.year >= to || (cast && model === 'pool')) return;
+        if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge'))) return;
         const away = Math.hypot(x - eye[0], z - eye[2], clearance) - reach;
         if (away > (cast || (lies || part === 'floor' ? PAVED : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130 + reach)) return;
         gl.uniform3f(at('place'), x, z, turn);

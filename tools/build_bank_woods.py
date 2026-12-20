@@ -1,26 +1,46 @@
-"""Put the woods on the south bank of the Rio Tabatinga into landmarks.json. Usage: python tools/build_bank_woods.py <near.json> <city folder>
+"""Put the woods and the granite ledge on the south bank of the Rio Tabatinga into landmarks.json.
+Usage: python tools/build_bank_woods.py <near.json> <city folder>
 
 near.json is an Overpass answer (out tags geom) with the river, the Estrada das Galhetas and the coastline around the mouth.
-In Sentinel-2 the forest runs down to the water along the last 300 m of the river, between it and the road, and photos from
-the beach show trees over the bank. The color picture the model reads is too coarse to see a strip that narrow, so its trees
-are listed here, one every 5 m or so, kept off the water, the road and the sand. The entry is replaced on each run.
+In Sentinel-2 the forest runs down to the water along the last 300 m of the river, between it and the road, as far as the
+corner where the river leaves it for the open sand, and from there along the foot of the headland. Photos taken from the
+river at that corner show a bare granite ledge sloping into the water under the trees. The color picture the model reads is
+too coarse to see a strip that narrow, so the trees are listed here, one every 4.5 m or so, kept off the water, the road,
+the sand and the ledge. Both entries are replaced on each run.
 """
-import json, math, random, sys
+import json, math, random, struct, sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from places import MOUTHS
 
 MX, MY = 111320 * math.cos(math.radians((-23.76 - 23.55) / 2)), 110760
 LON, LAT = -45.2768, -23.5786
 RIVER, ROAD, COAST = 359448843, 912232978, {523092630, 696375481, 696375482}
-REACH, STEP = 300, 5.0
-# Meters from the middle of each line that stay clear of trunks: half the width plus room for the crown.
-OFF_RIVER, OFF_ROAD, OFF_COAST = 8, 7, 8
+REACH, STEP = 300, 4.5
+# Where the forest ends at the river in Sentinel-2: the second point of the mouth.
+CORNER = MOUTHS['Rio Tabatinga'][1]
+# The river is 10 m wide in the model. The ledge's line runs half a meter outside its bank, and its foot reaches into the water.
+HALF_RIVER = 5
+HALF = HALF_RIVER + 0.5
+# Meters from the middle of each line that stay clear of trunks. Crowns lean over the water and the road, as they do there.
+OFF_RIVER, OFF_ROAD, OFF_COAST = 8, 7, 3
+# The ledge runs this far along the bank, up from the corner and down past it, and reaches this far inland.
+LEDGE_UP, LEDGE_DOWN, LEDGE_DEEP = 42, 7, 6.5
+# Along the foot of the headland the woods go on this far from the corner.
+HEADLAND = 90
 
 ways = {e['id']: e for e in json.loads(Path(sys.argv[1]).read_text())['elements']}
 city = Path(sys.argv[2])
+bounds = json.loads((city / 'city.json').read_text())
 
 
-def local(way):
-    return [((p['lon'] - LON) * MX, (p['lat'] - LAT) * MY) for p in ways[way]['geometry']]
+def local(points):
+    return [((lon - LON) * MX, (lat - LAT) * MY) for lon, lat in points]
+
+
+def way(i):
+    return local((p['lon'], p['lat']) for p in ways[i]['geometry'])
 
 
 def lonlat(p):
@@ -28,50 +48,94 @@ def lonlat(p):
 
 
 def near(p, line):
-    """Distance to a polyline and the side of it the point is on, positive to the left of its direction."""
-    best = (math.inf, 0)
+    """Distance to a polyline, the side of it the point is on (positive to the left of its direction) and how far along."""
+    best, walked = (math.inf, 0, 0), 0
     for a, b in zip(line, line[1:]):
         dx, dz = b[0] - a[0], b[1] - a[1]
-        t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz or 1)))
+        size = math.hypot(dx, dz) or 1
+        t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / size**2))
         d = math.dist(p, (a[0] + dx * t, a[1] + dz * t))
         if d < best[0]:
-            best = (d, math.copysign(1, dx * (p[1] - a[1]) - dz * (p[0] - a[0])))
+            best = (d, math.copysign(1, dx * (p[1] - a[1]) - dz * (p[0] - a[0])), walked + t * size)
+        walked += size
     return best
 
 
-river, road = local(RIVER), local(ROAD)
-coast = [local(w) for w in COAST if w in ways]
-# The last REACH meters of the river, walking up from the sea.
-tail, walked = [river[-1]], 0
-for a, b in zip(river[::-1], river[-2::-1]):
-    walked += math.dist(a, b)
-    tail.append(b)
-    if walked > REACH:
-        break
-xs, zs = [p[0] for p in tail], [p[1] for p in tail]
-# Woods grow on the road side of the river and the river side of the road.
-road_side = near(road[len(road) // 2], tail)[1]
-river_side = near(tail[len(tail) // 2], road)[1]
+def at(line, far):
+    """The point far meters along a polyline and the unit vector to its left there."""
+    for a, b in zip(line, line[1:]):
+        size = math.dist(a, b)
+        if far <= size or b is line[-1]:
+            t = far / size
+            dx, dz = (b[0] - a[0]) / size, (b[1] - a[1]) / size
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), (-dz, dx)
+        far -= size
+
+
+def drawn_streams():
+    """The stretches of river the model draws, from streams.bin, in local meters with their half width."""
+    raw = (city / 'streams.bin').read_bytes()
+    rows = struct.unpack(f'<{len(raw) // 2}H', raw)
+    lon = lambda v: bounds['west'] + v / 65535 * (bounds['east'] - bounds['west'])
+    lat = lambda v: bounds['north'] - v / 65535 * (bounds['north'] - bounds['south'])
+    out = []
+    for k in range(0, len(rows), 6):
+        a, b = local([(lon(rows[k]), lat(rows[k + 1])), (lon(rows[k + 2]), lat(rows[k + 3]))])
+        if math.dist(a, (0, 0)) < 600:
+            out.append((a, b, rows[k + 4] / 200))
+    return out
+
+
+def off_water(p):
+    """Meters from p to the edge of the nearest drawn river."""
+    return min(near(p, [a, b])[0] - half for a, b, half in streams)
+
+
+river, road = way(RIVER), way(ROAD)
+streams = drawn_streams()
+river += local(MOUTHS['Rio Tabatinga'])
+coast = [way(w) for w in COAST if w in ways]
+corner = local([CORNER])[0]
+_, _, corner_far = near(corner, river)
+road_side = near(road[len(road) // 2], river)[1]
+river_side = near(corner, road)[1]
+
+# The ledge: its line follows the bank, ordered so that the land lies on its right, as the model expects.
+ledge = []
+for far in range(int(corner_far - LEDGE_UP), int(corner_far + LEDGE_DOWN) + 1):
+    (x, z), (lx, lz) = at(river, far)
+    ledge.append((x + lx * road_side * HALF, z + lz * road_side * HALF))
+if road_side > 0:
+    ledge.reverse()
+
 luck = random.Random(7)
 trees = []
+xs = [p[0] for p in river[-40:]] + [corner[0] - HEADLAND, corner[0] + 60]
+zs = [p[1] for p in river[-40:]] + [corner[1] - HEADLAND, corner[1] + 40]
 z = min(zs) - 40
 while z < max(zs) + 40:
     x = min(xs) - 40
     while x < max(xs) + 40:
-        p = (x + luck.uniform(-1.6, 1.6), z + luck.uniform(-1.6, 1.6))
-        to_river, _ = near(p, tail)
-        to_road, _ = near(p, road)
-        to_whole, _ = near(p, river)
-        between = to_river < 35 and near(p, tail)[1] == road_side and near(p, road)[1] == river_side
-        on_land = all(near(p, line)[1] > 0 or near(p, line)[0] > 60 for line in coast)
-        clear = to_whole > OFF_RIVER and to_road > OFF_ROAD and all(near(p, line)[0] > OFF_COAST for line in coast)
-        if between and on_land and clear:
+        p = (x + luck.uniform(-1.4, 1.4), z + luck.uniform(-1.4, 1.4))
+        to_river, side, along = near(p, river)
+        to_road, road_flank, _ = near(p, road)
+        upstream = corner_far - REACH < along < corner_far + 1
+        bank = upstream and to_river < 35 and side == road_side and road_flank == river_side
+        foot = math.dist(p, corner) < HEADLAND and road_flank == river_side and side == road_side
+        # The coastline comes in several ways; the side of the nearest one says land or sea.
+        shore, land_side, _ = min(near(p, line) for line in coast)
+        on_land = land_side > 0 or shore > 60
+        clear = to_river > OFF_RIVER and off_water(p) > OFF_RIVER - HALF_RIVER and to_road > OFF_ROAD and all(near(p, line)[0] > OFF_COAST for line in coast)
+        # Trunks keep off the bare face of the ledge; behind its crest they may stand.
+        rock, _, _ = near(p, ledge)
+        if (bank or foot) and on_land and clear and rock > LEDGE_DEEP:
             trees.append(lonlat(p))
         x += STEP
     z += STEP
 
 path = city / 'landmarks.json'
-kept = [l for l in json.loads(path.read_text()) if l['id'] != 'tabatingaWoods']
+kept = [l for l in json.loads(path.read_text()) if l['id'] not in ('tabatingaWoods', 'tabatingaLedge')]
 kept.append({'id': 'tabatingaWoods', 'model': 'grove', 'path': trees})
+kept.append({'id': 'tabatingaLedge', 'model': 'ledge', 'path': [lonlat(p) for p in ledge]})
 path.write_text('[\n' + ',\n'.join('  ' + json.dumps(l, ensure_ascii=False) for l in kept) + '\n]\n')
-print(len(trees), 'trees')
+print(len(trees), 'trees,', len(ledge), 'points of ledge')

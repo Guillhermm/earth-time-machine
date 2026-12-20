@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { STRIDE, chained } from '../src/city/streams.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -44,4 +45,17 @@ test('water on the plain hardly ever climbs', () => {
     if (b > a + 1) climbs++;
   }
   assert.ok(climbs / count < 0.03, `${climbs} of ${count}`);
+});
+
+test('each stretch of river knows the two before and the two after it', () => {
+  // Three stretches of one river, then one alone.
+  const streams = new Uint16Array([0, 0, 10, 0, 500, 1, 10, 0, 20, 5, 500, 2, 20, 5, 30, 5, 500, 3, 100, 100, 110, 100, 300, 9]);
+  const out = chained(streams);
+  assert.equal(out.length, 4 * STRIDE);
+  const around = (i) => [...out.subarray(i * STRIDE + 6, i * STRIDE + STRIDE)];
+  assert.deepEqual([...out.subarray(STRIDE, STRIDE + 6)], [10, 0, 20, 5, 500, 2]);
+  assert.deepEqual(around(0), [0, 0, 0, 0, 20, 5, 30, 5]);
+  assert.deepEqual(around(1), [0, 0, 0, 0, 30, 5, 30, 5]);
+  assert.deepEqual(around(2), [0, 0, 10, 0, 30, 5, 30, 5]);
+  assert.deepEqual(around(3), [100, 100, 100, 100, 110, 100, 110, 100]);
 });
