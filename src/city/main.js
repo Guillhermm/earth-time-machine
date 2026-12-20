@@ -119,7 +119,7 @@ const start = async () => {
   const zoomAt = (factor, px, py) => move(zoomAbout(view, px === undefined ? null : groundUnder(px, py), factor));
   const reach = () => Math.max(view.distance * 8, 400);
 
-  // The main button turns the view around the point looked at. A pan holds the ground where it began, and that spot stays under the pointer.
+  // The main button turns the view around the point looked at; the wheel button, the right one and Shift pan. A pan holds the ground where it began, and that spot stays under the pointer.
   const fingers = new Map();
   let pair = null;
   const hold = (id, x, y, pan) => fingers.set(id, { x, y, pan, anchor: pan ? groundUnder(x, y) : null });
@@ -137,7 +137,8 @@ const start = async () => {
   canvas.addEventListener('pointerdown', (e) => {
     // The pointer can be gone already by the time this runs, and then there is nothing to capture.
     try { canvas.setPointerCapture(e.pointerId); } catch { /* keep the drag without capture */ }
-    hold(e.pointerId, e.clientX, e.clientY, e.button === 2 || e.shiftKey || e.ctrlKey);
+    if (e.button === 1) e.preventDefault();
+    hold(e.pointerId, e.clientX, e.clientY, e.button === 1 || e.button === 2 || e.shiftKey || e.ctrlKey);
     if (fingers.size > 1) regrip();
   });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => canvas.addEventListener(type, lift));

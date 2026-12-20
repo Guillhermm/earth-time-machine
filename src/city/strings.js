@@ -6,7 +6,7 @@ const pt = {
   broken: 'Algo falhou ao abrir. Recarregue a página; se continuar, recarregue com Cmd+Shift+R, ou Ctrl+F5.',
   above: 'Ver do alto',
   below: 'Ver do chão',
-  help: 'Arraste para girar. Botão direito, Shift ou dois dedos para andar. Role para aproximar do ponto sob o cursor. Dois cliques levam até o ponto, e um clique no nome de um lugar leva até ele.',
+  help: 'Arraste para girar. Arraste com a roda pressionada, o botão direito, Shift ou dois dedos para andar. Role para aproximar do ponto sob o cursor. Dois cliques levam até o ponto, e um clique no nome de um lugar leva até ele.',
   credits: 'Contém dados Copernicus modificados (2026) e Copernicus DEM. Prédios: Microsoft, ODbL. Ruas, rios e costa: © colaboradores do OpenStreetMap, ODbL. Alturas: Google Open Buildings, CC BY 4.0. Crescimento: GHSL, Comissão Europeia. Chão de 1975 e 2000: Landsat, cortesia do USGS. Fundo do mar: GMRT. Vento: NOAA PSL, Boulder, Colorado, EUA, https://psl.noaa.gov.',
   tags: { magma: 'Oceano de magma', gondwanaIce: 'Gelo em Gondwana', pangaea: 'Pangeia', atlantic: 'Nasce o Atlântico', chicxulub: 'Asteroide', iceAge: 'Era do gelo', highSea: 'Mar alto', tupi: 'Antes da cidade', y1975: '1975', y2000: '2000', today: 'Hoje' },
   names: {
@@ -36,7 +36,7 @@ const en = {
   broken: 'Something failed while opening. Reload the page; if it goes on, reload with Cmd+Shift+R, or Ctrl+F5.',
   above: 'See from above',
   below: 'See from the ground',
-  help: 'Drag to turn. Right button, Shift or two fingers to move. Scroll to zoom toward the point under the cursor. Double click to go to a point, or click a place name to go there.',
+  help: 'Drag to turn. Drag with the wheel pressed, the right button, Shift or two fingers to move. Scroll to zoom toward the point under the cursor. Double click to go to a point, or click a place name to go there.',
   credits: 'Contains modified Copernicus Sentinel data (2026) and Copernicus DEM. Buildings: Microsoft, ODbL. Streets, rivers and coast: © OpenStreetMap contributors, ODbL. Heights: Google Open Buildings, CC BY 4.0. Growth: GHSL, European Commission. Ground of 1975 and 2000: Landsat, courtesy of the U.S. Geological Survey. Seabed: GMRT. Wind: data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at https://psl.noaa.gov.',
   tags: { magma: 'Magma ocean', gondwanaIce: 'Gondwana ice', pangaea: 'Pangaea', atlantic: 'Atlantic opens', chicxulub: 'Asteroid', iceAge: 'Ice age', highSea: 'High sea', tupi: 'Before the city', y1975: '1975', y2000: '2000', today: 'Today' },
   names: {
