@@ -269,6 +269,8 @@ void main() {
   float rim = pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
   vec3 shallow = mix(vec3(0.42, 0.50, 0.40), vec3(0.12, 0.36, 0.42), smoothstep(0.0, 9.0, depth));
   vec3 water = mix(shallow, now * 0.9 + vec3(0.02, 0.06, 0.07), (1.0 - moment.y) * smoothstep(0.0, 1.0, -raw) * smoothstep(0.95, 1.15, now.b / max(now.r, 0.01)));
+  // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough.
+  water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
   water = mix(water, haze * 0.96, rim * 0.65);
   water += pow(max(dot(reflect(look, ripple), sun), 0.0), 220.0) * 0.3;
   // Foam is a thick line at the front that thins out into a net of threads behind it.
