@@ -190,6 +190,7 @@ vec3 chop(float turns, vec2 w) {
   return vec3(0.030 * sin(a * 7.0 + 5.0 * noise(w / 13.0)), 0.018 * sin(a * 13.0 + 6.0 * noise(w / 6.0 + 3.0)), 0.030 * 7.0 * cos(a * 7.0 + 5.0 * noise(w / 13.0)) + 0.018 * 13.0 * cos(a * 13.0 + 6.0 * noise(w / 6.0 + 3.0)));
 }
 const float CALM_FROM = 260.0, CALM_TO = 430.0;
+const float SWASH_UP = 0.4;
 // How far the water stands above the flat sea. Only close to the viewer, where it can be seen.
 float seaLift(vec2 p) {
   float near = swell * (1.0 - smoothstep(CALM_FROM, CALM_TO, distance(vec3(p.x, moment.z, p.y), eye)));
@@ -362,9 +363,54 @@ void main() {
   float surf = smoothstep(-0.5, 0.1, depth) * breaking * step(-0.5, sea) * crisp;
   float shore = smoothstep(0.8, 0.0, abs(depth)) * crisp * step(-0.5, sea);
   // On a flooded plain the same rise would run inland for hundreds of meters and comb the waterline.
-  shore *= smoothstep(0.006, 0.022, mix(length(n.xz) / n.y, 0.045, trust));
-  depth += shore * 0.22 * (0.4 + 0.6 * shelterAt(uv)) * sets * sin(turns * 6.2831853 - 1.2);
-  land *= 1.0 - 0.28 * shore * smoothstep(-0.45, -0.1, depth);
+  float slope = mix(length(n.xz) / n.y, 0.045, trust);
+  shore *= smoothstep(0.006, 0.022, slope);
+  // The swash. Each crest that reaches the beach runs up it as a sheet, slowing down, and the sea then draws the sheet back,
+  // faster and thinner, while the next crests keep coming in. The run up is usually the shorter part (see the review by Masselink
+  // and Puleo 2006); here it takes 40% of the cycle. The edge ends a little below the waterline, where the next crest meets it.
+  float backwash = 0.0, film = 0.0, swashed = 0.0, reach = 0.0, cycle = since, still = depth;
+  vec2 flowAt = w, uphill = length(n.xz) > 1e-4 ? -normalize(n.xz) : vec2(0.0, 1.0);
+  if (shore > 0.0) {
+    // The whole cross-section of the beach keeps the phase of its own point on the waterline, so it moves as one sheet.
+    if (surveyed > 0.0) {
+      vec2 d = 2.0 / span;
+      vec2 g = vec2(bankAt(uv + vec2(d.x, 0.0)).x - bankAt(uv - vec2(d.x, 0.0)).x, bankAt(uv + vec2(0.0, d.y)).x - bankAt(uv - vec2(0.0, d.y)).x);
+      if (dot(g, g) > 1e-6) {
+        uphill = normalize(g);
+        // Read a few meters out, where the crests still arrive in order; right on the waterline neighbors can disagree.
+        // Where two trains of crests meet, the arrival bends sharply; along a beach the swash smooths that out over some meters.
+        vec2 edge = w - uphill * (bank.x + 6.0), along = vec2(-uphill.y, uphill.x) * 9.0;
+        float wait = (arrivalAt((edge - along) / span) + 2.0 * arrivalAt(edge / span) + arrivalAt((edge + along) / span)) / 4.0;
+        cycle = fract(crestsBy(wait, edge, 0.3));
+      }
+    }
+    reach = 0.26 * (0.4 + 0.6 * shelterAt(uv)) * sets;
+    float rise = cycle < SWASH_UP ? 1.0 - pow(1.0 - cycle / SWASH_UP, 2.0) : 1.0 - pow((cycle - SWASH_UP) / (1.0 - SWASH_UP), 2.0);
+    float level = reach * (1.25 * rise - 0.25) * shore;
+    backwash = smoothstep(SWASH_UP - 0.03, SWASH_UP + 0.1, cycle);
+    film = still + level;
+    // Water runs with the front: where it stands on the beach face it has come as far up the slope as the front has.
+    float travel = min((level + 0.25 * reach * shore) / max(slope, 0.012), 14.0);
+    flowAt = w - uphill * travel * smoothstep(0.5, -0.1, still);
+    // The sheet that runs back is thin, and the sand shows through it.
+    depth = film * mix(1.0, mix(1.0, 0.4, backwash), smoothstep(0.4, 0.0, still));
+    // The sand the sheet has left is dark and shines, and dries out in a few seconds.
+    float up = -still;
+    float ragged = up + 0.02 * (noise(w * 0.9) - 0.5);
+    if (film <= 0.0 && ragged < reach) {
+      float e = (clamp(ragged / max(reach, 0.01), -0.25, 1.0) + 0.25) / 1.25;
+      float left = SWASH_UP + (1.0 - SWASH_UP) * sqrt(max(1.0 - e, 0.0));
+      swashed = exp(-fract(cycle - left) * float(${PERIOD}) / 3.0) * smoothstep(reach, reach - 0.015, ragged);
+    }
+    swashed = max(swashed, 0.3 * smoothstep(reach * 1.4, reach * 0.3, ragged)) * shore;
+    vec3 gaze = normalize(spot - eye);
+    land *= 1.0 - 0.24 * swashed;
+    land = mix(land, haze * 0.95, swashed * 0.45 * pow(1.0 - abs(gaze.y), 3.0));
+    // The highest reach of the last sheet stays as a thin line of foam, which breaks up as it soaks in.
+    float laceUp = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5);
+    float mark = backwash * exp(-(cycle - SWASH_UP) * 2.5) * exp(-abs(up - reach) / 0.012) * smoothstep(0.2, 0.7, laceUp) * step(film, 0.0) * shore;
+    land = mix(land, vec3(0.9), mark * 0.7);
+  }
   ${dry ? 'if (depth < -0.1) discard;' : ''}
   if (depth < -0.1) { color = vec4(hazed(shaded(land, spot, 0.26), spot), 1.0); return; }
   vec3 look = normalize(spot - eye);
@@ -408,7 +454,18 @@ void main() {
   float lace = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(w * 2.3 + 7.0) - 0.5);
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
   float foam = surf * min(1.0, sets + 0.2) * smoothstep(0.0, 0.03 + crowded * 2.0, since) * (exp(-max(ragged, 0.0) * 22.0) + 0.75 * exp(-since * 4.0) * smoothstep(0.35 + 0.5 * since, 1.0, lace));
-  foam = max(foam, shore * smoothstep(0.22, 0.0, abs(depth - 0.04)) * clamp(lace, 0.0, 1.0) * 0.9);
+  if (shore > 0.0 && film > 0.0) {
+    // Foam rides the sheet: a thick front on the way up, then streaks drawn out down the slope as it runs back.
+    float carried = 1.0 - 2.4 * abs(noise(flowAt * 0.8 + noise(flowAt * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(flowAt * 2.3 + 7.0) - 0.5);
+    vec2 frame = vec2(dot(flowAt, vec2(-uphill.y, uphill.x)), dot(flowAt, uphill));
+    float streak = noise(vec2(frame.x * 1.1, frame.y * 0.22)) * 0.7 + noise(vec2(frame.x * 3.1, frame.y * 0.5) + 11.0) * 0.3;
+    // Meters behind the front, where the foam of the bore has not yet spread out.
+    float back = film / max(slope, 0.012);
+    float front = (1.0 - backwash) * exp(-film / 0.035) * smoothstep(0.1, 0.6, carried + 0.5);
+    float behind = (1.0 - backwash) * exp(-back / 2.5) * smoothstep(0.25, 0.9, carried);
+    float drawn = backwash * exp(-(cycle - SWASH_UP) * 1.3) * smoothstep(0.5, 0.75, streak) * smoothstep(-0.2, 0.7, carried + 0.4);
+    foam = max(foam, shore * min(1.0, sets + 0.3) * max(front, max(behind, drawn) * 0.8));
+  }
   // Against rock the swell breaks into white water that comes and goes with each crest.
   if (stone > 0.0) {
     foam = max(foam, crisp * smoothstep(0.35, 0.9, stone) * smoothstep(1.5, 0.1, depth) * (0.25 + 0.55 * exp(-since * 3.0)) * smoothstep(0.25, 1.0, lace + 0.3 * noise(w * 0.3 + time * 0.2)));
@@ -423,7 +480,10 @@ void main() {
   foam = max(foam, 0.75 * min(bounce, 1.0) * smoothstep(0.1, 0.8, bounce) * edge * smoothstep(0.1, 0.9, lace));
   water = mix(water, vec3(0.95), min(foam, 1.0) * 0.85 * exp(-far / 6000.0));
 
-  color = vec4(hazed(shaded(mix(land, water, smoothstep(-0.03, 0.06, depth)), spot, 0.12), spot), 1.0);
+  // The sheet of the swash is a few centimeters thick and the sand shows through it.
+  float cover = smoothstep(-0.03, 0.06, depth);
+  if (shore > 0.0) cover = mix(cover, smoothstep(-0.005, 0.22, depth) * 0.85 + 0.15 * step(0.0, depth), shore * smoothstep(0.5, 0.05, still));
+  color = vec4(hazed(shaded(mix(land, water, max(cover, min(foam, 1.0) * step(0.0, depth))), spot, 0.12), spot), 1.0);
 }`;
 
 export const TERRAIN_FRAGMENT = surface(false);
