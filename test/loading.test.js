@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { KEEP_FOR, SHOW_AFTER, createLoading } from '../src/loading.js';
+import { createLoading } from '../src/loading.js';
 
 // Just enough of the DOM for the cover: elements that hold children, attributes, classes and a style.
 const element = (doc, tag) => {
@@ -23,41 +23,25 @@ const page = () => {
   return { doc, node: element(doc, 'p') };
 };
 const WORDS = { loading: 'Opening the city…', retry: 'Try again' };
-const clock = () => {
-  let t = 0;
-  const timers = [];
-  return {
-    now: () => t,
-    later: (fn, ms) => timers.push({ at: t + ms, fn }),
-    pass(ms) { t += ms; timers.filter((x) => x.at <= t).forEach((x) => { timers.splice(timers.indexOf(x), 1); x.fn(); }); },
-  };
-};
 // A file whose bytes come in the given chunks, one chunk per pull.
 const serve = (chunks) => { globalThis.fetch = async () => new Response(new ReadableStream({ pull(c) { if (chunks.length) c.enqueue(new Uint8Array(chunks.shift())); else c.close(); } })); };
 const bar = (node) => node.children.find((n) => n.attributes?.role === 'progressbar');
 
-test('a fast load shows only the text, never a bar', async () => {
+test('text, 0% and an empty bar are there from the first moment, so nothing moves when progress starts', () => {
   const { node } = page();
-  const time = clock();
-  const loading = createLoading({ node, words: WORDS, now: time.now, later: time.later });
-  serve([10, 10]);
-  const bytes = await loading.read('a.bin');
-  assert.equal(bytes.byteLength, 20);
-  time.pass(100);
-  loading.building(0.5);
-  loading.done();
-  time.pass(SHOW_AFTER);
-  assert.equal(node.children.length, 0);
+  createLoading({ node, words: WORDS });
+  assert.equal(node.children[0].children[0].textContent, WORDS.loading);
+  assert.equal(node.children[0].children[1].textContent, ' 0%');
+  const p = bar(node);
+  assert.ok(p, 'the bar is already in place');
+  assert.equal(p.children[0].style.width, '0%');
+  assert.equal(p.attributes['aria-valuenow'], '0');
 });
 
 test('one bar: bytes against the expected sizes fill its first share, never backward', async () => {
   const { node } = page();
-  const time = clock();
-  const loading = createLoading({ node, words: WORDS, sizes: { 'a.bin': 100, 'b.bin': 300 }, share: 0.5, now: time.now, later: time.later });
-  time.pass(SHOW_AFTER);
+  const loading = createLoading({ node, words: WORDS, sizes: { 'a.bin': 100, 'b.bin': 300 }, share: 0.5 });
   const p = bar(node);
-  assert.ok(p, 'bar after the delay');
-  assert.equal(p.attributes['aria-valuenow'], '0');
   const parts = { 'a.bin': [100], 'b.bin': [200, 200] };
   let open;
   const gate = new Promise((done) => { open = done; });
@@ -67,7 +51,8 @@ test('one bar: bytes against the expected sizes fill its first share, never back
   };
   const a = loading.read('a.bin');
   const b = loading.read('b.bin');
-  await a;
+  const bytes = await a;
+  assert.equal(bytes.byteLength, 100);
   assert.equal(p.children[0].style.width, '12.5%');
   open();
   await b;
@@ -79,9 +64,7 @@ test('one bar: bytes against the expected sizes fill its first share, never back
 
 test('without sizes the download counts files', async () => {
   const { node } = page();
-  const time = clock();
-  const loading = createLoading({ node, words: WORDS, share: 0.5, now: time.now, later: time.later });
-  time.pass(SHOW_AFTER);
+  const loading = createLoading({ node, words: WORDS, share: 0.5 });
   serve([5]);
   await loading.read('a.bin');
   serve([5]);
@@ -89,29 +72,23 @@ test('without sizes the download counts files', async () => {
   assert.equal(bar(node).children[0].style.width, '50%');
 });
 
-test('building fills the rest of the same bar, the words never change, and done waits until the bar has been seen', () => {
+test('building fills the rest of the same bar, the words never change, and done clears the cover', () => {
   const { node } = page();
-  const time = clock();
-  const loading = createLoading({ node, words: WORDS, share: 0.5, now: time.now, later: time.later });
-  time.pass(SHOW_AFTER);
+  const loading = createLoading({ node, words: WORDS, share: 0.5 });
   loading.building(0.5);
   const p = bar(node);
   assert.equal(p.children[0].style.width, '75%');
   assert.equal(node.children[0].children[0].textContent, WORDS.loading);
   loading.building(0.2);
   assert.equal(p.children[0].style.width, '75%', 'never backward');
-  time.pass(100);
   loading.done();
   assert.equal(p.children[0].style.width, '100%');
-  assert.ok(node.children.length > 0, 'still up');
-  time.pass(KEEP_FOR);
   assert.equal(node.children.length, 0);
 });
 
 test('a failure says what happened and offers to try again', () => {
   const { doc, node } = page();
-  const time = clock();
-  const loading = createLoading({ node, words: WORDS, now: time.now, later: time.later });
+  const loading = createLoading({ node, words: WORDS });
   loading.fail('Something failed while opening.');
   assert.equal(node.children[0].children[0].textContent, 'Something failed while opening.');
   const retry = node.children[1];

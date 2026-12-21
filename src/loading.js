@@ -1,19 +1,13 @@
-// The cover shown while a page opens: a line of text and, if opening takes a while, one bar that fills first with the bytes
-// received and then with the steps of building the scene. Compressed files come without a length, so the expected sizes come from
+// The cover shown while a page opens: a line of text and one bar, both there from the start so nothing moves, that fills first
+// with the bytes received and then with the steps of building the scene. Compressed files come without a length, so the expected sizes come from
 // data/sizes.json; without it the download counts files.
-export const SHOW_AFTER = 400;
-export const KEEP_FOR = 600;
-
-export const createLoading = ({ node, words, sizes = {}, share = 0.5, now = () => performance.now(), later = setTimeout }) => {
+export const createLoading = ({ node, words, sizes = {}, share = 0.5 }) => {
   const doc = node.ownerDocument;
-  const began = now();
   const files = new Map();
   let expected = sizes;
   let built = 0;
-  let shownAt = null;
   let shown = 0;
   let announced = -1;
-  let over = false;
 
   const line = doc.createElement('span');
   const text = doc.createElement('span');
@@ -29,8 +23,8 @@ export const createLoading = ({ node, words, sizes = {}, share = 0.5, now = () =
   const fill = doc.createElement('span');
   bar.append(fill);
   text.textContent = words.loading;
-  line.append(text);
-  node.replaceChildren(line);
+  line.append(text, percent);
+  node.replaceChildren(line, bar);
 
   // Each file counts by its expected size; one whose size is not known counts as one file, done or not.
   const downloaded = () => {
@@ -45,18 +39,12 @@ export const createLoading = ({ node, words, sizes = {}, share = 0.5, now = () =
 
   const show = () => {
     shown = Math.max(shown, built > 0 ? share + (1 - share) * built : share * downloaded());
-    if (shownAt === null) {
-      if (now() - began < SHOW_AFTER || over) return;
-      shownAt = now();
-      line.append(percent);
-      node.append(bar);
-    }
     fill.style.width = `${shown * 100}%`;
     const tens = Math.floor(shown * 10) * 10;
     if (tens !== announced) { announced = tens; bar.setAttribute('aria-valuenow', String(tens)); }
     percent.textContent = ` ${Math.round(shown * 100)}%`;
   };
-  later(show, SHOW_AFTER);
+  show();
 
   return {
     // The bytes of one file, counted as they arrive.
@@ -84,17 +72,12 @@ export const createLoading = ({ node, words, sizes = {}, share = 0.5, now = () =
     expect: (more) => { expected = { ...expected, ...more }; show(); },
     // How much of the scene is built, from 0 to 1.
     building: (part) => { built = Math.max(built, part); show(); },
-    // Fills the bar and clears the cover, but not before the bar has been seen for a moment, so it never blinks.
     done: () => {
       built = 1;
-      if (shownAt !== null) show();
-      over = true;
-      const wait = shownAt === null ? 0 : Math.max(0, KEEP_FOR - (now() - shownAt));
-      const clear = () => node.replaceChildren();
-      if (wait) later(clear, wait); else clear();
+      show();
+      node.replaceChildren();
     },
     fail: (message) => {
-      over = true;
       const retry = doc.createElement('button');
       retry.type = 'button';
       retry.className = 'retry';
