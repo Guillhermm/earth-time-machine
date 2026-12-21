@@ -240,3 +240,10 @@ test('the rows on the Tabatinga headland are white, as the drone video of 2026 s
   const colors = [...line.matchAll(/vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/g)].map((m) => m.slice(1).map(Number));
   colors.forEach((c) => assert.ok(Math.min(...c) > 0.8 && Math.max(...c) - Math.min(...c) < 0.08, c.join(' ')));
 });
+
+test('no shader builds an array with a constructor, which the Mali driver of Android phones refuses as having no precision', async () => {
+  const shaders = [await import('../src/city/shaders.js'), await import('../src/planet/shaders.js')];
+  shaders.forEach((all) => Object.entries(all).filter(([, v]) => typeof v === 'string').forEach(([name, text]) => {
+    assert.doesNotMatch(text, /\b(float|int|uint|bool|[iub]?vec[234]|mat[234])\s*\[\s*\w*\s*\]\s*\(/, name);
+  }));
+});

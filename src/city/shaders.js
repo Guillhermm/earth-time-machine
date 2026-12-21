@@ -843,8 +843,9 @@ struct Near { float off, along, level; vec2 axis, flow; };
 vec2 pts[6];
 float low[6], s[6];
 void chain() {
-  pts = vec2[6](back.xy, back.zw, middle.xy, middle.zw, ahead.xy, ahead.zw);
-  low = float[6](lowBack.x, lowBack.y, lowBack.z, lowAhead.x, lowAhead.y, lowAhead.z);
+  // One by one: the Mali driver refuses an array constructor here, as having no precision.
+  pts[0] = back.xy; pts[1] = back.zw; pts[2] = middle.xy; pts[3] = middle.zw; pts[4] = ahead.xy; pts[5] = ahead.zw;
+  low[0] = lowBack.x; low[1] = lowBack.y; low[2] = lowBack.z; low[3] = lowAhead.x; low[4] = lowAhead.y; low[5] = lowAhead.z;
   s[2] = sized.y;
   s[1] = s[2] - distance(pts[1], pts[2]);
   s[0] = s[1] - distance(pts[0], pts[1]);
