@@ -48,7 +48,9 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
   let marked = -1;
   let undo = null;
 
-  const brand = make('h1', { id: 'brand' });
+  // On a phone the name gives way to the icon, and the search moves up beside it.
+  const name = make('span');
+  const brand = make('h1', { id: 'brand' }, make('img', { src: 'icon.svg', alt: '', width: 36, height: 36 }), name);
   const earth = make('a', { href: './', onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); on.home(); } } });
   const path = crumb && make('nav', { id: 'crumb', class: 'glass' }, earth, make('span', { 'aria-hidden': 'true' }, '/'), make('b', { 'aria-current': 'page' }, crumb));
 
@@ -76,7 +78,8 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
   const how = make('button', { type: 'button', id: 'how', 'aria-expanded': 'false', 'aria-controls': 'evidence', onclick: () => toggle('evidence') }, icon('flask'), make('span'));
   const slider = make('input', { id: 'slider', type: 'range', min: 0, max: stops.length - 1, step: 0.01 });
   const marks = make('div', { id: 'marks' });
-  const timeline = make('div', { id: 'timeline' }, slider, marks);
+  // The track keeps the marks wide enough to read; on a narrow screen the timeline scrolls sideways over it.
+  const timeline = make('div', { id: 'timeline' }, make('div', { class: 'track' }, slider, marks));
   timeline.style.setProperty('--stops', stops.length);
   const dock = make('section', { id: 'dock', class: 'glass' }, make('div', { id: 'card', 'aria-live': 'polite' }, make('div', { class: 'title' }, headline, when, tag), text), how, timeline);
 
@@ -220,7 +223,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     slider.setAttribute('aria-valuetext', `${strings[lang].tags[stop.id]}, ${age}`);
     [...marks.children].forEach((b, i) => b.setAttribute('aria-current', i === current));
     const chosen = marks.children[current];
-    if (marks.scrollWidth > marks.clientWidth) marks.scrollTo({ left: chosen.offsetLeft - (marks.clientWidth - chosen.offsetWidth) / 2, behavior: changed && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+    if (timeline.scrollWidth > timeline.clientWidth) timeline.scrollTo({ left: chosen.offsetLeft - (timeline.clientWidth - chosen.offsetWidth) / 2, behavior: changed && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
     if (changed || !sheets.evidence.node.childElementCount) explain();
   };
 
@@ -229,7 +232,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
     const home = document.querySelector('link[rel=canonical]');
     home?.setAttribute('href', canonical(new URL(home.href), lang));
-    brand.textContent = strings[lang].brand;
+    name.textContent = strings[lang].brand;
     earth.textContent = t.earth;
     input.placeholder = t.search;
     input.setAttribute('aria-label', t.search);

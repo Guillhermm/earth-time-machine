@@ -35,6 +35,7 @@ button, summary { cursor: pointer; }
 #scene:active { cursor: grabbing; }
 
 #brand { position: fixed; top: var(--gap); left: var(--gap); height: var(--hit); display: flex; align-items: center; font: 400 1.25rem/1 var(--serif); text-shadow: 0 0 0.8rem rgb(0 0 0 / 0.8), 0 0 0.2rem rgb(0 0 0 / 0.7); pointer-events: none; }
+#brand img { display: none; width: 2.25rem; height: 2.25rem; border-radius: 50%; box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.35); }
 #crumb { position: fixed; top: calc(var(--gap) + var(--hit) + 0.4rem); left: var(--gap); display: flex; align-items: center; gap: 0.5rem; height: 2.25rem; padding: 0 0.9rem; border-radius: 2rem; font-size: 0.875rem; color: var(--dim); }
 #crumb a { color: inherit; padding: 0.4rem 0; text-underline-offset: 0.2em; }
 #crumb a:hover { color: #fff; }
@@ -120,8 +121,9 @@ small.illustration { color: var(--illustration); }
 #how:hover, #how[aria-expanded='true'] { background: var(--text); color: var(--night); }
 
 /* The slider runs from the middle of the first mark to the middle of the last one. */
-#timeline { position: relative; grid-column: 1 / -1; margin-top: 0.4rem; }
-#timeline::before { content: ''; position: absolute; top: 1.1rem; left: calc(50% / var(--stops)); right: calc(50% / var(--stops)); height: 2px; background: rgb(255 255 255 / 0.25); }
+#timeline { grid-column: 1 / -1; margin-top: 0.4rem; }
+.track { position: relative; }
+.track::before { content: ''; position: absolute; top: 1.1rem; left: calc(50% / var(--stops)); right: calc(50% / var(--stops)); height: 2px; background: rgb(255 255 255 / 0.25); }
 #slider { --thumb: 1.75rem; position: absolute; z-index: 1; top: 0; left: calc(50% / var(--stops) - var(--thumb) / 2); width: calc(100% - 100% / var(--stops) + var(--thumb)); height: 2.25rem; margin: 0; appearance: none; background: none; cursor: grab; border-radius: 2rem; }
 #slider:active { cursor: grabbing; }
 #slider::-webkit-slider-runnable-track { height: 2.25rem; }
@@ -185,18 +187,18 @@ main:is(#status, .status) a { color: inherit; text-underline-offset: 0.2em; }
   #marks b { font-size: 0.75rem; }
 }
 @media (max-width: 48rem) {
-  #brand { top: 0.5rem; height: 1.9rem; font-size: 1.0625rem; }
-  #crumb { top: 5.9rem; }
-  #finder { top: 2.6rem; left: var(--gap); right: calc(var(--gap) + 2 * var(--hit) + 1rem); width: auto; }
+  #brand { width: var(--hit); justify-content: center; }
+  #brand img { display: block; }
+  #brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #crumb { top: calc(var(--gap) + var(--hit) + 0.5rem); max-width: calc(100vw - 2 * var(--gap) - var(--hit) - 0.5rem); }
+  #finder { left: calc(var(--gap) + var(--hit) + 0.5rem); right: calc(var(--gap) + var(--hit) + 0.5rem); width: auto; }
   #query { font-size: 1rem; }
   .tally { gap: 0; font-size: 0.8125rem; }
   .tally button { padding: 0 0.45rem; }
-  #found { position: fixed; top: 5.7rem; left: 0.5rem; right: 0.5rem; margin: 0; max-height: calc(100dvh - 6.2rem); }
-  #rail { top: 2.6rem; display: flex; }
-  #language, .tip { display: none; }
-  #level { position: fixed; right: var(--gap); bottom: 13.6rem; }
-  #notice { top: 5.9rem; width: calc(100vw - 2 * var(--gap)); }
-  #dock { bottom: 1.5rem; width: calc(100vw - 1rem); padding: 0.75rem 0.8rem 0.6rem; gap: 0 0.6rem; }
+  #found { position: fixed; top: calc(var(--gap) + var(--hit) + 0.5rem); left: 0.5rem; right: 0.5rem; margin: 0; max-height: calc(100dvh - 6.2rem); }
+  .tip { display: none; }
+  #notice { top: calc(var(--gap) + 2 * var(--hit) + 1rem); width: calc(100vw - 2 * var(--gap)); }
+  #dock { bottom: 2rem; width: calc(100vw - 1rem); padding: 0.75rem 0.8rem 0.6rem; gap: 0 0.6rem; }
   #card { grid-column: 1 / -1; }
   .title { padding-right: 3.2rem; min-height: var(--hit); align-content: center; }
   #card h2 { width: 100%; font-size: 1.125rem; }
@@ -204,13 +206,15 @@ main:is(#status, .status) a { color: inherit; text-underline-offset: 0.2em; }
   #card p { height: 4.9em; min-height: 0; overflow-y: auto; font-size: 0.8125rem; line-height: 1.35; scrollbar-width: none; }
   #how { position: absolute; top: 0.75rem; right: 0.75rem; width: var(--hit); padding: 0; justify-content: center; }
   #how span { display: none; }
-  #timeline { margin: 0.3rem -0.8rem 0; min-width: 0; }
-  #timeline::before, #slider { display: none; }
-  #marks { gap: 0.4rem; overflow-x: auto; padding: 0.15rem 0.8rem; scrollbar-width: none; }
-  #marks button { flex: none; display: flex; align-items: center; gap: 0.45rem; min-height: var(--hit); padding: 0 0.9rem 0 0.75rem; border: 1px solid var(--line); border-radius: 2rem; }
-  #marks .symbol { margin: 0; box-shadow: none; background-color: transparent; }
-  #marks b { font-size: 0.875rem; }
-  #marks [aria-current='true'] { background: rgb(255 255 255 / 0.16); border-color: #fff; }
+  /* The same timeline as on a wide screen, kept inside the dock's padding, swiped sideways. Only the slider's thumb takes a
+     drag, so a swipe along the line scrolls rather than jumps in time. */
+  #timeline { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  #timeline::-webkit-scrollbar { display: none; }
+  #timeline { mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 0.75rem), transparent); }
+  .track { min-width: calc(var(--stops) * 4.6rem); }
+  #slider { pointer-events: none; }
+  #slider::-webkit-slider-thumb { pointer-events: auto; }
+  #slider::-moz-range-thumb { pointer-events: auto; }
   .sheet, #evidence, #about { left: 0.5rem; right: 0.5rem; top: auto; bottom: 0.5rem; width: auto; max-height: 72dvh; }
   .pin { font-size: 0.875rem; }
 }
