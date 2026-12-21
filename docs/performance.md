@@ -94,3 +94,21 @@ The shadows draw the buildings, trees and things a second time.
 | 2026-12-21 | Any device, not only those in a light mode, gives up near detail while running, once the resolution is at its floor and frames still average over 45 ms | Unchanged on a device that keeps above about 22 frames a second | Forest 14 m with frames held at 60 ms: 2.74 M → 1.67 M |
 | 2026-12-21, tried and undone | Smaller grid parts for the near trees, so whole parts fall outside the ring | Identical | 0.18 M fewer triangles for 153 more draw calls; not worth it on phones, where each call costs the driver |
 | 2026-12-21, tried and undone | The coarser crown for the shadows of the near trees | Visibly different shadows under the trees | Forest 14 m: 0.13 M fewer triangles |
+
+## Planned: pictures in tiles of space and time
+
+Not built. The whole city fits one 3264 × 2328 picture at Sentinel-2's 10 m per pixel, so tiles would buy nothing yet; they are
+for when a source finer than that is added, which first needs an open source whose license allows a derived model.
+
+- A coarse picture of the whole city stays on the GPU, as now. A finer window follows the camera: one texture of fixed size,
+  updated tile by tile with `texSubImage2D` as the camera moves (a clipmap with wrap-around addressing), so memory stays the
+  same whatever the size of the source.
+- Tiles are addressed by position, level and time. A time stores only the tiles that differ from the time before it, and a
+  missing tile is read from the nearest time that has it.
+- Moving along the timeline blends two times at most, so at most two windows are ever resident, and the next time's tiles
+  inside the view are fetched while the current one is shown.
+- The budget of `src/city/budget.js` decides the window's size and level for each device, as it decides how far near detail
+  reaches now.
+
+Ready to start when a finer source is chosen: the tool, the baseline and the pixel comparison above are what it will be judged
+by.
