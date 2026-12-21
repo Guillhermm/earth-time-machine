@@ -450,8 +450,9 @@ void main() {
   float rim = pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
   vec3 shallow = mix(vec3(0.42, 0.50, 0.40), vec3(0.12, 0.36, 0.42), smoothstep(0.0, 9.0, depth));
   vec3 water = mix(shallow, now * 0.9 + vec3(0.02, 0.06, 0.07), (1.0 - moment.y) * smoothstep(0.0, 1.0, -raw) * smoothstep(0.95, 1.15, now.b / max(now.r, 0.01)));
-  // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough.
-  water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * min(1.0, 2.5 * tall + 0.35) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
+  // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough. In a sheltered bay the
+  // swell is a few centimeters high and the water looks still, as in the drone videos of Tabatinga.
+  water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * smoothstep(0.04, 0.3, tall) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
   water = mix(water, haze * 0.96, rim * 0.65);
   vec3 spark = normalize(vec3(tilt.x + 0.30 * fine * dust.x, 1.0, tilt.y + 0.30 * fine * dust.y));
   water += pow(max(dot(reflect(look, spark), sun), 0.0), 220.0) * mix(0.10, 0.75, smoothstep(0.1, 0.6, fine));

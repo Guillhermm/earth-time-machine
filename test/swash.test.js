@@ -39,3 +39,15 @@ test('both the sea and the beach draw the swash, read from the waterline and thi
     assert.match(shader, /flowAt = w - uphill \* travel/);
   });
 });
+
+test('the swell bands fade out where the swell is a few centimeters high, as in a sheltered bay', () => {
+  const band = TERRAIN_FRAGMENT.match(/water \*= 1\.0 \+ 0\.11 \* crisp \* min\(sets, 1\.0\) \* smoothstep\(([\d.]+), ([\d.]+), tall\)/);
+  assert.ok(band, 'the band strength follows the height of the swell');
+  const [low, high] = band.slice(1).map(Number);
+  const shelterFloor = Number(TERRAIN_FRAGMENT.match(/return ([\d.]+) \+ [\d.]+ \* texelFetch\(arrival/)[1]);
+  // The highest swell left in the most sheltered water, 6 m deep, in the largest group.
+  const tall = 0.4 * (12 / 6) ** 0.25 * 1.25 * shelterFloor;
+  const fade = (t) => { const k = Math.min(Math.max((t - low) / (high - low), 0), 1); return k * k * (3 - 2 * k); };
+  assert.ok(fade(tall) < 0.15, `bands at ${fade(tall)} of full strength in a bay`);
+  assert.equal(fade(0.4), 1);
+});
