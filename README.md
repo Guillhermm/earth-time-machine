@@ -106,6 +106,13 @@ Add it to `src/places.js`, then run `node tools/build-places.mjs > data/places.j
 
 A static site on Vercel, with no build step: the repository root is the output. `vercel.json` sets the response headers (Content-Security-Policy with `frame-ancestors 'none'`, HSTS, `nosniff`, referrer and permissions policies) and the cache. Pages, scripts and styles are `no-cache`, because modules keep their names between versions. `data/` and `fonts/` also keep their names while their content changes, so they get `max-age=3600, must-revalidate`: an hour without asking, then a conditional request. `.vercelignore` keeps `tools/`, `test/` and `package.json` out of the deployment. The Content-Security-Policy in the `<meta>` tag of each page and the one in `vercel.json` must stay equal apart from `frame-ancestors`, which a `<meta>` cannot set; a test checks it.
 
+### Install, analytics and search
+
+- **Installable app**: `manifest.webmanifest` gives the site its own id (`/earth-time-machine`), the icons and the screenshots shown when installing. `sw.js` answers from the network first and keeps a copy of each answer, so a visited place opens offline; it leaves `/_vercel/`, other sites, range requests and anything but GET alone. `src/offline.js` registers it.
+- **Icons**: drawn in `icon.svg` (rounded) and `icons/maskable.svg` (full bleed, for Android masks and iOS). `tools/build_icons.sh` renders the PNG sizes and `favicon.ico` from them with `rsvg-convert` and ImageMagick.
+- **Analytics**: `src/analytics.js` adds Vercel Web Analytics on the deployed site only, never on a local copy. It counts page views without cookies; the privacy line in the credits says so. The script lives at `/_vercel/insights/script.js`, which Vercel serves only once Web Analytics is enabled for the project.
+- **Search**: each page has a title under 65 characters, a description under 160, a canonical address, `hreflang` links for English (the plain address), Portuguese (`?lang=pt`) and `x-default`, Open Graph and Twitter cards with a 1200×630 image from `share/`, WebApplication structured data, and a `<noscript>` text. When the language changes, the shell moves the canonical link to match. `sitemap.xml` lists both pages in both languages and `robots.txt` points to it. `test/pwa.test.js` checks all of this.
+
 ## License
 
 The code is under the MIT license, in `LICENSE`. Copyright (c) 2026 Guilherme Almeida Zeni.

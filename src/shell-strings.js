@@ -56,7 +56,7 @@ const pt = {
     ['Crescimento urbano: ', ['GHSL', L.ghsl], ', Comissão Europeia, Centro Comum de Pesquisa (JRC), CC BY 4.0. Pesaresi, M., Politis, P. (2023), GHS-BUILT-S R2023A, doi:10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA.'],
     ['Ruas, rios e costa: © ', ['colaboradores do OpenStreetMap', L.osm], ', ODbL. Prédios: ', ['Microsoft', L.microsoft], ', ODbL. Os bancos de dados derivados deles em data/ seguem a ', ['ODbL 1.0', L.odbl], '.'],
     ['Fontes Young Serif e Schibsted Grotesk, ', ['SIL Open Font License 1.1', L.ofl], '.'],
-    ['Privacidade: nada é coletado. As cidades fixadas no globo ficam só no armazenamento local deste navegador.'],
+    ['Privacidade: as visitas são contadas pelo Vercel Web Analytics, sem cookies e sem identificar ninguém. As cidades fixadas no globo ficam só no armazenamento local deste navegador.'],
   ],
 };
 
@@ -101,7 +101,7 @@ const en = {
     ['Urban growth: ', ['GHSL', L.ghsl], ', European Commission, Joint Research Centre (JRC), CC BY 4.0. Pesaresi, M., Politis, P. (2023), GHS-BUILT-S R2023A, doi:10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA.'],
     ['Streets, rivers and coast: © ', ['OpenStreetMap contributors', L.osm], ', ODbL. Buildings: ', ['Microsoft', L.microsoft], ', ODbL. The databases derived from them in data/ are under the ', ['ODbL 1.0', L.odbl], '.'],
     ['Fonts Young Serif and Schibsted Grotesk, ', ['SIL Open Font License 1.1', L.ofl], '.'],
-    ['Privacy: nothing is collected. The cities pinned to the globe stay only in this browser\'s local storage.'],
+    ['Privacy: visits are counted by Vercel Web Analytics, without cookies and without identifying anyone. The cities pinned to the globe stay only in this browser\'s local storage.'],
   ],
 };
 

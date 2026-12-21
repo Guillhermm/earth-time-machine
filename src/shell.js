@@ -35,6 +35,10 @@ export const shortAge = (years, year, lang) => (years > 1000 ? new Intl.NumberFo
 
 // What the planet and the city share: search, timeline, evidence, help, and the buttons around them.
 // stops: [{ id, evidence, years }]. pins: the cities marked on the globe, for the page that shows them. on: time, scrub, pick, home and language.
+// Search engines see one address per language: the plain one in English, ?lang=pt in Portuguese. The page's own canonical
+// link gives the origin, so a preview deployment still names the real site.
+export const canonical = ({ origin, pathname }, lang) => `${origin}${pathname}${lang === 'pt' ? '?lang=pt' : ''}`;
+
 export const createShell = ({ page, lang: first, stops, strings, crumb = null, extra = null, pins = null, on }) => {
   let lang = first;
   let current = stops.length - 1;
@@ -223,6 +227,8 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
   const translate = () => {
     const t = words[lang];
     document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
+    const home = document.querySelector('link[rel=canonical]');
+    home?.setAttribute('href', canonical(new URL(home.href), lang));
     brand.textContent = strings[lang].brand;
     earth.textContent = t.earth;
     input.placeholder = t.search;

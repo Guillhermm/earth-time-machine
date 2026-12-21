@@ -1,5 +1,6 @@
 const pt = {
   brand: 'Máquina do Tempo da Terra',
+  headline: 'Máquina do Tempo da Terra: a Terra em 3D ao longo de 4,5 bilhões de anos',
   title: 'A Terra',
   loading: 'Abrindo o planeta…',
   failed: 'Não deu para abrir o planeta. Ele precisa de um navegador com WebGL 2.',
@@ -27,6 +28,7 @@ const pt = {
 
 const en = {
   brand: 'Earth Time Machine',
+  headline: 'Earth Time Machine: the Earth in 3D through 4.5 billion years',
   title: 'The Earth',
   loading: 'Opening the planet…',
   failed: 'The planet could not open. It needs a browser with WebGL 2.',

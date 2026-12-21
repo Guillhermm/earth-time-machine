@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://earthtimemachine.zenus.systems/</loc>
+    <lastmod>2026-12-21</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://earthtimemachine.zenus.systems/"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://earthtimemachine.zenus.systems/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://earthtimemachine.zenus.systems/"/>
+  </url>
+  <url>
+    <loc>https://earthtimemachine.zenus.systems/?lang=pt</loc>
+    <lastmod>2026-12-21</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://earthtimemachine.zenus.systems/"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://earthtimemachine.zenus.systems/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://earthtimemachine.zenus.systems/"/>
+  </url>
+  <url>
+    <loc>https://earthtimemachine.zenus.systems/city.html</loc>
+    <lastmod>2026-12-21</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://earthtimemachine.zenus.systems/city.html"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://earthtimemachine.zenus.systems/city.html?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://earthtimemachine.zenus.systems/city.html"/>
+  </url>
+  <url>
+    <loc>https://earthtimemachine.zenus.systems/city.html?lang=pt</loc>
+    <lastmod>2026-12-21</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://earthtimemachine.zenus.systems/city.html"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://earthtimemachine.zenus.systems/city.html?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://earthtimemachine.zenus.systems/city.html"/>
+  </url>
+</urlset>

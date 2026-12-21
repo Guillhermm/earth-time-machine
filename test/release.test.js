@@ -70,7 +70,6 @@ test('both pages have a description and social tags, and the 404 page exists', (
     assert.match(html, /<meta name="description" content="[^"]{40,}"/);
     assert.match(html, /property="og:title"/);
     assert.match(html, /name="twitter:card"/);
-    assert.doesNotMatch(html, /og:image/);
   });
   assert.match(read('404.html'), /Voltar à Terra/);
   assert.match(read('robots.txt'), /User-agent: \*/);

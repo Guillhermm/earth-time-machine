@@ -1,4 +1,6 @@
 import { readAddress, writeAddress } from '../address.js';
+import { startAnalytics } from '../analytics.js';
+import { startOffline } from '../offline.js';
 import { approach } from '../city/timeline.js';
 import { watchContext } from '../context.js';
 import { createPins, uncrowd } from '../pins.js';
@@ -16,6 +18,8 @@ const IMPACT = { lon: -71.08, lat: 25.39 };
 const ARRIVAL = 1.035;
 const HOME = 'caraguatatuba';
 const address = readAddress(location.search);
+startAnalytics();
+startOffline();
 let { lang } = address;
 $('status').textContent = strings[lang].loading;
 
@@ -176,7 +180,7 @@ const start = async () => {
 
   const translate = () => {
     const t = strings[lang];
-    document.title = t.brand;
+    document.title = t.headline;
     marks.forEach(({ place, node, name, enters }) => { name.textContent = place.names[lang]; node.setAttribute('aria-label', enters ? t.enter : `${place.names[lang]}. ${t.flat}`); });
     canvas.setAttribute('aria-label', t.title);
     labels.forEach(({ id, node }) => { node.textContent = t.continents[id]; });

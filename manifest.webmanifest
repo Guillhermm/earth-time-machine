@@ -1,0 +1,31 @@
+{
+  "id": "/earth-time-machine",
+  "name": "Earth Time Machine",
+  "short_name": "Earth Time",
+  "description": "The Earth in 3D across 4.5 billion years, with a real city to enter: Caraguatatuba. Each claim is labeled evidence, reconstruction, hypothesis or illustration.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#05070d",
+  "theme_color": "#05070d",
+  "categories": ["education", "science"],
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "/share/og.jpg", "sizes": "1200x630", "type": "image/jpeg", "form_factor": "wide", "label": "The planet today, with Caraguatatuba marked" },
+    { "src": "/share/og-city.jpg", "sizes": "1200x630", "type": "image/jpeg", "form_factor": "wide", "label": "Caraguatatuba in 3D, with the timeline" },
+    { "src": "/share/narrow.jpg", "sizes": "810x1440", "type": "image/jpeg", "form_factor": "narrow", "label": "Caraguatatuba on a phone" }
+  ],
+  "shortcuts": [
+    { "name": "Caraguatatuba in 3D", "url": "/city.html", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "prefer_related_applications": false
+}

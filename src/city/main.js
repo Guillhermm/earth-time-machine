@@ -1,5 +1,7 @@
 import { createScene } from './scene.js';
 import { readAddress, writeAddress } from '../address.js';
+import { startAnalytics } from '../analytics.js';
+import { startOffline } from '../offline.js';
 import { STOPS, approach, momentAt } from './timeline.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
 import { watchContext } from '../context.js';
@@ -11,6 +13,8 @@ const $ = (id) => document.getElementById(id);
 const ROOT = 'data/city/caraguatatuba/';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const address = readAddress(location.search);
+startAnalytics();
+startOffline();
 let { lang } = address;
 $('status').textContent = strings[lang].loading;
 
