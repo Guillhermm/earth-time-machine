@@ -14,3 +14,15 @@ test('slow frames lower the resolution down to a limit, quick ones and pauses do
   spend(pace, 40, 500);
   assert.equal(pace.ratio(), 0.6);
 });
+
+test('a frame timed on purpose lowers the resolution at once, down to the limit', () => {
+  const pace = createPace({ most: 1, least: 0.6, late: 25 });
+  assert.equal(pace.judge(20), false);
+  assert.equal(pace.judge(60), true);
+  assert.equal(pace.ratio(), 0.8);
+  assert.equal(pace.judge(60), true);
+  assert.ok(Math.abs(pace.ratio() - 0.64) < 1e-9);
+  assert.equal(pace.judge(60), true);
+  assert.equal(pace.ratio(), 0.6);
+  assert.equal(pace.judge(60), false);
+});

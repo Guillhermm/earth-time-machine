@@ -56,20 +56,63 @@ const invert = (m) => {
   return new Float32Array([0, 1, 2, 3].flatMap((c) => n.map((row) => row[c + 4])));
 };
 
+// Compiling starts here and the result is only asked for in check, so drivers that compile on their own threads can do so while
+// the geometry is being built.
 const build = (gl, vertex, fragment) => {
   const handle = gl.createProgram();
-  [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].forEach(([type, text]) => {
+  const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([type, text]) => {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, text);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
     gl.attachShader(handle, shader);
+    return shader;
   });
   gl.linkProgram(handle);
-  if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(handle));
   const places = new Map();
   const at = (name) => places.get(name) ?? places.set(name, gl.getUniformLocation(handle, name)).get(name);
-  return { handle, at };
+  const check = () => {
+    if (gl.getProgramParameter(handle, gl.LINK_STATUS)) return;
+    const broken = shaders.find((shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS));
+    throw new Error(broken ? gl.getShaderInfoLog(broken) : gl.getProgramInfoLog(handle));
+  };
+  return { handle, at, check };
+};
+
+// One promise per landmark for its meshes, shaped in a worker; if the worker cannot start or fails, the rest are shaped here.
+const shapeLandmarks = (placed) => {
+  const settle = placed.map(() => null);
+  const shaped = placed.map((_, i) => new Promise((done) => { settle[i] = done; }));
+  const left = new Set(placed.keys());
+  const byHand = () => { left.forEach((i) => settle[i](landmarkMesh(placed[i]))); left.clear(); };
+  try {
+    const shaping = new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
+    shaping.onmessage = ({ data: { i, parts } }) => {
+      left.delete(i);
+      settle[i](parts);
+      if (!left.size) shaping.terminate();
+    };
+    shaping.onerror = (error) => { console.warn('Landmark worker failed, shaping here:', error.message); shaping.terminate(); byHand(); };
+    shaping.postMessage({ placed });
+  } catch (error) {
+    console.warn('Landmark worker could not start, shaping here:', error.message);
+    byHand();
+  }
+  return shaped;
+};
+
+// Lets the page breathe while the scene is built: at most every 50 ms it waits for a frame, so the cover can show progress.
+// A hidden tab gets no frames, hence the timer.
+const breather = (progress) => {
+  let last = performance.now();
+  return async (part) => {
+    progress(part);
+    if (performance.now() - last < 50) return;
+    await new Promise((done) => {
+      const timer = setTimeout(done, 100);
+      requestAnimationFrame(() => { clearTimeout(timer); setTimeout(done); });
+    });
+    last = performance.now();
+  };
 };
 
 // One tile of ground with a hanging skirt, which hides the cracks between neighbors of different detail.
@@ -159,10 +202,31 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn }) => {
+export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn }, progress = () => {}) => {
   let ground = measured;
+  const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
+  const programs = {
+    sky: build(gl, source.SKY_VERTEX, source.SKY_FRAGMENT),
+    land: build(gl, source.TERRAIN_VERTEX, source.TERRAIN_FRAGMENT),
+    box: build(gl, source.BUILDING_VERTEX, source.BUILDING_FRAGMENT),
+    sea: build(gl, source.SEA_VERTEX, source.SEA_FRAGMENT),
+    road: build(gl, source.ROAD_VERTEX, source.ROAD_FRAGMENT),
+    stream: build(gl, source.STREAM_VERTEX, source.STREAM_FRAGMENT),
+    bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
+    tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
+    leafy: build(gl, source.LEAFY_VERTEX, source.LEAFY_FRAGMENT),
+    landmark: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT),
+    thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
+    rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
+    collar: build(gl, source.COLLAR_VERTEX, source.COLLAR_FRAGMENT),
+    wall: build(gl, source.WALL_VERTEX, source.WALL_FRAGMENT),
+    wake: build(gl, source.WAKE_VERTEX, source.WAKE_FRAGMENT),
+    spray: build(gl, source.SPRAY_VERTEX, source.SPRAY_FRAGMENT),
+    palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
+    beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
+  };
   const { cols, rows } = city.ground;
   const smooth = gl.getExtension('OES_texture_float_linear');
   const wide = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -176,6 +240,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     if (mips) gl.generateMipmap(gl.TEXTURE_2D);
     if (mips && wide) gl.texParameterf(gl.TEXTURE_2D, wide.TEXTURE_MAX_ANISOTROPY_EXT, 8);
   };
+  await breathe(0.02);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   texture(0, () => gl.texImage2D(gl.TEXTURE_2D, 0, smooth ? gl.R32F : gl.R16F, cols, rows, 0, gl.RED, gl.FLOAT, ground));
   texture(1, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, today), true);
@@ -187,12 +252,15 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
+  await breathe(0.08);
   const placed = placeLandmarks(landmarks, city);
+  const shaped = shapeLandmarks(placed);
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed)] });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 3);
+  await breathe(0.11);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   sprigs(512).forEach((image, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, 512, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, image));
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -258,6 +326,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     points: new Float32Array(Array.from({ length: (rings + 1) * (steps + 1) }, (_, k) => [Math.floor(k / (steps + 1)) / rings, (((k % (steps + 1)) / steps) * Math.PI * 2) / WEDGES]).flat()),
     faces: new Uint16Array(Array.from({ length: rings * steps }, (_, k) => { const a = Math.floor(k / steps) * (steps + 1) + (k % steps); return [a, a + 1, a + steps + 1, a + 1, a + steps + 2, a + steps + 1]; }).flat()),
   });
+  await breathe(0.14);
   const tile = tileMesh();
   const land = { array: gl.createVertexArray() };
   gl.bindVertexArray(land.array);
@@ -276,35 +345,18 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cut.faces, gl.STATIC_DRAW);
+  await breathe(0.17);
   const city3d = blocksOf(buildings, city, 400);
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
+  await breathe(0.22);
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
   const road = mesh(flat, roads, [[4, 0], [2, 8]], 12);
   const stream = mesh(flat, chained(streams), [[4, 0], [2, 8], [4, 12], [4, 20]], STRIDE * 2);
   const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
+  await breathe(0.26);
 
-  const programs = {
-    sky: build(gl, source.SKY_VERTEX, source.SKY_FRAGMENT),
-    land: build(gl, source.TERRAIN_VERTEX, source.TERRAIN_FRAGMENT),
-    box: build(gl, source.BUILDING_VERTEX, source.BUILDING_FRAGMENT),
-    sea: build(gl, source.SEA_VERTEX, source.SEA_FRAGMENT),
-    road: build(gl, source.ROAD_VERTEX, source.ROAD_FRAGMENT),
-    stream: build(gl, source.STREAM_VERTEX, source.STREAM_FRAGMENT),
-    bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
-    tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
-    leafy: build(gl, source.LEAFY_VERTEX, source.LEAFY_FRAGMENT),
-    landmark: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT),
-    thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
-    rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
-    collar: build(gl, source.COLLAR_VERTEX, source.COLLAR_FRAGMENT),
-    wall: build(gl, source.WALL_VERTEX, source.WALL_FRAGMENT),
-    wake: build(gl, source.WAKE_VERTEX, source.WAKE_FRAGMENT),
-    spray: build(gl, source.SPRAY_VERTEX, source.SPRAY_FRAGMENT),
-    palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
-    beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
-  };
 
   const woven = (points, parts) => {
     const array = gl.createVertexArray();
@@ -318,6 +370,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     return { array, count };
   };
   const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed)] });
+  await breathe(0.34);
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
   gl.bufferData(gl.ARRAY_BUFFER, shore.palms, gl.STATIC_DRAW);
@@ -327,6 +380,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     gl.vertexAttribDivisor(3, 1);
     return shape;
   });
+  await breathe(0.38);
   const cliffs = layRocks({ shore: coast, ground: measured, cols, rows, width: city.width, depth: city.depth });
   const strewn = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
@@ -346,6 +400,7 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     strides.forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
     return { array, count: points.length / each };
   };
+  await breathe(0.41);
   const collar = loose([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1], 2, [1, 2]);
   const fences = blocksOf(walls, city, 400);
   const stretch = loose(wallMesh(), 4, [1, 2]);
@@ -358,12 +413,15 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   const struck = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, struck);
   gl.bufferData(gl.ARRAY_BUFFER, hits.list, gl.STATIC_DRAW);
+  await breathe(0.44);
   const [leafyTree, nearTree] = [[48, 4], [230, 7]].map(([cards, sides]) => {
     const shape = woven(leafyMesh(cards, sides), [3, 3, 3]);
     gl.vertexAttribDivisor(3, 1);
     return shape;
   });
+  await breathe(0.48);
   const [shapes, rough] = [thingMeshes(), thingMeshes(false)];
+  await breathe(0.53);
   const things = readBeach(beach, city.width, city.depth, keptClear(placed)).map((places, kind) => {
     const where = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, where);
@@ -380,12 +438,16 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
         : [shape(mesh, -1, BOAT_NEAR), shape(rough[KINDS[kind]], BOAT_NEAR, BOATS)];
     return { ...places, where, makes };
   });
-  const monuments = placed.map((one) => {
-    const parts = Object.fromEntries(Object.entries(landmarkMesh(one)).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
+  await breathe(0.6);
+  const monuments = [];
+  for (const [i, one] of placed.entries()) {
+    await breathe(0.6 + (0.34 * i) / placed.length);
+    const parts = Object.fromEntries(Object.entries(await shaped[i]).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = Math.max(0, ...(one.path ?? []).map(([a, b]) => Math.hypot(a, b)));
-    return { ...one, ...parts, reach, lies: LAID.has(one.model) ? 1 : 0 };
-  });
+    monuments.push({ ...one, ...parts, reach, lies: LAID.has(one.model) ? 1 : 0 });
+  }
+  await breathe(0.95);
   const shading = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, shading);
   gl.bufferData(gl.ARRAY_BUFFER, shore.shade.list, gl.STATIC_DRAW);
@@ -445,8 +507,10 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     upload();
     const ratio = pace.ratio();
     const css = `${canvas.clientWidth}x${canvas.clientHeight}`;
-    const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
-    if ((canvas.width !== w || canvas.height !== h) && (!hold || css !== sizedFor)) { [canvas.width, canvas.height] = [w, h]; sizedFor = css; }
+    const [wanted, high] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
+    if ((canvas.width !== wanted || canvas.height !== high) && (!hold || css !== sizedFor)) { [canvas.width, canvas.height] = [wanted, high]; sizedFor = css; }
+    // Everything below draws at the canvas's real size, which during a flight may not be the one just asked for.
+    const [w, h] = [canvas.width, canvas.height];
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
@@ -764,5 +828,22 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     return { camera, eye };
   };
 
-  return { draw, heightAt, prepare, watchSpeed: pace.watch };
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  const programList = Object.values(programs);
+  while (parallel && !programList.every(({ handle }) => gl.getProgramParameter(handle, parallel.COMPLETION_STATUS_KHR))) await breathe(0.97);
+  programList.forEach(({ check }) => check());
+  progress(1);
+  // Times a few frames of the given view to its last pixel and lowers the resolution until one fits, so it need not change mid-flight.
+  const calibrate = (view, moment) => {
+    const pixel = new Uint8Array(4);
+    for (let tries = 0; tries < 4; tries++) {
+      draw(view, moment, 0);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      const began = performance.now();
+      draw(view, moment, 0);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      if (!pace.judge(performance.now() - began)) return;
+    }
+  };
+  return { draw, heightAt, prepare, calibrate, watchSpeed: pace.watch };
 };

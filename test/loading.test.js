@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { DOWNLOAD_SHARE, KEEP_FOR, SHOW_AFTER, createLoading } from '../src/loading.js';
+import { KEEP_FOR, SHOW_AFTER, createLoading } from '../src/loading.js';
 
 // Just enough of the DOM for the cover: elements that hold children, attributes, classes and a style.
 const element = (doc, tag) => {
@@ -22,7 +22,7 @@ const page = () => {
   doc.createElement = (tag) => element(doc, tag);
   return { doc, node: element(doc, 'p') };
 };
-const WORDS = { loading: 'Opening the city…', building: 'Building the city…', retry: 'Try again' };
+const WORDS = { loading: 'Opening the city…', retry: 'Try again' };
 const clock = () => {
   let t = 0;
   const timers = [];
@@ -44,16 +44,16 @@ test('a fast load shows only the text, never a bar', async () => {
   const bytes = await loading.read('a.bin');
   assert.equal(bytes.byteLength, 20);
   time.pass(100);
-  loading.building();
+  loading.building(0.5);
   loading.done();
   time.pass(SHOW_AFTER);
   assert.equal(node.children.length, 0);
 });
 
-test('a slow load fills the bar by bytes against the expected sizes, never backward, and stops short for the build', async () => {
+test('one bar: bytes against the expected sizes fill its first share, never backward', async () => {
   const { node } = page();
   const time = clock();
-  const loading = createLoading({ node, words: WORDS, sizes: { 'a.bin': 100, 'b.bin': 300 }, now: time.now, later: time.later });
+  const loading = createLoading({ node, words: WORDS, sizes: { 'a.bin': 100, 'b.bin': 300 }, share: 0.5, now: time.now, later: time.later });
   time.pass(SHOW_AFTER);
   const p = bar(node);
   assert.ok(p, 'bar after the delay');
@@ -68,41 +68,41 @@ test('a slow load fills the bar by bytes against the expected sizes, never backw
   const a = loading.read('a.bin');
   const b = loading.read('b.bin');
   await a;
-  const early = parseFloat(p.children[0].style.width);
-  assert.equal(early, 0.25 * DOWNLOAD_SHARE * 100);
+  assert.equal(p.children[0].style.width, '12.5%');
   open();
   await b;
-  assert.equal(p.children[0].style.width, `${DOWNLOAD_SHARE * 100}%`, 'a file larger than expected does not go past its share');
+  assert.equal(p.children[0].style.width, '50%', 'a file larger than expected does not go past its share');
   loading.expect({ 'b.bin': 10000 });
-  assert.equal(p.children[0].style.width, `${DOWNLOAD_SHARE * 100}%`, 'never backward');
-  assert.equal(p.attributes['aria-valuenow'], '80', 'announced in steps of ten');
+  assert.equal(p.children[0].style.width, '50%', 'never backward');
+  assert.equal(p.attributes['aria-valuenow'], '50', 'announced in steps of ten');
 });
 
-test('without sizes the bar counts files', async () => {
+test('without sizes the download counts files', async () => {
   const { node } = page();
   const time = clock();
-  const loading = createLoading({ node, words: WORDS, now: time.now, later: time.later });
+  const loading = createLoading({ node, words: WORDS, share: 0.5, now: time.now, later: time.later });
   time.pass(SHOW_AFTER);
   serve([5]);
   await loading.read('a.bin');
   serve([5]);
-  const second = loading.read('b.bin');
-  await second;
-  assert.equal(bar(node).children[0].style.width, `${DOWNLOAD_SHARE * 100}%`);
+  await loading.read('b.bin');
+  assert.equal(bar(node).children[0].style.width, '50%');
 });
 
-test('building says so, drops the value and keeps the bar moving; done waits until the bar has been seen', () => {
+test('building fills the rest of the same bar, the words never change, and done waits until the bar has been seen', () => {
   const { node } = page();
   const time = clock();
-  const loading = createLoading({ node, words: WORDS, now: time.now, later: time.later });
+  const loading = createLoading({ node, words: WORDS, share: 0.5, now: time.now, later: time.later });
   time.pass(SHOW_AFTER);
-  loading.building();
+  loading.building(0.5);
   const p = bar(node);
-  assert.equal(node.children[0].children[0].textContent, WORDS.building);
-  assert.ok(p.classList.contains('busy'));
-  assert.equal(p.attributes['aria-valuenow'], undefined);
+  assert.equal(p.children[0].style.width, '75%');
+  assert.equal(node.children[0].children[0].textContent, WORDS.loading);
+  loading.building(0.2);
+  assert.equal(p.children[0].style.width, '75%', 'never backward');
   time.pass(100);
   loading.done();
+  assert.equal(p.children[0].style.width, '100%');
   assert.ok(node.children.length > 0, 'still up');
   time.pass(KEEP_FOR);
   assert.equal(node.children.length, 0);
@@ -130,6 +130,6 @@ test('data/sizes.json matches every file under data/', () => {
 test('both pages have the words the cover needs, in both languages', async () => {
   for (const file of ['../src/city/strings.js', '../src/planet/strings.js']) {
     const { strings } = await import(file);
-    ['pt', 'en'].forEach((lang) => ['loading', 'building', 'retry'].forEach((k) => assert.ok(strings[lang][k], `${file} ${lang} ${k}`)));
+    ['pt', 'en'].forEach((lang) => ['loading', 'retry'].forEach((k) => assert.ok(strings[lang][k], `${file} ${lang} ${k}`)));
   }
 });

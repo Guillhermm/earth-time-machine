@@ -2,7 +2,7 @@ import { createScene } from './scene.js';
 import { readAddress, writeAddress } from '../address.js';
 import { startAnalytics } from '../analytics.js';
 import { startOffline } from '../offline.js';
-import { createLoading, painted } from '../loading.js';
+import { createLoading } from '../loading.js';
 import { STOPS, approach, momentAt } from './timeline.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
 import { watchContext } from '../context.js';
@@ -30,12 +30,10 @@ const start = async () => {
     json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json'].map(json)).then((lists) => lists.flat()),
     bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp'), image('today.webp'), image('before.webp'), image('y1975.webp'), image('y2000.webp'), image('lawn.webp'),
   ]);
-  loading.building();
-  await painted();
-  const scene = createScene($('scene'), {
+  const scene = await createScene($('scene'), {
     city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), walls: new Uint16Array(walls), garden: new Uint16Array(garden), landmarks, banks, today, before, y1975, y2000, lawn,
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10),
-  });
+  }, loading.building);
   if (!scene) throw new Error('no WebGL 2');
   watchContext($('scene'), { lost: () => { $('status').textContent = strings[lang].broken; } });
 
@@ -219,6 +217,7 @@ const start = async () => {
   // along the way while the cover is still up moves those stalls out of the flight.
   const moment = momentAt(position);
   (trip ? [0, 0.4, 0.75, 1].map((t) => settle(trip.at(t), city)) : [view]).forEach((v) => scene.draw(v, moment, 0));
+  scene.calibrate(trip ? settle(trip.at(0.75), city) : view, moment);
   if (trip) trip.began = performance.now();
   requestAnimationFrame(frame);
   loading.done();

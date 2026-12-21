@@ -1,7 +1,7 @@
 import { readAddress, writeAddress } from '../address.js';
 import { startAnalytics } from '../analytics.js';
 import { startOffline } from '../offline.js';
-import { createLoading, painted } from '../loading.js';
+import { createLoading } from '../loading.js';
 import { approach } from '../city/timeline.js';
 import { watchContext } from '../context.js';
 import { createPins, uncrowd } from '../pins.js';
@@ -22,7 +22,7 @@ const address = readAddress(location.search);
 startAnalytics();
 startOffline();
 let { lang } = address;
-const loading = createLoading({ node: $('status'), words: strings[lang] });
+const loading = createLoading({ node: $('status'), words: strings[lang], share: 0.85 });
 fetch('data/sizes.json').then((r) => (r.ok ? r.json() : {})).then(loading.expect, () => {});
 
 const read = (path) => loading.read(path, `data/${path}`);
@@ -34,8 +34,6 @@ const start = async () => {
     json('planet/region.json'), json('places.json'), json('planet/continents.json'), image('planet/world.webp'), image('planet/region.webp'), image('planet/ice.webp'),
     image('planet/wind.webp', { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }),
   ]);
-  loading.building();
-  await painted();
   const canvas = $('scene');
   const planet = createPlanet(canvas, { world, region, ice, wind, bounds });
   if (!planet) throw new Error('no WebGL 2');
@@ -45,6 +43,7 @@ const start = async () => {
   const arrivedAt = STOPS.findIndex((s) => s.id === toPlanetStop(address.time));
   let position = arrivedAt < 0 ? STOPS.length - 1 : arrivedAt;
   let goal = position;
+  loading.building(0.5);
   await Promise.all(Object.values(mapsAround(momentAt(position).age)).slice(0, 2).map(planet.load));
 
   const placeAt = (age) => positionAt(tracks[HOME], age);
