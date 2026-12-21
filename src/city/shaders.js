@@ -294,6 +294,23 @@ void main() {
     float lit = noise(q + sun.xz * 0.3) - noise(q - sun.xz * 0.3);
     land *= 1.0 + forest * sharp * (1.0 - near) * (0.7 * (clump - 0.5) + 0.7 * lit);
   }
+  // At ten meters a pixel the satellite blends roofs, walls and yards into one beige, which reads as bare dirt between the houses.
+  // Where streets and houses stand all around, a pale ground is paved yard and sidewalk, cement or tile from one lot to the next;
+  // a green one stays a garden or an empty lot.
+  if (surveyed > 0.5 && !sunk && mapped < 0.5 && far < 2500.0 && moment.x > 1979.0) {
+    ivec2 cell = ivec2(floor(spot.xz / 8.0)), top = textureSize(taken, 0) - 1;
+    float built = 0.0;
+    for (int j = -2; j <= 2; j += 2) for (int i = -2; i <= 2; i += 2) built += step(0.4, texelFetch(taken, clamp(cell + ivec2(i, j), ivec2(0), top), 0).r);
+    float town = smoothstep(2.5, 5.5, built) * smoothstep(1.06, 0.97, land.g / max(land.r, 0.01)) * smoothstep(2500.0, 1500.0, far) * smoothstep(1.5, 3.0, raw);
+    if (town > 0.0) {
+      vec2 lot = floor(spot.xz / 6.0);
+      float owner = fract(sin(dot(lot, vec2(12.9898, 78.233))) * 43758.5453);
+      vec3 paved = mix(vec3(0.60, 0.59, 0.56), vec3(0.48, 0.47, 0.45), owner);
+      paved = mix(paved, vec3(0.55, 0.45, 0.40), step(0.93, owner));
+      paved *= 0.93 + 0.14 * grain;
+      land = mix(land, paved, 0.85 * town);
+    }
+  }
   // The lawns of Tabatinga, which the satellite blends with sand and roofs.
   vec2 plot = (spot.xz - field.xy) / field.zw;
   if (!sunk && surveyed > 0.5 && moment.x > 1979.0 && plot == clamp(plot, 0.0, 1.0)) {
