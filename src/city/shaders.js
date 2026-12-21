@@ -500,6 +500,10 @@ void main() {
   float lace = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(w * 2.3 + 7.0) - 0.5);
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
   float foam = surf * min(1.0, sets + 0.2) * smoothstep(0.0, 0.03 + crowded * 2.0, since) * (exp(-max(ragged, 0.0) * 22.0) + 0.75 * exp(-since * 4.0) * smoothstep(0.35 + 0.5 * since, 1.0, lace));
+  // On an open beach the swell spills: after its front a bore of white water rolls on toward the sand, and the foam it leaves
+  // floats as a lace over the whole surf zone, as the drone videos of Massaguaçu show. Inside the bay the waves are too low for it.
+  float spill = surf * smoothstep(0.25, 0.6, force) * smoothstep(0.5, 1.0, breaking) * smoothstep(2.4, 1.2, depth);
+  foam = max(foam, spill * (0.85 * smoothstep(0.75, 0.2, since) * smoothstep(0.2, 0.9, lace + 0.45) + 0.35 * smoothstep(0.45, 0.95, lace + 0.15 * noise(w * 0.05 + time * 0.03))));
   if (shore > 0.0 && film > 0.0) {
     // Foam rides the sheet: a thick front on the way up, then streaks drawn out down the slope as it runs back.
     float carried = 1.0 - 2.4 * abs(noise(flowAt * 0.8 + noise(flowAt * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(flowAt * 2.3 + 7.0) - 0.5);
