@@ -10,7 +10,7 @@ Status: prototype, one city in 3D, English and Portuguese. Spanish, German and F
 
 Cities can be pinned to the globe from search, one by one or all at once. Pinned cities lead the list, and when names would cover each other only the more important one is written. Caraguatatuba starts pinned; while it is unpinned, clicking its region does not enter the city. Pins stay in this browser's local storage and are not part of shared links.
 
-`/` opens the planet and `/city.html` the city. They pass each other the time, the language and the destination in the address: `?time=pangaea&lang=pt`, plus `place` or `continent` for the planet and `spot` for the city.
+`/` opens the planet and `/city.html` the city. They pass each other the time, the language and the destination in the address: `?time=pangaea&lang=pt`; without `lang=pt` they open in English, plus `place` or `continent` for the planet and `spot` for the city.
 
 ## Where the idea came from
 

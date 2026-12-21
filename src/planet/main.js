@@ -15,7 +15,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 const IMPACT = { lon: -71.08, lat: 25.39 };
 const ARRIVAL = 1.035;
 const HOME = 'caraguatatuba';
-const address = readAddress(location.search, navigator.language);
+const address = readAddress(location.search);
 let { lang } = address;
 $('status').textContent = strings[lang].loading;
 

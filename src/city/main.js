@@ -10,7 +10,7 @@ import { createShell, round } from '../shell.js';
 const $ = (id) => document.getElementById(id);
 const ROOT = 'data/city/caraguatatuba/';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-const address = readAddress(location.search, navigator.language);
+const address = readAddress(location.search);
 let { lang } = address;
 $('status').textContent = strings[lang].loading;
 

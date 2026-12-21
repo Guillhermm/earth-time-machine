@@ -103,9 +103,10 @@ test('the address carries time, language and destination and ignores unknown one
   const sent = { time: 'pangaea', lang: 'pt', from: 'planet', place: null, continent: null, spot: 'martim' };
   const link = writeAddress('city.html', sent);
   assert.equal(link, 'city.html?time=pangaea&lang=pt&from=planet&spot=martim');
-  assert.deepEqual(readAddress(link.split('?')[1], 'en-US'), sent);
-  assert.equal(readAddress('?lang=xx', 'pt-BR').lang, 'pt');
-  assert.equal(readAddress('').lang, 'en');
+  assert.deepEqual(readAddress(link.split('?')[1]), sent);
+  assert.equal(readAddress('?lang=xx').lang, 'en');
+  assert.equal(readAddress('').lang, 'en', 'English by default, even in a Portuguese browser');
+  assert.equal(readAddress('?lang=pt').lang, 'pt');
 });
 
 test('time approaches its goal and never passes it', () => {
