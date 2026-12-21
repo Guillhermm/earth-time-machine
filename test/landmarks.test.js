@@ -226,3 +226,11 @@ test('an outline with a hole is cut into triangles that leave the hole open', ()
   assert.ok(Math.abs(whole(ears(bean)) - area(bean)) < 1e-9);
   assert.ok(Math.abs(whole(ears(pierced(square, bean))) - (100 - area(bean))) < 1e-9);
 });
+
+test('palms and the trees planted one by one stay out of the water, which the ground alone is too coarse to tell', () => {
+  const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
+  assert.match(shaders, /float ashore\(vec2 p\)/);
+  const palm = shaders.slice(shaders.indexOf('export const PALM_VERTEX'), shaders.indexOf('export const PALM_FRAGMENT'));
+  assert.match(palm, /surveyed > 0\.0 && ashore\(p\) < 1\.5/);
+  assert.match(shaders, /if \(listed > 0\.5\) \{[^\n]*ashore\(t\.p\) > 1\.0/);
+});

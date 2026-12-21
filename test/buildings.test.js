@@ -30,27 +30,30 @@ const outside = (box, px, pz) => {
   const v = Math.abs(-box.s * dx + box.c * dz) - box.d / 2;
   return Math.hypot(Math.max(u, 0), Math.max(v, 0));
 };
-// Points every meter along each stretch of a file of ways, with the half width there.
-const along = (name) => {
+// Points every meter along each stretch of a file of ways, with the half width there, widened by margin on each side.
+const along = (name, margin = 0) => {
   const r = raw(name);
   const points = [];
   for (let k = 0; k < r.length; k += 6) {
     const [ax, az, bx, bz] = [r[k] * sx, r[k + 1] * sz, r[k + 2] * sx, r[k + 3] * sz];
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
-    for (let i = 0; i <= n; i++) points.push({ x: ax + ((bx - ax) * i) / n, z: az + ((bz - az) * i) / n, half: r[k + 4] / 200 });
+    for (let i = 0; i <= n; i++) points.push({ x: ax + ((bx - ax) * i) / n, z: az + ((bz - az) * i) / n, half: r[k + 4] / 200 + margin });
   }
   return points;
 };
-const deepest = (name) => {
-  const bins = binned(along(name), (p) => key(p.x, p.z));
-  return boxes.map((box) => Math.max(0, ...around(bins, box.x, box.z, Math.hypot(box.w, box.d) / 2 + 8).map((p) => p.half - outside(box, p.x, p.z))));
+const deepest = (name, margin = 0) => {
+  const bins = binned(along(name, margin), (p) => key(p.x, p.z));
+  return boxes.map((box) => Math.max(0, ...around(bins, box.x, box.z, Math.hypot(box.w, box.d) / 2 + 8 + margin).map((p) => p.half - outside(box, p.x, p.z))));
 };
 
-test('no building stands on a street', () => {
-  const into = deepest('roads.bin');
-  const on = into.filter((d, i) => d > 1.6 && boxes[i].style !== 1 && boxes[i].style !== 4);
-  assert.equal(on.length, 0);
-  assert.ok(into.filter((d) => d > 0.5).length < city.buildings / 200, 'hardly any even grazes one');
+// The road shader draws a sidewalk of 1.8 m on each side (walk * 3.6 across both), and a house on it reads as a house in the street.
+const SIDEWALK = 1.8;
+
+test('no building stands on a street or its sidewalks, not even the mapped ones', () => {
+  const into = deepest('roads.bin', SIDEWALK);
+  const on = into.map((d, i) => [d, i]).filter(([d]) => d > 0.55);
+  assert.equal(on.length, 0, JSON.stringify(on.slice(0, 5)));
+  assert.match(readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8'), /walk \* 3\.6/, 'the sidewalk width the test assumes');
 });
 
 test('no building stands in a river', () => {

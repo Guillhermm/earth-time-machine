@@ -54,6 +54,8 @@ vec3 groundNow(vec2 uv, vec2 dx, vec2 dy) {
 }
 // Meters to the sea and to wide rivers, positive on land, and the share of mapped beach.
 vec3 bankAt(vec2 uv) { return (textureLod(banks, uv, 0.0).rgb * 255.0 - vec3(128.0, 128.0, 0.0)) * vec3(0.5, 0.5, 1.0 / 255.0); }
+// Meters from p to the nearest sea or wide river, negative in the water. Finer than the ground, which has one point every 28 m.
+float ashore(vec2 p) { vec3 b = bankAt(p / span); return min(b.x, b.y); }
 // Before the city the plain was not all tall forest (Mantovani 1992): mangrove on the tidal flats by the river mouths, and behind
 // the beach creeping plants on the sand, then the jundu, a thicket that rises away from the sea, then restinga forest, lower than
 // that of the hills. h is the ground's height above today's sea; it only holds while the sea stands near today's level.
@@ -942,10 +944,10 @@ bool rooted(vec4 place, out Tree t) {
   t.h = heightAt(t.p);
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
-  if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0; }
+  if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0 && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
   float held = pine > 0.5 ? 0.0 : texelFetch(taken, clamp(ivec2(t.cell), ivec2(0), textureSize(taken, 0) - 1), 0).r;
   if (surveyed > 0.0 && (held > 0.75 || (held > 0.25 && moment.x > 1950.0))) return false;
-  if (surveyed > 0.0 && (min(bankAt(uv).x, bankAt(uv).y) < 2.0 || bankAt(uv).z > 0.5)) return false;
+  if (surveyed > 0.0 && (ashore(t.p) < 2.0 || bankAt(uv).z > 0.5)) return false;
   if (surveyed > 0.0 && strand(bankAt(uv), t.h) > 0.5 && bankAt(uv).x < 15.0) return false;
   t.c = groundAt(uv, vec2(0.0), vec2(0.0));
   t.c = mix(t.c, jungle(t.p), max(cover.x, moment.w * smoothstep(60.0, 8.0, t.h)));
@@ -1226,7 +1228,7 @@ void main() {
   float h = heightAt(p), part = blade.z;
   vec4 lucky = fract(luck * vec4(7.13, 31.7, 97.3, 211.9));
   bool gone = part > 1.5 && part < 2.5 && lucky.w > 0.25 || part > 2.5 && lucky.z < 0.35 || part == 1.0 && blade.w > 0.72 + 0.4 * lucky.y;
-  if (gone || h < moment.z + 0.6 || cityAt(p / span) < 0.5 || abs(detail - step(distance(vec3(p.x, h, p.y), eye), close)) > 0.5 || wooded(groundAt(p / span, vec2(0.0), vec2(0.0))) > 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (gone || h < moment.z + 0.6 || surveyed > 0.0 && ashore(p) < 1.5 || cityAt(p / span) < 0.5 || abs(detail - step(distance(vec3(p.x, h, p.y), eye), close)) > 0.5 || wooded(groundAt(p / span, vec2(0.0), vec2(0.0))) > 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float tall = 4.5 + 8.5 * lucky.x, big = 0.82 + 0.3 * lucky.y, turn = luck * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   // Trunks set out leaning, mostly to the open side over the sea, then straighten up.

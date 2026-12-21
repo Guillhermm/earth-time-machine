@@ -2,9 +2,11 @@
 
 Runs last, after build_monuments.py, as often as wanted. The footprints come from several sources and the street widths are
 estimated by kind, so some footprints reach into the drawn pavement, sit in a river, or cover a neighbor from another source.
-One that grazes the street by up to half a meter stays; one that reaches a little further is pushed back off it; one that reaches further in, or into a river, is left out; of two that
-overlap, the smaller is left out. The rows on the Tabatinga headland, set after photos, and the mapped houses of Costa Verde
-stay where they are, and what covers them gives way.
+A street is drawn with a sidewalk on each side, so the street here is the pavement and both sidewalks. One that grazes it by up to
+half a meter stays; one that reaches into the sidewalk, or up to 1.5 m past it, has its front cut back to the sidewalk, or is pushed back
+off it when cutting would leave too little of it; one that reaches further in, or into
+a river, is left out; of two that overlap, the smaller is left out. The rows on the Tabatinga headland, set after photos, and the
+mapped houses of Costa Verde are cut back or pushed off the street like the rest, but never left out, and what covers them gives way.
 """
 import json, sys
 from pathlib import Path
@@ -13,6 +15,10 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 GRAZE, IN_RIVER, OVERLAP, SPARE = 1.5, 0.3, 0.5, 0.3
+# A cut front leaves at least this much of the side it shortens, in meters and as a share.
+LEAST, SHARE = 4.0, 0.6
+# The sidewalk the road shader adds on each side near the camera: walk * 3.6 across both.
+SIDEWALK = 1.8
 # Styles in the high bits of column 6, as build_landmarks.py and build_tabatinga.py write them.
 STYLE, KEPT = 4096, (1, 4)
 
@@ -38,10 +44,12 @@ def samples(name):
     return np.c_[ax[k] + (bx[k] - ax[k]) * f, az[k] + (bz[k] - az[k]) * f], r[k, 4] / 200
 
 
-def reach(table, name):
-    """How far each building reaches into the ways of a file, and the way out: the direction from the deepest point to its middle."""
+def reach(table, name, margin=0.0):
+    """How far each building reaches into the ways of a file, widened by margin on each side, and the way out: the direction from
+    the deepest point to its middle."""
     x, z, w, d, c, s = frame(table)
     pts, half = samples(name)
+    half = half + margin
     tree = cKDTree(pts)
     depth, away = np.zeros(len(table)), np.zeros((len(table), 2))
     for i, near in enumerate(tree.query_ball_point(np.c_[x, z], np.hypot(w, d) / 2 + half.max() + 0.1)):
@@ -65,16 +73,29 @@ def tidy(table, push):
     river = int((depth > IN_RIVER).sum())
     table = table[depth <= IN_RIVER]
 
-    depth, away = reach(table, 'roads.bin')
-    depth[fixed(table)] = 0
-    graze = (depth > OVERLAP) & (depth <= GRAZE) & push
-    step = (depth[graze] + SPARE)[:, None] * away[graze]
-    if push:
-        table[graze, 0] = np.clip(np.round(table[graze, 0] + step[:, 0] / WIDTH * 65535), 0, 65535)
-        table[graze, 1] = np.clip(np.round(table[graze, 1] + step[:, 1] / DEPTH * 65535), 0, 65535)
-    limit = np.where(graze, GRAZE, OVERLAP)
-    street = int((depth > limit).sum())
-    table = table[depth <= limit]
+    depth, away = reach(table, 'roads.bin', SIDEWALK)
+    over = (depth > OVERLAP) & (((depth <= SIDEWALK + GRAZE) & push) | fixed(table))
+    # Cut along the side that faces the street most; the front moves back by the cut times how squarely that side faces it.
+    x, z, w, d, c, s = frame(table)
+    along = np.stack([away[:, 0] * c + away[:, 1] * s, -away[:, 0] * s + away[:, 1] * c], -1)
+    on_u = np.abs(along[:, 0]) >= np.abs(along[:, 1])
+    toward = np.where(on_u, along[:, 0], along[:, 1])
+    cut = (depth + SPARE) / np.maximum(np.abs(toward), 0.3)
+    side = np.where(on_u, w, d)
+    # A mapped house keeps its back yard, where its pool may be, so it is cut whenever any useful part of it is left.
+    trim = over & (side - cut >= np.where(fixed(table), LEAST, np.maximum(LEAST, SHARE * side)))
+    shift = np.sign(toward) * cut / 2
+    table[trim, 0] = np.clip(np.round(table[trim, 0] + np.where(on_u, c, -s)[trim] * shift[trim] / WIDTH * 65535), 0, 65535)
+    table[trim, 1] = np.clip(np.round(table[trim, 1] + np.where(on_u, s, c)[trim] * shift[trim] / DEPTH * 65535), 0, 65535)
+    table[trim & on_u, 2] = np.round((w - cut)[trim & on_u] * 100)
+    table[trim & ~on_u, 3] = np.round((d - cut)[trim & ~on_u] * 100)
+    shove = over & ~trim
+    step = (depth[shove] + SPARE)[:, None] * away[shove]
+    table[shove, 0] = np.clip(np.round(table[shove, 0] + step[:, 0] / WIDTH * 65535), 0, 65535)
+    table[shove, 1] = np.clip(np.round(table[shove, 1] + step[:, 1] / DEPTH * 65535), 0, 65535)
+    depth[fixed(table) | trim | shove] = 0
+    street = int((depth > OVERLAP).sum())
+    table = table[depth <= OVERLAP]
 
     x, z, w, d, c, s = frame(table)
     pairs = np.array(sorted(cKDTree(np.c_[x, z]).query_pairs(np.hypot(w, d).max())))
@@ -103,12 +124,13 @@ def tidy(table, push):
         a, b = i[k], j[k]
         if kept[a] and kept[b] and min(area[a], area[b]) < np.inf:
             kept[b if area[b] < area[a] else a] = False
-    return table[kept], np.array([river, street, int((~kept).sum()), int(graze.sum()) if push else 0])
+    return table[kept], np.array([river, street, int((~kept).sum()), int(trim.sum()), int(shove.sum())])
 
 
-# Pushing one back can put it on a neighbor or another street. Pushing again could go back and forth between two streets, so after
-# the first round what is still in the way is left out, until nothing more is.
-done = np.zeros(4, int)
+# Pushing one back can put it on a neighbor or another street. Pushing again could go back and forth between two streets, so only the
+# first round cuts and pushes, except the houses that are never left out, which may move again in any round. After it, what still reaches half a meter into a sidewalk or covers a neighbor is left out, until
+# nothing more is.
+done = np.zeros(5, int)
 start = len(table)
 for round in range(8):
     table, counts = tidy(table, round == 0)
@@ -120,4 +142,4 @@ else:
 table.astype('<u2').tofile(city / 'buildings.bin')
 meta['buildings'] = len(table)
 (city / 'city.json').write_text(json.dumps(meta, indent=2) + '\n')
-print(f'{done[0]} in rivers, {done[1]} on streets and {done[2]} under a neighbor left out, {done[3]} pushed back; {len(table)} of {start} left')
+print(f'{done[0]} in rivers, {done[1]} on streets and {done[2]} under a neighbor left out, {done[3]} fronts cut back, {done[4]} pushed back; {len(table)} of {start} left')
