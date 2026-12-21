@@ -1,7 +1,8 @@
 # Performance and quality by device
 
 What the city draws on each kind of device, and a measured baseline to compare later versions against. The code that decides it
-is in `src/city/main.js` (the mode and the pictures), `src/city/scene.js` (antialiasing and pace) and `src/pace.js` (resolution).
+is in `src/city/main.js` (the mode and the pictures), `src/city/scene.js` (antialiasing and pace), `src/pace.js` (resolution
+and detail steps) and `src/city/budget.js` (how far near detail reaches).
 
 ## Modes
 
@@ -14,11 +15,13 @@ is in `src/city/main.js` (the mode and the pictures), `src/city/scene.js` (antia
 | 1975 and 2000 | Full size, 1632 × 1164 | Full size, ETC2 or WebP | As Light 1 |
 | Water map | Full size | Half size | Half size |
 | Near detail (`src/city/budget.js`) | Detailed trees to 64 m, leafy trees to 165 m, fine rocks to 130 m, rich buildings to 500 m, shadows from 900 m down | Every distance at 70% | At 50%, and no shadows |
+| Giving up detail while running | Down to the Light 2 detail, a step at a time, once the resolution is at 0.9 and frames still average over 45 ms | Down to the Light 2 detail, the same way | None left to give up |
 | Past grounds load | All while the city opens | When the timeline heads for them; it waits until they are on the GPU | As Light 1 |
 | Ground pictures on the GPU | About 100 MB | About 5 MB opening on today with ETC2, 13 MB with every time; 10 to 40 MB with WebP | As Light 1 |
 | Data downloaded to open on today | 6.2 MB | 9.2 MB with ETC2 (today.ktx alone is 5.1 MB), 5.1 MB with WebP | As Light 1 |
 
-The resolution never rises again within a visit. The light mode is kept in `sessionStorage`, so it lasts until the tab closes.
+Frames between 25 and 45 ms lower only the resolution, so a large screen that merely misses 60 frames a second keeps its detail.
+The resolution and the detail never rise again within a visit. The light mode is kept in `sessionStorage`, so it lasts until the tab closes.
 GPU memory is worked out from the picture sizes (RGB stored as four bytes a pixel, a third more for mipmaps), not measured.
 ETC2 differs from the WebP by a PSNR (peak signal-to-noise ratio) of 37 to 39 dB, about 3 levels in 255 on average, measured
 by decoding both on the GPU.
@@ -88,5 +91,6 @@ The shadows draw the buildings, trees and things a second time.
 |---|---|---|---|
 | 2026-12-21 | The fine rock mesh is drawn only for the rocks within reach, picked out of their blocks each frame, instead of for every rock of a block within reach | Identical, pixel by pixel, in all four views | Tabatinga 14 m: rocks 0.72 M → 0.37 M triangles |
 | 2026-12-21 | The light modes bring the coarser near things in sooner, with tree grids sized to their rings; the second drops the shadows | Normal mode identical; in the light modes trees past about 45 m (light 1) or 32 m (light 2) are the coarser ones | Tabatinga 14 m: 3.25 M → 2.86 M (light 1), 2.22 M (light 2); forest 14 m: 2.74 M → 2.16 M, 1.67 M |
+| 2026-12-21 | Any device, not only those in a light mode, gives up near detail while running, once the resolution is at its floor and frames still average over 45 ms | Unchanged on a device that keeps above about 22 frames a second | Forest 14 m with frames held at 60 ms: 2.74 M → 1.67 M |
 | 2026-12-21, tried and undone | Smaller grid parts for the near trees, so whole parts fall outside the ring | Identical | 0.18 M fewer triangles for 153 more draw calls; not worth it on phones, where each call costs the driver |
 | 2026-12-21, tried and undone | The coarser crown for the shadows of the near trees | Visibly different shadows under the trees | Forest 14 m: 0.13 M fewer triangles |

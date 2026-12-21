@@ -6,7 +6,8 @@
 // Needs Google Chrome; no package is installed.
 //
 // It serves the site itself, on a free port, and hands the page a hook to place the camera and profile a frame. The hook is
-// written into src/city/main.js as it is served, so it never ships with the site.
+// written into src/city/main.js as it is served, so it never ships with the site; the detail steps of src/city/scene.js are
+// turned off the same way, so a run never gives up detail halfway.
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -45,6 +46,13 @@ const serve = () => new Promise((done) => {
     if (path.includes('..')) return reply.writeHead(400).end();
     try {
       let body = await readFile(join(ROOT, path.endsWith('/') ? `${path}index.html` : path));
+      // The detail a slow machine gives up while it runs would make one measurement differ from the next.
+      if (path === '/src/city/scene.js') {
+        const text = body.toString();
+        const pinned = text.replace(/steps: 2 - light/g, 'steps: 0').replace(/steps: 2 \}/g, 'steps: 0 }');
+        if (pinned === text) throw new Error('src/city/scene.js no longer offers the pace its detail steps as the tool expects');
+        body = Buffer.from(pinned);
+      }
       if (path === '/src/city/main.js') {
         const text = body.toString();
         if (!text.includes('  const fly = (to) => {')) throw new Error('src/city/main.js no longer has the line the hook goes before');

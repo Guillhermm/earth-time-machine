@@ -525,8 +525,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The ground's cells are not square: about 28 m east to west and 31 m north to south.
   const [cellX, cellZ] = [city.width / cols, city.depth / rows];
   // A light mode starts at its lowest resolution: a first frame too heavy for an old GPU can hang it before it is ever timed.
-  const { within, woods, thicket } = budgetFor(light, { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR }, woods: WOODS, thicket: THICKET });
-  const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25 }) : createPace({ least: 0.9, late: 25 });
+  const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR }, woods: WOODS, thicket: THICKET };
+  let level = light;
+  let { within, woods, thicket } = budgetFor(level, FULL);
+  const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light }) : createPace({ least: 0.9, late: 25, steps: 2 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
   let sizedFor = '';
@@ -541,6 +543,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     morph(moment);
     upload();
     const ratio = pace.ratio();
+    if (light + pace.detail() !== level) ({ within, woods, thicket } = budgetFor((level = light + pace.detail()), FULL));
     const css = `${canvas.clientWidth}x${canvas.clientHeight}`;
     const [wanted, high] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
     if ((canvas.width !== wanted || canvas.height !== high) && (!hold || css !== sizedFor)) { [canvas.width, canvas.height] = [wanted, high]; sizedFor = css; }

@@ -23,4 +23,6 @@ test('the baseline holds every view the tool measures, and the hook still has it
   const baseline = JSON.parse(readFileSync(new URL('./performance-baseline.json', import.meta.url)));
   Object.values(baseline.modes).forEach(({ views }) => assert.deepEqual(Object.keys(views), Object.keys(VIEWS)));
   assert.ok(readFileSync(new URL('../src/city/main.js', import.meta.url), 'utf8').includes('  const fly = (to) => {'));
+  const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+  assert.ok(scene.includes('steps: 2 - light') && scene.includes('steps: 2 }'), 'the tool pins these to 0');
 });

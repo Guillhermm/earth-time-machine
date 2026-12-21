@@ -33,3 +33,28 @@ test('a light mode can start at its lowest resolution, never under it', () => {
   assert.equal(createPace({ most: 1, least: 0.6 }).ratio(), 1);
   assert.equal(createPace({ most: 1.5, least: 0.9, start: 1.2 }).ratio(), 1.2);
 });
+
+test('at the fewest pixels and still slow, detail is given up a step at a time, as far as allowed', () => {
+  const pace = createPace({ most: 1, least: 0.6, late: 25, steps: 2 });
+  spend(pace, 16, 300);
+  assert.equal(pace.detail(), 0);
+  spend(pace, 60, 2000);
+  assert.equal(pace.ratio(), 0.6);
+  assert.equal(pace.detail(), 2);
+  assert.equal(createPace({ steps: 0 }).detail(), 0);
+  const none = createPace({ most: 1, least: 0.6, late: 25 });
+  spend(none, 60, 2000);
+  assert.equal(none.detail(), 0, 'no steps unless offered');
+});
+
+test('detail is given up only after the resolution has reached its floor', () => {
+  const pace = createPace({ most: 1, least: 0.6, late: 25, steps: 2 });
+  for (let i = 0; i < 4000 && pace.ratio() > 0.6; i++) { pace.watch(60); assert.equal(pace.detail(), 0); }
+});
+
+test('frames short of 60 a second but not of 22 keep the detail', () => {
+  const pace = createPace({ most: 1, least: 0.6, late: 25, steps: 2 });
+  spend(pace, 35, 5000);
+  assert.equal(pace.ratio(), 0.6);
+  assert.equal(pace.detail(), 0);
+});
