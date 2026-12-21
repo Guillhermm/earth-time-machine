@@ -207,6 +207,10 @@ def opened(way, x, z):
     return 2010 if away and tags['highway'] in ('service', 'residential', 'unclassified') else 0
 
 
+def one_way(tags):
+    return tags.get('oneway') in ('yes', '1', 'true', '-1') or tags.get('junction') in ('roundabout', 'circular')
+
+
 roads = []
 for way in ways:
     if way['tags'].get('tunnel') == 'yes':
@@ -220,7 +224,8 @@ for way in ways:
         for j in range(n):
             at = [px[i] + (px[i + 1] - px[i]) * k / n for k in (j, j + 1)], [pz[i] + (pz[i + 1] - pz[i]) * k / n for k in (j, j + 1)]
             if all(0 < v < WIDTH for v in at[0]) and all(0 < v < DEPTH for v in at[1]):
-                roads.append((at[0][0] / WIDTH, at[1][0] / DEPTH, at[0][1] / WIDTH, at[1][1] / DEPTH, wide / 655.35, opened(way, at[0][0], at[1][0]) / 65535))
+                # A one-way road is stored a centimeter wider (see tools/mark_oneway.py).
+                roads.append((at[0][0] / WIDTH, at[1][0] / DEPTH, at[0][1] / WIDTH, at[1][1] / DEPTH, (wide + 0.01 * one_way(way['tags'])) / 655.35, opened(way, at[0][0], at[1][0]) / 65535))
 np.round(np.array(roads) * 65535).astype('<u2').tofile(out / 'roads.bin')
 
 meta = {'west': WEST, 'east': EAST, 'south': SOUTH, 'north': NORTH, 'width': round(WIDTH, 1), 'depth': round(DEPTH, 1),

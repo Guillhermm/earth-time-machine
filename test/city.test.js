@@ -217,3 +217,19 @@ test('wind and waves are labeled at every time that shows them', () => {
   ['chicxulub', 'iceAge', 'highSea', 'tupi', 'y1975', 'y2000', 'today'].forEach((id) => assert.ok(named(id, 'NCEP'), id));
   ['highSea', 'tupi', 'y1975', 'y2000', 'today'].forEach((id) => assert.ok(named(id, 'GMRT'), id));
 });
+
+test('one-way roads are stored an odd number of centimeters wide, and only they paint a white middle line', async () => {
+  const r = raw('roads.bin', Uint16Array);
+  const wide = Array.from({ length: city.roads }, (_, i) => r[i * 6 + 4]);
+  const oneWay = wide.filter((w) => w % 2);
+  // The two-way roads keep whole meters.
+  assert.ok(wide.every((w) => w % 100 < 2), 'whole meters, plus the mark');
+  assert.ok(oneWay.length > 2000 && oneWay.length < city.roads / 5, `${oneWay.length}`);
+  // The avenue along the Praia das Palmeiras is two one-way roads.
+  const [x, z] = [((-45.4307 - city.west) / (city.east - city.west)) * 65535, ((city.north + 23.664) / (city.north - city.south)) * 65535];
+  const near = Array.from({ length: city.roads }, (_, i) => i).filter((i) => Math.hypot((r[i * 6] - x) * city.width, (r[i * 6 + 1] - z) * city.depth) / 65535 < 60);
+  assert.ok(near.length && near.every((i) => r[i * 6 + 4] % 2 === 1));
+  const { ROAD_VERTEX, ROAD_FRAGMENT } = await import('../src/city/shaders.js');
+  assert.match(ROAD_VERTEX, /oneWay = mod\(floor\(wideOpen\.x \* 65535\.0 \+ 0\.5\), 2\.0\)/);
+  assert.match(ROAD_FRAGMENT, /oneWay > 0\.5 \? vec3\(0\.86, 0\.86, 0\.84\)/);
+});

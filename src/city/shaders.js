@@ -745,8 +745,10 @@ uniform float walk;
 out vec3 spot;
 out float alpha;
 out vec3 lane;
+flat out float oneWay;
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
+  oneWay = mod(floor(wideOpen.x * 65535.0 + 0.5), 2.0);
   vec2 d = b - a;
   vec2 along = d / max(length(d), 0.01);
   vec2 p = mix(a, b, corner.x) + vec2(-along.y, along.x) * corner.z * (wideOpen.x * 655.35 + walk * 3.6);
@@ -762,6 +764,7 @@ export const ROAD_FRAGMENT = `${COMMON}
 in vec3 spot;
 in float alpha;
 in vec3 lane;
+flat in float oneWay;
 uniform float walk;
 out vec4 color;
 void main() {
@@ -776,7 +779,8 @@ void main() {
     c = mix(c, vec3(0.80, 0.79, 0.76), step(abs(lane.y), lane.z * 0.5 + 0.18));
   } else if (lane.z > 7.5) {
     float dash = smoothstep(0.08 + pixel, 0.08, abs(lane.y)) * step(fract(lane.x / 6.0), 0.5);
-    c = mix(c, vec3(0.86, 0.72, 0.30), dash * close * 0.8);
+    // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.
+    c = mix(c, oneWay > 0.5 ? vec3(0.86, 0.86, 0.84) : vec3(0.86, 0.72, 0.30), dash * close * 0.8);
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * mix(0.9, close * 0.95, walk) * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
 }`;
