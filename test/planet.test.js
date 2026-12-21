@@ -86,10 +86,15 @@ test('both planet languages cover every stop', () => {
 
 test('every published ice outline is credited in both languages and cited in the panel', () => {
   const cited = JSON.stringify(EVIDENCE.planet.iceAge);
-  ['Dalton 2023', 'Hughes 2016', 'Batchelor 2019'].forEach((study) => {
-    assert.ok(cited.includes(study));
-    Object.values(strings).forEach((t) => assert.ok(t.credits.includes(study)));
+  ['Dalton 2023', 'Hughes 2016', 'Gowan'].forEach((study) => {
+    assert.ok(cited.includes(study), study);
+    Object.values(strings).forEach((t) => assert.ok(t.credits.includes(study), study));
   });
+});
+
+test('Batchelor 2019 is cited in the panel but none of its files ships, so it is not in the image credits', () => {
+  assert.ok(JSON.stringify(EVIDENCE.planet.iceAge).includes('Batchelor 2019'));
+  Object.values(strings).forEach((t) => assert.ok(!t.credits.includes('Batchelor')));
 });
 
 test('the detailed image holds the place', () => {

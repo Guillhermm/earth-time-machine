@@ -1,9 +1,9 @@
 """Build data/planet/ice.webp: where northern ice stood 21,000 years ago, longitude by latitude, 35 N to the pole.
 
-Usage: python tools/build_ice.py <NADI-1 shapefile> <DATED-1 shapefile> <Batchelor 2019 shapefile> <output file>
+Usage: python tools/build_ice.py <NADI-1 shapefile> <DATED-1 shapefile> <Gowan 2021 margin> <output file>
 NADI-1 (21ka_cal_OPTIMAL, degrees) covers North America and DATED-1 (TS21_mc, polar equal area) Eurasia.
-Batchelor 2019 (LGM_best_estimate, degrees) covers Greenland and Iceland, which the other two leave out.
-It shows the largest extent, around 26,500 years ago.
+Greenland and Iceland, which the other two leave out, come from Gowan 2021 (PANGAEA.905800,
+margins/North_America/20000.gmt, GMT text polygons in degrees), the time step nearest 21,000 years.
 """
 import struct, sys
 from pathlib import Path
@@ -43,6 +43,21 @@ def paint(path, size, place):
     return np.asarray(sheet)
 
 
+def margin(path, size, place):
+    """GMT text polygons; Gowan's margins have no holes."""
+    sheet = Image.new('L', size)
+    pen = ImageDraw.Draw(sheet)
+    ring = []
+    for line in [*Path(path).read_text().splitlines(), '>']:
+        if line.startswith(('>', '#')):
+            if len(ring) > 3:
+                pen.polygon([tuple(p) for p in place(np.array(ring))], fill=255)
+            ring = []
+        elif line.strip():
+            ring.append([float(v) for v in line.split()[:2]])
+    return np.asarray(sheet)
+
+
 big = (WIDE * FINE, TALL * FINE)
 degrees = lambda p: np.column_stack([(p[:, 0] + 180) / 360 * big[0], (90 - p[:, 1]) / (90 - SOUTH) * big[1]])
 america = paint(sys.argv[1], big, degrees)
@@ -51,7 +66,7 @@ america = paint(sys.argv[1], big, degrees)
 SIDE_OF_ISLANDS = np.array([(-55, 55), (-60, 62), (-60.5, 68), (-66, 72), (-74, 75.5), (-74, 79), (-62, 82), (-62, 86), (-3, 86), (-9.5, 70), (-9.5, 62), (-30, 58)])
 side = Image.new('L', big)
 ImageDraw.Draw(side).polygon([tuple(p) for p in degrees(SIDE_OF_ISLANDS)], fill=255)
-islands = np.minimum(paint(sys.argv[3], big, degrees), np.asarray(side))
+islands = np.minimum(margin(sys.argv[3], big, degrees), np.asarray(side))
 
 REACH, SIDE = 6.2e6, 6200
 eurasia = paint(sys.argv[2], (SIDE, SIDE), lambda p: np.column_stack([(p[:, 0] + REACH) / (2 * REACH) * SIDE, (REACH - p[:, 1]) / (2 * REACH) * SIDE]))
