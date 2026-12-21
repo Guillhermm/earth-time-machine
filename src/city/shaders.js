@@ -75,8 +75,12 @@ float shoreGround(vec2 uv, float coarse, vec3 bank, out float trust) {
   if (bank.x < 4.0 && coarse > 0.1) trust *= 1.0 - smoothstep(0.1, 0.4, coarse) * smoothstep(0.3, 0.6, textureLod(stony, uv, 0.0).r) * (1.0 - smoothstep(0.2, 0.6, bank.z));
   return mix(coarse, bank.x > 0.0 ? 0.045 * bank.x : 0.035 * bank.x, trust);
 }
-// Trees grow where the picture is a dark enough green.
-float wooded(vec3 c) { return smoothstep(1.02, 1.14, c.g / max(c.r, 0.01)) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * smoothstep(0.40, 0.28, c.g); }
+// Trees grow where the picture is a dark enough green. Forest on a slope facing the sun is lighter, but its green still stands
+// well above its red, which pasture's does not.
+float wooded(vec3 c) {
+  float red = c.g / max(c.r, 0.01);
+  return smoothstep(1.02, 1.14, red) * smoothstep(1.0, 1.06, c.g / max(c.b, 0.01)) * max(smoothstep(0.40, 0.28, c.g), smoothstep(1.45, 1.6, red) * smoothstep(0.46, 0.38, c.g));
+}
 vec3 groundAt(vec2 uv, vec2 dx, vec2 dy) {
   if (moment.y >= 1.0) return textureGrad(before, uv, dx, dy).rgb;
   vec3 now = groundNow(uv, dx, dy);

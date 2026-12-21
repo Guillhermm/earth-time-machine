@@ -33,3 +33,14 @@ test('no tree stands in a river, a street or a house, and the rest of the land s
   });
   assert.ok(takenCells(empty).cells.every((v) => v === 0));
 });
+
+test('forest lit by the sun still reads as forest, while pasture and lawns do not', async () => {
+  const { TREE_VERTEX } = await import('../src/city/shaders.js');
+  const body = TREE_VERTEX.match(/float wooded\(vec3 c\) \{([\s\S]*?)\n\}/)[1].replace(/float /g, 'const ').replace(/max\(/g, 'Math.max(');
+  const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const wooded = (r, g, b) => new Function('smoothstep', 'c', body)(smoothstep, { r, g, b });
+  assert.ok(wooded(0.12, 0.22, 0.1) > 0.9, 'shaded forest');
+  assert.ok(wooded(0.24, 0.42, 0.18) >= 0.25, 'forest on a slope facing the sun');
+  assert.ok(wooded(0.42, 0.46, 0.22) < 0.25, 'pasture');
+  assert.ok(wooded(0.4, 0.49, 0.2) < 0.25, 'mown lawn');
+});
