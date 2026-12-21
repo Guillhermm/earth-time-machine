@@ -104,7 +104,13 @@ test('a granite ledge lines the south bank at the corner of the mouth, under the
   assert.ok(line.some(([x, z]) => Math.hypot(x - corner[0], z - corner[1]) < 10), 'it reaches the corner');
   line.forEach(([x, z]) => assert.ok(offWays('streams.bin', x, z) < 4, 'it follows the bank'));
   const rock = corners(landmarkMesh(ledge).body);
-  assert.ok(rock.every((v) => v[9] === 6), 'every corner is granite');
+  assert.ok(rock.every((v) => v[9] === 6), 'every corner is drawn by the bank shader');
+  // Granite only near the corner; upstream the bank is earth, which the shader is told by an across past 50.
+  const [from, to] = ledge.rock;
+  assert.ok(to - from < 60 && line.length > 200, 'a short stretch of rock on a long bank');
+  const far = rock.filter((v) => v[7] < from - 10 || v[7] > to + 10);
+  assert.ok(far.length > 0 && far.every((v) => v[8] > 50), 'earth away from the rock');
+  assert.ok(rock.some((v) => v[7] > from + 8 && v[7] < to - 8 && v[8] < 4), 'bare rock at the corner');
   const heights = rock.map((v) => v[1]);
   assert.ok(Math.max(...heights) > 2.8 && Math.max(...heights) < 4, 'it rises 3 to 4 m to the trees');
   assert.ok(Math.min(...heights) < 0, 'its foot is under the ground and the water');

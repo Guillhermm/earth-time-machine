@@ -1676,7 +1676,7 @@ void main() {
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
   if (dye.a > 5.5) {
-    // Granite of the river bank, after photos of the mouth of the Tabatinga: warm tan where the sun dries it, gray and streaked
+    // Granite of the river bank, after photos of the mouth of the Tabatinga: gray, a little warm where the sun dries it, streaked
     // dark where rain runs down, broken by long cracks along the bank, with a pale band of salt above a dark wet line. Heights
     // come from the ground here rather than the corners, so the waterline is a smooth curve; the water level is guessed as the
     // stream guesses it, from the lowest ground nearby.
@@ -1699,7 +1699,7 @@ void main() {
     vec2 bump = vec2(noise(bq + vec2(e, 0.0)) - noise(bq - vec2(e, 0.0)), noise(bq + vec2(0.0, e)) - noise(bq - vec2(0.0, e))) / (2.0 * e);
     n = normalize(n - vec3(bump.x, 0.0, bump.y) * 0.10);
     float grain = mix(noise(q * 4.0 + spot.y * 2.0), 0.5, smoothstep(10.0, 40.0, distance(spot, eye)));
-    vec3 c = mix(vec3(0.36, 0.33, 0.30), vec3(0.63, 0.54, 0.42), smoothstep(0.3, 0.7, noise(q * 0.22 + 4.0))) * (0.9 + 0.2 * grain);
+    vec3 c = mix(vec3(0.33, 0.32, 0.30), vec3(0.53, 0.48, 0.41), smoothstep(0.3, 0.7, noise(q * 0.22 + 4.0))) * (0.9 + 0.2 * grain);
     // Stains run down the face: across the bank they change fast, down it slowly. dye.yz is meters along and across.
     float run = noise(vec2(dye.y * 0.9, dye.z * 0.12 + noise(q * 0.2) * 0.6));
     c = mix(c, vec3(0.27, 0.26, 0.25), 0.75 * smoothstep(0.5, 0.75, run) * smoothstep(0.3, 1.2, above));
@@ -1707,7 +1707,7 @@ void main() {
     // Two long cracks along the bank, low on the face and halfway up, each broken here and there.
     float crack = 0.0;
     for (int k = 0; k < 2; k++) {
-      float at = (k == 0 ? 1.3 : 4.6) + 0.5 * noise(vec2(dye.y * 0.08, float(k) * 9.0 + 1.0));
+      float at = (k == 0 ? 1.0 : 2.7) + 0.5 * noise(vec2(dye.y * 0.08, float(k) * 9.0 + 1.0));
       crack = max(crack, smoothstep(0.05, 0.015, abs(dye.z - at)) * smoothstep(0.35, 0.55, noise(vec2(dye.y * 0.1, float(k) * 5.0 + 5.0))));
     }
     c *= 1.0 - 0.35 * crack * smoothstep(30.0, 12.0, distance(spot, eye));
@@ -1720,6 +1720,11 @@ void main() {
     float roots = smoothstep(0.03, 0.0, abs(noise(q * vec2(0.9, 0.3) + 11.0) - 0.5)) * floor_;
     vec3 earth = mix(vec3(0.22, 0.16, 0.10), vec3(0.45, 0.35, 0.21), smoothstep(0.35, 0.7, noise(q * 1.4 + 2.0))) * (0.85 + 0.3 * grain);
     c = mix(mix(c, earth, floor_), vec3(0.17, 0.12, 0.08), 0.7 * roots);
+    // Where the bank is earth rather than rock, undergrowth covers it down to a low cut the river keeps bare.
+    if (dye.z > 50.0) {
+      vec3 leaves = mix(vec3(0.07, 0.11, 0.05), vec3(0.17, 0.23, 0.10), smoothstep(0.3, 0.75, noise(q * 0.9 + 7.0))) * (0.8 + 0.4 * grain);
+      c = mix(c * 0.75, leaves, smoothstep(0.45, 0.9, above + 0.4 * (noise(q * vec2(0.5, 1.5)) - 0.5)));
+    }
     float light = 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
     vec3 look = normalize(spot - eye);
     // Wet rock shines.

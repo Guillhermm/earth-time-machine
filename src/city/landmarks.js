@@ -661,17 +661,17 @@ const poolTerrace = ({ shapes, deck, tents, top }) => {
   return { body: [...bank, ...level(ears(shapes.reduce((around, line) => pierced(around, line), deck)), top, DECK), ...sides, ...shapes.flatMap((line) => basin(line, top)), ...tents.flatMap(([x, z]) => tent(x, z, 2.6, top))] };
 };
 
-// A whaleback of granite along a river bank, after photos of the mouth of the Tabatinga: a rounded lip at the water, a smooth
-// face sloping up some 3 m to the trees, and dirt and leaves under them. path follows the bank with the land on its right. Each
-// corner keeps in its color where it lies on the rock, meters along and across, so stains run down the face.
-const LEDGE = [[-1.6, -0.7], [-0.9, -0.25], [-0.6, 0.05], [-0.68, 0.3], [-0.55, 0.55], [-0.2, 0.75], [0.5, 1.0], [1.5, 1.4], [2.5, 1.8], [3.5, 2.2],
-  [4.5, 2.55], [5.5, 2.85], [6.5, 3.05], [7.5, 3.15], [8.5, 3.1], [9.3, 2.85], [10.0, 2.3], [10.6, 1.5], [11.1, 0.6], [11.5, 0.1], [12.5, 0.12], [14.0, 0.1], [16.0, 0.08]];
+// The granite foot of the headland at the mouth of the Tabatinga, after photos taken from the river and the sand: a smooth slab
+// leaning some 35 degrees out of the water, a rounded lip at the waterline, about 3.3 m up to the trees, and behind its crest
+// the forest floor going down to the road. path follows the bank with the land on its right. Each corner keeps in its color
+// where it lies on the rock, meters along and across, so stains run down the face.
+const LEDGE = [[-1.6, -0.7], [-0.9, -0.25], [-0.6, 0.05], [-0.68, 0.3], [-0.55, 0.55], [-0.2, 0.8], [0.4, 1.2], [1.1, 1.7], [1.8, 2.2],
+  [2.5, 2.65], [3.2, 3.0], [3.9, 3.25], [4.6, 3.35], [5.2, 3.3], [5.8, 3.1], [6.6, 2.6], [7.4, 1.9], [8.1, 1.1], [8.7, 0.4], [9.3, 0.1], [10.5, 0.08]];
 // Past the crest the sheet is the forest floor, a hand above the ground.
-export const LEDGE_SOIL = 11.3;
-// Loose blocks, along the ledge and across it, with their size: a few in the water by the lip, a heap where the rock meets the
-// sea, and some under the trees, as in the photos.
-const BLOCKS = [[0.15, -1.6, 0.7], [0.42, -1.4, 0.9], [0.7, -1.8, 0.6], [0.3, 9.8, 1.1], [0.55, 10.4, 1.4], [0.8, 9.6, 1.0],
-  [0.9, -0.6, 1.0], [0.93, 5.5, 0.8], [0.95, 1.5, 1.1], [0.98, -1.9, 0.7], [1.0, 3.5, 0.9]];
+export const LEDGE_SOIL = 5.4;
+// Loose blocks in the water by the lip, with where they lie along the ledge, across it and their size. The photos show none on
+// the face, which the river keeps bare.
+const BLOCKS = [[0.15, -1.6, 0.7], [0.42, -1.4, 0.9], [0.7, -1.8, 0.6], [0.9, -0.6, 1.0], [0.98, -1.9, 0.7]];
 // A broken block of granite: three rings of five corners knocked about, wide at the waist and drawn in at the top, with flat faces.
 const chunk = ([x, y, z], size, seed, paint) => {
   const luck = (k) => { const v = sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
@@ -688,14 +688,16 @@ const chunk = ([x, y, z], size, seed, paint) => {
     ...rings[2].flatMap((p, k) => tri(p, rings[2][(k + 1) % 5], top, paint)),
   ];
 };
-const ledge = ({ path }) => {
+// rock: from and to, in meters along the path, where the granite shows; elsewhere the bank is earth under the forest. Toward
+// each end of the rock it sinks, so its lowest part, at the water, goes on longest.
+const ledge = ({ path, rock = [0, Infinity] }) => {
   const all = stations(path);
   const length = all.at(-1).far;
   const rows = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]).map(({ x, z, nx, nz, far }) => {
     const ends = min(1, far / 8, (length - far) / 8);
     const swell = 0.95 + 0.08 * sin(far * 0.23) + 0.04 * sin(far * 0.71 + 1) + 0.015 * sin(far * 2.9);
     return LEDGE.map(([across, up]) => {
-      if (across > LEDGE_SOIL) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
+      if (across > 9.0) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
       // The lip stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
       const rough = min(1, max(0, across / 2));
       const lumps = 0.07 * sin(across * 2.3 + far * 1.7) + 0.04 * sin(across * 5.1 - far * 3.3);
@@ -711,7 +713,12 @@ const ledge = ({ path }) => {
     const l = Math.hypot(...n) || 1;
     return n.map((v) => (v / l) * Math.sign(n[1] || 1));
   };
-  const corner = (i, k) => { const [x, y, z, across] = rows[i][k]; return [x, y, z, ...normal(i, k), y, i, across, 6]; };
+  // The shader paints earth past LEDGE_SOIL across, so earth elsewhere is told by pushing across out of reach.
+  const bare = (i) => min(1, max(0, min(i - rock[0], rock[1] - i) / 8 + 0.15));
+  const corner = (i, k) => {
+    const [x, y, z, across] = rows[i][k];
+    return [x, y, z, ...normal(i, k), y, i, across < -2 + 11 * bare(i) ? across : across + 100, 6];
+  };
   // Where the rock's face is, at a row and a distance across, so a block sits on it rather than inside it.
   const face = (row, across) => {
     const k = max(1, row.findIndex(([, , , a], j) => j > 4 && a >= across));
@@ -719,8 +726,9 @@ const ledge = ({ path }) => {
     return p[1] + (q[1] - p[1]) * min(1, max(0, (across - p[3]) / (q[3] - p[3] || 1)));
   };
   const blocks = BLOCKS.flatMap(([share, across, size], n) => {
-    const i = Math.round(share * (rows.length - 1));
-    const { x, z, nx, nz } = every(path, 1, min(share * length, length - 0.01))[0];
+    const [from, to] = [max(0, rock[0]), min(length, rock[1])];
+    const i = Math.round(from + share * (to - from));
+    const { x, z, nx, nz } = every(path, 1, min(i, length - 0.01))[0];
     const base = across < -0.6 ? -0.1 : max(face(rows[i], across), 0);
     return chunk([x + nx * across, base, z + nz * across], size, n + 1, [base + size * 0.5, i, min(across, 10), 6]);
   });
