@@ -55,7 +55,18 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
   const path = crumb && make('nav', { id: 'crumb', class: 'glass' }, earth, make('span', { 'aria-hidden': 'true' }, '/'), make('b', { 'aria-current': 'page' }, crumb));
 
   const input = make('input', { id: 'query', type: 'text', role: 'combobox', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search', 'aria-autocomplete': 'list', 'aria-haspopup': 'grid', 'aria-describedby': pins ? 'pin-keys' : undefined, 'aria-expanded': 'false', 'aria-controls': 'results' });
-  const clear = make('button', { type: 'button', id: 'clear', hidden: true, onclick: () => { input.value = ''; list(); input.focus(); } }, icon('close'));
+  // With text it clears the search; empty, it closes it, since on a phone the results leave no room to tap outside them.
+  const clear = make('button', { type: 'button', id: 'clear', hidden: true, onclick: (e) => {
+    e.stopPropagation();
+    if (!input.value) { closeSearch(); input.blur(); return; }
+    input.value = '';
+    list();
+    input.focus();
+  } }, icon('close'));
+  const showClear = () => {
+    clear.hidden = !input.value && found.hidden;
+    clear.setAttribute('aria-label', input.value ? words[lang].clear : words[lang].close);
+  };
   const field = make('div', { id: 'field', class: 'glass', onclick: () => input.focus() }, icon('search'), input, clear);
   const filters = make('div', { class: 'filters', role: 'group' });
   const results = make('div', { id: 'results', role: 'grid' });
@@ -178,7 +189,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     results.replaceChildren(...groups.filter(([, list]) => list.length).map(([name, list]) => make('div', { role: 'rowgroup', 'aria-label': t.groups[name] }, make('h3', { 'aria-hidden': 'true' }, t.groups[name]),
       ...list.map((item) => make('div', { role: 'row', id: `found-${shown.indexOf(item)}`, 'aria-selected': 'false', onclick: () => choose(item) }, canPin(item) ? tack(item) : null, make('div', { role: 'gridcell', class: 'words' }, canPin(item) ? null : picture(item), make('span', {}, make('b', {}, item.title), item.detail && make('small', {}, item.detail)), item.model ? make('em', {}, '3D') : null))))));
     nothing.textContent = shown.length ? '' : t.nothing;
-    clear.hidden = !input.value;
+    showClear();
     filters.replaceChildren(...Object.keys(FILTERS).map((id) => make('button', { type: 'button', 'aria-pressed': String(id === filter), onclick: (e) => { e.stopPropagation(); filter = id; list(); input.focus(); } }, t.filters[id])));
     count();
     heard.textContent = '';
@@ -186,7 +197,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     mark(typed && shown.length ? 0 : -1);
   };
   const openSearch = () => { if (found.hidden) { closeSheets(); found.hidden = false; input.setAttribute('aria-expanded', 'true'); document.body.dataset.searching = ''; list(); } };
-  const closeSearch = () => { found.hidden = true; filter = 'all'; undo = null; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); clear.hidden = !input.value; delete document.body.dataset.searching; };
+  const closeSearch = () => { found.hidden = true; filter = 'all'; undo = null; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); showClear(); delete document.body.dataset.searching; };
   input.addEventListener('focus', openSearch);
   input.addEventListener('click', openSearch);
   input.addEventListener('input', () => { openSearch(); list(); });
@@ -260,7 +271,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     input.placeholder = t.search;
     input.setAttribute('aria-label', t.search);
     results.setAttribute('aria-label', t.results);
-    clear.setAttribute('aria-label', t.clear);
+    showClear();
     keys.textContent = t.pins.keys;
     label(globe, t.globe[page]);
     label(about, t.about);
