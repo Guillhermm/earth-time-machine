@@ -127,7 +127,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     const t = words[lang];
     const other = make('button', { type: 'button', class: 'plain', lang: lang === 'pt' ? 'en' : 'pt-BR', onclick: () => change() }, t.language[1]);
     sheets.about.node.replaceChildren(heading('about', t.about), make('p', {}, strings[lang].help), make('p', {}, t.scale), make('p', {}, strings[lang].credits), ...t.legal.map((parts) => make('p', {}, ...rich(parts))), other);
-    credit.replaceChildren(...rich(t.credit[page]), ' · ', t.credit.made, external(t.author, LINKS.repo), ' · ', external(t.credit.source, LINKS.repo));
+    credit.replaceChildren(...rich(t.credit[page]), ' · ', t.credit.made, external(t.author, LINKS.author), ' · ', external(t.credit.source, LINKS.repo));
   };
 
   const mark = (i) => {

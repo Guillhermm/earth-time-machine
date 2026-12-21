@@ -1,5 +1,6 @@
 export const LINKS = {
   repo: 'https://github.com/Guillhermm/earth-time-machine',
+  author: 'https://github.com/Guillhermm',
   osm: 'https://www.openstreetmap.org/copyright',
   copernicus: 'https://www.copernicus.eu',
   copdem: 'https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf',

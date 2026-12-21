@@ -65,6 +65,7 @@ test('both pages carry the head that search engines and link previews read', () 
     assert.equal(JSON.parse(ld)['@type'], 'WebApplication');
     assert.equal(JSON.parse(ld).url, url);
     assert.match(html, /<noscript>[\s\S]*<h1>/);
+    assert.ok(html.includes('<meta name="google-site-verification" content="rkg6DyBZ44QyNpVlFY7fIc9RAp6hZkBTdyDLKzNcZQI">'));
   });
 });
 
@@ -73,6 +74,7 @@ test('the sitemap lists both pages in both languages, and robots.txt points to i
   Object.values(PAGES).forEach((path) => {
     assert.ok(map.includes(`<loc>${SITE}${path}</loc>`) && map.includes(`<loc>${SITE}${path}?lang=pt</loc>`), path);
   });
+  assert.ok(!map.includes('xhtml'), 'Chrome runs XHTML-namespaced sitemap entries together as text');
   assert.match(read('robots.txt'), new RegExp(`^Sitemap: ${SITE}/sitemap.xml$`, 'm'));
 });
 

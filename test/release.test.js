@@ -17,6 +17,7 @@ test('both languages credit OpenStreetMap, Copernicus and the author, with links
     assert.ok(hrefs(t.credit.planet).length >= 2);
     assert.equal(t.author, 'Guilherme Almeida Zeni');
     assert.equal(LINKS.repo, 'https://github.com/Guillhermm/earth-time-machine');
+    assert.equal(LINKS.author, 'https://github.com/Guillhermm');
     assert.ok(t.credit.made.length && t.credit.source.length);
   });
 });
