@@ -58,6 +58,7 @@ No build step and no dependencies: vanilla ES modules and WebGL 2. The tests nee
 | [docs/planet.md](docs/planet.md) | The globe: maps of the past, ice, clouds, known limits |
 | [docs/city.md](docs/city.md) | The city model: ground, water, waves, buildings, landmarks, known limits |
 | [docs/data-pipeline.md](docs/data-pipeline.md) | Rebuilding the data and adding a place to search |
+| [docs/performance.md](docs/performance.md) | Quality by device, the light mode, and a measured baseline to compare against |
 | [docs/deploy.md](docs/deploy.md) | Vercel, headers and cache, installable app, analytics, search metadata |
 | [SOURCES.md](SOURCES.md) | Every data source and claim, with its license and what is still to check |
 
