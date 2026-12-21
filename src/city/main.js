@@ -3,9 +3,9 @@ import { readAddress, writeAddress } from '../address.js';
 import { startAnalytics } from '../analytics.js';
 import { startOffline } from '../offline.js';
 import { createLoading } from '../loading.js';
-import { STOPS, approach, momentAt } from './timeline.js';
+import { STOPS, approach, momentAt, picturesAlong, picturesFor } from './timeline.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
-import { graphicsName, watchContext } from '../context.js';
+import { graphicsName, takesEtc, watchContext } from '../context.js';
 import { strings } from './strings.js';
 import { toPlanetStop } from '../planet/timeline.js';
 import { createShell, round } from '../shell.js';
@@ -33,18 +33,34 @@ const building = (part) => { stage = `build ${Math.round(part * 100)}%`; loading
 const read = (name) => loading.read(`city/caraguatatuba/${name}`, ROOT + name);
 const bytes = (name) => read(name).then((b) => b.buffer);
 const json = (name) => read(name).then((b) => JSON.parse(new TextDecoder().decode(b)));
-const image = async (name, halve = false) => {
-  const full = await createImageBitmap(new Blob([await read(name)], { type: 'image/webp' }));
+// Once the city is open, a file is fetched outside the loading bar.
+const later = (name) => fetch(ROOT + name).then((reply) => {
+  if (!reply.ok) throw new Error(`${name}: ${reply.status}`);
+  return reply.arrayBuffer();
+}).then((buffer) => new Uint8Array(buffer));
+const image = async (name, halve = false, from = read) => {
+  const full = await createImageBitmap(new Blob([await from(name)], { type: 'image/webp' }));
   if (!light || !halve) return full;
   const half = await createImageBitmap(full, { resizeWidth: Math.round(full.width / 2), resizeHeight: Math.round(full.height / 2), resizeQuality: 'high' });
   full.close();
   return half;
 };
+// A picture of the ground. In the light mode, where the GPU takes ETC2 as it is, the whole picture in an eighth of the memory;
+// otherwise WebP, at half size in the light mode.
+const compact = light > 0 && takesEtc();
+const picture = (name, from = read) => (compact
+  ? from(`${name}.ktx`).then((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))
+  : image(`${name}.webp`, name === 'today' || name === 'before', from));
+// The time the city opens at, which decides the pictures of past grounds it needs at once; the others come when asked for.
+const arrivedAt = STOPS.findIndex((s) => s.id === address.time);
+const opensAt = arrivedAt < 0 ? STOPS.length - 1 : arrivedAt;
+const firstPictures = picturesFor(momentAt(opensAt));
+const past = (name) => (firstPictures.includes(name) ? picture(name) : null);
 
 const start = async () => {
   const [city, views, landmarks, ground, growth, buildings, roads, shore, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
     json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].map(json)).then((lists) => lists.flat()),
-    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp', true), image('today.webp', true), image('before.webp', true), image('y1975.webp'), image('y2000.webp'), image('lawn.webp'),
+    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp', true), picture('today'), past('before'), past('y1975'), past('y2000'), image('lawn.webp'),
   ]);
   // Watched from before the scene is built: a phone that runs out of graphics memory loses the context while textures load.
   watchContext($('scene'), {
@@ -58,7 +74,7 @@ const start = async () => {
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10), light,
   }, building);
   // The pictures are on the GPU now; their decoded copies would only take memory.
-  [banks, today, before, y1975, y2000, lawn].forEach((bitmap) => bitmap.close());
+  [banks, today, before, y1975, y2000, lawn].forEach((bitmap) => bitmap?.close?.());
   if (!scene) throw new Error('no WebGL 2');
 
   const canvas = $('scene');
@@ -66,8 +82,27 @@ const start = async () => {
   const landing = spots.find((s) => s.id === address.spot) ?? spots[0];
   let view = settle(landing, city);
   let trip = null;
-  const arrivedAt = STOPS.findIndex((s) => s.id === address.time);
-  let position = arrivedAt < 0 ? STOPS.length - 1 : arrivedAt;
+  let position = opensAt;
+  // Pictures of past grounds on the GPU, and those on their way. The timeline waits at its place until the ones the way
+  // ahead needs are there.
+  const ready = new Set(['today', ...firstPictures]);
+  const coming = new Set();
+  const want = (names) => {
+    const missing = names.filter((name) => !ready.has(name));
+    missing.filter((name) => !coming.has(name)).forEach((name) => {
+      coming.add(name);
+      picture(name, later).then((source) => {
+        scene.picture(name, source);
+        source.close?.();
+        ready.add(name);
+        coming.delete(name);
+      }, (error) => {
+        console.warn(`Could not load the ground of ${name}:`, error.message);
+        setTimeout(() => coming.delete(name), 5000);
+      });
+    });
+    return missing.length === 0;
+  };
   let goal = position;
   let camera = null;
   const low = () => view.distance < 120;
@@ -79,7 +114,7 @@ const start = async () => {
     mark();
   };
   const move = (change) => { trip = null; view = settle({ ...view, ...change }, city); mark(); };
-  const travel = (to) => { goal = to; if (still.matches) position = to; mark(); };
+  const travel = (to) => { goal = to; if (still.matches && want(picturesAlong(position, to))) position = to; mark(); };
 
   const labels = spots.slice(1).map((spot) => {
     const node = document.createElement('button');
@@ -104,7 +139,7 @@ const start = async () => {
     stops: STOPS.map((s) => ({ id: s.id, evidence: s.evidence, year: s.year, years: 2026 - s.year })),
     on: {
       time: travel,
-      scrub: (to) => { position = goal = to; mark(); },
+      scrub: (to) => { goal = to; if (want(picturesAlong(position, to))) position = to; mark(); },
       pick: pickUp,
       home: () => leave(),
       language: (next) => { lang = next; translate(); },
@@ -219,7 +254,7 @@ const start = async () => {
       view = settle(trip.at(t), city);
       if (t >= 1) { trip = null; mark(); }
     }
-    position = approach(position, goal, step);
+    if (position !== goal && want(picturesAlong(position, goal))) position = approach(position, goal, step);
     shell.follow(position);
     const moment = momentAt(position);
     ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000, trip !== null));
@@ -247,6 +282,8 @@ const start = async () => {
   requestAnimationFrame(frame);
   loading.done();
   opened = true;
+  // Away from the light mode there is memory to spare: the past grounds come in the background, before anyone asks.
+  if (!light) setTimeout(() => want(['y2000', 'y1975', 'before']), 2000);
   scene.prepare(STOPS.toReversed().map(({ relief }) => relief).filter(Boolean));
 };
 

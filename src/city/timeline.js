@@ -44,3 +44,16 @@ export const growthWeights = (year, years) => {
   const t = i === years.length - 1 ? 0 : (y - years[i]) / (years[i + 1] - years[i]);
   return years.map((_, k) => (k === i ? 1 - t : k === i + 1 ? t : 0));
 };
+
+// The pictures of the ground a moment draws besides today's: the land before the city, and the photos of 1975 and 2000.
+export const picturesFor = ({ year, natural }) => [
+  ...(natural > 0 ? ['before'] : []),
+  ...(natural < 1 && year < 2000 ? ['y1975'] : []),
+  ...(natural < 1 && year > 1975 && year < 2026 ? ['y2000'] : []),
+];
+// Those drawn anywhere on the way between two positions of the timeline.
+export const picturesAlong = (from, to) => {
+  const [a, b] = [Math.min(from, to), Math.max(from, to)];
+  const steps = Math.max(1, Math.ceil((b - a) * 8));
+  return [...new Set(Array.from({ length: steps + 1 }, (_, k) => picturesFor(momentAt(a + ((b - a) * k) / steps))).flat())];
+};

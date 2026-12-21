@@ -2,6 +2,7 @@ import * as source from './shaders.js';
 import { growthWeights } from './timeline.js';
 import { shapeGround, surfaceAt } from './relief.js';
 import { createPace } from '../pace.js';
+import { readKtx } from './ktx.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
@@ -235,19 +236,37 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
 
   const texture = (unit, upload, mips) => {
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    const handle = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, handle);
     upload();
     [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR]]
       .forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
     if (mips) gl.generateMipmap(gl.TEXTURE_2D);
     if (mips && wide) gl.texParameterf(gl.TEXTURE_2D, wide.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    return handle;
   };
   await breathe(0.02);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   texture(0, () => gl.texImage2D(gl.TEXTURE_2D, 0, smooth ? gl.R32F : gl.R16F, cols, rows, 0, gl.RED, gl.FLOAT, ground));
-  texture(1, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, today), true);
-  texture(2, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, before), true);
-  [y1975, y2000].forEach((image, i) => texture(4 + i, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, image), true));
+  // A picture of the ground comes decoded, or as ETC2 in a KTX file with its own mipmaps; one not yet loaded is a gray pixel.
+  const PICTURE_UNITS = { today: 1, before: 2, y1975: 4, y2000: 5 };
+  const etc = gl.getExtension('WEBGL_compressed_texture_etc');
+  const onGpu = {};
+  const picture = (name, source) => {
+    const active = gl.getParameter(gl.ACTIVE_TEXTURE);
+    const old = onGpu[name];
+    if (source instanceof ArrayBuffer) {
+      const { format, width, height, levels } = readKtx(source);
+      if (!etc) throw new Error('ETC2 pictures without WEBGL_compressed_texture_etc');
+      onGpu[name] = texture(PICTURE_UNITS[name], () => levels.forEach((data, i) => gl.compressedTexImage2D(gl.TEXTURE_2D, i, format, Math.max(1, width >> i), Math.max(1, height >> i), 0, data)));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      if (wide) gl.texParameterf(gl.TEXTURE_2D, wide.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    } else if (source) onGpu[name] = texture(PICTURE_UNITS[name], () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, source), true);
+    else onGpu[name] = texture(PICTURE_UNITS[name], () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128])));
+    if (old) gl.deleteTexture(old);
+    gl.activeTexture(active);
+  };
+  Object.entries({ today, before, y1975, y2000 }).forEach(([name, source]) => picture(name, source));
   texture(3, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, city.growth.cols, city.growth.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, growth));
 
   texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cols, rows, 0, gl.RG, gl.FLOAT, new Float32Array(cols * rows * 2)));
@@ -841,5 +860,5 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (!pace.judge(performance.now() - began)) return;
     }
   };
-  return { draw, heightAt, prepare, calibrate, watchSpeed: pace.watch };
+  return { draw, heightAt, prepare, calibrate, watchSpeed: pace.watch, picture };
 };
