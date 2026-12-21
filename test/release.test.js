@@ -94,10 +94,12 @@ test('a lost context is cancelled and a restored one reloads the page', () => {
   assert.deepEqual(calls, ['lost', 'reload']);
 });
 
-test('CITATION.cff names the package version and every license the repository ships', () => {
+// Zenodo accepts one license string, so the data licenses are named in the message instead.
+test('CITATION.cff names the package version, one license for Zenodo, and the data licenses in its message', () => {
   const cff = read('CITATION.cff');
   const { version } = JSON.parse(read('package.json'));
   assert.match(cff, new RegExp(`^version: "${version.replaceAll('.', '\\.')}"$`, 'm'));
-  ['MIT', 'ODbL-1.0', 'CC-BY-4.0', 'CC-BY-3.0', 'OFL-1.1'].forEach((id) => assert.match(cff, new RegExp(`^  - ${id}$`, 'm'), id));
+  assert.match(cff, /^license: MIT$/m);
+  ['ODbL 1.0', 'CC BY 4.0', 'CC BY 3.0', 'OFL 1.1', 'DATA-LICENSE.md'].forEach((name) => assert.ok(cff.match(/^message: .*$/m)[0].includes(name), name));
   assert.match(cff, /^repository-code: "https:\/\/github\.com\/Guillhermm\/earth-time-machine"$/m);
 });
