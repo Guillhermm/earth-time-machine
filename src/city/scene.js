@@ -18,6 +18,9 @@ const TILE = 64;
 const GROVE = { step: 8, side: 230, part: 23, reach: 2600 };
 const THICKET = { step: 8, side: 18, part: 6 };
 const WOODS = { step: 8, side: 44, part: 11 };
+// Saplings and shrubs under the forest, near the viewer only.
+const UNDERSTORY = { step: 3, side: 24, part: 6 };
+const UNDER = 36;
 const LEAVES = 64;
 const SPRIGS = 165;
 const PINES = { step: 30, side: 62, part: 31 };
@@ -525,9 +528,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The ground's cells are not square: about 28 m east to west and 31 m north to south.
   const [cellX, cellZ] = [city.width / cols, city.depth / rows];
   // A light mode starts at its lowest resolution: a first frame too heavy for an old GPU can hang it before it is ever timed.
-  const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR }, woods: WOODS, thicket: THICKET };
+  const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR, understory: UNDER }, woods: WOODS, thicket: THICKET, understory: UNDERSTORY };
   let level = light;
-  let { within, woods, thicket } = budgetFor(level, FULL);
+  let { within, woods, thicket, understory } = budgetFor(level, FULL);
   const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light }) : createPace({ least: 0.9, late: 25, steps: 2 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
@@ -543,7 +546,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     morph(moment);
     upload();
     const ratio = pace.ratio();
-    if (light + pace.detail() !== level) ({ within, woods, thicket } = budgetFor((level = light + pace.detail()), FULL));
+    if (light + pace.detail() !== level) ({ within, woods, thicket, understory } = budgetFor((level = light + pace.detail()), FULL));
     const css = `${canvas.clientWidth}x${canvas.clientHeight}`;
     const [wanted, high] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
     if ((canvas.width !== wanted || canvas.height !== high) && (!hold || css !== sizedFor)) { [canvas.width, canvas.height] = [wanted, high]; sizedFor = css; }
@@ -705,13 +708,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const ahead = Math.min(view.distance, GROVE.step * GROVE.side * 0.3);
     const back = view.distance > ahead ? view.distance - ahead : 0;
     const a = (view.yaw * Math.PI) / 180;
-    const plant = (cast, kind, shape, { step, side, part }, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back], ring = [0, 1e5]) => {
+    const plant = (cast, kind, shape, grid, [x, z] = [view.x - Math.sin(a) * back, view.z + Math.cos(a) * back], ring = [0, 1e5]) => {
+      const { step, side, part } = grid;
       at = use(kind, cast);
       gl.uniform4f(at('grove'), x, z, step, side);
       gl.uniform1f(at('pine'), shape === pine ? 1 : 0);
       gl.uniform1f(at('listed'), 0);
+      gl.uniform1f(at('under'), grid === understory ? 1 : 0);
       gl.uniform2f(at('ring'), ...ring);
-      gl.uniform1f(at('broad'), shape === nearTree ? 1 : 1.75);
+      gl.uniform1f(at('broad'), shape === nearTree || grid === understory ? 1 : 1.75);
       gl.bindVertexArray(shape.array);
       const [cx, cz] = [Math.floor(x / step), Math.floor(z / step)];
       const reach = part * step * 0.75;
@@ -825,10 +830,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         if (far) plant(cast, programs.leafy, leafyTree, woods, [eye[0], eye[2]], [near, far]);
         if (near) plant(cast, programs.leafy, nearTree, thicket, [eye[0], eye[2]], [0, near]);
+        if (!cast && clearance < within.understory) plant(0, programs.leafy, leafyTree, understory, [eye[0], eye[2]], [0, within.understory]);
         if (moment.natural < 1) {
           at = use(programs.leafy, cast);
           gl.uniform1f(at('pine'), 0);
           gl.uniform1f(at('listed'), 1);
+          gl.uniform1f(at('under'), 0);
           [[leafyTree, near, cast || 600], [nearTree, 0, near]].forEach(([shape, from, to]) => {
             if (!to || clearance > to) return;
             gl.uniform2f(at('ring'), from, to);

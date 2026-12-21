@@ -79,8 +79,8 @@ From the saved baseline, normal mode. The CPU spends 1 to 4 ms on a frame, so th
 |---|---|---|---|
 | Whole city | 869 | 1.51 M | buildings 1.06 M in 789 calls, sea and ground 0.22 M |
 | Tabatinga 900 m | 249 | 1.53 M | trees and palms 0.87 M, sea and ground 0.30 M |
-| Tabatinga 14 m | 706 | 3.25 M | trees and palms 0.93 M, shadows 0.71 M, buildings 0.47 M, sea and ground 0.45 M, rocks 0.37 M |
-| Headland forest 14 m | 230 | 2.74 M | trees and palms 1.53 M, shadows 0.69 M |
+| Tabatinga 14 m | 722 | 3.35 M | trees and palms 1.03 M, shadows 0.71 M, buildings 0.47 M, sea and ground 0.45 M, rocks 0.37 M |
+| Headland forest 14 m | 246 | 2.84 M | trees and palms 1.63 M, shadows 0.69 M |
 
 The light modes draw the same triangles near the ground, which is why a lower resolution does not make them faster there.
 The shadows draw the buildings, trees and things a second time.
@@ -92,6 +92,7 @@ The shadows draw the buildings, trees and things a second time.
 | 2026-12-21 | The fine rock mesh is drawn only for the rocks within reach, picked out of their blocks each frame, instead of for every rock of a block within reach | Identical, pixel by pixel, in all four views | Tabatinga 14 m: rocks 0.72 M → 0.37 M triangles |
 | 2026-12-21 | The light modes bring the coarser near things in sooner, with tree grids sized to their rings; the second drops the shadows | Normal mode identical; in the light modes trees past about 45 m (light 1) or 32 m (light 2) are the coarser ones | Tabatinga 14 m: 3.25 M → 2.86 M (light 1), 2.22 M (light 2); forest 14 m: 2.74 M → 2.16 M, 1.67 M |
 | 2026-12-21 | Any device, not only those in a light mode, gives up near detail while running, once the resolution is at its floor and frames still average over 45 ms | Unchanged on a device that keeps above about 22 frames a second | Forest 14 m with frames held at 60 ms: 2.74 M → 1.67 M |
+| 2026-12-21 | Understory of saplings and shrubs within 36 m under a forest (25 m in light 1, 18 m in light 2), not in the shadows | The forest stops looking like a park: litter floor, young trees between the trunks | Tabatinga 14 m: 3.25 M → 3.35 M, 16 more calls; forest 14 m: 2.74 M → 2.84 M; light 2 forest 1.67 M → 1.70 M |
 | 2026-12-21, tried and undone | Smaller grid parts for the near trees, so whole parts fall outside the ring | Identical | 0.18 M fewer triangles for 153 more draw calls; not worth it on phones, where each call costs the driver |
 | 2026-12-21, tried and undone | The coarser crown for the shadows of the near trees | Visibly different shadows under the trees | Forest 14 m: 0.13 M fewer triangles |
 

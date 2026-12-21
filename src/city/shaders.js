@@ -267,16 +267,32 @@ void main() {
   // The clearing on the hill with the statue, narrower than the pixels of the satellite.
   if (surveyed > 0.5 && lawn.z > 0.0) land = mix(land, mix(vec3(0.27, 0.36, 0.15), vec3(0.42, 0.46, 0.22), grain), 0.8 * smoothstep(lawn.z, lawn.z * 0.75, distance(spot.xz, lawn.xy) + 9.0 * (noise(spot.xz * 0.12) - 0.5)));
   // A mapped forest the satellite saw in the olive of dry crowns is closed canopy seen from above.
+  float mapped = 0.0;
   if (surveyed > 0.5 && !sunk) {
     vec2 jitter = 6.0 * vec2(noise(spot.xz * 0.11), noise(spot.xz * 0.11 + 9.0)) - 3.0;
-    if (abs(texelFetch(taken, ivec2(floor((spot.xz + jitter) / 8.0)), 0).r * 255.0 - ${WOODS}.0) < 0.5)
-      land = mix(land, mix(vec3(0.12, 0.19, 0.08), vec3(0.20, 0.27, 0.11), noise(spot.xz / 14.0)), 0.8);
+    mapped = step(abs(texelFetch(taken, ivec2(floor((spot.xz + jitter) / 8.0)), 0).r * 255.0 - ${WOODS}.0), 0.5);
+    land = mix(land, mix(vec3(0.12, 0.19, 0.08), vec3(0.20, 0.27, 0.11), noise(spot.xz / 14.0)), 0.8 * mapped);
   }
   // Over forest the satellite sees crowns, so up close their dark green gives way to fallen leaves.
   float near = exp(-far / 120.0);
+  float forest = sunk ? 0.0 : max(mapped, wooded(land));
   if (near > 0.02 && !sunk) {
-    float under = smoothstep(1.02, 1.14, land.g / max(land.r, 0.01)) * smoothstep(0.30, 0.16, land.g) * smoothstep(0.6, 2.0, raw);
-    land = mix(land, mix(vec3(0.25, 0.23, 0.13), vec3(0.40, 0.33, 0.20), grain), 0.85 * under * near);
+    float under = max(mapped, smoothstep(1.02, 1.14, land.g / max(land.r, 0.01)) * smoothstep(0.30, 0.16, land.g)) * smoothstep(0.6, 2.0, raw);
+    // Brown litter, darker where it lies damp, with a few seedlings and herbs coming through.
+    vec3 litter = mix(vec3(0.24, 0.19, 0.12), vec3(0.42, 0.33, 0.20), grain);
+    litter *= 0.75 + 0.35 * noise(spot.xz * 0.35 + 17.0);
+    litter = mix(litter, vec3(0.16, 0.24, 0.09), 0.45 * smoothstep(0.62, 0.8, noise(spot.xz * 0.6 + 5.0)));
+    land = mix(land, litter, 0.92 * under * near);
+  }
+  // Past the planted trees a forest is only its picture, ten meters to a pixel: crowns of a few meters, lit on the side of the sun
+  // and dark in the gaps between them, keep it from reading as a lawn.
+  // Farther off, where a pixel spans several crowns, the clumps grow with it so they still show without shimmering.
+  float footprint = length(fwidth(spot.xz)), sharp = smoothstep(18.0, 8.0, footprint);
+  if (forest * sharp > 0.02) {
+    vec2 q = spot.xz / max(6.0, 2.5 * footprint);
+    float clump = noise(q) * 0.65 + noise(q * 2.3 + 11.0) * 0.35;
+    float lit = noise(q + sun.xz * 0.3) - noise(q - sun.xz * 0.3);
+    land *= 1.0 + forest * sharp * (1.0 - near) * (0.7 * (clump - 0.5) + 0.7 * lit);
   }
   // The lawns of Tabatinga, which the satellite blends with sand and roofs.
   vec2 plot = (spot.xz - field.xy) / field.zw;
@@ -1004,7 +1020,7 @@ const ROOTED = `
 uniform vec4 grove;
 uniform vec3 part;
 uniform vec2 ring;
-uniform float pine, listed;
+uniform float pine, listed, under;
 // The same numbers as hash() in palms.js, which marks the cells where a tree would stand in a river, a street or a house.
 float grain(vec2 cell, uint c) {
   uvec2 q = uvec2(ivec2(cell));
@@ -1025,7 +1041,9 @@ bool rooted(vec4 place, out Tree t) {
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
   if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0 && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
-  float held = pine > 0.5 ? 0.0 : texelFetch(taken, clamp(ivec2(t.cell), ivec2(0), textureSize(taken, 0) - 1), 0).r;
+  // The understory grid is finer than the cells of the planting grid.
+  ivec2 lot = under > 0.5 ? ivec2(floor(t.p / 8.0)) : ivec2(t.cell);
+  float held = pine > 0.5 ? 0.0 : texelFetch(taken, clamp(lot, ivec2(0), textureSize(taken, 0) - 1), 0).r;
   if (surveyed > 0.0 && (held > 0.75 || (held > 0.25 && moment.x > 1950.0))) return false;
   if (surveyed > 0.0 && (ashore(t.p) < 2.0 || bankAt(uv).z > 0.5)) return false;
   if (surveyed > 0.0 && strand(bankAt(uv), t.h) > 0.5 && bankAt(uv).x < 15.0) return false;
@@ -1034,7 +1052,9 @@ bool rooted(vec4 place, out Tree t) {
   t.grow = wooded(t.c) * step(0.6 - 120.0 * moment.w, t.h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
   if (surveyed > 0.0 && abs(held * 255.0 - ${WOODS}.0) < 0.5) t.grow = max(t.grow, 0.8 + 0.2 * t.luck.y);
   t.grow *= 1.0 - smoothstep(0.75, 1.0, distance(t.p, grove.xy) / (side * 0.5 * grove.z)) * step(400.0, side * grove.z);
-  t.grow *= (1.0 - cover.x * clearing(t.p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w)) * step(7.0, distance(t.p, eye.xz));
+  t.grow *= (1.0 - cover.x * clearing(t.p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w)) * step(under > 0.5 ? 1.5 : 7.0, distance(t.p, eye.xz));
+  // Young plants shrink away towards the edge of their ring rather than pop.
+  if (under > 0.5) t.grow *= smoothstep(ring.y, ring.y * 0.7, far);
   if (pine > 0.5) t.grow *= step(0.5, moment.w);
   return t.grow >= 0.25;
 }`;
@@ -1103,9 +1123,15 @@ void main() {
   Tree t;
   if (!rooted(place, t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   // 0 the common tree of the forest, 1 the tropical almond that shades the beaches, 2 the cecropia, pale and open.
-  float kind = listed > 0.5 ? step(0.0, place.w + 9.0) : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5);
+  float kind = listed > 0.5 ? step(0.0, place.w + 9.0) : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5) * (1.0 - under);
   float size = (kind < 0.5 ? 3.6 + 3.2 * t.luck.y : kind < 1.5 ? 3.6 + 2.2 * t.luck.y : 2.8 + 1.0 * t.luck.y) * t.grow;
   float tall = (kind < 0.5 ? 9.0 + 7.0 * t.luck.x : kind < 1.5 ? 6.0 + 3.0 * t.luck.x : 12.0 + 6.0 * t.luck.x) * t.grow;
+  if (under > 0.5) {
+    // Under a closed forest stand the young of its trees and the shrubs, most knee to head high, a few already poles of five or six meters.
+    float young = t.luck.x * t.luck.x;
+    tall = (0.7 + 5.5 * young) * t.grow;
+    size = (0.6 + 0.8 * t.luck.y + 0.5 * young) * t.grow;
+  }
   if (surveyed > 0.0 && listed < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
   // On a forest edge the trees lean out over the open side with wide crowns, held high on trunks that reach for the light,
   // as over the Tabatinga.
@@ -1165,9 +1191,9 @@ void main() {
   spot.xz += WIND * give * (1.3 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
   spot += card.x * 0.10 * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + corner.z * 1.7 + corner.x);
   // Purple and yellow crowns are the glory trees and ipes that bloom here and there in this forest.
-  float bloom = kind > 0.5 ? 1.0 : hash(t.cell + 29.0);
+  float bloom = kind > 0.5 || under > 0.5 ? 1.0 : hash(t.cell + 29.0);
   tint = kind < 0.5 ? mix(t.c, vec3(0.22, 0.35, 0.14), 0.5) * (0.85 + 0.55 * t.luck.y) : kind < 1.5 ? vec3(0.25, 0.37, 0.12) : vec3(0.37, 0.43, 0.27);
-  tint *= 0.88 + 0.28 * smoothstep(0.25, 0.8, blow);
+  tint *= (0.88 + 0.28 * smoothstep(0.25, 0.8, blow)) * (1.0 - 0.2 * under);
   if (moment.w < 0.5 && cover.x < 0.5 && bloom < 0.016 && card.y > 0.3) tint = bloom < 0.012 ? vec3(0.47, 0.22, 0.50) : vec3(0.78, 0.62, 0.12);
   trait = vec2(kind, shade);
   if (thrown > 0.0) spot = fallen(spot);
