@@ -7,7 +7,7 @@ import { budgetFor } from './budget.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
-import { AT_SEA, LAID, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
@@ -394,7 +394,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed)] });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed), ...palmFree(placed)] });
   await breathe(0.34);
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);

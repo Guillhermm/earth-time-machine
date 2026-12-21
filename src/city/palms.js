@@ -67,16 +67,21 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
     for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), ways[i + 4] / 200 + 2.5);
   } });
 
-  cleared.forEach(({ x, z, clear: r }) => clear(x, z, r + 1.5));
+  cleared.filter((c) => !c.palmsOnly).forEach(({ x, z, clear: r }) => clear(x, z, r + 1.5));
   for (let i = 0; i < shore.length; i += 3) clear(shore[i] * sx, shore[i + 1] * sz, 30);
 
   // One in six gives its place to a tropical almond, the other tree of these beaches.
   const [palms, almonds] = [[], []];
   [...bins.values()].flat().forEach((p) => (hash(Math.floor(p[0]), Math.floor(p[1]), 5) < 0.17 ? almonds : palms).push(p));
+  // A lawn kept by the city has its scattered trees but no coconut palms of the beach.
+  const lawns = cleared.filter((c) => c.palmsOnly);
+  const wild = palms.splice(0).filter(([x, z]) => !lawns.some((c) => Math.hypot(c.x - x, c.z - z) < c.clear));
+  palms.push(...wild);
   // Those of the gardens of Tabatinga come with the city, already clear of everything.
   for (let i = 0; i < garden.length; i += 2) { const luck = hash(garden[i], garden[i + 1], 9); palms.push([garden[i] * sx, garden[i + 1] * sz, luck, luck * 40]); }
   // Those planted in rows, as in the middle of the avenue, stand where they were put.
-  lined.forEach(([x, z]) => { const luck = hash(Math.floor(x * 10), Math.floor(z * 10), 9); palms.push([x, z, luck, luck * 40]); });
+  // A royal palm is told apart by a lean past 50, which the shader reads.
+  lined.forEach(([x, z, kind]) => { const luck = hash(Math.floor(x * 10), Math.floor(z * 10), 9); palms.push([x, z, luck, (kind === 'royal' ? 100 : 0) + luck * 40]); });
   const shade = inBlocks([...almonds, ...shading]);
   const { list, blocks } = inBlocks(palms);
   return { palms: list, blocks, radius: BLOCK * 0.75, shade };

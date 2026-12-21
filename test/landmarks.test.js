@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LEDGE_SOIL, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
+import { LEANING, LEDGE_SOIL, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
 import { ears, pierced } from '../src/city/shapes.js';
 import { shareCorners } from '../src/city/cull.js';
 import { readBeach } from '../src/city/beach.js';
@@ -347,4 +347,32 @@ test('the mapped courts of Tabatinga lie on the ground in squares, tennis ones a
       assert.ok(!inside, `${one.id} palm at ${x} ${z}`);
     }
   });
+});
+
+test('in Porto Novo the royal palms stand on the sea side of the channel, and the lawn keeps clear of it', () => {
+  const medians = placed.filter((l) => l.model === 'canalMedian');
+  assert.ok(palmsOf(medians).length > 150);
+  medians.forEach((median) => {
+  const middle = world(median);
+  palmsOf([median]).forEach(([x, z, kind]) => {
+    assert.equal(kind, 'royal');
+    const d = nearest(middle, x, z);
+    assert.ok(d > 1.3 && d < 8, `${d}`);
+    // The sea lies east, and x grows eastward.
+    const [mx] = middle.reduce((best, p) => (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(best[0] - x, best[1] - z) ? p : best));
+    assert.ok(x > mx);
+  });
+  const { floor } = landmarkMesh(median);
+  const grass = corners(floor).filter((c) => c[9] === 7).map(([x, , z]) => nearest(middle, x + median.x, z + median.z));
+  // The channel is 1.3 m to each side of the middle, or less where the median is narrow; the lawn starts at its wall.
+  assert.ok(grass.length > 0 && Math.min(...grass) > 0.5, `${Math.min(...grass)}`);
+  });
+});
+
+test('the Porto Novo lawn keeps out the beach palms only', () => {
+  const lawn = find('portoNovoGramado1');
+  assert.ok(!keptClear([lawn]).length);
+  const free = palmFree([lawn]);
+  assert.ok(free.length > 100 && free.every((c) => c.palmsOnly));
+  assert.ok(lawn.gaps.length > 0);
 });

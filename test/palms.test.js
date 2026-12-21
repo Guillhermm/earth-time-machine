@@ -54,3 +54,16 @@ test('almonds and palms share the beach without repeating a place', () => {
   assert.equal(new Set([...a, ...b]).size, a.length + b.length);
   assert.equal(shade.blocks.reduce((sum, block) => sum + block.count, 0), b.length);
 });
+
+test('royal palms are marked apart, and a lawn drops the beach palms but keeps its trees', () => {
+  const { palms } = plantPalms({ ground, ...size, buildings: none, roads: none, lined: [[100, 100, 'royal'], [200, 100]] });
+  const lined = each(palms).filter(([, z]) => z === 100);
+  assert.equal(lined.length, 2);
+  lined.forEach(([x, , , lean]) => assert.equal(lean >= 100, x === 100));
+  const open = plantPalms({ ground, ...size, buildings: none, roads: none });
+  const lawn = [{ x: 1400, z: 1140, clear: 600, palmsOnly: true }];
+  const kept = plantPalms({ ground, ...size, buildings: none, roads: none, cleared: lawn });
+  each(kept.palms).forEach(([x, z]) => assert.ok(Math.hypot(x - 1400, z - 1140) >= 600));
+  assert.ok(kept.palms.length < open.palms.length);
+  assert.deepEqual(kept.shade.list, open.shade.list);
+});

@@ -326,7 +326,7 @@ const stations = (path) => {
 };
 const open = (gaps, d) => !gaps.some(([a, b]) => d > a && d < b);
 // A strip lying on the ground from a to b across the way, at height y. paint gives the color of a corner from its distance along
-// and across. Pieces are short so the ground under them is followed, and those inside a gap, where a street crosses, are left out.
+// and across; width, given a corner of the path and the side, scales a and b. Pieces are short so the ground under them is followed, and those inside a gap, where a street crosses, are left out.
 const strip = (path, a, b, paint, { gaps = [], y = 0.1, width } = {}) => stations(path).flatMap((q, i, all) => {
   if (!i) return [];
   const p = all[i - 1];
@@ -334,7 +334,7 @@ const strip = (path, a, b, paint, { gaps = [], y = 0.1, width } = {}) => station
   return Array.from({ length: n }, (_, k) => [k / n, (k + 1) / n]).filter(([t0, t1]) => open(gaps, p.far + ((t0 + t1) / 2) * (q.far - p.far))).flatMap((ts) => {
     const corner = (t, side) => {
       const lerp = (u, v) => u + (v - u) * t;
-      const across = width ? lerp(width(p), width(q)) * side : side;
+      const across = width ? lerp(width(p, side), width(q, side)) * side : side;
       const [x, z, far] = [lerp(p.x, q.x) + lerp(p.nx, q.nx) * across, lerp(p.z, q.z) + lerp(p.nz, q.nz) * across, lerp(p.far, q.far)];
       return [x, y, z, 0, 1, 0, ...paint(far, across)];
     };
@@ -395,6 +395,37 @@ const median = ({ path, gaps = [] }) => {
   };
 };
 
+// The middle of the Avenida Miramar in Porto Novo, after a drone video: a lawn with an open concrete channel down its middle, a row
+// of royal palms and the gull lamp posts on the side of the sea. Each corner of path gives the half width there; side is the sign
+// of across toward the sea.
+const CHANNEL = 1.3;
+const CANAL_WATER = plain([0.17, 0.21, 0.19]);
+const canalSpots = ({ path, gaps = [], side }, step, from) => every(path, step, from, gaps.map(([a, b]) => [a - 3, b + 3]))
+  .filter(({ wide }) => wide > CHANNEL + 1.4).map((p) => ({ ...p, x: p.x + p.nx * side * (CHANNEL + p.wide) / 2, z: p.z + p.nz * side * (CHANNEL + p.wide) / 2 }));
+const canalMedian = (one) => {
+  const { path, gaps = [] } = one;
+  const channel = (q) => Math.min(CHANNEL, q.rest[0] * 0.4);
+  return {
+    floor: [
+      // The lawn on each side of the channel, from its wall out to the road.
+      ...[-1, 1].flatMap((k) => strip(path, k, k * 0.5, () => GRASS, { gaps, y: 0.25, width: (q, side) => (side === k ? q.rest[0] : 2 * channel(q)) })),
+      ...strip(path, -1, 1, () => [...CANAL_WATER.slice(0, 3), 0], { gaps, y: 0.3, width: channel }),
+    ],
+    body: [
+      ...every(path, 3, 1.5, gaps).flatMap(({ x, z, nx, nz, c, s, wide }) => [-1, 1].flatMap((k) => {
+        const off = k * (Math.min(CHANNEL, wide * 0.4) + 0.1);
+        return turned(box([-1.55, 0, -0.1], [1.55, 0.6, 0.1], CONCRETE), c, s, x + nx * off, z + nz * off);
+      })),
+      ...canalSpots(one, 30, 12).flatMap(gull),
+    ],
+  };
+};
+
+// A lawn the city keeps between the avenue and the beach. Each corner of path gives the half width there.
+// It is laid in bands across, so that the ground's own bulges between the edges stay under it.
+const GRASS = [0, 0, 0, 7];
+const lawn = ({ path, gaps = [] }) => ({ floor: Array.from({ length: 12 }, (_, k) => strip(path, -1 + k / 6, -1 + (k + 1) / 6, () => GRASS, { gaps, y: 0.12, width: (q) => q.rest[0] })).flat(), body: [] });
+
 // The square of Martim de Sá: the walk widens toward the sand into a paved square with round lawns behind blue curbs, a tiled
 // kiosk, and the sculpture of a sail. path is the walk where it widens, side the sign of across toward the sea, and start how far
 // along the walk the path begins, so its waves run on unbroken. Places are meters along the path and across from its middle.
@@ -452,12 +483,16 @@ const martimPlaza = (one) => {
 export const palmsOf = (placed) => [
   ...placed.filter(({ model }) => model === 'median').flatMap(({ x, z, path, gaps }) => every(path, 15, 7.5, (gaps ?? []).map(([a, b]) => [a - 3, b + 3]))
     .filter(({ wide }) => wide > 0.6).map((p) => [x + p.x, z + p.z])),
-  ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path }) => path.map(([a, b]) => [x + a, z + b])),
+  ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path, kind }) => path.map(([a, b]) => [x + a, z + b, kind])),
+  ...placed.filter(({ model }) => model === 'canalMedian').flatMap((one) => canalSpots(one, 9, 7.5).map((p) => [one.x + p.x, one.z + p.z, 'royal'])),
   ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => plazaPlaces(one).beds.filter(({ kind }) => kind !== 'tree').map((b) => [one.x + b.x, one.z + b.z])),
 ];
 // Where nothing else may grow: along the walks, the medians and the square of Martim de Sá, and around the palms set in rows.
+// The lawns the city keeps, where the coconut palms of the beach do not grow but its other trees do.
+export const palmFree = (placed) => placed.filter(({ model }) => model === 'lawn')
+  .flatMap(({ x, z, path }) => every(path, 10, 0).map((p) => ({ x: x + p.x, z: z + p.z, clear: p.wide + 5, palmsOnly: true })));
 export const keptClear = (placed) => [
-  ...placed.filter(({ model }) => model === 'waves' || model === 'median').flatMap(({ x, z, path, half, bike }) => every(path, 4, 0)
+  ...placed.filter(({ model }) => model === 'waves' || model === 'median' || model === 'canalMedian').flatMap(({ x, z, path, half, bike }) => every(path, 4, 0)
     .map((p) => ({ x: x + p.x, z: z + p.z, clear: (half ?? p.wide) + Math.abs(bike ?? 0) }))),
   ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => {
     const { long, at } = onPlaza(one);
@@ -913,11 +948,11 @@ const MODELS = {
   pool, poolTerrace, court,
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
-  waves, median, stageRoof,
+  waves, median, canalMedian, lawn, stageRoof,
   grove: () => ({}), palmRows: () => ({}), woods: () => ({}),
   ledge, martimPlaza, jetty, lighthouse,
 };
-export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge', 'martimPlaza', 'court']);
+export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'canalMedian', 'lawn', 'ledge', 'martimPlaza', 'court']);
 // Those that stand on the sea take their heights from the water, not from the sea floor under them.
 export const AT_SEA = new Set(['jetty', 'lighthouse']);
 

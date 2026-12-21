@@ -502,10 +502,12 @@ void main() {
   float lace = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(w * 2.3 + 7.0) - 0.5);
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
   float foam = surf * min(1.0, sets + 0.2) * smoothstep(0.0, 0.03 + crowded * 2.0, since) * (exp(-max(ragged, 0.0) * 22.0) + 0.75 * exp(-since * 4.0) * smoothstep(0.35 + 0.5 * since, 1.0, lace));
-  // On an open beach the swell spills: after its front a bore of white water rolls on toward the sand, and the foam it leaves
-  // floats as a lace over the whole surf zone, as the drone videos of Massaguaçu show. Inside the bay the waves are too low for it.
+  // On an open beach the swell spills: behind its front a band of white water rolls on toward the sand, and the foam it leaves
+  // floats as a thin lace, as the drone videos of Massaguaçu show. Seen from above (Esri World Imagery) the white comes in stretches
+  // along each crest, tens of meters long, with gaps between. Inside the bay the waves are too low for it.
+  float stretch = smoothstep(0.42, 0.62, noise(w * 0.035 + vec2(0.0, floor(turns) * 3.7)));
   float spill = surf * smoothstep(0.25, 0.6, force) * smoothstep(0.5, 1.0, breaking) * smoothstep(2.4, 1.2, depth);
-  foam = max(foam, spill * (0.85 * smoothstep(0.75, 0.2, since) * smoothstep(0.2, 0.9, lace + 0.45) + 0.35 * smoothstep(0.45, 0.95, lace + 0.15 * noise(w * 0.05 + time * 0.03))));
+  foam = max(foam, spill * (0.85 * stretch * smoothstep(0.4, 0.05, since) * smoothstep(0.2, 0.9, lace + 0.45) + 0.15 * smoothstep(0.55, 0.95, lace + 0.15 * noise(w * 0.05 + time * 0.03))));
   if (shore > 0.0 && film > 0.0) {
     // Foam rides the sheet: a thick front on the way up, then streaks drawn out down the slope as it runs back.
     float carried = 1.0 - 2.4 * abs(noise(flowAt * 0.8 + noise(flowAt * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(flowAt * 2.3 + 7.0) - 0.5);
@@ -1354,17 +1356,21 @@ out vec3 spot;
 out vec3 facing;
 out vec4 leaf;
 out float luck;
+out float royal;
 void main() {
   vec2 p = palm.xy;
   luck = palm.z;
+  // Royal palms, planted in rows along avenues, come with their lean past 50: a smooth gray column, straight, with a green
+  // crownshaft under a crown that keeps no dead fronds and bears no coconuts.
+  royal = step(50.0, palm.w);
   float h = heightAt(p), part = blade.z;
   vec4 lucky = fract(luck * vec4(7.13, 31.7, 97.3, 211.9));
-  bool gone = part > 1.5 && part < 2.5 && lucky.w > 0.25 || part > 2.5 && lucky.z < 0.35 || part == 1.0 && blade.w > 0.72 + 0.4 * lucky.y;
+  bool gone = part > 1.5 && part < 2.5 && (lucky.w > 0.25 || royal > 0.5) || part > 2.5 && (lucky.z < 0.35 || royal > 0.5) || part == 1.0 && blade.w > 0.72 + 0.4 * lucky.y - 0.2 * royal;
   if (gone || h < moment.z + 0.6 || surveyed > 0.0 && ashore(p) < 1.5 || cityAt(p / span) < 0.5 || abs(detail - step(distance(vec3(p.x, h, p.y), eye), close)) > 0.5 || wooded(groundAt(p / span, vec2(0.0), vec2(0.0))) > 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  float tall = 4.5 + 8.5 * lucky.x, big = 0.82 + 0.3 * lucky.y, turn = luck * 6.2832;
+  float tall = mix(4.5 + 8.5 * lucky.x, 10.0 + 4.0 * lucky.x, royal), big = mix(0.82 + 0.3 * lucky.y, 1.05 + 0.15 * lucky.y, royal), turn = luck * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   // Trunks set out leaning, mostly to the open side over the sea, then straighten up.
-  float lean = palm.w + (lucky.z - 0.5) * 2.4, reach = tall * (0.04 + 0.30 * lucky.w * lucky.w);
+  float lean = palm.w + (lucky.z - 0.5) * 2.4, reach = tall * mix(0.04 + 0.30 * lucky.w * lucky.w, 0.0, royal);
   float y = part < 0.5 ? corner.y : 1.0;
   float blow = gust(p);
   vec2 sway = WIND * y * y * tall * 0.012 * (3.0 * blow * blow + sin(time * 1.1 + luck * 40.0));
@@ -1372,7 +1378,7 @@ void main() {
   leaf = blade;
   if (part < 0.5) {
     float up = y * tall;
-    float r = (0.125 + 0.035 * (1.0 - y) + 0.15 * exp(-up * 2.2)) * (0.9 + 0.25 * lucky.y);
+    float r = mix(0.125 + 0.035 * (1.0 - y) + 0.15 * exp(-up * 2.2), 0.19 + 0.05 * sin(3.1416 * min(y * 1.4, 1.0)) + 0.12 * exp(-up * 1.5) - 0.03 * step(tall - 1.9, up), royal) * (0.9 + 0.25 * lucky.y);
     spot = vec3(axis.x + corner.x * r, h - 0.3 + up, axis.y + corner.z * r);
     facing = normal;
     leaf.x = up;
@@ -1395,6 +1401,7 @@ in vec3 spot;
 in vec3 facing;
 in vec4 leaf;
 in float luck;
+in float royal;
 out vec4 color;
 void main() {
   float part = leaf.z, t = leaf.x, s = abs(leaf.y), solid = 1.0, one = 0.5;
@@ -1418,6 +1425,12 @@ void main() {
     float stain = noise(vec2(atan(n.z, n.x) * 2.0, t * 1.3) + luck * 30.0);
     c = mix(vec3(0.62, 0.57, 0.50), vec3(0.45, 0.41, 0.36), stain);
     c *= 1.0 - 0.24 * smoothstep(0.6, 1.0, ring) * (1.0 - smoothstep(0.3, 1.0, fine));
+    if (royal > 0.5) {
+      // A royal palm's trunk is pale gray and nearly smooth; the top two meters are the green sheaths of the crownshaft.
+      float top = 10.0 + 4.0 * fract(luck * 7.13);
+      c = mix(vec3(0.70, 0.69, 0.66), vec3(0.56, 0.55, 0.52), stain) * (1.0 - 0.08 * smoothstep(0.7, 1.0, ring) * (1.0 - smoothstep(0.3, 1.0, fine)));
+      c = mix(c, mix(vec3(0.30, 0.43, 0.16), vec3(0.40, 0.52, 0.22), stain), step(top - 1.9, t));
+    }
     c *= 0.62 + 0.5 * max(dot(n, sun), 0.0);
   } else if (part < 2.5) {
     float side = dot(n, look) < 0.0 ? -1.0 : 1.0, lit = dot(n, sun) * side;
@@ -1682,7 +1695,7 @@ void main() {
   if (thrown > 0.0 || floored > 0.5) gl_Position.z -= (floored > 0.5 ? 0.0003 : 0.0010) * gl_Position.w;
   // Bank rock: the ground's 28 m triangles stand above heightAt by the river and would bite straight notches out of its foot,
   // so its depth is taken half a meter nearer the eye.
-  if (paint.a > 5.5) {
+  if (paint.a > 5.5 && paint.a < 6.5) {
     vec4 nearer = camera * vec4(spot + normalize(eye - spot) * min(0.5, 0.05 * distance(eye, spot)), 1.0);
     gl_Position.z = nearer.z / nearer.w * gl_Position.w;
   }
@@ -1735,6 +1748,16 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+  if (dye.a > 6.5) {
+    // A lawn kept by the city, as those of Tabatinga are drawn on the ground: green in patches, yellower where it dries.
+    float far = distance(spot, eye), grain = noise(spot.xz * 1.9);
+    vec3 green = mix(vec3(0.27, 0.38, 0.13), vec3(0.40, 0.49, 0.20), 0.6 * noise(spot.xz / 19.0) + 0.4 * grain);
+    green = mix(green, vec3(0.50, 0.47, 0.25), 0.25 + 0.5 * smoothstep(0.45, 0.85, noise(spot.xz / 23.0 + 40.0)));
+    green *= 1.0 + 0.35 * exp(-far / 25.0) * (noise(spot.xz * vec2(31.0, 23.0)) - 0.5);
+    green *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    color = vec4(hazed(shaded(green, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 5.5) {
     // Granite of the river bank, after photos of the mouth of the Tabatinga: gray, a little warm where the sun dries it, streaked
     // dark where rain runs down, broken by long cracks along the bank, with a pale band of salt above a dark wet line. Heights
