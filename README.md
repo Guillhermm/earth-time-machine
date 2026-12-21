@@ -62,6 +62,10 @@ No build step and no dependencies: vanilla ES modules and WebGL 2. The tests nee
 | [docs/deploy.md](docs/deploy.md) | Vercel, headers and cache, installable app, analytics, search metadata |
 | [SOURCES.md](SOURCES.md) | Every data source and claim, with its license and what is still to check |
 
+## Citing
+
+Citation details are in [CITATION.cff](CITATION.cff), which GitHub shows as "Cite this repository".
+
 ## License
 
 The code is under the MIT license, in [LICENSE](LICENSE). Copyright (c) 2026 Guilherme Almeida Zeni.

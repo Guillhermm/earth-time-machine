@@ -93,3 +93,11 @@ test('a lost context is cancelled and a restored one reloads the page', () => {
   assert.ok(prevented);
   assert.deepEqual(calls, ['lost', 'reload']);
 });
+
+test('CITATION.cff names the package version and every license the repository ships', () => {
+  const cff = read('CITATION.cff');
+  const { version } = JSON.parse(read('package.json'));
+  assert.match(cff, new RegExp(`^version: "${version.replaceAll('.', '\\.')}"$`, 'm'));
+  ['MIT', 'ODbL-1.0', 'CC-BY-4.0', 'CC-BY-3.0', 'OFL-1.1'].forEach((id) => assert.match(cff, new RegExp(`^  - ${id}$`, 'm'), id));
+  assert.match(cff, /^repository-code: "https:\/\/github\.com\/Guillhermm\/earth-time-machine"$/m);
+});

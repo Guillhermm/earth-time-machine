@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software or its data, please cite it as below."
+type: software
+title: "Earth Time Machine"
+abstract: "The Earth in 3D through time, from the magma ocean to today, with one city, Caraguatatuba (Brazil), modeled in 3D at each time. Every claim shown is labeled as evidence, reconstruction, hypothesis or illustration, with its source. A static web app in vanilla JavaScript and WebGL 2, with the data it draws."
+authors:
+  - family-names: "Almeida Zeni"
+    given-names: "Guilherme"
+version: "0.1.0"
+date-released: "2026-12-21"
+license:
+  - MIT
+  - ODbL-1.0
+  - CC-BY-4.0
+  - CC-BY-3.0
+  - OFL-1.1
+repository-code: "https://github.com/Guillhermm/earth-time-machine"
+url: "https://earthtimemachine.zenus.systems"
+keywords:
+  - paleogeography
+  - plate tectonics
+  - ice age
+  - 3D city model
+  - WebGL
+  - science communication
