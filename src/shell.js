@@ -208,6 +208,31 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     else if (e.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) { e.preventDefault(); input.focus(); }
   });
 
+  // Where the timeline scrolls, the thumb sits in its middle, or as near as the ends allow, and the strip moves with it frame
+  // by frame, so the thumb never trails behind. A swipe to look at other times is let be until the finger has been off it a
+  // moment; a drag of the thumb waits to be let go, since scrolling under it would move the time it points at.
+  let dragging = false;
+  let holding = false;
+  let idle = 0;
+  let thumb = current;
+  const center = (smooth, at = thumb) => {
+    const [first, second] = marks.children;
+    const room = timeline.scrollWidth - timeline.clientWidth;
+    if (!second || room <= 0) return;
+    const middle = first.offsetLeft + first.offsetWidth / 2 + at * (second.offsetLeft - first.offsetLeft);
+    const left = Math.min(room, Math.max(0, middle - timeline.clientWidth / 2));
+    if (Math.abs(timeline.scrollLeft - left) < 0.5) return;
+    timeline.scrollTo({ left, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+  };
+  const later = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => { if (!holding && !dragging) center(true); }, 2500);
+  };
+  timeline.addEventListener('scroll', later, { passive: true });
+  timeline.addEventListener('touchstart', () => { holding = true; clearTimeout(idle); }, { passive: true });
+  ['touchend', 'touchcancel'].forEach((type) => timeline.addEventListener(type, () => { holding = false; later(); }, { passive: true }));
+  new ResizeObserver(() => center(false)).observe(timeline);
+
   const show = (index) => {
     const changed = index !== current;
     current = index;
@@ -222,8 +247,6 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     text.textContent = said;
     slider.setAttribute('aria-valuetext', `${strings[lang].tags[stop.id]}, ${age}`);
     [...marks.children].forEach((b, i) => b.setAttribute('aria-current', i === current));
-    const chosen = marks.children[current];
-    if (timeline.scrollWidth > timeline.clientWidth) timeline.scrollTo({ left: chosen.offsetLeft - (timeline.clientWidth - chosen.offsetWidth) / 2, behavior: changed && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
     if (changed || !sheets.evidence.node.childElementCount) explain();
   };
 
@@ -270,15 +293,18 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     e.preventDefault();
     on.time(Math.min(stops.length - 1, Math.max(0, to)));
   });
-  let dragging = false;
   slider.addEventListener('pointerdown', () => { dragging = true; });
-  ['pointerup', 'pointercancel'].forEach((type) => addEventListener(type, () => { dragging = false; }));
+  ['pointerup', 'pointercancel'].forEach((type) => addEventListener(type, () => { if (dragging) { dragging = false; thumb = Number(slider.value); center(true); } }));
 
   translate();
   return {
     show,
     label,
-    follow: (position) => { if (!dragging) slider.value = position; },
+    follow: (position) => {
+      if (dragging || position === thumb) return;
+      slider.value = thumb = position;
+      if (!holding) center(false);
+    },
     // The part of the screen left free for the scene, from top to bottom.
     free: () => [field.getBoundingClientRect().bottom, dock.getBoundingClientRect().top],
   };
