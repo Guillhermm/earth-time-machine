@@ -33,3 +33,19 @@ test('shared corners draw the same triangles', () => {
   assert.equal(points.length, 8);
   assert.deepEqual([...order].flatMap((i) => [...points.subarray(i * 2, i * 2 + 2)]), [...square]);
 });
+
+test('every square of ground the eye looks at is drawn, on cells that are not square', async () => {
+  const { groundTiles } = await import('../src/city/cull.js');
+  const { eyeOf, viewMatrix } = await import('../src/city/camera.js');
+  const [cols, rows, width, depth] = [1152, 756, 32629.3, 23259.6];
+  const [cellX, cellZ] = [width / cols, depth / rows];
+  // The case that lost the ground near the Juqueriquerê: far south, looking east and down at the sea.
+  for (const yaw of [0, 90, 150, 200, 270]) {
+    const view = { x: 14275, z: 17112, distance: 450, yaw, pitch: 30 };
+    const eye = eyeOf(view, () => 0);
+    const clearance = eye[1];
+    const tiles = groundTiles({ cols, rows, cellX, cellZ, least: 64, eye, clearance, peak: 1100, sees: lens(viewMatrix(view, eye, 1.75, clearance)) });
+    const [i, j] = [view.x / cellX, view.z / cellZ];
+    assert.ok(tiles.some(([x, y, size]) => i >= x && i < x + size && j >= y && j < y + size), `the square under the gaze is drawn at yaw ${yaw}`);
+  }
+});

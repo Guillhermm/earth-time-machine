@@ -3,7 +3,7 @@ import { growthWeights } from './timeline.js';
 import { shapeGround, surfaceAt } from './relief.js';
 import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
-import { blocksOf, lens, shareCorners } from './cull.js';
+import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
 import { LAID, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
@@ -496,7 +496,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     return false;
   };
 
-  const cell = city.width / cols;
+  // The ground's cells are not square: about 28 m east to west and 31 m north to south.
+  const [cellX, cellZ] = [city.width / cols, city.depth / rows];
   const pace = createPace({ least: 0.9, late: 25 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
@@ -569,20 +570,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     }
     useGround(programs.land);
     gl.bindVertexArray(land.array);
-    const paint = (x, y, size) => {
-      const wide = size * cell;
-      const dx = Math.max(x * cell - eye[0], 0, eye[0] - x * cell - wide);
-      const dz = Math.max(y * cell - eye[2], 0, eye[2] - y * cell - wide);
-      if (!sees((x * cell) + wide / 2, peak / 2, y * cell + wide / 2, Math.hypot(wide * 0.75, peak / 2 + 150))) return;
-      const near = Math.hypot(dx, dz, clearance * 0.6);
-      if (size > TILE && near < wide * 1.5) {
-        [0, size / 2].forEach((b) => [0, size / 2].forEach((a) => paint(x + a, y + b, size / 2)));
-      } else if (x < cols && y < rows) {
-        gl.uniform3f(at('tile'), x, y, size / TILE);
-        gl.drawElements(gl.TRIANGLES, tile.faces.length, gl.UNSIGNED_SHORT, 0);
-      }
-    };
-    for (let y = 0; y < rows; y += 512) for (let x = 0; x < cols; x += 512) paint(x, y, 512);
+    groundTiles({ cols, rows, cellX, cellZ, least: TILE, eye, clearance, peak, sees }).forEach(([x, y, size]) => {
+      gl.uniform3f(at('tile'), x, y, size / TILE);
+      gl.drawElements(gl.TRIANGLES, tile.faces.length, gl.UNSIGNED_SHORT, 0);
+    });
     const blend = (paint) => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);

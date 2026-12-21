@@ -13,6 +13,23 @@ export const lens = (m) => {
   return (x, y, z, radius) => planes.every(([a, b, c, d]) => a * x + b * y + c * z + d > -radius);
 };
 
+// The squares of ground to draw, as [column, row, size in cells]: finer near the eye, none outside the view. Cells are cellX by
+// cellZ meters, which differ; peak is the highest ground, so a square is kept while any of its height may be seen.
+export const groundTiles = ({ cols, rows, cellX, cellZ, least, eye, clearance, peak, sees }) => {
+  const out = [];
+  const paint = (x, y, size) => {
+    const [wide, deep] = [size * cellX, size * cellZ];
+    const dx = Math.max(x * cellX - eye[0], 0, eye[0] - x * cellX - wide);
+    const dz = Math.max(y * cellZ - eye[2], 0, eye[2] - y * cellZ - deep);
+    if (!sees(x * cellX + wide / 2, peak / 2, y * cellZ + deep / 2, Math.hypot(wide / 2, deep / 2, peak / 2 + 150))) return;
+    const near = Math.hypot(dx, dz, clearance * 0.6);
+    if (size > least && near < wide * 1.5) [0, size / 2].forEach((b) => [0, size / 2].forEach((a) => paint(x + a, y + b, size / 2)));
+    else if (x < cols && y < rows) out.push([x, y, size]);
+  };
+  for (let y = 0; y < rows; y += 512) for (let x = 0; x < cols; x += 512) paint(x, y, 512);
+  return out;
+};
+
 // Sorts instances of 8 numbers, whose first two are the place, into square blocks that can be drawn one by one.
 export const blocksOf = (table, { width, depth }, size = 800) => {
   const count = table.length / 8;
