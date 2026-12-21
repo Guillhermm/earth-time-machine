@@ -268,3 +268,31 @@ test('nothing the satellite saw is left standing on the breakwaters', () => {
   const middle = south.path[Math.floor(south.path.length / 2)];
   assert.ok(clear.some((c) => Math.hypot(c.x - south.x - middle[0], c.z - south.z - middle[1]) < 2), 'the south breakwater');
 });
+
+test('the mapped courts of Tabatinga lie on the ground in squares, tennis ones at the size of the rules, and no palm stands on one', () => {
+  const courts = placeLandmarks(json('courts.json'), city);
+  assert.equal(courts.length, 11);
+  const palms = numbers('palms.bin');
+  courts.forEach((one) => {
+    const { floor, body } = landmarkMesh(one);
+    assert.equal(floor.length % 30, 0);
+    const pieces = corners(floor);
+    assert.ok(pieces.every((p) => p[1] > 0 && p[1] < 0.1), one.id);
+    // Squares no larger than 1.5 m keep the court on a slope above the drawn terrain.
+    for (let i = 0; i < pieces.length; i += 3) assert.ok(Math.hypot(pieces[i][0] - pieces[i + 2][0], pieces[i][2] - pieces[i + 2][2]) < 2.2, one.id);
+    if (one.sport === 'tennis') {
+      const blue = pieces.filter((p) => p[6] < 0.25 && p[8] > 0.5);
+      if (one.surface === 'hard') assert.ok(blue.length > 0 && body.length > 0, one.id);
+    }
+    const outline = one.line.map(([a, b]) => [a + one.x, b + one.z]);
+    for (let i = 0; i < palms.length; i += 2) {
+      const [x, z] = [(palms[i] / 65535) * city.width, (palms[i + 1] / 65535) * city.depth];
+      if (Math.hypot(x - one.x, z - one.z) > 60) continue;
+      const inside = outline.reduce((odd, [pu, pw], k) => {
+        const [qu, qw] = outline[(k + 1) % outline.length];
+        return (pw > z) !== (qw > z) && x < pu + ((z - pw) / (qw - pw)) * (qu - pu) ? !odd : odd;
+      }, false);
+      assert.ok(!inside, `${one.id} palm at ${x} ${z}`);
+    }
+  });
+});

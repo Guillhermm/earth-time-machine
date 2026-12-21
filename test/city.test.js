@@ -233,3 +233,10 @@ test('one-way roads are stored an odd number of centimeters wide, and only they 
   assert.match(ROAD_VERTEX, /oneWay = mod\(floor\(wideOpen\.x \* 65535\.0 \+ 0\.5\), 2\.0\)/);
   assert.match(ROAD_FRAGMENT, /oneWay > 0\.5 \? vec3\(0\.86, 0\.86, 0\.84\)/);
 });
+
+test('the rows on the Tabatinga headland are white, as the drone video of 2026 shows them', async () => {
+  const { BUILDING_FRAGMENT } = await import('../src/city/shaders.js');
+  const line = BUILDING_FRAGMENT.split('\n').find((l) => l.includes('if (trait.y > 1.5) wall ='));
+  const colors = [...line.matchAll(/vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/g)].map((m) => m.slice(1).map(Number));
+  colors.forEach((c) => assert.ok(Math.min(...c) > 0.8 && Math.max(...c) - Math.min(...c) < 0.08, c.join(' ')));
+});

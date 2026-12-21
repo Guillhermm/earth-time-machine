@@ -27,7 +27,7 @@ const image = (name) => read(name).then((b) => createImageBitmap(new Blob([b], {
 
 const start = async () => {
   const [city, views, landmarks, ground, growth, buildings, roads, shore, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
-    json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json'].map(json)).then((lists) => lists.flat()),
+    json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].map(json)).then((lists) => lists.flat()),
     bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp'), image('today.webp'), image('before.webp'), image('y1975.webp'), image('y2000.webp'), image('lawn.webp'),
   ]);
   const scene = await createScene($('scene'), {

@@ -31,14 +31,15 @@ vec3 jungle(vec2 p) {
 float heightAt(vec2 p) { return textureLod(ground, p / span, 0.0).r; }
 // The surface as it is drawn: two triangles to a square, with no corner below the sea. By the shore it stands well above heightAt.
 // surfaceAt in relief.js does the same.
-float surfaceAt(vec2 p) {
+float surfaceOver(vec2 p, float sea) {
   vec2 q = clamp(p / span * cells - 0.5, vec2(0.0), cells - 1.001);
   ivec2 i = ivec2(q);
   vec2 f = q - vec2(i);
-  float a = max(texelFetch(ground, i, 0).r, moment.z), b = max(texelFetch(ground, i + ivec2(1, 0), 0).r, moment.z);
-  float c = max(texelFetch(ground, i + ivec2(0, 1), 0).r, moment.z), d = max(texelFetch(ground, i + 1, 0).r, moment.z);
+  float a = max(texelFetch(ground, i, 0).r, sea), b = max(texelFetch(ground, i + ivec2(1, 0), 0).r, sea);
+  float c = max(texelFetch(ground, i + ivec2(0, 1), 0).r, sea), d = max(texelFetch(ground, i + 1, 0).r, sea);
   return f.x + f.y < 1.0 ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);
 }
+float surfaceAt(vec2 p) { return surfaceOver(p, moment.z); }
 float cityAt(vec2 uv) {
   vec4 s = textureLod(growth, uv, 0.0);
   return clamp(dot(s, vec4(shares[0], shares[1], shares[2], shares[3])) + shares[4], 0.0, 1.0) * (1.0 - moment.y);
@@ -707,7 +708,8 @@ void main() {
   vec3 wall = mix(vec3(0.93, 0.90, 0.84), vec3(0.86, 0.80, 0.70), pick);
   float paint = fract(luck * 7.7);
   if (paint > 0.80) wall = paint > 0.95 ? vec3(0.62, 0.72, 0.76) : paint > 0.90 ? vec3(0.90, 0.76, 0.48) : paint > 0.86 ? vec3(0.76, 0.53, 0.42) : vec3(0.80, 0.70, 0.60);
-  if (trait.y > 1.5) wall = trait.y < 2.5 ? mix(mix(vec3(0.84, 0.74, 0.58), vec3(0.74, 0.57, 0.40), step(0.35, pick)), vec3(0.60, 0.40, 0.30), step(0.72, pick)) : vec3(0.94, 0.92, 0.87);
+  // The rows on the crest were ochre and brick in the photos of 2005 and later; the drone video of 2026 shows them all white.
+  if (trait.y > 1.5) wall = trait.y < 2.5 ? mix(vec3(0.94, 0.93, 0.90), vec3(0.89, 0.87, 0.83), pick) : vec3(0.94, 0.92, 0.87);
   if (trait.y > 4.5 || (trait.y > 0.3 && trait.y < 0.5)) wall = pick < 0.62 ? vec3(0.95, 0.94, 0.91) : pick < 0.85 ? vec3(0.87, 0.82, 0.73) : vec3(0.62, 0.60, 0.57);
   // Towers are seldom painted in strong colors.
   else if (trait.z > 12.0) wall = mix(wall, vec3(0.90, 0.88, 0.83), 0.7);
@@ -1609,7 +1611,9 @@ void main() {
   mat2 spin = mat2(cos(place.z), sin(place.z), -sin(place.z), cos(place.z));
   vec2 p = place.xy + spin * corner.xz;
   facing = vec3(spin * normal.xz, normal.y).xzy;
-  spot = vec3(p.x, (lies > 1.5 ? moment.z : heightAt(lies > 0.5 ? p : place.xy)) + corner.y, p.y);
+  // What lies on the ground keeps above both the smooth ground and the triangles the terrain is drawn with, which on a slope
+  // can stand higher inside a square.
+  spot = vec3(p.x, (lies > 1.5 ? moment.z : lies > 0.5 ? max(heightAt(p), surfaceOver(p, -1e4)) : heightAt(place.xy)) + corner.y, p.y);
   dye = paint;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);

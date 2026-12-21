@@ -596,6 +596,57 @@ const tent = (x, z, half, floor) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap
   const [c, d] = all[(i + 1) % 4];
   return [...tri([x + a * half, floor + 2.8, z + b * half], [x, floor + 4.6, z], [x + c * half, floor + 2.8, z + d * half], WHITE), ...box([x + a * half - 0.06, floor, z + b * half - 0.06], [x + a * half + 0.06, floor + 2.8, z + b * half + 0.06], WHITE)];
 });
+// A sports court of Tabatinga from its mapped outline. Colors after the drone video of 2026: hard tennis courts blue inside a
+// green border, clay ones orange, the others red. Lines and the size of the play follow the rules of each game.
+const COURT_PAINT = {
+  tennis: { hard: [[0.21, 0.41, 0.31], [0.17, 0.33, 0.55]], clay: [[0.69, 0.37, 0.24], [0.71, 0.38, 0.25]] },
+  soccer: { grass: [[0.27, 0.45, 0.21], [0.29, 0.48, 0.22]] },
+  multi: { hard: [[0.21, 0.41, 0.31], [0.60, 0.27, 0.21]] },
+};
+// The court lies on the ground, cut in squares small enough to follow it. The elevation model is too coarse there to say how
+// the terraces it stands on were cut.
+const court = ({ line, long, sport, surface }) => {
+  const kinds = COURT_PAINT[sport] ?? COURT_PAINT.multi;
+  const [around, play] = kinds[surface] ?? Object.values(kinds)[0];
+  const [c, s] = [Math.cos(long), Math.sin(long)];
+  const local = line.map(([x, z]) => [x * c + z * s, -x * s + z * c]);
+  const [u0, u1, w0, w1] = [Math.min(...local.map((p) => p[0])), Math.max(...local.map((p) => p[0])), Math.min(...local.map((p) => p[1])), Math.max(...local.map((p) => p[1]))];
+  const size = sport === 'tennis' ? [23.77, 10.97] : sport === 'soccer' ? [u1 - u0 - 2, w1 - w0 - 2] : [Math.min(28, u1 - u0 - 4), Math.min(15, w1 - w0 - 4)];
+  const [a, b] = [Math.min(size[0], (u1 - u0) * 0.86) / 2, Math.min(size[1], (w1 - w0) * 0.86) / 2];
+  const inside = (u, w) => local.reduce((odd, [pu, pw], i) => {
+    const [qu, qw] = local[(i + 1) % local.length];
+    return (pw > w) !== (qw > w) && u < pu + ((w - pw) / (qw - pw)) * (qu - pu) ? !odd : odd;
+  }, false);
+  const at = (u, w, y) => [u * c - w * s, y, u * s + w * c];
+  const patch = (p0, q0, p1, q1, y, paint) => quad(at(p0, q0, y), at(p0, q1, y), at(p1, q1, y), at(p1, q0, y), plain(paint));
+  const STEP = 1.5;
+  const floor = [];
+  for (let u = u0; u < u1; u += STEP) for (let w = w0; w < w1; w += STEP) {
+    const [mu, mw] = [u + STEP / 2, w + STEP / 2];
+    if (!inside(mu, mw)) continue;
+    floor.push(...patch(u, w, u + STEP, w + STEP, 0.06, Math.abs(mu) < a && Math.abs(mw) < b ? play : around));
+  }
+  // A line is cut in pieces as long as a square, so it lies on the same ground.
+  const stripe = (p0, q0, p1, q1) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(p1 - p0, q1 - q0) / STEP));
+    return Array.from({ length: n }, (_, k) => {
+      const [f, g] = [k / n, (k + 1) / n];
+      return patch(p0 + (p1 - p0) * f - 0.03, q0 + (q1 - q0) * f - 0.03, p0 + (p1 - p0) * g + 0.03, q0 + (q1 - q0) * g + 0.03, 0.08, [0.90, 0.90, 0.88]);
+    }).flat();
+  };
+  const lines = [stripe(-a, -b, a, -b), stripe(-a, b, a, b), stripe(-a, -b, -a, b), stripe(a, -b, a, b), stripe(0, -b, 0, b)];
+  if (sport === 'tennis') {
+    const single = Math.min(4.115, b - 0.5);
+    lines.push(stripe(-a, -single, a, -single), stripe(-a, single, a, single), stripe(-6.4, -single, -6.4, single), stripe(6.4, -single, 6.4, single), stripe(-6.4, 0, 6.4, 0));
+  }
+  const NET = plain([0.12, 0.13, 0.13]);
+  const net = sport === 'tennis' ? Array.from({ length: 2 * Math.ceil(b + 0.9) }, (_, k) => {
+    const [q0, q1] = [-b - 0.9 + k, Math.min(-b - 0.9 + k + 1, b + 0.9)];
+    return [...quad(at(0, q0, 0), at(0, q1, 0), at(0, q1, 0.91), at(0, q0, 0.91), NET), ...quad(at(0, q0, 0.91), at(0, q1, 0.91), at(0, q1, 0), at(0, q0, 0), NET)];
+  }).flat() : [];
+  return { floor: [...floor, ...lines.flat()], body: net };
+};
+
 const poolTerrace = ({ shapes, deck, tents, top }) => {
   const sides = deck.flatMap(([ax, az], i) => {
     const [bx, bz] = deck[(i + 1) % deck.length];
@@ -824,14 +875,14 @@ const lighthouse = () => {
 const MODELS = {
   church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, mainGate, gate: () => gate(), narrowGate: () => gate(2.6), summit, today, first, ramp,
   before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
-  pool, poolTerrace,
+  pool, poolTerrace, court,
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
   waves, median, stageRoof,
   grove: () => ({}), palmRows: () => ({}),
   ledge, martimPlaza, jetty, lighthouse,
 };
-export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge', 'martimPlaza']);
+export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge', 'martimPlaza', 'court']);
 // Those that stand on the sea take their heights from the water, not from the sea floor under them.
 export const AT_SEA = new Set(['jetty', 'lighthouse']);
 
