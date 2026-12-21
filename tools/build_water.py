@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
-from places import MOUTHS, utm
+from places import MOUTHS, utm, wide_at
 
 WIDTHS = {'river': 8, 'canal': 5, 'stream': 2.6, 'drain': 2, 'ditch': 1.6}
 NAMED = {'Rio Juqueriquerê': 26, 'Rio Camburu': 14, 'Rio Tabatinga': 10, 'Rio Mocooca': 9, 'Rio Santo Antônio': 12, 'Rio Guaxinduba': 10, 'Rio Cocanha': 8, 'Riacho do Ipiranga': 5.5}
@@ -202,7 +202,7 @@ for tags, line, wide in ways:
     dry &= at(river, (u[1:] + u[:-1]) / 2, (v[1:] + v[:-1]) / 2) > -1
     for i in range(len(p) - 1):
         if ok[i] and ok[i + 1] and dry[i]:
-            rows.append((u[i] * 65535, v[i] * 65535, u[i + 1] * 65535, v[i + 1] * 65535, wide * 100, s[i] % 30000 + DUG * (tags['waterway'] in ('canal', 'drain', 'ditch'))))
+            rows.append((u[i] * 65535, v[i] * 65535, u[i + 1] * 65535, v[i + 1] * 65535, wide_at(tags.get('name'), wide, size[-1] - s[i + 1]) * 100, s[i] % 30000 + DUG * (tags['waterway'] in ('canal', 'drain', 'ditch'))))
     low = ok & (h < 60) & (at(land, u, v) > 3)
     level_at.append(p[low])
     level.append(h[low])

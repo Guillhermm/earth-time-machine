@@ -4,6 +4,18 @@ import numpy as np
 # The last stretch of a river beyond OpenStreetMap, lon and lat. The Tabatinga follows the woods and then turns west over
 # the flat that the tide leaves wet, as in the Sentinel-2 images of 2025 and 2026.
 MOUTHS = {'Rio Tabatinga': [(-45.27637, -23.57842), (-45.27663, -23.57866), (-45.2769, -23.57874), (-45.2772, -23.57878), (-45.2775, -23.5788), (-45.2781, -23.57878)]}
+# How wide a river grows over its last meters, from photos taken at the mouth: people wading the Tabatinga there give its
+# scale, about 16 m between the woods and the sand. Meters wide at the sea, and over how many meters it widens to that.
+WIDENS = {'Rio Tabatinga': (16, 250)}
+
+
+def wide_at(name, wide, left):
+    """The width of a river that has `left` meters still to run to its end."""
+    if name not in WIDENS:
+        return wide
+    mouth, over = WIDENS[name]
+    k = np.clip(1 - np.asarray(left, float) / over, 0, 1)
+    return wide + (mouth - wide) * k * k * (3 - 2 * k)
 
 
 def utm(lon, lat):
