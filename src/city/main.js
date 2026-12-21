@@ -51,10 +51,12 @@ const compact = light > 0 && takesEtc();
 const picture = (name, from = read) => (compact
   ? from(`${name}.ktx`).then((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))
   : image(`${name}.webp`, name === 'today' || name === 'before', from));
-// The time the city opens at, which decides the pictures of past grounds it needs at once; the others come when asked for.
+// The pictures of past grounds go up while the cover is on: once the city runs, an upload stalls a few frames and the pace
+// would take that for a slow GPU and lower the resolution for good. The light mode, already at its lowest resolution, takes
+// only those its opening time draws and the others when the timeline heads for them.
 const arrivedAt = STOPS.findIndex((s) => s.id === address.time);
 const opensAt = arrivedAt < 0 ? STOPS.length - 1 : arrivedAt;
-const firstPictures = picturesFor(momentAt(opensAt));
+const firstPictures = light ? picturesFor(momentAt(opensAt)) : ['before', 'y1975', 'y2000'];
 const past = (name) => (firstPictures.includes(name) ? picture(name) : null);
 
 const start = async () => {
@@ -282,8 +284,6 @@ const start = async () => {
   requestAnimationFrame(frame);
   loading.done();
   opened = true;
-  // Away from the light mode there is memory to spare: the past grounds come in the background, before anyone asks.
-  if (!light) setTimeout(() => want(['y2000', 'y1975', 'before']), 2000);
   scene.prepare(STOPS.toReversed().map(({ relief }) => relief).filter(Boolean));
 };
 
