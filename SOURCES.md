@@ -158,7 +158,5 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 - Sea level 2 to 4 m higher: figures for southern Brazil, not for Caraguatatuba. Angulo 2026 asks for the curves based on shells to be revised and puts the peak possibly at 6 to 7 thousand years ago; the 5,500-year stop is unchanged.
 - Lava and ice over Caraguatatuba itself: an inference from layers found inland and further south. The 300 Ma stop draws ice that the Paraná Basin record says had just retreated.
 - Sea level of the ice age at this coast: the global 134 m of Lambeck 2014 is not a local value; a local curve is not looked up.
-- Dikes of the Santos-Rio de Janeiro swarm along this coast: not confirmed by the one source read; the swarm is not cited.
 - Ages of the first ocean floor in the Santos Basin: sources disagree (about 126 to 110 Ma); the 133 Ma text only says the sea came later.
-- Villages and clearings of 1500: no source locates any near Caraguatatuba.
 - Most papers were read as abstracts, not in full.

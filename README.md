@@ -66,4 +66,4 @@ No build step and no dependencies: vanilla ES modules and WebGL 2. The tests nee
 
 The code is under the MIT license, in [LICENSE](LICENSE). Copyright (c) 2026 Guilherme Almeida Zeni.
 
-The databases in `data/city/` derived from OpenStreetMap and Microsoft building footprints are under the ODbL 1.0. The rest of `data/` keeps the license of its source, listed in `SOURCES.md`. The full note, with the Copernicus credit, is in [DATA-LICENSE.md](DATA-LICENSE.md). The fonts are under the SIL Open Font License 1.1, in `fonts/OFL.txt`.
+The databases in `data/city/` derived from OpenStreetMap and Microsoft building footprints are under the ODbL 1.0, with building heights from Google Open Buildings (CC BY 4.0). The rest of `data/` keeps the license of its source, listed in `SOURCES.md`. The full note, with the Copernicus credit, is in [DATA-LICENSE.md](DATA-LICENSE.md). The fonts are under the SIL Open Font License 1.1, in `fonts/OFL.txt`.
