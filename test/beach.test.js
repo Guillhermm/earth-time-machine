@@ -90,3 +90,31 @@ test('nobody is on the beach halfway up a hill', () => {
     assert.ok(surfaceAt(ground, cols, lines, (x / city.width) * cols - 0.5, (z / city.depth) * lines - 0.5, 0) < 5.2, name);
   }));
 });
+
+test('umbrellas stand in blocks of one cloth before kiosks, and each table takes the cloth of an umbrella beside it, half a meter being the step of the file', () => {
+  const cloth = (row) => Math.floor(row[2] * 16);
+  const umbrellas = placesOf(0);
+  const tables = placesOf(1);
+  assert.ok(umbrellas.length < 1000, `${umbrellas.length}`);
+  tables.forEach((t) => {
+    const near = umbrellas.filter((u) => Math.hypot(u[0] - t[0], u[1] - t[1]) < 2);
+    assert.ok(near.some((u) => cloth(u) === cloth(t)), `${t[0]} ${t[1]}`);
+  });
+  const lonLat = ([x, z]) => [city.west + (x / city.width) * (city.east - city.west), city.north - (z / city.depth) * (city.north - city.south)];
+  const tabatinga = tables.filter((t) => { const [lon, lat] = lonLat(t); return lon > -45.2905 && lon < -45.26 && lat > -23.585 && lat < -23.556; });
+  assert.ok(tabatinga.length > 4, 'the kiosk by the boat ramp');
+  tabatinga.forEach((t) => {
+    const [lon, lat] = lonLat(t);
+    assert.ok(Math.hypot((lon + 45.2766) * 102000, (lat + 23.5757) * 111000) < 120, 'no other kiosk on the sand of Tabatinga');
+    assert.equal(cloth(t), 4, 'blue, as in the video');
+  });
+});
+
+test('an umbrella has ribs and a valance up close, and a lighter make for the distance', () => {
+  const [near, far] = [thingMeshes().umbrella, thingMeshes(false).umbrella];
+  const top = (points) => Array.from({ length: points.length / 10 }, (_, i) => points[i * 10 + 1]).reduce((a, b) => Math.max(a, b));
+  const reach = (points) => Array.from({ length: points.length / 10 }, (_, i) => Math.hypot(points[i * 10], points[i * 10 + 2])).reduce((a, b) => Math.max(a, b));
+  assert.ok(Math.abs(top(near) - 2.29) < 0.05 && Math.abs(reach(near) - 1.0) < 0.02);
+  assert.ok(far.length < near.length / 4);
+  assert.ok(Math.abs(reach(far) - 1.0) < 0.02);
+});

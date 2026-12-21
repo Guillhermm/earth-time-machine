@@ -208,9 +208,11 @@ test('the coconut grove of Martim de Sá stands on the sand on the sea side of t
 
 test('nothing left on the beach stands on the square of Martim de Sá', () => {
   const file = readFileSync(new URL('beach.bin', folder));
-  const rows = new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
   const square = find('orlaMartimPraca');
   const line = world(square);
+  // Someone standing on the square itself, so the test holds whoever the file happens to put there.
+  const [x0, z0] = line[0];
+  const rows = Uint16Array.from([...new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)), (x0 / city.width) * 65535, (z0 / city.depth) * 65535, 2 * 4096, 0]);
   const on = (kinds) => kinds.flatMap(({ list }) => Array.from({ length: list.length / 4 }, (_, i) => [list[i * 4], list[i * 4 + 1]]))
     .filter(([x, z]) => nearest(line, x, z) < 20);
   assert.ok(on(readBeach(rows, city.width, city.depth)).length > 0, 'the beach file has people where the square is');

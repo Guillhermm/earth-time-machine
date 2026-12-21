@@ -1459,6 +1459,20 @@ uniform float kind, from, within;
 out vec3 spot;
 out vec3 facing;
 out vec3 dye;
+// Cloths seen on the beaches of Caraguatatuba, faded by the sun: red, yellow, blue, white, teal, green and orange, plain or in
+// stripes with white.
+vec3 umbrellaCloth(float k) {
+  int i = int(k);
+  if (i == 0 || i == 1 || i == 13) return vec3(0.64, 0.14, 0.12);
+  if (i == 2 || i == 3 || i == 14) return vec3(0.86, 0.66, 0.18);
+  if (i == 4 || i == 5 || i == 15) return vec3(0.13, 0.26, 0.50);
+  if (i == 7 || i == 10) return vec3(0.12, 0.47, 0.50);
+  if (i == 8) return vec3(0.15, 0.38, 0.24);
+  if (i == 9) return vec3(0.86, 0.42, 0.14);
+  if (i == 11) return vec3(0.09, 0.13, 0.27);
+  return vec3(0.87, 0.86, 0.82);
+}
+bool striped(float k) { int i = int(k); return i == 0 || i == 3 || i == 5 || i == 7 || i == 8 || i == 9 || i == 11 || i == 13 || i == 15; }
 vec3 shirt(float n) {
   return n < 0.16 ? vec3(0.86, 0.86, 0.83) : n < 0.30 ? vec3(0.10, 0.12, 0.16) : n < 0.42 ? vec3(0.72, 0.15, 0.13) : n < 0.56 ? vec3(0.14, 0.31, 0.56) : n < 0.68 ? vec3(0.88, 0.68, 0.18) : n < 0.80 ? vec3(0.17, 0.48, 0.42) : n < 0.90 ? vec3(0.85, 0.45, 0.52) : vec3(0.45, 0.46, 0.47);
 }
@@ -1470,13 +1484,20 @@ void main() {
   float h = surfaceAt(p), turn = thing.w;
   bool person = kind > 1.5 && kind < 5.5;
   float lifted = 0.0;
-  // Each stretch of beach belongs to one kiosk, with umbrellas and chairs of one color.
-  float owner = hash(floor(p / 34.0) + 5.0);
-  vec3 one = owner < 0.38 ? vec3(0.74, 0.10, 0.08) : owner < 0.58 ? vec3(0.90, 0.89, 0.85) : owner < 0.76 ? vec3(0.92, 0.70, 0.12) : owner < 0.90 ? vec3(0.10, 0.28, 0.58) : vec3(0.12, 0.45, 0.30);
-  vec3 two = owner > 0.38 && owner < 0.58 ? vec3(0.92, 0.72, 0.16) : lucky.y < 0.35 ? vec3(0.90, 0.89, 0.85) : one;
+  // The file gives each umbrella, and the table set under it, one of sixteen cloths: a kiosk keeps one for all of its own.
+  float cloth = floor(luck * 16.0);
+  vec3 one = umbrellaCloth(cloth), two = striped(cloth) ? vec3(0.87, 0.86, 0.82) : one;
+  // Resin sets come white, or in the plain color of the kiosk's umbrellas.
+  if (kind > 0.5 && kind < 1.5) one = striped(cloth) || cloth == 6.0 || cloth == 12.0 ? vec3(0.90, 0.90, 0.87) : one * 0.95;
   if (kind < 0.5) {
-    if (lucky.w < 0.10 && part > 0.5) { c.y = 2.26 - length(corner.xz) * 0.95; c.xz *= 0.10 / max(length(corner.xz), 0.1); }
-    c.xz += (c.y * 0.06 + 0.02 * gust(p) * sin(time * 5.0 + luck * 50.0)) * vec2(1.0, 0.4);
+    float reach = length(corner.xz);
+    if (lucky.w < 0.12 && reach > 0.04 && corner.y > 1.5) {
+      c.y = 2.24 - (2.24 - corner.y) * 0.2 - reach * 0.85;
+      c.xz = corner.xz / reach * (0.05 + 0.03 * reach);
+    }
+    // Poles are stuck in the sand by hand, never quite upright.
+    float lean = 0.03 + 0.07 * lucky.x, way = lucky.y * 6.2832;
+    c.xz += (c.y * lean + 0.015 * gust(p) * sin(time * 5.0 + luck * 50.0) * step(1.6, c.y)) * vec2(cos(way), sin(way));
   }
   if (person) {
     one = shirt(lucky.x);
@@ -1531,7 +1552,8 @@ void main() {
   spot = vec3(p.x, h, p.y) + c;
   vec3 skin = mix(vec3(0.30, 0.18, 0.12), vec3(0.83, 0.60, 0.46), lucky.w * lucky.w * 0.5 + lucky.z * 0.5);
   vec3 hair = lucky.x < 0.75 ? vec3(0.07, 0.05, 0.04) : lucky.x < 0.9 ? vec3(0.24, 0.15, 0.08) : vec3(0.52, 0.50, 0.47);
-  dye = part < 0.5 ? paint.rgb : part < 1.5 ? one : part < 2.5 ? skin : part < 3.5 ? two * 0.8 : part < 4.5 ? hair : two;
+  vec3 canvas = lucky.z < 0.3 ? vec3(0.12, 0.27, 0.52) : lucky.z < 0.55 ? vec3(0.66, 0.16, 0.13) : lucky.z < 0.75 ? vec3(0.13, 0.45, 0.44) : lucky.z < 0.9 ? vec3(0.86, 0.62, 0.16) : vec3(0.16, 0.36, 0.22);
+  dye = part < 0.5 ? paint.rgb : part < 1.5 ? one : part < 2.5 ? skin : part < 3.5 ? two * 0.8 : part < 4.5 ? hair : part < 5.5 ? two : mix(vec3(0.86, 0.85, 0.80), canvas, step(0.8, paint.r));
   // On the sea the shadow rides the same wave as the boat.
   if (thrown > 0.0) spot = kind > 5.5 ? fallen(spot - vec3(0.0, lifted, 0.0)) + vec3(0.0, lifted + 0.06, 0.0) : fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
@@ -1549,9 +1571,16 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 look = normalize(eye - spot), n = normalize(facing);
   float lit = dot(n, sun);
-  if (kind < 0.5) lit = abs(lit) * (dot(n, look) * lit < 0.0 ? 0.35 : 1.0);
-  else if (dot(n, look) < 0.0) lit = -lit;
-  vec3 c = dye * (0.60 + 0.55 * max(lit, 0.0));
+  vec3 c;
+  if (kind < 0.5 && dot(n, look) * lit < 0.0 && spot.y - surfaceAt(spot.xz) > 1.6) {
+    // Seen from under it, the cloth glows with the sun that comes through, deeper in color than its lit face.
+    c = dye * (0.25 + 0.55 * dye) * (0.55 + 0.8 * abs(lit));
+  } else {
+    if (dot(n, look) < 0.0) { n = -n; lit = -lit; }
+    c = dye * (0.58 + 0.55 * max(lit, 0.0));
+    // Aluminum and resin take a soft gleam of the sun; cloth only a sheen.
+    c += (kind < 1.5 ? 0.10 : 0.03) * pow(max(dot(reflect(-sun, n), look), 0.0), 18.0);
+  }
   if (kind > 5.5) {
     if (dot(n, look) < 0.0) n = -n;
     c += 0.22 * pow(max(dot(reflect(-sun, n), look), 0.0), 30.0);

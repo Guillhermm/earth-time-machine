@@ -32,6 +32,7 @@ const DROPS = 54;
 const SHADOWS = 900;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
+const UMBRELLA_NEAR = 160;
 const BOATS = 5000;
 const BOAT_NEAR = 350;
 const BUOYS = 900;
@@ -433,7 +434,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       return { ...made, from, within };
     };
     const mesh = shapes[KINDS[kind]];
-    const makes = kind < AFLOAT ? [shape(mesh, -1, kind < 2 ? UMBRELLAS : PEOPLE)]
+    const makes = kind === 0 ? [shape(mesh, -1, UMBRELLA_NEAR), shape(rough.umbrella, UMBRELLA_NEAR, UMBRELLAS)]
+      : kind < AFLOAT ? [shape(mesh, -1, kind < 2 ? UMBRELLAS : PEOPLE)]
       : KINDS[kind] === 'buoy' ? [shape(mesh, -1, BUOYS)]
         : [shape(mesh, -1, BOAT_NEAR), shape(rough[KINDS[kind]], BOAT_NEAR, BOATS)];
     return { ...places, where, makes };
