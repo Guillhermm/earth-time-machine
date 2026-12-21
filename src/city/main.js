@@ -20,22 +20,41 @@ let { lang } = address;
 const loading = createLoading({ node: $('status'), words: strings[lang] });
 fetch('data/sizes.json').then((r) => (r.ok ? r.json() : {})).then(loading.expect, () => {});
 
+graphicsName();
+// Devices short of memory lose the WebGL context while the textures go up. Under 4 GB, or after such a loss, the page opens
+// in a light mode: the large pictures at half their size, no antialiasing, at most one pixel per CSS pixel.
+const LIGHT = 'earth-time-machine-light';
+const light = sessionStorage.getItem(LIGHT) === '1' || (navigator.deviceMemory ?? 8) < 4;
+let opened = false;
 const read = (name) => loading.read(`city/caraguatatuba/${name}`, ROOT + name);
 const bytes = (name) => read(name).then((b) => b.buffer);
 const json = (name) => read(name).then((b) => JSON.parse(new TextDecoder().decode(b)));
-const image = (name) => read(name).then((b) => createImageBitmap(new Blob([b], { type: 'image/webp' })));
+const image = async (name, halve = false) => {
+  const full = await createImageBitmap(new Blob([await read(name)], { type: 'image/webp' }));
+  if (!light || !halve) return full;
+  const half = await createImageBitmap(full, { resizeWidth: Math.round(full.width / 2), resizeHeight: Math.round(full.height / 2), resizeQuality: 'high' });
+  full.close();
+  return half;
+};
 
 const start = async () => {
   const [city, views, landmarks, ground, growth, buildings, roads, shore, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
     json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].map(json)).then((lists) => lists.flat()),
-    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp'), image('today.webp'), image('before.webp'), image('y1975.webp'), image('y2000.webp'), image('lawn.webp'),
+    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp', true), image('today.webp', true), image('before.webp', true), image('y1975.webp'), image('y2000.webp'), image('lawn.webp'),
   ]);
   // Watched from before the scene is built: a phone that runs out of graphics memory loses the context while textures load.
-  watchContext($('scene'), { lost: () => loading.fail(strings[lang].broken, `WebGL context lost · ${graphicsName()}`) });
+  watchContext($('scene'), {
+    lost: () => {
+      if (!opened && !light) { sessionStorage.setItem(LIGHT, '1'); location.reload(); return; }
+      loading.fail(strings[lang].broken, `WebGL context lost${light ? ' (light mode)' : ''} · ${graphicsName()}`);
+    },
+  });
   const scene = await createScene($('scene'), {
     city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), walls: new Uint16Array(walls), garden: new Uint16Array(garden), landmarks, banks, today, before, y1975, y2000, lawn,
-    ground: Float32Array.from(new Int16Array(ground), (v) => v / 10),
+    ground: Float32Array.from(new Int16Array(ground), (v) => v / 10), light,
   }, loading.building);
+  // The pictures are on the GPU now; their decoded copies would only take memory.
+  [banks, today, before, y1975, y2000, lawn].forEach((bitmap) => bitmap.close());
   if (!scene) throw new Error('no WebGL 2');
 
   const canvas = $('scene');
@@ -222,6 +241,7 @@ const start = async () => {
   if (trip) trip.began = performance.now();
   requestAnimationFrame(frame);
   loading.done();
+  opened = true;
   scene.prepare(STOPS.toReversed().map(({ relief }) => relief).filter(Boolean));
 };
 

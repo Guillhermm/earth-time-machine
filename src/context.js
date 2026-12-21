@@ -5,14 +5,19 @@ export const watchContext = (canvas, { lost, reload = () => location.reload() })
   canvas.addEventListener('webglcontextrestored', () => reload());
 };
 
-// What the device draws with, as the browser names it, for the small print under a failure.
+// What the device draws with, as the browser names it, and its memory, for the small print under a failure. Read once, early:
+// after a context is lost the browser may refuse a new one.
+let named = null;
 export const graphicsName = () => {
+  if (named !== null) return named;
   try {
     const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return 'no WebGL 2';
-    const named = gl.getExtension('WEBGL_debug_renderer_info');
-    return gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    named = gl ? gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : 'no WebGL 2';
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch {
-    return '';
+    named = '';
   }
+  if (navigator.deviceMemory) named += ` · ${navigator.deviceMemory} GB`;
+  return named;
 };

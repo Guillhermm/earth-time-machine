@@ -12,7 +12,7 @@
 | `src/pins.js` | Which cities are pinned to the globe, and which names fit. The city page does not use it |
 | `src/places.js`, `data/places.json` | The cities on offer, and where each one was every 5 million years, made by `tools/build-places.mjs` |
 | `src/address.js` | What the planet and the city hand each other |
-| `src/context.js` | Cancels a lost WebGL context and reloads the page when the browser restores it; names the graphics chip for the small print of a failure |
+| `src/context.js` | Cancels a lost WebGL context and reloads the page when the browser restores it; names the graphics chip and the memory for the small print of a failure, read once when the page starts, since after a loss the browser may refuse a new context |
 | `icons.svg`, `icon.svg` | Icons |
 | `404.html` | The page Vercel serves for an address that does not exist |
 | `robots.txt` | Lets crawlers in, keeps them out of `data/` |

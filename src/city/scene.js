@@ -204,10 +204,10 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn }, progress = () => {}) => {
+export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = false }, progress = () => {}) => {
   let ground = measured;
   const breathe = breather(progress);
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
   const programs = {
     sky: build(gl, source.SKY_VERTEX, source.SKY_FRAGMENT),
@@ -501,7 +501,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
 
   // The ground's cells are not square: about 28 m east to west and 31 m north to south.
   const [cellX, cellZ] = [city.width / cols, city.depth / rows];
-  const pace = createPace({ least: 0.9, late: 25 });
+  const pace = createPace({ most: light ? 1 : 1.5, least: light ? 0.6 : 0.9, late: 25 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
   let sizedFor = '';
