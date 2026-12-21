@@ -23,8 +23,8 @@
 | Ice of 21,000 years ago, North America | [NADI-1](https://doi.org/10.5281/zenodo.8161764), Dalton 2023, optimal outline | CC BY 4.0 |
 | Ice of 21,000 years ago, Eurasia | [DATED-1](https://doi.org/10.1594/PANGAEA.848117), Hughes 2016, most credible outline | CC BY 3.0 |
 | Ice of 20,000 years ago, Greenland and Iceland | Gowan 2019, Global ice sheet reconstruction for the past 80000 years, [PANGAEA.905800](https://doi.org/10.1594/PANGAEA.905800), supplement to Gowan et al. 2021, doi:10.1038/s41467-021-21469-w; margin `margins/North_America/20000.gmt`, the time step nearest 21,000 years | CC BY 4.0 |
-| Which earlier study gave Gowan's Greenland and Iceland margins at 20,000 years | unknown: Gowan et al. 2021 lists its LGM-to-present margin sources together (refs 13, 36, 38, 59, 63 to 66) without naming the one for Greenland, and never mentions Iceland; to resolve, read the dataset's margin readme or ask the author | to check |
-| Greenland and Iceland, cited only | [Batchelor 2019](https://doi.org/10.1038/s41467-019-11601-2), best estimate for the Last Glacial Maximum; nothing from its files ships, because its [file repository](https://osf.io/7jen3/) states no license (OSF API, `node_license: null`, checked 2026-12-21) | not redistributed |
+| Where Gowan's Greenland and Iceland margins at 20,000 years come from | Per the author's notes in the dataset (`margins/North_America/readme`), the Greenland outline starts from the glacial-maximum extent of Funder et al. 2011 ("The Greenland Ice Sheet During the Past 300,000 Years: A Review", in Ehlers, Gibbard and Hughes, eds., Quaternary Glaciations, Developments in Quaternary Sciences 15, pp. 699 to 713, doi:10.1016/B978-0-444-53447-7.00050-7), merged with earlier margins of the same dataset ("20000 - again, merged the Greenland at 30000 here"). For Iceland the notes cite the review by Patton et al. 2017 (doi:10.1016/j.earscirev.2017.02.001) only for 35,000 years and older, and name no source for this step. Checked 2026-12-21 | attribution |
+| Greenland and Iceland, cited only | [Batchelor 2019](https://doi.org/10.1038/s41467-019-11601-2), best estimate for the Last Glacial Maximum, derived mainly from Ehlers et al. 2011, with Greenland moved to the shelf break after marine surveys (its Supplementary Note 1); nothing from its files ships, because its [file repository](https://osf.io/7jen3/) states no license (OSF API, `node_license: null`, checked 2026-12-21) | not redistributed |
 | Wind that carries the clouds | [NCEP/NCAR Reanalysis 1](https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html), monthly means of 1991 to 2020 at 850 hPa, averaged over the year, NOAA PSL | free, credit asked |
 
 Google Maps, Street View and Google Elevation are not used: their [terms](https://cloud.google.com/maps-platform/terms), section 3.2.3, forbid building content and terrain models from them.
@@ -39,6 +39,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 
 | Claim | Support |
 |---|---|
+| Greenland shelf evidence ("Seafloor landforms and sediments show...") | Dowdeswell et al. 2014, Quat. Sci. Rev. 92:292 to 309, doi:10.1016/j.quascirev.2013.09.007, CC BY: subglacial landforms show the ice "reached the shelf edge, probably at the LGM" in Uummannaq Trough; a date of 14.8 cal. ka just above the till on the outermost shelf, which Dowdeswell reports from Ó Cofaigh et al. 2013, means retreat "was underway by this time". Sheldon et al. 2016 gives 14.9 cal kyr BP for the same core, dated on shells and foraminifera with an uncertain marine reservoir correction. Original survey: Ó Cofaigh et al. 2013, Geology 41:219 to 222, doi:10.1130/G33759.1 (its full text was not read, being closed; going by the papers that cite it, its "ca. 20 ka" is a label for the glacial maximum, not a dated advance). Central West Greenland only, about 69 to 72° N. Checked 2026-12-21 |
 | Age of the Earth, 4.54 billion years | [USGS](https://pubs.usgs.gov/gip/geotime/age.html) |
 | Oldest crystal, 4.4 billion years | [Valley 2014](https://doi.org/10.1038/ngeo2075) |
 | Magma ocean, as theory | [Elkins-Tanton 2012](https://doi.org/10.1146/annurev-earth-042711-105503), abstract |
@@ -126,7 +127,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 
 ## To check before publishing
 
-- Planet: the ice over Greenland and Iceland is drawn at its furthest, about 26,500 years ago, while the rest is of 21,000 years ago. The outline is generalized, Iceland's most of all (32 points). Before the site goes public, ask the authors to confirm that CC BY 4.0 covers the shapefiles, which derive mainly from Ehlers and Gibbard.
+- Planet: the ice over Greenland and Iceland is Gowan's step of 20,000 years, against 21,000 for the rest. Funder et al. 2011 drew a conceptual margin on the inner shelf of central West Greenland, perhaps a minimum (Dowdeswell et al. 2014); the drawn outline reaches the outer shelf in most sectors, through the merges in Gowan's dataset. How the two lines compare is not checked, because the Funder chapter is closed. The source of Iceland's outline for this step is not stated; only the author can say.
 - Planet: the ice of 300 Ma is a ragged cap around the pole.
 - Planet: deserts and forests of the past come from a rule (latitude and distance from the sea), not from a climate model.
 
