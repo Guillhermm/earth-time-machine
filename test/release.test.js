@@ -104,3 +104,10 @@ test('CITATION.cff names the package version, one license for Zenodo, and the da
   ['ODbL 1.0', 'CC BY 4.0', 'CC BY 3.0', 'OFL 1.1', 'DATA-LICENSE.md'].forEach((name) => assert.ok(cff.match(/^message: .*$/m)[0].includes(name), name));
   assert.match(cff, /^repository-code: "https:\/\/github\.com\/Guillhermm\/earth-time-machine"$/m);
 });
+
+test('the help panel and the footer link the concept DOI, the one in CITATION.cff', () => {
+  assert.equal(LINKS.doi, 'https://doi.org/10.5281/zenodo.25509813');
+  assert.ok(read('CITATION.cff').includes(LINKS.doi.replace('https://doi.org/', '')));
+  ['pt', 'en'].forEach((lang) => assert.ok(hrefs(strings[lang].cite).includes(LINKS.doi)));
+  assert.match(read('src/shell.js'), /external\('DOI', LINKS\.doi\)/);
+});

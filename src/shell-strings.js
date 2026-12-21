@@ -1,5 +1,6 @@
 export const LINKS = {
   repo: 'https://github.com/Guillhermm/earth-time-machine',
+  doi: 'https://doi.org/10.5281/zenodo.25509813',
   author: 'https://github.com/Guillhermm',
   osm: 'https://www.openstreetmap.org/copyright',
   copernicus: 'https://www.copernicus.eu',
@@ -53,6 +54,7 @@ const pt = {
     made: 'Feito por ',
     source: 'código',
   },
+  cite: ['Como citar: Zeni, G. A., Earth Time Machine, Zenodo, ', ['doi:10.5281/zenodo.25509813', L.doi], ' (todas as versões).'],
   legal: [
     ['Relevo: ', COPDEM, '. As organizações responsáveis pelo programa Copernicus, por lei ou por delegação, não têm responsabilidade alguma por qualquer uso do Copernicus WorldDEM-30 (', ['licença', L.copdem], ').'],
     ['Onde estavam os continentes e as cidades: modelo de placas PALEOMAP, ', ['Scotese 2016', L.plates], ', CC BY 4.0, calculado pelo ', ['GPlates Web Service', L.gplates], ', da Universidade de Sydney.'],
@@ -99,6 +101,7 @@ const en = {
     made: 'Made by ',
     source: 'source',
   },
+  cite: ['How to cite: Zeni, G. A., Earth Time Machine, Zenodo, ', ['doi:10.5281/zenodo.25509813', L.doi], ' (all versions).'],
   legal: [
     ['Terrain: ', COPDEM, '. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30 (', ['licence', L.copdem], ').'],
     ['Where the continents and cities were: PALEOMAP plate model, ', ['Scotese 2016', L.plates], ', CC BY 4.0, computed by the ', ['GPlates Web Service', L.gplates], ' of the University of Sydney.'],
