@@ -128,11 +128,13 @@ vec3 brook(vec3 p, vec2 flow, vec2 q, float speed, float depth) {
   return c + vec3(0.85, 0.83, 0.76) * 0.08 * line * smoothstep(0.55, 0.8, h) * smoothstep(0.1, 0.3, depth) * exp(-far / 600.0);
 }
 // Gneiss: pale pink and gray in bands, with rust where water runs, and lichen.
+// The shore rock is gray: in the drone video of the Cocanha, once its warm grade is taken out, the dry rock above the tide is a plain
+// mid gray, and rust shows only as faint stains.
 vec3 gneiss(vec3 p) {
   float band = noise(vec2(dot(p, vec3(0.5, 1.6, 0.3)) * 2.2 + noise(p.xz * 0.5) * 2.0, dot(p.xz, vec2(0.2, -0.4))));
-  vec3 c = mix(vec3(0.50, 0.46, 0.42), vec3(0.66, 0.55, 0.47), noise(p.xz * 0.16 + p.y * 0.2));
+  vec3 c = mix(vec3(0.47, 0.46, 0.44), vec3(0.60, 0.58, 0.55), noise(p.xz * 0.16 + p.y * 0.2));
   c *= 0.82 + 0.34 * band;
-  c = mix(c, vec3(0.56, 0.36, 0.23), 0.5 * smoothstep(0.66, 0.85, noise(p.xz * 0.45 + 9.0)));
+  c = mix(c, vec3(0.52, 0.45, 0.39), 0.35 * smoothstep(0.70, 0.88, noise(p.xz * 0.45 + 9.0)));
   return mix(c, vec3(0.66, 0.64, 0.58), 0.22 * smoothstep(0.62, 0.8, noise(p.xz * 1.6 + p.y)));
 }
 // One wind moves the clouds, their shadows, the trees and the ripples. It comes from the east-northeast, as it does here on average.
