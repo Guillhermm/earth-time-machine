@@ -36,10 +36,16 @@ test('the credits panel carries the required license texts in both languages', (
 
 test('vercel.json parses and sets the security headers and the cache', () => {
   const config = JSON.parse(read('vercel.json'));
-  const all = config.headers.find((h) => h.source === '/(.*)');
+  const all = config.headers.find((h) => h.source === '/((?!sitemap\\.xml$).*)');
   const value = (key) => all.headers.find((h) => h.key === key)?.value;
   const csp = value('Content-Security-Policy');
   assert.match(csp, /frame-ancestors 'none'/);
+  const rule = new RegExp(`^${all.source}$`);
+  assert.ok(rule.test('/city.html') && rule.test('/') && rule.test('/sitemap.xml.bak') && !rule.test('/sitemap.xml'));
+  // Browsers style their XML tree view inline, so the sitemap gets a policy that allows inline styles and data: images, nothing else.
+  const map = config.headers.find((h) => h.source === '/sitemap.xml').headers;
+  assert.equal(map.find((h) => h.key === 'Content-Security-Policy').value, "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'");
+  assert.equal(map.find((h) => h.key === 'X-Content-Type-Options').value, 'nosniff');
   ['index.html', 'city.html'].forEach((page) => {
     const meta = read(page).match(/Content-Security-Policy" content="([^"]+)"/)[1];
     assert.equal(csp, `${meta}; frame-ancestors 'none'`);
