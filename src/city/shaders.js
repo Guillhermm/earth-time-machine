@@ -1728,7 +1728,9 @@ vec3 mosaic(vec2 q, bool street) {
 vec3 seafront(vec2 q, float brown) {
   q *= 1.0 + 1.3 * brown;
   float pixel = max(fwidth(q.x), fwidth(q.y));
-  float band = fract((q.y + 0.85 * sin(q.x * 0.72)) / 2.8);
+  // In the drone video of the Centro a wave runs some 14 m along the walk and swings about a meter to each side, so its crests
+  // are wide and round, with a black and a white band every 3.2 m across.
+  float band = fract((q.y + 1.1 * sin(q.x * 0.45)) / 3.2);
   float dark = smoothstep(0.5 - pixel, 0.5 + pixel, band) * smoothstep(1.0, 1.0 - pixel * 2.0, band);
   vec3 c = mix(mix(vec3(0.84, 0.82, 0.76), vec3(0.86, 0.80, 0.68), brown), mix(vec3(0.12, 0.12, 0.13), vec3(0.50, 0.44, 0.40), brown), dark);
   float near = smoothstep(0.05, 0.015, pixel);
