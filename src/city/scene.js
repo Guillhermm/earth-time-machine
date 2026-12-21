@@ -73,6 +73,7 @@ const build = (gl, vertex, fragment) => {
   const at = (name) => places.get(name) ?? places.set(name, gl.getUniformLocation(handle, name)).get(name);
   const check = () => {
     if (gl.getProgramParameter(handle, gl.LINK_STATUS)) return;
+    if (gl.isContextLost()) throw new Error('WebGL context lost');
     const broken = shaders.find((shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS));
     throw new Error(broken ? gl.getShaderInfoLog(broken) : gl.getProgramInfoLog(handle));
   };

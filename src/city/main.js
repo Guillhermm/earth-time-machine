@@ -5,7 +5,7 @@ import { startOffline } from '../offline.js';
 import { createLoading } from '../loading.js';
 import { STOPS, approach, momentAt } from './timeline.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
-import { watchContext } from '../context.js';
+import { graphicsName, watchContext } from '../context.js';
 import { strings } from './strings.js';
 import { toPlanetStop } from '../planet/timeline.js';
 import { createShell, round } from '../shell.js';
@@ -30,12 +30,13 @@ const start = async () => {
     json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].map(json)).then((lists) => lists.flat()),
     bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp'), image('today.webp'), image('before.webp'), image('y1975.webp'), image('y2000.webp'), image('lawn.webp'),
   ]);
+  // Watched from before the scene is built: a phone that runs out of graphics memory loses the context while textures load.
+  watchContext($('scene'), { lost: () => loading.fail(strings[lang].broken, `WebGL context lost · ${graphicsName()}`) });
   const scene = await createScene($('scene'), {
     city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), walls: new Uint16Array(walls), garden: new Uint16Array(garden), landmarks, banks, today, before, y1975, y2000, lawn,
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10),
   }, loading.building);
   if (!scene) throw new Error('no WebGL 2');
-  watchContext($('scene'), { lost: () => { $('status').textContent = strings[lang].broken; } });
 
   const canvas = $('scene');
   const spots = views.map((v) => ({ ...v, ...toWorld(city, v) }));
@@ -226,5 +227,5 @@ const start = async () => {
 
 start().catch((error) => {
   console.error(error);
-  loading.fail(strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken']);
+  loading.fail(strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken'], `${error.message} · ${graphicsName()}`);
 });

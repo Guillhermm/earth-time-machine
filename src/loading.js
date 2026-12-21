@@ -77,7 +77,8 @@ export const createLoading = ({ node, words, sizes = {}, share = 0.5 }) => {
       show();
       node.replaceChildren();
     },
-    fail: (message) => {
+    // The cause goes under the message in small print, so a failure on a device we cannot reach can be reported as it is.
+    fail: (message, cause = '') => {
       const retry = doc.createElement('button');
       retry.type = 'button';
       retry.className = 'retry';
@@ -85,7 +86,10 @@ export const createLoading = ({ node, words, sizes = {}, share = 0.5 }) => {
       retry.addEventListener('click', () => doc.defaultView.location.reload());
       text.textContent = message;
       line.replaceChildren(text);
-      node.replaceChildren(line, retry);
+      const why = doc.createElement('small');
+      why.className = 'cause';
+      why.textContent = cause.replace(/\s+/g, ' ').trim().slice(0, 240);
+      node.replaceChildren(line, ...(why.textContent ? [why] : []), retry);
     },
   };
 };

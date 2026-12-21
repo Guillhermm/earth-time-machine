@@ -3,7 +3,7 @@ import { startAnalytics } from '../analytics.js';
 import { startOffline } from '../offline.js';
 import { createLoading } from '../loading.js';
 import { approach } from '../city/timeline.js';
-import { watchContext } from '../context.js';
+import { graphicsName, watchContext } from '../context.js';
 import { createPins, uncrowd } from '../pins.js';
 import { PLACES } from '../places.js';
 import { createShell } from '../shell.js';
@@ -37,7 +37,7 @@ const start = async () => {
   const canvas = $('scene');
   const planet = createPlanet(canvas, { world, region, ice, wind, bounds });
   if (!planet) throw new Error('no WebGL 2');
-  watchContext(canvas, { lost: () => { $('status').textContent = strings[lang].broken; } });
+  watchContext(canvas, { lost: () => loading.fail(strings[lang].broken, `WebGL context lost · ${graphicsName()}`) });
 
   const aspect = () => canvas.clientWidth / canvas.clientHeight;
   const arrivedAt = STOPS.findIndex((s) => s.id === toPlanetStop(address.time));
@@ -304,5 +304,5 @@ const start = async () => {
 
 start().catch((error) => {
   console.error(error);
-  loading.fail(strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken']);
+  loading.fail(strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken'], `${error.message} · ${graphicsName()}`);
 });

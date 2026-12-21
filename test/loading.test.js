@@ -110,3 +110,17 @@ test('both pages have the words the cover needs, in both languages', async () =>
     ['pt', 'en'].forEach((lang) => ['loading', 'retry'].forEach((k) => assert.ok(strings[lang][k], `${file} ${lang} ${k}`)));
   }
 });
+
+test('a failure shows its cause in small print between the message and the button, on one line', () => {
+  const { node } = page();
+  const loading = createLoading({ node, words: WORDS });
+  loading.fail('Something failed.', '\nERROR: 0:12: too many uniforms\nmore lines · Mali-G52');
+  const [line, why, retry] = node.children;
+  assert.equal(line.children[0].textContent, 'Something failed.');
+  assert.equal(why.className, 'cause');
+  assert.equal(why.textContent, 'ERROR: 0:12: too many uniforms more lines · Mali-G52');
+  assert.equal(retry.className, 'retry');
+  const quiet = page();
+  createLoading({ node: quiet.node, words: WORDS }).fail('Something failed.');
+  assert.equal(quiet.node.children.length, 2, 'no empty small print without a cause');
+});

@@ -7,12 +7,12 @@
 | `src/shell.js`, `src/shell-strings.js`, `styles/app.css` | Search, timeline, evidence panel, help, buttons, the credit line at the foot of both pages and the licenses in the credits panel |
 | `src/search.js` | What can be found, and how it is matched. Nothing is sent anywhere |
 | `src/pace.js` | Lowers the resolution when frames take too long |
-| `src/loading.js`, `data/sizes.json` | The cover while a page opens: one line of text with its percentage and one bar, both in place from the start so nothing moves: its first part fills with the bytes received against the sizes listed in `data/sizes.json` (the server compresses some files and sends no length), the rest with the steps of building the scene (half and half in the city; the planet builds in a moment, so it gives the download 85%); and on a failure says what failed and offers to try again. `node tools/write_sizes.mjs` rewrites the list, and a test fails when it is out of date |
+| `src/loading.js`, `data/sizes.json` | The cover while a page opens: one line of text with its percentage and one bar, both in place from the start so nothing moves: its first part fills with the bytes received against the sizes listed in `data/sizes.json` (the server compresses some files and sends no length), the rest with the steps of building the scene (half and half in the city; the planet builds in a moment, so it gives the download 85%); and on a failure says what failed, with the technical cause and the graphics chip in small print under it (a lost WebGL context included, watched from before the scene is built), and offers to try again. `node tools/write_sizes.mjs` rewrites the list, and a test fails when it is out of date |
 | `src/evidence.js` | The claims behind each time, their level, how they were dated and their source |
 | `src/pins.js` | Which cities are pinned to the globe, and which names fit. The city page does not use it |
 | `src/places.js`, `data/places.json` | The cities on offer, and where each one was every 5 million years, made by `tools/build-places.mjs` |
 | `src/address.js` | What the planet and the city hand each other |
-| `src/context.js` | Cancels a lost WebGL context and reloads the page when the browser restores it |
+| `src/context.js` | Cancels a lost WebGL context and reloads the page when the browser restores it; names the graphics chip for the small print of a failure |
 | `icons.svg`, `icon.svg` | Icons |
 | `404.html` | The page Vercel serves for an address that does not exist |
 | `robots.txt` | Lets crawlers in, keeps them out of `data/` |
