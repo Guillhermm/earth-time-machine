@@ -5,12 +5,12 @@
 | Data | Source | License |
 |---|---|---|
 | Elevation, 0 to 540 Ma | Scotese and Wright 2018, PALEOMAP PaleoDEMs, [zenodo.5460860](https://doi.org/10.5281/zenodo.5460860) | CC BY 4.0 |
-| Position through time | [GPlates Web Service](https://gws.gplates.org), PALEOMAP model | to check |
+| Position through time (`data/places.json`, `data/planet/continents.json`) | PALEOMAP plate model, Scotese 2016, the reference the [GPlates Web Service](https://gwsdoc.gplates.org/models) gives for its model, published by its author as [zenodo.10596610](https://doi.org/10.5281/zenodo.10596610); points computed by the service, run by EarthByte at the University of Sydney | CC BY 4.0 (the model). The service's code is under GPL-2.0 and its site states no terms for the results it returns; checked 2026-12-21 |
 | Today's planet | [Blue Marble: Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/), topography and bathymetry, September 2004, NASA Earth Observatory, by Reto Stöckli | credit asked; NASA content is [generally not under copyright in the US](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
 | Fonts | Young Serif, Schibsted Grotesk | SIL Open Font License |
-| City ground | Copernicus DEM GLO-30, [AWS open data](https://registry.opendata.aws/copernicus-dem/) | free with credit; wording to check |
+| City ground | Copernicus DEM GLO-30, [AWS open data](https://registry.opendata.aws/copernicus-dem/) | Licence for COP-DEM-GLO-30-F, Full, Free & Open: reproduction, distribution and adaptation allowed, with the notice "produced using Copernicus WorldDEM-30 ...", the sentence on liability, no implied endorsement, and the same obligations passed on to whoever redistributes ([licence](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM)); checked 2026-12-21 |
 | City colors | Copernicus Sentinel-2, 19 July 2026, tile 23KMP | free with credit |
-| Seabed | [GMRT](https://www.gmrt.org), GridServer | to check |
+| Seabed | [GMRT](https://www.gmrt.org), GridServer | CC BY 4.0, with a credit to GMRT and the citation Ryan et al. 2009, doi:10.1029/2008GC002332 ([terms](https://www.gmrt.org/about/terms_of_use.php)); not for navigation; checked 2026-12-21 |
 | Buildings | [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) | ODbL |
 | Building heights | [Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal), Google Research, 2023. Not Google Maps content | CC BY 4.0 or ODbL |
 | Streets, coastline, beaches, rivers, bridges, wetlands and bare rock | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL |

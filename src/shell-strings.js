@@ -11,6 +11,8 @@ export const LINKS = {
   ofl: 'https://openfontlicense.org',
   nasa: 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/',
   paleomap: 'https://doi.org/10.5281/zenodo.5460860',
+  plates: 'https://doi.org/10.5281/zenodo.10596610',
+  gplates: 'https://gws.gplates.org',
   microsoft: 'https://github.com/microsoft/GlobalMLBuildingFootprints',
 };
 const L = LINKS;
@@ -53,6 +55,7 @@ const pt = {
   },
   legal: [
     ['Relevo: ', COPDEM, '. As organizações responsáveis pelo programa Copernicus, por lei ou por delegação, não têm responsabilidade alguma por qualquer uso do Copernicus WorldDEM-30 (', ['licença', L.copdem], ').'],
+    ['Onde estavam os continentes e as cidades: modelo de placas PALEOMAP, ', ['Scotese 2016', L.plates], ', CC BY 4.0, calculado pelo ', ['GPlates Web Service', L.gplates], ', da Universidade de Sydney.'],
     ['Fundo do mar: ', ['GMRT', L.gmrt], ', CC BY 4.0. Ryan, W. B. F. e outros (2009), Global Multi-Resolution Topography (GMRT) synthesis data set, Geochem. Geophys. Geosyst., 10, Q03014, doi:10.1029/2008GC002332.'],
     ['Crescimento urbano: ', ['GHSL', L.ghsl], ', Comissão Europeia, Centro Comum de Pesquisa (JRC), CC BY 4.0. Pesaresi, M., Politis, P. (2023), GHS-BUILT-S R2023A, doi:10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA.'],
     ['Ruas, rios e costa: © ', ['colaboradores do OpenStreetMap', L.osm], ', ODbL. Prédios: ', ['Microsoft', L.microsoft], ', ODbL. Os bancos de dados derivados deles em data/ seguem a ', ['ODbL 1.0', L.odbl], '.'],
@@ -98,6 +101,7 @@ const en = {
   },
   legal: [
     ['Terrain: ', COPDEM, '. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30 (', ['licence', L.copdem], ').'],
+    ['Where the continents and cities were: PALEOMAP plate model, ', ['Scotese 2016', L.plates], ', CC BY 4.0, computed by the ', ['GPlates Web Service', L.gplates], ' of the University of Sydney.'],
     ['Seabed: ', ['GMRT', L.gmrt], ', CC BY 4.0. Ryan, W. B. F., et al. (2009), Global Multi-Resolution Topography (GMRT) synthesis data set, Geochem. Geophys. Geosyst., 10, Q03014, doi:10.1029/2008GC002332.'],
     ['Urban growth: ', ['GHSL', L.ghsl], ', European Commission, Joint Research Centre (JRC), CC BY 4.0. Pesaresi, M., Politis, P. (2023), GHS-BUILT-S R2023A, doi:10.2905/9F06F36F-4B11-47EC-ABB0-4F8B7B1D72EA.'],
     ['Streets, rivers and coast: © ', ['OpenStreetMap contributors', L.osm], ', ODbL. Buildings: ', ['Microsoft', L.microsoft], ', ODbL. The databases derived from them in data/ are under the ', ['ODbL 1.0', L.odbl], '.'],
