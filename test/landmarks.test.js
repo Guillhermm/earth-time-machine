@@ -234,3 +234,35 @@ test('palms and the trees planted one by one stay out of the water, which the gr
   assert.match(palm, /surveyed > 0\.0 && ashore\(p\) < 1\.5/);
   assert.match(shaders, /if \(listed > 0\.5\) \{[^\n]*ashore\(t\.p\) > 1\.0/);
 });
+
+test('the breakwaters of the Juqueriquerê stand on the water, the north one with its walk and lighthouse from the end of 2024', async () => {
+  const { AT_SEA } = await import('../src/city/landmarks.js');
+  const [bare, walked, south, light] = ['molheNorte', 'molheNorteCalcada', 'molheSul', 'farolJuqueriquere'].map(find);
+  [bare, walked, south, light].forEach((one) => assert.ok(AT_SEA.has(one.model), one.id));
+  assert.equal(bare.to, walked.from);
+  assert.equal(light.from, walked.from);
+  // The lighthouse is the OpenStreetMap node, and the north walk ends at it.
+  const end = walked.path.at(-1);
+  assert.ok(Math.hypot(walked.x + end[0] - light.x, walked.z + end[1] - light.z) < 3);
+  // About a kilometer each, as the city reported.
+  const long = ({ path }) => path.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - path[i][0], z - path[i][1]), 0);
+  assert.ok(long(walked) > 950 && long(south) > 950, `${long(walked)} ${long(south)}`);
+  const heights = (points) => points.filter((_, i) => i % 10 === 1);
+  const most = (list) => list.reduce((a, b) => Math.max(a, b), -Infinity);
+  const least = (list) => list.reduce((a, b) => Math.min(a, b), Infinity);
+  const deck = heights(landmarkMesh(walked).body);
+  assert.ok(deck.every((y) => y > 1), 'the walk stays above the water');
+  assert.ok(most(deck) > 3.7, 'the parapet stands a meter over the walk');
+  const rock = heights(landmarkMesh(south).rocks);
+  assert.ok(least(rock) < -1.5 && most(rock) > 2.3, 'armor stone from under the water to the crest');
+  assert.ok(most(heights(landmarkMesh(light).body)) > 13, 'lantern and mast above the tower');
+});
+
+test('nothing the satellite saw is left standing on the breakwaters', () => {
+  const clear = keptClear(placed);
+  const end = find('farolJuqueriquere');
+  assert.ok(clear.some((c) => Math.hypot(c.x - end.x, c.z - end.z) < c.clear), 'the end of the north breakwater');
+  const south = find('molheSul');
+  const middle = south.path[Math.floor(south.path.length / 2)];
+  assert.ok(clear.some((c) => Math.hypot(c.x - south.x - middle[0], c.z - south.z - middle[1]) < 2), 'the south breakwater');
+});

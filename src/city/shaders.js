@@ -1572,7 +1572,7 @@ void main() {
   mat2 spin = mat2(cos(place.z), sin(place.z), -sin(place.z), cos(place.z));
   vec2 p = place.xy + spin * corner.xz;
   facing = vec3(spin * normal.xz, normal.y).xzy;
-  spot = vec3(p.x, heightAt(lies > 0.5 ? p : place.xy) + corner.y, p.y);
+  spot = vec3(p.x, (lies > 1.5 ? moment.z : heightAt(lies > 0.5 ? p : place.xy)) + corner.y, p.y);
   dye = paint;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);

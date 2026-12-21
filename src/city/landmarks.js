@@ -465,6 +465,8 @@ export const keptClear = (placed) => [
       .map((p) => ({ x: one.x + p.x, z: one.z + p.z, clear: p.clear }));
   }),
   ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path }) => path.map(([a, b]) => ({ x: x + a, z: z + b, clear: 3 }))),
+  // The satellite took the bright crest of the breakwaters for boats.
+  ...placed.filter(({ model }) => model === 'jetty').flatMap(({ x, z, path }) => every(path, 4, 0).map((p) => ({ x: x + p.x, z: z + p.z, clear: 11 }))),
 ];
 
 // The roof over the Praça da Cultura, 120 by 30 m: four brown slopes on steel columns, open at the sides.
@@ -682,6 +684,143 @@ const ledge = ({ path }) => {
   };
 };
 
+// The breakwaters at the mouth of the Juqueriquerê, after drone videos of 2025: two long mounds of dark armor stone, the north
+// one topped by a concrete walk with a cycle lane, a parapet on the open sea side, a railing over the river mouth and a striped
+// lighthouse at its end. They stand on the sea, so heights here are meters above the water rather than above the ground.
+const ARMOR = 2.1;
+const luck2 = (i, j, k = 0) => { const v = sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+// Each stone is a pillow between creases, laid in staggered courses; far and across are meters on the face.
+const armor = (far, across) => {
+  const i = Math.floor(far / ARMOR);
+  const v = across / (ARMOR * 0.8) + 0.5 * (i % 2);
+  const j = Math.floor(v);
+  const swell = sin(PI * (far / ARMOR - i)) * sin(PI * (v - j));
+  return { i, j, bump: swell ** 0.6 * (0.3 + 0.5 * luck2(i, j)) };
+};
+const stoneTone = (i, j, y) => {
+  const t = luck2(i, j, 1);
+  const dry = [0.19 + 0.2 * t, 0.19 + 0.19 * t, 0.19 + 0.17 * t].map((c, k) => c * (0.92 + 0.16 * luck2(i, j, 2 + k)));
+  // Below the high-water line the stone is wet and green with weed.
+  const wet = min(1, max(0, (0.9 - y) / 0.8));
+  return dry.map((c, k) => c + ([0.13, 0.15, 0.12][k] - c) * wet * 0.8);
+};
+// A sheet of armor stone from rows of [x, y, z, far, across, weight], weight scaling the stones' relief; corners share normals.
+const rubble = (rows) => {
+  const shaped = rows.map((row) => row.map(([x, y, z, far, across, weight]) => {
+    const { i, j, bump } = armor(far, across);
+    const h = y + bump * weight;
+    return [x, h, z, ...stoneTone(i, j, h)];
+  }));
+  const normal = (r, k) => {
+    const [a, b] = [shaped[max(0, r - 1)][k], shaped[min(shaped.length - 1, r + 1)][k]];
+    const [c, d] = [shaped[r][max(0, k - 1)], shaped[r][min(shaped[r].length - 1, k + 1)]];
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const l = Math.hypot(...n) || 1;
+    return n.map((v) => (v / l) * Math.sign(n[1] || 1));
+  };
+  const corner = (r, k) => { const [x, y, z, ...c] = shaped[r][k]; return [x, y, z, ...normal(r, k), ...c, 0]; };
+  return shaped.slice(1).flatMap((row, q) => row.slice(1).flatMap((_, m) => {
+    const [r, k] = [q + 1, m + 1];
+    return [[r - 1, k - 1], [r, k - 1], [r, k], [r - 1, k - 1], [r, k], [r - 1, k]].flatMap(([a, b]) => corner(a, b));
+  }));
+};
+// Across the mound, as [distance from the middle, height]: from its crest down to the sea floor.
+const slope = (from, top) => [[from, top], [from + 1.2, top - 0.5], [from + 2.6, top - 1.6], [from + 4.2, top - 3.0], [from + 6, top - 4.4], [from + 7.4, -2.2]];
+const across = (profile, step = 0.6) => profile.slice(1).flatMap(([d1, y1], k) => {
+  const [d0, y0] = profile[k];
+  const n = Math.max(1, Math.round(Math.abs(d1 - d0) / step));
+  return Array.from({ length: n + (k === profile.length - 2 ? 1 : 0) }, (_, m) => [d0 + ((d1 - d0) * m) / n, y0 + ((y1 - y0) * m) / n]);
+});
+const mound = (path, profile, rest) => {
+  const all = stations(path);
+  const spots = every(path, 0.7, 0).concat([{ ...all.at(-1), far: all.at(-1).far }]);
+  return rubble(spots.map(({ x, z, nx, nz, far }) => profile.map(([d, y]) => [x + nx * d, y, z + nz * d, far, d, min(1, abs(abs(d) - rest) / 0.9)])));
+};
+const lifted = (parts, dy) => parts.map((v, i) => (i % 10 === 1 ? v + dy : v));
+// A vertical band along the way at a distance across, from low to high.
+const band = (path, at, low, high, paint) => stations(path).flatMap((q, i, all) => {
+  if (!i) return [];
+  const p = all[i - 1];
+  const [a, b] = [[p.x + p.nx * at, p.z + p.nz * at], [q.x + q.nx * at, q.z + q.nz * at]];
+  return quad([a[0], low, a[1]], [b[0], low, b[1]], [b[0], high, b[1]], [a[0], high, a[1]], paint);
+});
+const JETTY = { deck: 3.9, top: 2.8, wall: 1.0, rail: 3.65 };
+const WALK = plain([0.68, 0.66, 0.61]);
+const LANE = plain([0.74, 0.17, 0.14]);
+const jetty = ({ path, walk = false, top = JETTY.top }) => {
+  if (!walk) {
+    const crest = [[0, top], [1.4, top - 0.1]];
+    const side = (k) => across([...crest, ...slope(2.4, top - 0.2)]).map(([d, y]) => [d * k, y]);
+    return { rocks: mound(path, [...side(-1).reverse(), ...side(1).slice(1)], -99) };
+  }
+  const { deck, wall, rail } = JETTY;
+  const side = (k) => across(slope(deck, top - 0.25)).map(([d, y]) => [d * k, y]);
+  const length = stations(path).at(-1).far;
+  const dashes = Array.from({ length: Math.ceil(length / 6) }, (_, k) => [k * 6 + 3, k * 6 + 6]);
+  const kept = stations(path).map(({ x, z, nx, nz }) => [x + nx * rail, z + nz * rail]);
+  return {
+    rocks: [...mound(path, side(-1), deck), ...mound(path, side(1), deck)],
+    body: [
+      ...strip(path, -deck, deck, () => WALK, { y: top }),
+      // The cycle lane on the river side: red edges with a white line inside them, and a broken yellow line down its middle.
+      ...[[0.55, 0.8], [3.0, 3.25]].flatMap(([a, b]) => strip(path, a, b, () => LANE, { y: top + 0.012 })),
+      ...[[0.86, 0.96], [2.89, 2.99]].flatMap(([a, b]) => strip(path, a, b, () => WHITE, { y: top + 0.012 })),
+      ...strip(path, 1.86, 1.98, () => plain([0.85, 0.7, 0.16]), { y: top + 0.012, gaps: dashes }),
+      // The parapet on the sea side, and the deck's edge over the river.
+      ...band(path, -deck, top - 1.6, top + wall, CONCRETE), ...band(path, -deck + 0.45, top, top + wall, CONCRETE),
+      ...strip(path, -deck, -deck + 0.45, () => CONCRETE, { y: top + wall }),
+      ...band(path, deck, top - 1.4, top, CONCRETE),
+      ...lifted(fence(kept, 3, 1.1, STEEL), top),
+      ...every(path, 45, 20).flatMap(({ x, z, nx, nz }) => {
+        const [px, pz] = [x + nx * (rail - 0.25), z + nz * (rail - 0.25)];
+        return [...rod([[px, top, pz, 0.09], [px, top + 7, pz, 0.06]], 6, STEEL), ...box([px - 0.18, top + 7, pz - 0.18], [px + 0.18, top + 7.25, pz + 0.18], STEEL)];
+      }),
+    ],
+  };
+};
+// The lighthouse at the end of the north breakwater: a white eight-sided tower with red panels, a gallery, a red lantern and a
+// mast, on a round concrete platform ringed with armor stone.
+const PLATFORM = 5.5;
+const lighthouse = () => {
+  const top = JETTY.top;
+  const apron = Array.from({ length: 61 }, (_, r) => {
+    const a = (r / 60) * PI * 2;
+    return across(slope(PLATFORM, top - 0.25)).map(([d, y]) => [cos(a) * d, y, sin(a) * d, a * 9, d, min(1, (d - PLATFORM) / 0.9)]);
+  });
+  const radius = (y) => 1.55 - 0.35 * ((y - top) / 6.6);
+  const face = (i, y, t, out = 1.012) => {
+    const [a0, a1] = [((i + 0.5) / 8) * PI * 2, ((i + 1.5) / 8) * PI * 2];
+    const r = radius(y) * out;
+    return [cos(a0) * r + (cos(a1) - cos(a0)) * r * t, y, sin(a0) * r + (sin(a1) - sin(a0)) * r * t];
+  };
+  const panels = Array.from({ length: 8 }, (_, i) => [0, 1, 2, 3].flatMap((row) => {
+    const [y0, y1] = [top + 0.45 + row * 1.55, top + 1.45 + row * 1.55];
+    return quad(face(i, y0, 0.18), face(i, y0, 0.82), face(i, y1, 0.82), face(i, y1, 0.18), RED);
+  })).flat();
+  const g = top + 6.6;
+  const glass = plain([0.55, 0.6, 0.63]);
+  const windows = Array.from({ length: 8 }, (_, i) => {
+    const [a0, a1] = [((i + 0.5) / 8) * PI * 2, ((i + 1.5) / 8) * PI * 2];
+    const p = (t, y) => [0.97 * (cos(a0) + (cos(a1) - cos(a0)) * t), y, 0.97 * (sin(a0) + (sin(a1) - sin(a0)) * t)];
+    return quad(p(0.15, g + 0.35), p(0.85, g + 0.35), p(0.85, g + 1.3), p(0.15, g + 1.3), glass);
+  }).flat();
+  return {
+    rocks: rubble(apron),
+    body: [
+      ...disc(0, 0, PLATFORM, top, WALK, 36), ...lathe([0, 0], [[top - 1.4, PLATFORM], [top, PLATFORM]], 36, CONCRETE),
+      ...lathe([0, 0], [[top, 1.55], [g, 1.2]], 8, WHITE), ...panels,
+      ...disc(0, 0, 1.8, g + 0.15, plain([0.85, 0.85, 0.84]), 16), ...lathe([0, 0], [[g, 1.8], [g + 0.15, 1.8]], 16, WHITE),
+      ...Array.from({ length: 16 }, (_, i) => rod([[cos((i / 16) * PI * 2) * 1.72, g + 0.15, sin((i / 16) * PI * 2) * 1.72, 0.025], [cos((i / 16) * PI * 2) * 1.72, g + 1.05, sin((i / 16) * PI * 2) * 1.72, 0.025]], 3, WHITE)).flat(),
+      ...lathe([0, 0], [[g + 1.0, 1.72], [g + 1.06, 1.72]], 16, WHITE),
+      ...lathe([0, 0], [[g + 0.15, 0.95], [g + 1.5, 0.95]], 8, RED), ...windows,
+      ...lathe([0, 0], [[g + 1.5, 1.1], [g + 1.62, 1.1], [g + 1.95, 0.62], [g + 2.1, 0.12], [g + 2.12, 0]], 8, RED),
+      ...rod([[0, g + 2.0, 0, 0.05], [0, g + 4.6, 0, 0.03]], 5, STEEL),
+      ...rod([[-0.35, g + 3.8, 0, 0.02], [0.35, g + 3.8, 0, 0.02]], 3, STEEL),
+    ],
+  };
+};
+
 const MODELS = {
   church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, mainGate, gate: () => gate(), narrowGate: () => gate(2.6), summit, today, first, ramp,
   before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
@@ -690,9 +829,11 @@ const MODELS = {
   promenade: ({ path }) => promenade(path),
   waves, median, stageRoof,
   grove: () => ({}), palmRows: () => ({}),
-  ledge, martimPlaza,
+  ledge, martimPlaza, jetty, lighthouse,
 };
 export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge', 'martimPlaza']);
+// Those that stand on the sea take their heights from the water, not from the sea floor under them.
+export const AT_SEA = new Set(['jetty', 'lighthouse']);
 
 export const placeLandmarks = (list, { west, east, north, south, width, depth }) => {
   const at = ([lon, lat, ...rest]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth, ...rest];

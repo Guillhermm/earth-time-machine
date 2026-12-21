@@ -5,7 +5,7 @@ import { createPace } from '../pace.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
-import { LAID, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
@@ -445,7 +445,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const parts = Object.fromEntries(Object.entries(await shaped[i]).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = Math.max(0, ...(one.path ?? []).map(([a, b]) => Math.hypot(a, b)));
-    monuments.push({ ...one, ...parts, reach, lies: LAID.has(one.model) ? 1 : 0 });
+    monuments.push({ ...one, ...parts, reach, lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
   }
   await breathe(0.95);
   const shading = gl.createBuffer();
@@ -804,6 +804,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (moment.year > 1900) build3d(SHADOWS);
         grow(SHADOWS / 4);
         if (surveyed) visit(SHADOWS / 4);
+        // Armor stone runs under the water, and its shadow would be laid on the surface there.
         if (surveyed) honor('body', SHADOWS);
         if (surveyed && moment.year > 1975) enclose(SHADOWS / 2);
         gl.disable(gl.STENCIL_TEST);
@@ -812,7 +813,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (moment.year > 1900) build3d(0);
     grow(0);
     if (surveyed) visit(0);
-    if (surveyed) honor('body', 0);
+    if (surveyed) ['body', 'rocks'].forEach((part) => honor(part, 0));
     if (surveyed && moment.year > 1975) enclose(0);
     if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT && KINDS[kind] !== 'buoy') splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
     if (breaking) splash(programs.spray, spray, struck, hits, SPRAY, [1]);
