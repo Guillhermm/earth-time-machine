@@ -3,6 +3,7 @@ import { growthWeights } from './timeline.js';
 import { shapeGround, surfaceAt } from './relief.js';
 import { createPace } from '../pace.js';
 import { readKtx } from './ktx.js';
+import { budgetFor } from './budget.js';
 import { eyeOf, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
@@ -524,6 +525,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The ground's cells are not square: about 28 m east to west and 31 m north to south.
   const [cellX, cellZ] = [city.width / cols, city.depth / rows];
   // A light mode starts at its lowest resolution: a first frame too heavy for an old GPU can hang it before it is ever timed.
+  const { within, woods, thicket } = budgetFor(light, { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR }, woods: WOODS, thicket: THICKET });
   const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25 }) : createPace({ least: 0.9, late: 25 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
@@ -686,7 +688,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const away = Math.hypot(x - eye[0], z - eye[2], clearance) - city3d.radius;
         if (cast && away > cast) return;
         if (!sees(x, heightAt(x, z), z, city3d.radius + 150)) return;
-        const wanted = !cast && away < RICH ? rich : box;
+        const wanted = !cast && away < within.rich ? rich : box;
         if (wanted !== shape) {
           shape = wanted;
           gl.bindVertexArray(shape.array);
@@ -745,7 +747,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
     const line = (cast) => {
       at = use(programs.palm, cast);
-      gl.uniform1f(at('close'), PALM_NEAR);
+      gl.uniform1f(at('close'), within.palms);
       if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       [palm, nearPalm].forEach((shape) => {
         gl.uniform1f(at('detail'), shape === nearPalm ? 1 : 0);
@@ -753,7 +755,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         gl.bindBuffer(gl.ARRAY_BUFFER, planted);
         shore.blocks.forEach(({ first, count, x, z }) => {
           const away = Math.hypot(x - eye[0], z - eye[2], clearance) - shore.radius;
-          if (away > (cast || PALM_FAR) || (shape === nearPalm && away > PALM_NEAR) || !sees(x, 0, z, shore.radius + 30)) return;
+          if (away > (cast || PALM_FAR) || (shape === nearPalm && away > within.palms) || !sees(x, 0, z, shore.radius + 30)) return;
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
           scatter(shape.count, count);
         });
@@ -762,7 +764,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
     const pile = () => {
       at = use(programs.rock);
-      gl.uniform1f(at('close'), ROCK_NEAR);
+      gl.uniform1f(at('close'), within.rocks);
       gl.uniform1f(at('detail'), 0);
       gl.bindVertexArray(rock.array);
       gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
@@ -772,11 +774,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (!sees(x, 0, z, cliffs.radius + 20)) return;
         [1, 2].forEach((i) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, first * 32 + (i - 1) * 16));
         scatter(rock.count, away > BOULDERS ? slabs : count);
-        if (away > ROCK_NEAR) return;
+        if (away > within.rocks) return;
         // A metre to spare: the shader has the last word on which are near.
         for (let k = first * 8; k < (first + count) * 8; k += 8) {
           const r = cliffs.rocks;
-          if (Math.hypot(r[k] - eye[0], r[k + 1] - eye[1], r[k + 2] - eye[2]) > ROCK_NEAR + 1) continue;
+          if (Math.hypot(r[k] - eye[0], r[k + 1] - eye[1], r[k + 2] - eye[2]) > within.rocks + 1) continue;
           picked.set(r.subarray(k, k + 8), near * 8);
           near += 1;
         }
@@ -814,12 +816,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const grow = (cast) => {
       if (clearance >= GROVE.reach) return;
       if (moment.sand + moment.ice + moment.lava < 0.05) {
-        const [near, far] = [clearance < LEAVES ? LEAVES : 0, clearance < SPRIGS ? SPRIGS : 0];
+        const [near, far] = [clearance < within.leaves ? within.leaves : 0, clearance < within.sprigs ? within.sprigs : 0];
         plant(cast, programs.tree, tree, GROVE, undefined, [far, 1e5]);
         if (moment.cool > 0.5) plant(cast, programs.tree, pine, PINES);
         if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-        if (far) plant(cast, programs.leafy, leafyTree, WOODS, [eye[0], eye[2]], [near, far]);
-        if (near) plant(cast, programs.leafy, nearTree, THICKET, [eye[0], eye[2]], [0, near]);
+        if (far) plant(cast, programs.leafy, leafyTree, woods, [eye[0], eye[2]], [near, far]);
+        if (near) plant(cast, programs.leafy, nearTree, thicket, [eye[0], eye[2]], [0, near]);
         if (moment.natural < 1) {
           at = use(programs.leafy, cast);
           gl.uniform1f(at('pine'), 0);
@@ -852,17 +854,17 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     lap('surf on rocks');
 
     // Shadows are everything again, flattened on the ground. The stencil darkens each spot only once.
-    if (clearance < SHADOWS && moment.sand + moment.ice + moment.lava < 0.05) {
+    if (clearance < within.shadows && moment.sand + moment.ice + moment.lava < 0.05) {
       blend(() => {
         gl.enable(gl.STENCIL_TEST);
         gl.stencilFunc(gl.EQUAL, 0, 255);
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-        if (moment.year > 1900) build3d(SHADOWS);
-        grow(SHADOWS / 4);
-        if (surveyed) visit(SHADOWS / 4);
+        if (moment.year > 1900) build3d(within.shadows);
+        grow(within.shadows / 4);
+        if (surveyed) visit(within.shadows / 4);
         // Armor stone runs under the water, and its shadow would be laid on the surface there.
-        if (surveyed) honor('body', SHADOWS);
-        if (surveyed && moment.year > 1975) enclose(SHADOWS / 2);
+        if (surveyed) honor('body', within.shadows);
+        if (surveyed && moment.year > 1975) enclose(within.shadows / 2);
         gl.disable(gl.STENCIL_TEST);
       });
     }
