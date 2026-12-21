@@ -20,7 +20,7 @@
 
 ## Addresses
 
-`/` opens the planet and `/city.html` the city. They pass each other the time, the language and the destination in the address: `?time=pangaea&lang=pt`; without `lang=pt` they open in English, plus `place` or `continent` for the planet and `spot` for the city.
+`/` opens the planet and `/city.html` the city. They pass each other the time, the language and the destination in the address: `?time=pangaea&lang=pt`; without `lang=pt` they open in English, and the language button rewrites `lang` in the current address so a reload keeps the choice, plus `place` or `continent` for the planet and `spot` for the city.
 
 ## Pins
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { LOCAL, startAnalytics } from '../src/analytics.js';
-import { canonical, momentOf } from '../src/shell.js';
+import { canonical, momentOf, withLanguage } from '../src/shell.js';
 import { strings } from '../src/shell-strings.js';
 
 const SITE = 'https://earthtimemachine.zenus.systems';
@@ -145,4 +145,11 @@ test('the present stop is headed by the current year, the others by their age', 
   assert.equal(momentOf('Hoje', 0, 'hoje', 2026), 'Hoje, 2026');
   assert.equal(momentOf('Ice age', 21000, '21,000 years ago'), 'Ice age, 21,000 years ago');
   assert.equal(momentOf('1500', 525, '1500'), '1500');
+});
+
+test('changing the language writes it into the address and keeps the rest', () => {
+  assert.equal(withLanguage('', 'pt'), '?lang=pt');
+  assert.equal(withLanguage('?time=iceAge', 'pt'), '?time=iceAge&lang=pt');
+  assert.equal(withLanguage('?time=iceAge&lang=pt', 'en'), '?time=iceAge');
+  assert.equal(withLanguage('?lang=pt', 'en'), '');
 });

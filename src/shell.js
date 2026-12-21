@@ -33,12 +33,22 @@ const label = (button, text) => { button.setAttribute('aria-label', text); butto
 // Years as short as the language allows, or the date itself once there are calendars.
 export const shortAge = (years, year, lang) => (years > 1000 ? new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en', { notation: 'compact', maximumFractionDigits: 1 }).format(years) : String(Math.round(year)));
 
+// The present stop is named by the current year, so its heading never reads "Today, today".
+export const momentOf = (tag, years, when, year = new Date().getFullYear()) => [tag, years ? when : String(year)].filter((part, i, all) => part !== all[i - 1]).join(', ');
+
+// The address keeps the chosen language, so a reload opens in it; English needs no parameter.
+export const withLanguage = (search, lang) => {
+  const query = new URLSearchParams(search);
+  if (lang === 'pt') query.set('lang', 'pt');
+  else query.delete('lang');
+  const text = String(query);
+  return text ? `?${text}` : '';
+};
+
 // What the planet and the city share: search, timeline, evidence, help, and the buttons around them.
 // stops: [{ id, evidence, years }]. pins: the cities marked on the globe, for the page that shows them. on: time, scrub, pick, home and language.
 // Search engines see one address per language: the plain one in English, ?lang=pt in Portuguese. The page's own canonical
 // link gives the origin, so a preview deployment still names the real site.
-// The present stop is named by the current year, so its heading never reads "Today, today".
-export const momentOf = (tag, years, when, year = new Date().getFullYear()) => [tag, years ? when : String(year)].filter((part, i, all) => part !== all[i - 1]).join(', ');
 
 export const canonical = ({ origin, pathname }, lang) => `${origin}${pathname}${lang === 'pt' ? '?lang=pt' : ''}`;
 
@@ -296,7 +306,12 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     explain();
     show(current);
   };
-  const change = () => { lang = lang === 'pt' ? 'en' : 'pt'; on.language(lang); translate(); };
+  const change = () => {
+    lang = lang === 'pt' ? 'en' : 'pt';
+    history.replaceState(history.state, '', `${location.pathname}${withLanguage(location.search, lang)}${location.hash}`);
+    on.language(lang);
+    translate();
+  };
 
   slider.addEventListener('input', () => on.scrub(Number(slider.value)));
   slider.addEventListener('change', () => on.time(Math.round(Number(slider.value))));
