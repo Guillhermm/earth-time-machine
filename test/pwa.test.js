@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { LOCAL, startAnalytics } from '../src/analytics.js';
-import { canonical } from '../src/shell.js';
+import { canonical, momentOf } from '../src/shell.js';
 import { strings } from '../src/shell-strings.js';
 
 const SITE = 'https://earthtimemachine.zenus.systems';
@@ -138,4 +138,11 @@ test('the service worker leaves analytics, other sites, writes and ranges to the
   assert.equal(ask('https://example.com/a.js'), undefined);
   assert.equal(ask(`${SITE}/x`, { method: 'POST' }), undefined);
   assert.equal(ask(`${SITE}/data/a.bin`, { range: true }), undefined);
+});
+
+test('the present stop is headed by the current year, the others by their age', () => {
+  assert.equal(momentOf('Today', 0, 'today', 2026), 'Today, 2026');
+  assert.equal(momentOf('Hoje', 0, 'hoje', 2026), 'Hoje, 2026');
+  assert.equal(momentOf('Ice age', 21000, '21,000 years ago'), 'Ice age, 21,000 years ago');
+  assert.equal(momentOf('1500', 525, '1500'), '1500');
 });

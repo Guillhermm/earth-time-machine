@@ -37,6 +37,9 @@ export const shortAge = (years, year, lang) => (years > 1000 ? new Intl.NumberFo
 // stops: [{ id, evidence, years }]. pins: the cities marked on the globe, for the page that shows them. on: time, scrub, pick, home and language.
 // Search engines see one address per language: the plain one in English, ?lang=pt in Portuguese. The page's own canonical
 // link gives the origin, so a preview deployment still names the real site.
+// The present stop is named by the current year, so its heading never reads "Today, today".
+export const momentOf = (tag, years, when, year = new Date().getFullYear()) => [tag, years ? when : String(year)].filter((part, i, all) => part !== all[i - 1]).join(', ');
+
 export const canonical = ({ origin, pathname }, lang) => `${origin}${pathname}${lang === 'pt' ? '?lang=pt' : ''}`;
 
 export const createShell = ({ page, lang: first, stops, strings, crumb = null, extra = null, pins = null, on }) => {
@@ -133,7 +136,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
     const carbonless = stop.years > CARBON_LIMIT && make('details', { class: 'aside' }, make('summary', {}, t.noCarbon), make('p', {}, METHODS.carbon[lang][1]));
     const legend = make('details', { class: 'aside' }, make('summary', {}, t.levels), ...Object.entries(LEVELS).map(([level, names]) => make('p', {}, symbol(level), make('span', {}, make('b', {}, `${names[lang][0]}. `), names[lang][1]))));
     const age = strings[lang].stops[stop.id][0];
-    const moment = [strings[lang].tags[stop.id], stop.years ? (stop.years > 1000 ? t.ago(age) : age) : t.now].filter((part, i, all) => part !== all[i - 1]).join(', ');
+    const moment = momentOf(strings[lang].tags[stop.id], stop.years, stop.years > 1000 ? t.ago(age) : age);
     sheets.evidence.node.replaceChildren(heading('evidence', t.how, moment), ...claims.map(row), ...(carbonless ? [carbonless] : []), legend);
   };
 
