@@ -53,11 +53,13 @@ things drawn, not in the pixels, so a lower resolution does not help.
 
 ## Measuring
 
-`node tools/measure.mjs` opens Chrome by itself, without a window, at 1400 × 800 and density 2, measures the three views above
-in the three modes, and compares the result with `test/performance-baseline.json`. It exits with 1 when the draw calls or the
+`node tools/measure.mjs` opens Chrome by itself, without a window, at 1400 × 800 and density 2, measures four fixed views in
+the three modes (the three above and a fourth inside the headland forest, 14 m up), and compares the result with `test/performance-baseline.json`. It exits with 1 when the draw calls or the
 triangles of a view, or of one step of the frame, grew by more than a tenth; `--save` makes the run the new baseline, and
 `--modes 0` measures the normal mode alone. Run it before committing a change to what the city draws, and save the baseline
-with the commit when the growth is meant. It serves the site itself and hands the page a hook to place the camera; the hook is
+with the commit when the growth is meant. `--shots <folder>` saves a picture of each view, motion stilled, and `--root <folder>`
+measures another copy of the site, such as a `git worktree` of an older commit: together they show whether a change altered
+the picture, pixel by pixel. It serves the site itself and hands the page a hook to place the camera; the hook is
 written into `src/city/main.js` as it is served, so it never ships.
 
 Only the draws are judged. They are the same on any machine and from one run to the next, while times on a laptop swing with
@@ -67,13 +69,22 @@ in phones, draw by tiles and paint all of a frame's draws together at its end, s
 
 ## What the frame is made of, 2026-12-21
 
-From the saved baseline, normal mode. The CPU spends 1 to 2.5 ms on a frame, so the cost is on the GPU.
+From the saved baseline, normal mode. The CPU spends 1 to 4 ms on a frame, so the cost is on the GPU.
 
 | View | Calls | Triangles | Largest steps by triangles |
 |---|---|---|---|
 | Whole city | 869 | 1.51 M | buildings 1.06 M in 789 calls, sea and ground 0.22 M |
 | Tabatinga 900 m | 249 | 1.53 M | trees and palms 0.87 M, sea and ground 0.30 M |
-| Tabatinga 14 m | 707 | 3.59 M | trees and palms 0.93 M, rocks 0.72 M, shadows 0.71 M, buildings 0.47 M, sea and ground 0.45 M |
+| Tabatinga 14 m | 706 | 3.25 M | trees and palms 0.93 M, shadows 0.71 M, buildings 0.47 M, sea and ground 0.45 M, rocks 0.37 M |
+| Headland forest 14 m | 230 | 2.74 M | trees and palms 1.53 M, shadows 0.69 M |
 
-The light modes draw the same 3.59 M triangles near the ground, which is why a lower resolution does not make them faster
-there. The shadows draw the buildings, trees and things a second time.
+The light modes draw the same triangles near the ground, which is why a lower resolution does not make them faster there.
+The shadows draw the buildings, trees and things a second time.
+
+## Changes and what they bought
+
+| Date | Change | Picture | Effect |
+|---|---|---|---|
+| 2026-12-21 | The fine rock mesh is drawn only for the rocks within reach, picked out of their blocks each frame, instead of for every rock of a block within reach | Identical, pixel by pixel, in all four views | Tabatinga 14 m: rocks 0.72 M → 0.37 M triangles |
+| 2026-12-21, tried and undone | Smaller grid parts for the near trees, so whole parts fall outside the ring | Identical | 0.18 M fewer triangles for 153 more draw calls; not worth it on phones, where each call costs the driver |
+| 2026-12-21, tried and undone | The coarser crown for the shadows of the near trees | Visibly different shadows under the trees | Forest 14 m: 0.13 M fewer triangles |

@@ -411,6 +411,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     [1, 2].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
     return shape;
   });
+  // The fine rocks drawn this frame, picked out of their blocks, so the fine mesh is not run for a whole block of far ones.
+  const nearStrewn = gl.createBuffer();
+  const picked = new Float32Array(cliffs.rocks.length);
   const loose = (points, each, strides) => {
     const array = gl.createVertexArray();
     gl.bindVertexArray(array);
@@ -713,6 +716,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       for (const [i, j] of parts.sort((m, n) => off(m) - off(n))) {
         const [px, pz] = [i, j].map((v, k) => ([cx, cz][k] + v + (part - side) / 2) * step);
         if (Math.hypot(px - x, pz - z) - reach > (side * step) / 2 && kind === programs.tree) continue;
+        // Trees stand in the ring of distances this mesh is for; a part all beyond it has none to draw.
+        if (shape !== pine && Math.hypot(px - eye[0], pz - eye[2]) - reach >= ring[1]) continue;
         if (cast && Math.hypot(px - eye[0], pz - eye[2], clearance) - reach > cast) continue;
         if (!sees(px, heightAt(px, pz, moment.sea), pz, reach + 120)) continue;
         if (kind !== programs.beast && !dry(px, pz, part * step, moment.sea)) continue;
@@ -758,17 +763,31 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const pile = () => {
       at = use(programs.rock);
       gl.uniform1f(at('close'), ROCK_NEAR);
-      [rock, nearRock].forEach((shape) => {
-        gl.uniform1f(at('detail'), shape === nearRock ? 1 : 0);
-        gl.bindVertexArray(shape.array);
-        gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
-        cliffs.blocks.forEach(({ first, slabs, count, x, z }) => {
-          const away = Math.hypot(x - eye[0], z - eye[2], clearance) - cliffs.radius;
-          if ((shape === nearRock && away > ROCK_NEAR) || !sees(x, 0, z, cliffs.radius + 20)) return;
-          [1, 2].forEach((i) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, first * 32 + (i - 1) * 16));
-          scatter(shape.count, away > BOULDERS ? slabs : count);
-        });
+      gl.uniform1f(at('detail'), 0);
+      gl.bindVertexArray(rock.array);
+      gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
+      let near = 0;
+      cliffs.blocks.forEach(({ first, slabs, count, x, z }) => {
+        const away = Math.hypot(x - eye[0], z - eye[2], clearance) - cliffs.radius;
+        if (!sees(x, 0, z, cliffs.radius + 20)) return;
+        [1, 2].forEach((i) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, first * 32 + (i - 1) * 16));
+        scatter(rock.count, away > BOULDERS ? slabs : count);
+        if (away > ROCK_NEAR) return;
+        // A metre to spare: the shader has the last word on which are near.
+        for (let k = first * 8; k < (first + count) * 8; k += 8) {
+          const r = cliffs.rocks;
+          if (Math.hypot(r[k] - eye[0], r[k + 1] - eye[1], r[k + 2] - eye[2]) > ROCK_NEAR + 1) continue;
+          picked.set(r.subarray(k, k + 8), near * 8);
+          near += 1;
+        }
       });
+      if (!near) return;
+      gl.uniform1f(at('detail'), 1);
+      gl.bindVertexArray(nearRock.array);
+      gl.bindBuffer(gl.ARRAY_BUFFER, nearStrewn);
+      gl.bufferData(gl.ARRAY_BUFFER, picked.subarray(0, near * 8), gl.STREAM_DRAW);
+      [1, 2].forEach((i) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, (i - 1) * 16));
+      scatter(nearRock.count, near);
     };
     const enclose = (cast) => {
       at = use(programs.wall, cast);

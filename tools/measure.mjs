@@ -1,24 +1,30 @@
 // Measures the city in Chrome at fixed views and in each mode, and compares its draws with the baseline in
-// test/performance-baseline.json; exits with 1 when they grew. Usage: node tools/measure.mjs [--save] [--modes 0,1,2]
-// --save writes the result as the new baseline. Needs Google Chrome; no package is installed.
+// test/performance-baseline.json; exits with 1 when they grew.
+// Usage: node tools/measure.mjs [--save] [--modes 0,1,2] [--shots <folder>] [--root <site folder>]
+// --save writes the result as the new baseline. --shots saves a picture of each view with motion stilled, to compare two
+// versions pixel by pixel; --root measures another copy of the site, such as a git worktree of an older commit.
+// Needs Google Chrome; no package is installed.
 //
 // It serves the site itself, on a free port, and hands the page a hook to place the camera and profile a frame. The hook is
 // written into src/city/main.js as it is served, so it never ships with the site.
 import { createServer } from 'node:http';
-import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { extname, join, normalize } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as wait } from 'node:timers/promises';
 
-const ROOT = new URL('..', import.meta.url).pathname;
-const BASELINE = join(ROOT, 'test/performance-baseline.json');
+const HERE = new URL('..', import.meta.url).pathname;
+const option = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
+const ROOT = option('--root') ?? HERE;
+const BASELINE = join(HERE, 'test/performance-baseline.json');
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SIZE = { width: 1400, height: 800, density: 2 };
 export const VIEWS = {
   city: [-45.4, -23.65, { distance: 15500, yaw: 335, pitch: 34 }],
   tabatinga: [-45.2765, -23.5785, { distance: 900, yaw: 200, pitch: 35 }],
   ground: [-45.2768, -23.5786, { distance: 14, yaw: 200, pitch: -4 }],
+  forest: [-45.2745, -23.5835, { distance: 14, yaw: 20, pitch: 4 }],
 };
 // A view or a step counts as worse past these shares of the baseline. Only the draws are judged: they are the same on any
 // machine and from one run to the next, while times on a laptop swing with its clock, its heat and what else runs.
@@ -27,6 +33,8 @@ export const ALLOWED = { calls: 1.1, triangles: 1.1 };
 const HOOK = `window.__measure = {
     go: (lon, lat, rest = {}) => { trip = null; view = settle({ ...view, ...toWorld(city, { lon, lat }), ...rest }, city); mark(); },
     profile: () => scene.profile(view, momentAt(position), 0),
+    // A frame drawn and read back in the same task, before the browser clears it.
+    shot: () => { scene.draw(view, momentAt(position), 0); return document.getElementById('scene').toDataURL('image/png'); },
   };
   const fly = (to) => {`;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -89,7 +97,19 @@ const launch = async () => {
   });
   say('chrome at', address);
   const browser = await connect(address);
-  return { browser, address, stop: async () => { chrome.kill(); await wait(300); await rm(profile, { recursive: true, force: true }); } };
+  const quit = () => chrome.kill();
+  process.once('SIGINT', () => { quit(); process.exit(130); });
+  process.once('SIGTERM', () => { quit(); process.exit(143); });
+  return {
+    browser,
+    address,
+    stop: async () => {
+      const gone = new Promise((done) => chrome.once('exit', done));
+      quit();
+      await gone;
+      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    },
+  };
 };
 
 const evaluate = async (page, expression) => {
@@ -101,10 +121,11 @@ const evaluate = async (page, expression) => {
 const say = (...words) => { if (process.env.VERBOSE) console.error(...words); };
 const median = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
 
-const measureMode = async (browser, address, base, light) => {
+const measureMode = async (browser, address, base, light, shots) => {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const page = await connect(address.replace(/browser\/.*$/, `page/${targetId}`));
   await page.send('Emulation.setDeviceMetricsOverride', { width: SIZE.width, height: SIZE.height, deviceScaleFactor: SIZE.density, mobile: false });
+  if (shots) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: light ? `sessionStorage.setItem('earth-time-machine-light', '${light}')` : 'sessionStorage.clear()' });
   await page.send('Page.enable');
   const began = Date.now();
@@ -132,6 +153,10 @@ const measureMode = async (browser, address, base, light) => {
       const tick = (now) => { gaps.push(now - last); last = now; if (now < end) requestAnimationFrame(tick); else done(gaps); };
       requestAnimationFrame(tick);
     })`);
+    if (shots) {
+      const url = await evaluate(page, '__measure.shot()');
+      await writeFile(join(shots, `${light ? `light${light}` : 'normal'}-${name}.png`), Buffer.from(url.split(',')[1], 'base64'));
+    }
     const profiled = await evaluate(page, '__measure.profile()');
     const steps = profiled.steps.map((step) => ({ ...step, cpu: +step.cpu.toFixed(2) }));
     views[name] = {
@@ -177,14 +202,16 @@ const table = (result) => Object.entries(result.modes).flatMap(([mode, { opened,
 
 const main = async () => {
   const args = process.argv.slice(2);
-  const modes = (args[args.indexOf('--modes') + 1] && args.includes('--modes') ? args[args.indexOf('--modes') + 1] : '0,1,2').split(',').map(Number);
+  const modes = (option('--modes') ?? '0,1,2').split(',').map(Number);
+  const shots = option('--shots');
+  if (shots) await mkdir(shots, { recursive: true });
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const { browser, address, stop } = await launch();
   try {
     const result = { date: new Date().toISOString().slice(0, 10), size: SIZE, modes: {} };
     for (const light of modes) {
-      result.modes[light ? `light ${light}` : 'normal'] = await measureMode(browser, address, base, light);
+      result.modes[light ? `light ${light}` : 'normal'] = await measureMode(browser, address, base, light, shots);
     }
     result.graphics = Object.values(result.modes)[0]?.graphics;
     console.log(`${result.graphics}\n${table(result)}`);
