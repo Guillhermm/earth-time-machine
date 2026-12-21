@@ -45,7 +45,9 @@ export const leafyMesh = (cards, sides) => {
 const CELL = 8;
 
 // Cells of the planting grid whose tree would stand in a river (255) or in a street or house (128).
-export const takenCells = ({ width, depth, buildings, roads, streams, clear = [] }) => {
+// Cells of a mapped forest hold WOODS, below anything else, so a road or a house in it still keeps its trees off.
+export const WOODS = 40;
+export const takenCells = ({ width, depth, buildings, roads, streams, clear = [], woods = [] }) => {
   const [cols, rows] = [Math.ceil(width / CELL), Math.ceil(depth / CELL)];
   const cells = new Uint8Array(cols * rows);
   const [sx, sz] = [width / 65535, depth / 65535];
@@ -56,6 +58,14 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
       }
     }
   };
+  woods.forEach((rings) => {
+    const all = rings.flat();
+    const inside = (x, z) => rings.reduce((odd, ring) => ring.reduce((o, [ax, az], i) => {
+      const [bx, bz] = ring[(i + 1) % ring.length];
+      return (az > z) !== (bz > z) && x < ax + ((z - az) / (bz - az)) * (bx - ax) ? !o : o;
+    }, odd), false);
+    mark(Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1])), WOODS, inside);
+  });
   [[roads, 128, 1], [streams, 255, 0.8]].forEach(([ways, value, rim]) => {
     for (let k = 0; k < ways.length; k += 6) {
       const [ax, az, bx, bz, r] = [ways[k] * sx, ways[k + 1] * sz, ways[k + 2] * sx, ways[k + 3] * sz, ways[k + 4] / 200 + rim];

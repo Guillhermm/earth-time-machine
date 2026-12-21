@@ -9,5 +9,6 @@
   {"id": "court495707152", "model": "court", "lon": -45.276833, "lat": -23.572024, "from": 2001, "line": [[-20.25, 4.36], [-15.4, -13.78], [20.24, -4.36], [15.41, 13.78]], "long": -2.883, "sport": "tennis", "surface": "clay"},
   {"id": "court495715239", "model": "court", "lon": -45.293146, "lat": -23.571698, "from": 2001, "line": [[10.99, -17.06], [20.3, -1.56], [-10.99, 17.06], [-20.3, 1.56]], "long": 2.605, "sport": "tennis", "surface": "hard"},
   {"id": "court495715240", "model": "court", "lon": -45.292747, "lat": -23.571613, "from": 2001, "line": [[18.9, -7.74], [17.2, 10.99], [-18.9, 7.74], [-17.2, -10.99]], "long": -3.052, "sport": "tennis", "surface": "hard"},
-  {"id": "court495715241", "model": "court", "lon": -45.292876, "lat": -23.57197, "from": 2001, "line": [[-13.92, -8.46], [-0.41, -16.24], [13.93, 8.47], [0.41, 16.23]], "long": 1.045, "sport": "multi", "surface": "hard"}
+  {"id": "court495715241", "model": "court", "lon": -45.292876, "lat": -23.57197, "from": 2001, "line": [[-13.92, -8.46], [-0.41, -16.24], [13.93, 8.47], [0.41, 16.23]], "long": 1.045, "sport": "multi", "surface": "hard"},
+  {"id": "courtVolleyMouth", "model": "court", "lon": -45.276, "lat": -23.57782, "from": 2001, "line": [[-8.0, -4.0], [8.0, -4.0], [8.0, 4.0], [-8.0, 4.0]], "long": 0.0, "sport": "beachvolleyball", "surface": "sand"}
 ]

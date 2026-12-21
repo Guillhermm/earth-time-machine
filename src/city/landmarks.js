@@ -465,6 +465,8 @@ export const keptClear = (placed) => [
       .map((p) => ({ x: one.x + p.x, z: one.z + p.z, clear: p.clear }));
   }),
   ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path }) => path.map(([a, b]) => ({ x: x + a, z: z + b, clear: 3 }))),
+  // The forest grown from the picture keeps its trunks off the bare face of a ledge.
+  ...placed.filter(({ model }) => model === 'ledge').flatMap(({ x, z, path }) => every(path, 3, 0).map((p) => ({ x: x + p.x + p.nx * 2.5, z: z + p.z + p.nz * 2.5, clear: 4 }))),
   // The satellite took the bright crest of the breakwaters for boats.
   ...placed.filter(({ model }) => model === 'jetty').flatMap(({ x, z, path }) => every(path, 4, 0).map((p) => ({ x: x + p.x, z: z + p.z, clear: 11 }))),
 ];
@@ -605,7 +607,29 @@ const COURT_PAINT = {
 };
 // The court lies on the ground, cut in squares small enough to follow it. The elevation model is too coarse there to say how
 // the terraces it stands on were cut.
+// A beach volleyball court has no paint: two wooden posts and the net between them, its top at the men's 2.43 m.
+const POST = plain([0.45, 0.40, 0.33]);
+const MESH = plain([0.20, 0.20, 0.19]);
+const volleyNet = (long, wide) => {
+  const [c, s] = [Math.cos(long), Math.sin(long)];
+  const at = (q, y) => [-q * s, y, q * c];
+  const reach = wide / 2 + 1;
+  const posts = [-reach, reach].flatMap((q) => {
+    const [x, , z] = at(q, 0);
+    return box([x - 0.06, -0.3, z - 0.06], [x + 0.06, 2.6, z + 0.06], POST);
+  });
+  const band = (q0, q1, y0, y1, paint) => [...quad(at(q0, y0), at(q1, y0), at(q1, y1), at(q0, y1), paint), ...quad(at(q0, y1), at(q1, y1), at(q1, y0), at(q0, y0), paint)];
+  // The mesh is open, in squares of about 10 cm, drawn here a strand every 20 cm so the sea shows through.
+  const span = wide / 2 + 0.5;
+  const strands = [
+    ...Array.from({ length: Math.round((2 * span) / 0.2) + 1 }, (_, k) => -span + k * 0.2).flatMap((q) => band(q - 0.006, q + 0.006, 1.43, 2.37, MESH)),
+    ...Array.from({ length: 5 }, (_, k) => 1.43 + k * 0.2).flatMap((y) => band(-span, span, y - 0.006, y + 0.006, MESH)),
+  ];
+  // White tapes along the top and the bottom, and a cord from each end to its post.
+  return [...posts, ...strands, ...band(-span, span, 2.36, 2.43, WHITE), ...band(-span, span, 1.40, 1.45, WHITE), ...band(-reach, -span, 2.40, 2.42, WHITE), ...band(span, reach, 2.40, 2.42, WHITE)];
+};
 const court = ({ line, long, sport, surface }) => {
+  if (sport === 'beachvolleyball') return { body: volleyNet(long, 8) };
   const kinds = COURT_PAINT[sport] ?? COURT_PAINT.multi;
   const [around, play] = kinds[surface] ?? Object.values(kinds)[0];
   const [c, s] = [Math.cos(long), Math.sin(long)];
@@ -690,12 +714,14 @@ const chunk = ([x, y, z], size, seed, paint) => {
 };
 // rock: from and to, in meters along the path, where the granite shows; elsewhere the bank is earth under the forest. Toward
 // each end of the rock it sinks, so its lowest part, at the water, goes on longest.
-const ledge = ({ path, rock = [0, Infinity] }) => {
+const ledge = ({ path, rock = [0, Infinity], beach = 0 }) => {
   const all = stations(path);
   const length = all.at(-1).far;
   const rows = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]).map(({ x, z, nx, nz, far }) => {
     const ends = min(1, far / 8, (length - far) / 8);
-    const swell = 0.95 + 0.08 * sin(far * 0.23) + 0.04 * sin(far * 0.71 + 1) + 0.015 * sin(far * 2.9);
+    // Along the beach, the first beach meters, the rock comes and goes in humps; where the river scours it, it is smoother.
+    const humps = 0.22 * sin(far * 0.09 + 0.5) + 0.12 * sin(far * 0.27 + 2) + 0.06 * sin(far * 0.83);
+    const swell = 0.95 + 0.08 * sin(far * 0.23) + 0.04 * sin(far * 0.71 + 1) + 0.015 * sin(far * 2.9) + humps * min(1, max(0, (beach - far) / 15));
     return LEDGE.map(([across, up]) => {
       if (across > 9.0) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
       // The lip stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
@@ -713,11 +739,12 @@ const ledge = ({ path, rock = [0, Infinity] }) => {
     const l = Math.hypot(...n) || 1;
     return n.map((v) => (v / l) * Math.sign(n[1] || 1));
   };
-  // The shader paints earth past LEDGE_SOIL across, so earth elsewhere is told by pushing across out of reach.
+  // How bare the granite is along the bank rides on the role, 6 on earth to 6.98 on rock, so the shader can draw a ragged edge
+  // between them rather than one row's step.
   const bare = (i) => min(1, max(0, min(i - rock[0], rock[1] - i) / 8 + 0.15));
   const corner = (i, k) => {
     const [x, y, z, across] = rows[i][k];
-    return [x, y, z, ...normal(i, k), y, i, across < -2 + 11 * bare(i) ? across : across + 100, 6];
+    return [x, y, z, ...normal(i, k), y, i, across, 6 + 0.98 * bare(i)];
   };
   // Where the rock's face is, at a row and a distance across, so a block sits on it rather than inside it.
   const face = (row, across) => {
@@ -730,7 +757,7 @@ const ledge = ({ path, rock = [0, Infinity] }) => {
     const i = Math.round(from + share * (to - from));
     const { x, z, nx, nz } = every(path, 1, min(i, length - 0.01))[0];
     const base = across < -0.6 ? -0.1 : max(face(rows[i], across), 0);
-    return chunk([x + nx * across, base, z + nz * across], size, n + 1, [base + size * 0.5, i, min(across, 10), 6]);
+    return chunk([x + nx * across, base, z + nz * across], size, n + 1, [base + size * 0.5, i, min(across, 10), 6.98]);
   });
   return {
     body: [
@@ -887,7 +914,7 @@ const MODELS = {
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),
   promenade: ({ path }) => promenade(path),
   waves, median, stageRoof,
-  grove: () => ({}), palmRows: () => ({}),
+  grove: () => ({}), palmRows: () => ({}), woods: () => ({}),
   ledge, martimPlaza, jetty, lighthouse,
 };
 export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'ledge', 'martimPlaza', 'court']);
@@ -899,7 +926,7 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
   return list.map((one) => {
     const path = one.path?.map(at);
     const [x, z] = path ? [0, 1].map((k) => (path[0][k] + path.at(-1)[k]) / 2) : at([one.lon, one.lat]);
-    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: path?.map(([a, b, ...rest]) => [a - x, b - z, ...rest]) };
+    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: path?.map(([a, b, ...rest]) => [a - x, b - z, ...rest]), rings: one.rings?.map((ring) => ring.map(at)) };
   });
 };
 

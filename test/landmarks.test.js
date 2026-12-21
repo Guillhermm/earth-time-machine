@@ -93,26 +93,29 @@ test('the woods by the Rio Tabatinga stand on its bank and at the foot of the he
     const [x, z] = [woods.x + a, woods.z + b];
     assert.ok(offWays('streams.bin', x, z) > 2.5, 'no trunk in the water');
     assert.ok(offWays('roads.bin', x, z) > 2.5, 'no trunk on the road');
-    assert.ok(offWays('streams.bin', x, z) < 40 || Math.hypot(x - corner[0], z - corner[1]) < 95, 'every tree is on the bank or by the mouth');
+    assert.ok(offWays('streams.bin', x, z) < 40 || Math.hypot(x - corner[0], z - corner[1]) < 95 || nearest(world(find('tabatingaLedge')), x, z) < 12, 'every tree is on the bank, by the mouth or over the rock of the headland');
   });
   assert.ok(woods.path.some(([a, b]) => Math.hypot(woods.x + a - corner[0], woods.z + b - corner[1]) < 20), 'the woods reach the corner of the mouth');
 });
 
-test('a granite ledge lines the south bank at the corner of the mouth, under the trees and into the water', () => {
+test('a granite ledge rises straight out of the river at the mouth and goes on along the foot of the headland to its rocks', () => {
   const ledge = find('tabatingaLedge');
   const line = world(ledge);
   assert.ok(line.some(([x, z]) => Math.hypot(x - corner[0], z - corner[1]) < 10), 'it reaches the corner');
-  line.forEach(([x, z]) => assert.ok(offWays('streams.bin', x, z) < 4, 'it follows the bank'));
+  // The first beach meters run down the coast, the rest up the river.
+  line.slice(ledge.beach + 10).forEach(([x, z]) => assert.ok(offWays('streams.bin', x, z) < 4, 'it follows the bank'));
+  const [coastX, coastZ] = line[0];
+  assert.ok(Math.hypot(coastX - corner[0], coastZ - corner[1]) > 120 && offWays('streams.bin', coastX, coastZ) > 100, 'it ends on the coast, far from the river');
   const rock = corners(landmarkMesh(ledge).body);
-  assert.ok(rock.every((v) => v[9] === 6), 'every corner is drawn by the bank shader');
-  // Granite only near the corner; upstream the bank is earth, which the shader is told by an across past 50.
+  assert.ok(rock.every((v) => v[9] >= 6 && v[9] < 6.99), 'every corner is drawn by the bank shader, with how bare its rock is');
+  // Granite all along the coast and up the river to rock[1]; past it the bank is earth.
   const [from, to] = ledge.rock;
-  assert.ok(to - from < 60 && line.length > 200, 'a short stretch of rock on a long bank');
-  const far = rock.filter((v) => v[7] < from - 10 || v[7] > to + 10);
-  assert.ok(far.length > 0 && far.every((v) => v[8] > 50), 'earth away from the rock');
-  assert.ok(rock.some((v) => v[7] > from + 8 && v[7] < to - 8 && v[8] < 4), 'bare rock at the corner');
+  assert.ok(from === 0 && to > ledge.beach + 30 && to < ledge.beach + 60 && line.length > 300, 'rock on the coast and the last tens of meters of the river');
+  const upstream = rock.filter((v) => v[7] > to + 10);
+  assert.ok(upstream.length > 0 && upstream.every((v) => v[9] < 6.2), 'earth up the river');
+  assert.ok(rock.filter((v) => v[7] > 10 && v[7] < to - 10).every((v) => v[9] > 6.9), 'bare rock along the coast and at the corner');
   const heights = rock.map((v) => v[1]);
-  assert.ok(Math.max(...heights) > 2.8 && Math.max(...heights) < 4, 'it rises 3 to 4 m to the trees');
+  assert.ok(Math.max(...heights) > 2.8 && Math.max(...heights) < 5, 'it rises 3 to 5 m to the trees');
   assert.ok(Math.min(...heights) < 0, 'its foot is under the ground and the water');
   const woods = world(find('tabatingaWoods'));
   woods.forEach(([x, z]) => assert.ok(nearest(line, x, z) > LEDGE_SOIL - 0.5, 'no trunk on its face'));
@@ -124,6 +127,28 @@ test('a granite ledge lines the south bank at the corner of the mouth, under the
   });
   const codes = treesOf([find('tabatingaWoods')]).map((t) => t[3]);
   assert.equal(codes.filter((c) => c <= LEANING).length, leaning.length, 'each heading reaches the shader as a code below LEANING');
+  const clear = keptClear([ledge]);
+  [[0.25, 2.5], [0.6, 2.5]].forEach(([share, across]) => {
+    const k = Math.round(share * (line.length - 2));
+    const [[ax, az], [bx, bz]] = [line[k], line[k + 1]];
+    const l = Math.hypot(bx - ax, bz - az);
+    const [x, z] = [ax - ((bz - az) / l) * across, az + ((bx - ax) / l) * across];
+    assert.ok(clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.clear), 'the forest of the picture keeps off its face');
+  });
+});
+
+test('the forest of the headland is the mapped wood, cut to the headland, holes and all', () => {
+  const forest = find('tabatingaForest');
+  assert.ok(forest.rings.length > 1 && forest.rings.every((r) => r.length >= 3));
+  const inside = (x, z) => forest.rings.reduce((odd, ring) => ring.reduce((o, [ax, az], i) => {
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    return (az > z) !== (bz > z) && x < ax + ((z - az) / (bz - az)) * (bx - ax) ? !o : o;
+  }, odd), false);
+  const at = (lon, lat) => [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth];
+  assert.ok(inside(...at(-45.2760, -23.5800)), 'the olive crowns south of the road are forest');
+  assert.ok(!inside(...at(-45.2760, -23.5776)), 'the sand and lawns north of the river are not');
+  assert.ok(!inside(...at(-45.2790, -23.5800)), 'nor the sea');
+  assert.deepEqual(landmarkMesh(forest), {});
 });
 
 const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));
@@ -275,9 +300,30 @@ test('nothing the satellite saw is left standing on the breakwaters', () => {
   assert.ok(clear.some((c) => Math.hypot(c.x - south.x - middle[0], c.z - south.z - middle[1]) < 2), 'the south breakwater');
 });
 
+test('the beach volleyball net by the mouth is open mesh between two posts, its top at 2.43 m', () => {
+  const net = placeLandmarks(json('courts.json'), city).find((one) => one.sport === 'beachvolleyball');
+  const { floor, body } = landmarkMesh(net);
+  assert.ok(!floor || floor.length === 0, 'no paint on the sand');
+  const parts = corners(body);
+  assert.ok(Math.abs(Math.max(...parts.map((p) => p[1])) - 2.6) < 1e-6, 'posts 2.6 m tall');
+  const mesh = parts.filter((p) => p[1] > 1.42 && p[1] < 2.44);
+  assert.ok(Math.max(...mesh.map((p) => p[1])) <= 2.43 + 1e-6);
+  // Open: what the strands cover is a small share of the net's area.
+  let covered = 0;
+  for (let i = 0; i < mesh.length; i += 3) {
+    const [a, b, c] = [mesh[i], mesh[i + 1], mesh[i + 2]];
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    covered += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+  }
+  assert.ok(covered / 2 < 0.3 * 9 * 1.0, `${covered}`);
+  const [x, z] = [net.x, net.z];
+  assert.ok(offWays('streams.bin', x, z) > 15, 'on the sand, off the river');
+});
+
 test('the mapped courts of Tabatinga lie on the ground in squares, tennis ones at the size of the rules, and no palm stands on one', () => {
-  const courts = placeLandmarks(json('courts.json'), city);
-  assert.equal(courts.length, 11);
+  const all = placeLandmarks(json('courts.json'), city);
+  assert.equal(all.length, 12);
+  const courts = all.filter((one) => one.sport !== 'beachvolleyball');
   const palms = numbers('palms.bin');
   courts.forEach((one) => {
     const { floor, body } = landmarkMesh(one);

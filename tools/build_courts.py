@@ -16,6 +16,12 @@ west, north, WIDTH, DEPTH = meta['west'], meta['north'], meta['width'], meta['de
 lon_size, lat_size = meta['east'] - west, north - meta['south']
 local = lambda lon, lat: np.array([(lon - west) / lon_size * WIDTH, (north - lat) / lat_size * DEPTH])
 
+# Courts OpenStreetMap does not have. The beach volleyball net by the mouth of the Rio Tabatinga, in front of the lawn of the
+# Costa Verde: its posts cast shadows on the sand in Esri World Imagery, and a photo from the sand shows the net running
+# across the view toward the sea, with the lawn behind it. Placed to within some 5 m: lon, lat, long way in degrees from east,
+# length and width of the play.
+UNMAPPED = [('courtVolleyMouth', -45.27600, -23.57782, 0, 16, 8, 'beachvolleyball', 'sand')]
+
 courts = []
 for way in json.loads(Path(sys.argv[1]).read_text())['elements']:
     tags = way.get('tags', {})
@@ -34,6 +40,10 @@ for way in json.loads(Path(sys.argv[1]).read_text())['elements']:
     lon, lat = west + middle[0] / WIDTH * lon_size, north - middle[1] / DEPTH * lat_size
     courts.append({'id': f'court{way["id"]}', 'model': 'court', 'lon': round(lon, 6), 'lat': round(lat, 6), 'from': 2001,
                    'line': np.round(line - middle, 2).tolist(), 'long': round(turn, 3), 'sport': tags.get('sport', 'multi'), 'surface': tags.get('surface', 'hard')})
+for name, lon, lat, turn, long, wide, sport, surface in UNMAPPED:
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    line = [[round(u * long / 2 * c - w * wide / 2 * s, 2), round(u * long / 2 * s + w * wide / 2 * c, 2)] for u, w in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    courts.append({'id': name, 'model': 'court', 'lon': lon, 'lat': lat, 'from': 2001, 'line': line, 'long': round(math.radians(turn), 3), 'sport': sport, 'surface': surface})
 palms = np.fromfile(city / 'palms.bin', '<u2').reshape(-1, 2) / 65535 * [WIDTH, DEPTH]
 on = np.zeros(len(palms), bool)
 for c in courts:

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hash } from '../src/city/palms.js';
-import { leafyMesh, takenCells } from '../src/city/trees.js';
+import { WOODS, leafyMesh, takenCells } from '../src/city/trees.js';
 
 const size = { width: 800, depth: 400 };
 const units = (x, z) => [(x / size.width) * 65535, (z / size.depth) * 65535];
@@ -32,6 +32,21 @@ test('no tree stands in a river, a street or a house, and the rest of the land s
     else if (Math.abs(x - 100) > 8 && Math.abs(z - 200) > 8 && Math.hypot(x - 600, z - 80) > 16) assert.equal(held, 0);
   });
   assert.ok(takenCells(empty).cells.every((v) => v === 0));
+});
+
+test('a mapped forest marks its cells, holes left open, under any road through it', async () => {
+  const roads = new Uint16Array([...units(0, 200), ...units(800, 200), 1000, 0]);
+  const ring = [[200, 100], [700, 100], [700, 350], [200, 350]];
+  const hole = [[400, 260], [500, 260], [500, 340], [400, 340]];
+  const { cells, cols } = takenCells({ ...empty, roads, woods: [[ring, hole]] });
+  cells.forEach((held, k) => {
+    const [x, z] = treeOf(k % cols, Math.floor(k / cols));
+    if (Math.abs(z - 200) < 4) assert.ok(held >= 128, 'the road keeps its mark');
+    else if (x > 210 && x < 690 && z > 110 && z < 340 && Math.abs(z - 200) > 8 && !(x > 390 && x < 510 && z > 250)) assert.equal(held, WOODS);
+    else if (Math.abs(z - 200) > 8 && (x < 190 || z < 90 || (x > 410 && x < 490 && z > 270 && z < 330))) assert.equal(held, 0);
+  });
+  const { LEAFY_VERTEX } = await import('../src/city/shaders.js');
+  assert.ok(LEAFY_VERTEX.includes(`held * 255.0 - ${WOODS}.0`), 'the trees read the mark');
 });
 
 test('forest lit by the sun still reads as forest, while pasture and lawns do not', async () => {

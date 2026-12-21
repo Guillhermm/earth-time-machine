@@ -4,7 +4,8 @@ Usage: python tools/build_bank_woods.py <near.json> <city folder>
 near.json is an Overpass answer (out tags geom) with the river, the Estrada das Galhetas and the coastline around the mouth.
 In Sentinel-2 the forest runs down to the water along the last 300 m of the river, between it and the road, as far as the
 corner where the river leaves it for the open sand, and from there along the foot of the headland. Photos taken from the
-river at that corner show a bare granite ledge sloping into the water under the trees, and above it a steep earth bank. The color picture the model reads is
+river show a bare granite ledge sloping straight out of the water under the trees, and going on past the corner along the
+foot of the woods to the rocks of the point; further up the river the bank is earth. The color picture the model reads is
 too coarse to see a strip that narrow, so the trees are listed here, one every 4.5 m or so, kept off the water, the road,
 the sand and the ledge. The ones nearest the water lean out over it, and a row stands along the back of the ledge, where the
 photos show the trees hanging over the rock. Both entries are replaced on each run.
@@ -24,15 +25,17 @@ CORNER = MOUTHS['Rio Tabatinga'][1]
 # The river is 10 m wide in the model upstream and wider at the mouth. The ledge's line runs this far outside the bank drawn in
 # streams.bin, and its foot reaches into the water.
 HALF_RIVER = 5
-OUTSIDE = 0.5
+OUTSIDE = -1.5
 # Meters from the middle of each line that stay clear of trunks. Crowns lean over the water and the road, as they do there.
 OFF_RIVER, OFF_ROAD, OFF_COAST = 8, 7, 3
-# The ledge runs this far along the bank, up from the corner and down past it, and its bare face reaches this far inland, to the
-# forest floor past its crest; the row behind it stands this far from its line, one tree every EDGE_STEP, so the crowns hang
-# over the rock.
-LEDGE_UP, LEDGE_DOWN, LEDGE_DEEP = 260, 7, 5.4
+# The ledge runs this far up the bank from the corner, and its bare face reaches this far inland, to the forest floor past its
+# crest; the row behind it stands this far from its line, one tree every EDGE_STEP, so the crowns hang over the rock.
+LEDGE_UP, LEDGE_DEEP = 260, 5.4
 # The granite shows only this far up from the corner; above it the bank is earth under the forest.
 ROCK_UP = 42
+# Past the corner the granite goes on along the foot of the woods, as the photos from the river show, to where the rocks of
+# the point begin in the aerial pictures, this far along the coastline. Its foot stands this far out of the coastline's line.
+COAST_RUN, COAST_OUT = 165, 1.0
 EDGE, EDGE_STEP = 6.5, 3.4
 # Trees this near the bank or the shore lean toward the water.
 LEAN = 14
@@ -115,15 +118,32 @@ river_side = near(corner, road)[1]
 
 # The ledge: its line follows the bank, ordered so that the land lies on its right, as the model expects.
 ledge = []
-for far in range(int(corner_far - LEDGE_UP), int(corner_far + LEDGE_DOWN) + 1):
+for far in range(int(corner_far - LEDGE_UP), int(corner_far) + 1):
     (x, z), (lx, lz) = at(river, far)
     half = min(streams, key=lambda s: near((x, z), [s[0], s[1]])[0])[2]
     ledge.append((x + lx * road_side * (half + OUTSIDE), z + lz * road_side * (half + OUTSIDE)))
-# Meters along the ledge's line where the granite shows.
-granite = [LEDGE_UP - ROCK_UP, LEDGE_UP + LEDGE_DOWN]
 if road_side > 0:
     ledge.reverse()
-    granite = [len(ledge) - 1 - granite[1], len(ledge) - 1 - granite[0]]
+assert math.dist(ledge[0], corner) < 15, 'the ledge should start at the corner'
+# The coastline that runs from the river down the foot of the headland, with the land on its left.
+foot = max(coast, key=len)
+_, _, from_corner = near(ledge[0], foot)
+seaward = -1
+shore = []
+for far in range(int(from_corner) + 6, int(from_corner + COAST_RUN) + 1):
+    (x, z), (lx, lz) = at(foot, far)
+    shore.append((x + lx * seaward * COAST_OUT, z + lz * seaward * COAST_OUT))
+# Walked back toward the corner the land is on the right; the turn at the corner is rounded over a few meters.
+joined = shore[::-1] + ledge
+for _ in range(3):
+    joined = [joined[0]] + [p for a, b in zip(joined, joined[1:]) for p in ((a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25), (a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75))] + [joined[-1]]
+ledge, walked = [joined[0]], 0.0
+for p in joined[1:]:
+    if math.dist(p, ledge[-1]) >= 1.0:
+        ledge.append(p)
+corner_at = near(local([CORNER])[0], ledge)[2]
+# Meters along the ledge's line where the granite shows: all along the coast and up the river as far as ROCK_UP.
+granite = [0, round(corner_at + ROCK_UP)]
 
 def toward_water(p):
     """The heading, in degrees, from p to the nearest point of the river or the shore, in the model's frame, where z runs south."""
@@ -169,6 +189,6 @@ while z < max(zs) + 40:
 path = city / 'landmarks.json'
 kept = [l for l in json.loads(path.read_text()) if l['id'] not in ('tabatingaWoods', 'tabatingaLedge')]
 kept.append({'id': 'tabatingaWoods', 'model': 'grove', 'path': trees})
-kept.append({'id': 'tabatingaLedge', 'model': 'ledge', 'path': [lonlat(p) for p in ledge], 'rock': granite})
+kept.append({'id': 'tabatingaLedge', 'model': 'ledge', 'path': [lonlat(p) for p in ledge], 'rock': granite, 'beach': round(corner_at)})
 path.write_text('[\n' + ',\n'.join('  ' + json.dumps(l, ensure_ascii=False) for l in kept) + '\n]\n')
 print(len(trees), 'trees,', len(ledge), 'points of ledge')

@@ -1,5 +1,6 @@
 import { PERIOD } from './swell.js';
 import { LEANING, LEDGE_SOIL } from './landmarks.js';
+import { WOODS } from './trees.js';
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -265,6 +266,12 @@ void main() {
   float grain = !sunk && (close > 0.02 || bare > 0.0) ? noise(spot.xz * 0.9) * 0.6 + noise(spot.xz * 4.0) * 0.4 : 0.5;
   // The clearing on the hill with the statue, narrower than the pixels of the satellite.
   if (surveyed > 0.5 && lawn.z > 0.0) land = mix(land, mix(vec3(0.27, 0.36, 0.15), vec3(0.42, 0.46, 0.22), grain), 0.8 * smoothstep(lawn.z, lawn.z * 0.75, distance(spot.xz, lawn.xy) + 9.0 * (noise(spot.xz * 0.12) - 0.5)));
+  // A mapped forest the satellite saw in the olive of dry crowns is closed canopy seen from above.
+  if (surveyed > 0.5 && !sunk) {
+    vec2 jitter = 6.0 * vec2(noise(spot.xz * 0.11), noise(spot.xz * 0.11 + 9.0)) - 3.0;
+    if (abs(texelFetch(taken, ivec2(floor((spot.xz + jitter) / 8.0)), 0).r * 255.0 - ${WOODS}.0) < 0.5)
+      land = mix(land, mix(vec3(0.12, 0.19, 0.08), vec3(0.20, 0.27, 0.11), noise(spot.xz / 14.0)), 0.8);
+  }
   // Over forest the satellite sees crowns, so up close their dark green gives way to fallen leaves.
   float near = exp(-far / 120.0);
   if (near > 0.02 && !sunk) {
@@ -937,7 +944,8 @@ void main() {
   vec2 outward = (p.xz - axis) / max(off, 1e-3);
   vec2 toEye = normalize(eye.xz - p.xz + 1e-4);
   float facing = dot(-outward, toEye), lean = max(-dir.y, 0.03) / sqrt(max(1.0 - dir.y * dir.y, 1e-4));
-  float face = min(CUT * abs(facing) / lean, 1.5);
+  // Across a beach the step is the edge of the berm, which at low water stands twice as high over the bed.
+  float face = min(CUT * (1.0 + strand(bank, p.y)) * abs(facing) / lean, 1.5);
   float edge = facing < 0.0 ? face : 0.0, seen = facing > 0.0 ? face : 0.0;
   float depthm = mix(0.35, 1.2, smoothstep(2.0, 12.0, reach)) * (1.0 - exp(-max(deep - edge, 0.0) / max(0.25 * reach, 0.4)));
   // Narrow streams run faster than broad rivers.
@@ -1024,6 +1032,7 @@ bool rooted(vec4 place, out Tree t) {
   t.c = groundAt(uv, vec2(0.0), vec2(0.0));
   t.c = mix(t.c, jungle(t.p), max(cover.x, moment.w * smoothstep(60.0, 8.0, t.h)));
   t.grow = wooded(t.c) * step(0.6 - 120.0 * moment.w, t.h) * step(0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  if (surveyed > 0.0 && abs(held * 255.0 - ${WOODS}.0) < 0.5) t.grow = max(t.grow, 0.8 + 0.2 * t.luck.y);
   t.grow *= 1.0 - smoothstep(0.75, 1.0, distance(t.p, grove.xy) / (side * 0.5 * grove.z)) * step(400.0, side * grove.z);
   t.grow *= (1.0 - cover.x * clearing(t.p)) * (1.0 - step(0.05, cover.y + cover.z + cover.w)) * step(7.0, distance(t.p, eye.xz));
   if (pine > 0.5) t.grow *= step(0.5, moment.w);
@@ -1098,12 +1107,13 @@ void main() {
   float size = (kind < 0.5 ? 3.6 + 3.2 * t.luck.y : kind < 1.5 ? 3.6 + 2.2 * t.luck.y : 2.8 + 1.0 * t.luck.y) * t.grow;
   float tall = (kind < 0.5 ? 9.0 + 7.0 * t.luck.x : kind < 1.5 ? 6.0 + 3.0 * t.luck.x : 12.0 + 6.0 * t.luck.x) * t.grow;
   if (surveyed > 0.0 && listed < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
-  // On a forest edge the trees lean out over the open side, with their crowns low and wide, as over the Tabatinga.
+  // On a forest edge the trees lean out over the open side with wide crowns, held high on trunks that reach for the light,
+  // as over the Tabatinga.
   float edge = listed * step(place.w, ${(LEANING + 0.5).toFixed(1)});
   float heading = radians(${LEANING.toFixed(1)} - place.w);
   vec2 out_ = vec2(cos(heading), sin(heading));
-  size *= 1.0 + 0.3 * edge;
-  tall *= 1.0 - 0.25 * edge;
+  size *= 1.0 + 0.2 * edge;
+  tall *= 1.0 + 0.15 * edge;
   float turn = t.luck.x * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   leaf = vec4(corner.xy, card.yz);
@@ -1143,13 +1153,14 @@ void main() {
     vec3 u = normalize(cross(skew, vec3(card.z - 0.5, 0.31, card.y - 0.5))), v = cross(skew, u);
     drift = (u * corner.x + v * corner.y) * wide;
   }
-  // Crowns hang lower, hiding the trunks.
-  if (card.x > 0.5) at.y = mix(at.y, 0.18 + at.y * 0.8, edge);
+  // Crowns hang a little lower, over part of the trunks.
+  if (card.x > 0.5) at.y = mix(at.y, 0.18 + at.y * 0.8, 0.5 * edge);
   at.xz = spin * at.xz;
   facing.xz = spin * facing.xz;
   spot = vec3(t.p.x, t.h - 0.2, t.p.y) + at * vec3(size, tall, size) + drift;
-  // The trunk bends out and the crown follows it, more the higher it goes.
-  spot.xz += edge * out_ * (0.45 * at.y * tall + 0.25 * size * max(dot(at.xz, out_), 0.0));
+  // The trunk bends out and the crown follows it, more the higher it goes; some trees lean far, most stand nearly straight.
+  float bend = 0.10 + 0.38 * t.luck.y * t.luck.y;
+  spot.xz += edge * out_ * (bend * at.y * tall + 0.25 * size * max(dot(at.xz, out_), 0.0));
   float blow = gust(t.p), give = at.y * at.y;
   spot.xz += WIND * give * (1.3 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
   spot += card.x * 0.10 * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + corner.z * 1.7 + corner.x);
@@ -1715,16 +1726,19 @@ void main() {
     c = mix(c, vec3(0.64, 0.63, 0.60), 0.45 * salt);
     float wet = smoothstep(0.35, 0.1, above);
     c = mix(c, vec3(0.15, 0.14, 0.12), 0.85 * wet);
-    // Over the crest, the forest floor: dark earth under fallen leaves, with roots across it.
-    float floor_ = smoothstep(${(LEDGE_SOIL - 0.6).toFixed(2)}, ${(LEDGE_SOIL + 0.2).toFixed(2)}, dye.z);
+    // Over the crest, and wherever the bank is earth rather than rock, the forest floor: dark earth under fallen leaves, with
+    // roots across it. The edge of the rock is ragged, and the face of an earth bank is crossed by roots and stones.
+    float stone = clamp((dye.a - 6.0) / 0.98, 0.0, 1.0);
+    float soil = smoothstep(-0.4, 0.4, dye.z + 2.0 - 11.0 * stone + 3.0 * (noise(vec2(dye.y * 0.3, dye.z * 0.6) + 3.0) - 0.5));
+    float floor_ = max(smoothstep(${(LEDGE_SOIL - 0.6).toFixed(2)}, ${(LEDGE_SOIL + 0.2).toFixed(2)}, dye.z), soil);
     float roots = smoothstep(0.03, 0.0, abs(noise(q * vec2(0.9, 0.3) + 11.0) - 0.5)) * floor_;
-    vec3 earth = mix(vec3(0.22, 0.16, 0.10), vec3(0.45, 0.35, 0.21), smoothstep(0.35, 0.7, noise(q * 1.4 + 2.0))) * (0.85 + 0.3 * grain);
+    vec3 earth = mix(vec3(0.24, 0.18, 0.11), vec3(0.47, 0.37, 0.24), smoothstep(0.35, 0.7, noise(q * 1.4 + 2.0))) * (0.85 + 0.3 * grain);
+    // Stones the river has bared in the earth bank, gray among the brown.
+    earth = mix(earth, vec3(0.36, 0.34, 0.31) * (0.75 + 0.4 * grain), 0.85 * soil * smoothstep(0.70, 0.76, noise(q * 1.7 + 21.0)));
     c = mix(mix(c, earth, floor_), vec3(0.17, 0.12, 0.08), 0.7 * roots);
-    // Where the bank is earth rather than rock, undergrowth covers it down to a low cut the river keeps bare.
-    if (dye.z > 50.0) {
-      vec3 leaves = mix(vec3(0.07, 0.11, 0.05), vec3(0.17, 0.23, 0.10), smoothstep(0.3, 0.75, noise(q * 0.9 + 7.0))) * (0.8 + 0.4 * grain);
-      c = mix(c * 0.75, leaves, smoothstep(0.45, 0.9, above + 0.4 * (noise(q * vec2(0.5, 1.5)) - 0.5)));
-    }
+    // Ferns and seedlings in patches on the earth, kept off the low cut the river scours.
+    vec3 leaves = mix(vec3(0.09, 0.13, 0.05), vec3(0.20, 0.26, 0.11), smoothstep(0.3, 0.75, noise(q * 0.9 + 7.0))) * (0.8 + 0.4 * grain);
+    c = mix(c, leaves, soil * smoothstep(0.55, 0.72, noise(q * 0.45 + 17.0)) * smoothstep(0.6, 1.3, above));
     float light = 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
     vec3 look = normalize(spot - eye);
     // Wet rock shines.
