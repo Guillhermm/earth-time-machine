@@ -21,11 +21,15 @@ const loading = createLoading({ node: $('status'), words: strings[lang] });
 fetch('data/sizes.json').then((r) => (r.ok ? r.json() : {})).then(loading.expect, () => {});
 
 graphicsName();
-// Devices short of memory lose the WebGL context while the textures go up. Under 4 GB, or after such a loss, the page opens
-// in a light mode: the large pictures at half their size, no antialiasing, at most one pixel per CSS pixel.
+// Devices short of memory or of GPU power lose the WebGL context while the city opens. Under 4 GB, or after such a loss, the
+// page opens in a light mode: the large pictures at half their size, no antialiasing, and the lowest resolution from the first
+// frame. A second loss before opening goes one step lower.
 const LIGHT = 'earth-time-machine-light';
-const light = sessionStorage.getItem(LIGHT) === '1' || (navigator.deviceMemory ?? 8) < 4;
+const light = Math.max(Number(sessionStorage.getItem(LIGHT)) || 0, (navigator.deviceMemory ?? 8) < 4 ? 1 : 0);
 let opened = false;
+// Where the opening was when the context went, for the small print: downloading, building at some share, the first frames.
+let stage = 'download';
+const building = (part) => { stage = `build ${Math.round(part * 100)}%`; loading.building(part); };
 const read = (name) => loading.read(`city/caraguatatuba/${name}`, ROOT + name);
 const bytes = (name) => read(name).then((b) => b.buffer);
 const json = (name) => read(name).then((b) => JSON.parse(new TextDecoder().decode(b)));
@@ -45,14 +49,14 @@ const start = async () => {
   // Watched from before the scene is built: a phone that runs out of graphics memory loses the context while textures load.
   watchContext($('scene'), {
     lost: () => {
-      if (!opened && !light) { sessionStorage.setItem(LIGHT, '1'); location.reload(); return; }
-      loading.fail(strings[lang].broken, `WebGL context lost${light ? ' (light mode)' : ''} · ${graphicsName()}`);
+      if (!opened && light < 2) { sessionStorage.setItem(LIGHT, String(light + 1)); location.reload(); return; }
+      loading.fail(strings[lang].broken, `WebGL context lost at ${opened ? 'run' : stage}${light ? ` (light ${light})` : ''} · ${graphicsName()}`);
     },
   });
   const scene = await createScene($('scene'), {
     city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), walls: new Uint16Array(walls), garden: new Uint16Array(garden), landmarks, banks, today, before, y1975, y2000, lawn,
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10), light,
-  }, loading.building);
+  }, building);
   // The pictures are on the GPU now; their decoded copies would only take memory.
   [banks, today, before, y1975, y2000, lawn].forEach((bitmap) => bitmap.close());
   if (!scene) throw new Error('no WebGL 2');
@@ -236,6 +240,7 @@ const start = async () => {
   // The driver sets up each kind of draw the first time it sees it, a stall of a tenth of a second or more. Drawing a few views
   // along the way while the cover is still up moves those stalls out of the flight.
   const moment = momentAt(position);
+  stage = 'first frames';
   (trip ? [0, 0.4, 0.75, 1].map((t) => settle(trip.at(t), city)) : [view]).forEach((v) => scene.draw(v, moment, 0));
   scene.calibrate(trip ? settle(trip.at(0.75), city) : view, moment);
   if (trip) trip.began = performance.now();

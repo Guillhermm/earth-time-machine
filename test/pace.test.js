@@ -26,3 +26,10 @@ test('a frame timed on purpose lowers the resolution at once, down to the limit'
   assert.equal(pace.ratio(), 0.6);
   assert.equal(pace.judge(60), false);
 });
+
+test('a light mode can start at its lowest resolution, never under it', () => {
+  globalThis.devicePixelRatio = 2;
+  assert.equal(createPace({ most: 1, least: 0.6, start: 0 }).ratio(), 0.6);
+  assert.equal(createPace({ most: 1, least: 0.6 }).ratio(), 1);
+  assert.equal(createPace({ most: 1.5, least: 0.9, start: 1.2 }).ratio(), 1.2);
+});

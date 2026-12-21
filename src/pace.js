@@ -1,6 +1,6 @@
 // Slow devices get fewer pixels rather than fewer frames. Returns how many pixels to draw per CSS pixel, given how long each frame took.
-export const createPace = ({ most = 1.5, least = 0.5, late = 30 } = {}) => {
-  let ratio = Math.min(globalThis.devicePixelRatio || 1, most);
+export const createPace = ({ most = 1.5, least = 0.5, late = 30, start = Infinity } = {}) => {
+  let ratio = Math.max(least, Math.min(globalThis.devicePixelRatio || 1, most, start));
   let usual = 16;
   return {
     ratio: () => ratio,
