@@ -2,6 +2,7 @@ import { createScene } from './scene.js';
 import { readAddress, writeAddress } from '../address.js';
 import { startAnalytics } from '../analytics.js';
 import { startOffline } from '../offline.js';
+import { createLoading, painted } from '../loading.js';
 import { STOPS, approach, momentAt } from './timeline.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
 import { watchContext } from '../context.js';
@@ -16,21 +17,21 @@ const address = readAddress(location.search);
 startAnalytics();
 startOffline();
 let { lang } = address;
-$('status').textContent = strings[lang].loading;
+const loading = createLoading({ node: $('status'), words: strings[lang] });
+fetch('data/sizes.json').then((r) => (r.ok ? r.json() : {})).then(loading.expect, () => {});
 
-const load = async (name) => {
-  const reply = await fetch(ROOT + name);
-  if (!reply.ok) throw new Error(`${name}: ${reply.status}`);
-  return reply;
-};
-const bytes = (name) => load(name).then((r) => r.arrayBuffer());
-const image = (name) => load(name).then((r) => r.blob()).then((b) => createImageBitmap(b));
+const read = (name) => loading.read(`city/caraguatatuba/${name}`, ROOT + name);
+const bytes = (name) => read(name).then((b) => b.buffer);
+const json = (name) => read(name).then((b) => JSON.parse(new TextDecoder().decode(b)));
+const image = (name) => read(name).then((b) => createImageBitmap(new Blob([b], { type: 'image/webp' })));
 
 const start = async () => {
   const [city, views, landmarks, ground, growth, buildings, roads, shore, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
-    load('city.json').then((r) => r.json()), load('views.json').then((r) => r.json()), Promise.all(['landmarks.json', 'gates.json', 'pools.json'].map((name) => load(name).then((r) => r.json()))).then((lists) => lists.flat()),
+    json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json'].map(json)).then((lists) => lists.flat()),
     bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp'), image('today.webp'), image('before.webp'), image('y1975.webp'), image('y2000.webp'), image('lawn.webp'),
   ]);
+  loading.building();
+  await painted();
   const scene = createScene($('scene'), {
     city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), walls: new Uint16Array(walls), garden: new Uint16Array(garden), landmarks, banks, today, before, y1975, y2000, lawn,
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10),
@@ -199,7 +200,7 @@ const start = async () => {
     position = approach(position, goal, step);
     shell.follow(position);
     const moment = momentAt(position);
-    ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000));
+    ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000, trip !== null));
     labels.forEach(({ spot, node }) => {
       const p = view.distance > 2500 && project(camera, [spot.x, scene.heightAt(spot.x, spot.z, moment.sea) + 60, spot.z]);
       const seen = p && Math.abs(p.y) < 1 && p.x > -1 && ((p.x + 1) / 2) * canvas.clientWidth < canvas.clientWidth;
@@ -214,18 +215,17 @@ const start = async () => {
     view = settle({ ...view, distance: LIMITS.far, pitch: LIMITS.steep }, city);
     trip = { ...flight(view, end), seconds: 3.2, began: performance.now() };
   }
+  // The driver sets up each kind of draw the first time it sees it, a stall of a tenth of a second or more. Drawing a few views
+  // along the way while the cover is still up moves those stalls out of the flight.
+  const moment = momentAt(position);
+  (trip ? [0, 0.4, 0.75, 1].map((t) => settle(trip.at(t), city)) : [view]).forEach((v) => scene.draw(v, moment, 0));
+  if (trip) trip.began = performance.now();
   requestAnimationFrame(frame);
-  $('status').textContent = '';
-  // Each invented ground takes a moment to shape, so they are made one at a time once the city is on screen.
-  for (const { relief } of STOPS.toReversed()) {
-    if (relief) {
-      await new Promise((done) => setTimeout(done, 400));
-      scene.prepare(relief);
-    }
-  }
+  loading.done();
+  scene.prepare(STOPS.toReversed().map(({ relief }) => relief).filter(Boolean));
 };
 
 start().catch((error) => {
   console.error(error);
-  $('status').textContent = strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken'];
+  loading.fail(strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken']);
 });

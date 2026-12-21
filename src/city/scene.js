@@ -203,12 +203,22 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   texture(12, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, lawn), true);
   let swellSince = null;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
-  crests.onmessage = ({ data: { swell, echo } }) => {
+  // Sent whole, the swell is a tenth of a second of uploading in one frame; a band of rows per frame keeps the arrival flight smooth.
+  let crestsDue = null;
+  const BAND = 48;
+  const upload = () => {
+    if (!crestsDue) return;
+    const { swell, echo, row } = crestsDue;
+    const count = Math.min(BAND, rows - row);
     gl.activeTexture(gl.TEXTURE6);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RG, gl.FLOAT, swell);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, cols, count, gl.RG, gl.FLOAT, swell.subarray(row * cols * 2, (row + count) * cols * 2));
     gl.activeTexture(gl.TEXTURE11);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RGBA, gl.FLOAT, echo);
-    swellSince = performance.now();
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, cols, count, gl.RGBA, gl.FLOAT, echo.subarray(row * cols * 4, (row + count) * cols * 4));
+    crestsDue.row += count;
+    if (crestsDue.row >= rows) { crestsDue = null; swellSince = performance.now(); }
+  };
+  crests.onmessage = ({ data: { swell, echo } }) => {
+    crestsDue = { swell, echo, row: 0 };
     crests.terminate();
   };
   crests.postMessage({ ground: measured, shore: coast, size: { cols, rows, width: city.width, depth: city.depth } });
@@ -387,6 +397,17 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     if (!grounds.has(id)) grounds.set(id, shapeGround(id, { cols, rows, width: city.width, depth: city.depth }));
     return grounds.get(id);
   };
+  // The invented grounds are shaped off the main thread; one asked for before its turn comes is shaped here instead.
+  const prepare = (ids) => {
+    const shaping = new Worker(new URL('./relief-worker.js', import.meta.url), { type: 'module' });
+    let left = ids.length;
+    shaping.onmessage = ({ data: { id, ground: shaped } }) => {
+      if (!grounds.has(id)) grounds.set(id, shaped);
+      if (--left === 0) shaping.terminate();
+    };
+    shaping.onerror = (error) => { console.warn('Relief worker failed, shaping on demand:', error.message); shaping.terminate(); };
+    if (left) shaping.postMessage({ ids, size: { cols, rows, width: city.width, depth: city.depth } });
+  };
   const mixed = new Float32Array(measured.length);
   let shown = 'null';
   // The ground itself changes between eras, so the blend lives here and both the shaders and heightAt read it.
@@ -417,11 +438,15 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
   const pace = createPace({ least: 0.9, late: 25 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
-  const draw = (view, moment, time) => {
+  let sizedFor = '';
+  // hold: a flight is under way. A new pixel ratio waits for it to end, since resizing the canvas stalls a frame; a new window size does not.
+  const draw = (view, moment, time, hold = false) => {
     morph(moment);
+    upload();
     const ratio = pace.ratio();
+    const css = `${canvas.clientWidth}x${canvas.clientHeight}`;
     const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
-    if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+    if ((canvas.width !== w || canvas.height !== h) && (!hold || css !== sizedFor)) { [canvas.width, canvas.height] = [w, h]; sizedFor = css; }
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
@@ -739,5 +764,5 @@ export const createScene = (canvas, { city, ground: measured, growth, buildings,
     return { camera, eye };
   };
 
-  return { draw, heightAt, prepare: groundOf, watchSpeed: pace.watch };
+  return { draw, heightAt, prepare, watchSpeed: pace.watch };
 };

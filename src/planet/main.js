@@ -1,6 +1,7 @@
 import { readAddress, writeAddress } from '../address.js';
 import { startAnalytics } from '../analytics.js';
 import { startOffline } from '../offline.js';
+import { createLoading, painted } from '../loading.js';
 import { approach } from '../city/timeline.js';
 import { watchContext } from '../context.js';
 import { createPins, uncrowd } from '../pins.js';
@@ -21,21 +22,20 @@ const address = readAddress(location.search);
 startAnalytics();
 startOffline();
 let { lang } = address;
-$('status').textContent = strings[lang].loading;
+const loading = createLoading({ node: $('status'), words: strings[lang] });
+fetch('data/sizes.json').then((r) => (r.ok ? r.json() : {})).then(loading.expect, () => {});
 
-const load = async (path) => {
-  const reply = await fetch(`data/${path}`);
-  if (!reply.ok) throw new Error(`${path}: ${reply.status}`);
-  return reply;
-};
-const json = (path) => load(path).then((r) => r.json());
-const image = (path, options) => load(path).then((r) => r.blob()).then((b) => createImageBitmap(b, options));
+const read = (path) => loading.read(path, `data/${path}`);
+const json = (path) => read(path).then((b) => JSON.parse(new TextDecoder().decode(b)));
+const image = (path, options) => read(path).then((b) => createImageBitmap(new Blob([b], { type: 'image/webp' }), options));
 
 const start = async () => {
   const [bounds, tracks, continents, world, region, ice, wind] = await Promise.all([
     json('planet/region.json'), json('places.json'), json('planet/continents.json'), image('planet/world.webp'), image('planet/region.webp'), image('planet/ice.webp'),
     image('planet/wind.webp', { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }),
   ]);
+  loading.building();
+  await painted();
   const canvas = $('scene');
   const planet = createPlanet(canvas, { world, region, ice, wind, bounds });
   if (!planet) throw new Error('no WebGL 2');
@@ -294,7 +294,7 @@ const start = async () => {
     if (here) { view = { ...here, distance: ARRIVAL }; fly(opening(), 2.4); }
   }
   requestAnimationFrame(frame);
-  $('status').textContent = '';
+  loading.done();
 
   // The rest of the maps arrive in the background, the stops first.
   const ages = new Set([...STOPS.flatMap((s) => Object.values(mapsAround(s.age)).slice(0, 2)), ...Array.from({ length: OLDEST_MAP / MAP_STEP + 1 }, (_, i) => i * MAP_STEP)]);
@@ -305,5 +305,5 @@ const start = async () => {
 
 start().catch((error) => {
   console.error(error);
-  $('status').textContent = strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken'];
+  loading.fail(strings[lang][error.message === 'no WebGL 2' ? 'failed' : 'broken']);
 });

@@ -1,7 +1,9 @@
 const pt = {
   title: 'Caraguatatuba',
   brand: 'Máquina do Tempo da Terra',
-  loading: 'Montando a cidade…',
+  loading: 'Abrindo a cidade…',
+  building: 'Montando a cidade…',
+  retry: 'Tentar de novo',
   failed: 'Não deu para abrir a maquete. Ela precisa de um navegador com WebGL 2.',
   broken: 'Algo falhou ao abrir. Recarregue a página; se continuar, recarregue com Cmd+Shift+R, ou Ctrl+F5.',
   above: 'Ver do alto',
@@ -31,7 +33,9 @@ const pt = {
 const en = {
   title: 'Caraguatatuba',
   brand: 'Earth Time Machine',
-  loading: 'Building the city…',
+  loading: 'Opening the city…',
+  building: 'Building the city…',
+  retry: 'Try again',
   failed: 'The model could not open. It needs a browser with WebGL 2.',
   broken: 'Something failed while opening. Reload the page; if it goes on, reload with Cmd+Shift+R, or Ctrl+F5.',
   above: 'See from above',

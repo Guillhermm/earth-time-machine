@@ -5,7 +5,7 @@
 | File | Job |
 |---|---|
 | `src/city/timeline.js` | The times on offer and the blend between them |
-| `src/city/relief.js` | Invented ground for the times whose relief nobody has measured |
+| `src/city/relief.js`, `src/city/relief-worker.js` | Invented ground for the times whose relief nobody has measured, shaped in a worker so the arrival flight does not stall |
 | `src/city/swell.js`, `src/city/swell-worker.js` | When each wave crest reaches each point of the bay, and how sheltered it is, computed once in the background |
 | `src/city/palms.js` | Where the beach palms stand and the shape of one |
 | `src/city/trees.js` | The shape of the broad-leaved trees, the drawings of their leaves, and the places where none may stand |
@@ -17,7 +17,7 @@
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |
 | `src/city/camera.js` | Gaze, limits, flights between places, and the ground under the pointer that drags and zoom hold on to |
-| `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2 |
+| `src/city/scene.js`, `src/city/shaders.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2. Before the arrival flight a few views along it are drawn under the cover, so the driver's first-time setup does not stall it; the swell goes to the GPU in bands of rows, one band a frame, and the resolution only changes once the flight is over |
 | `src/city/streams.js` | Gives each stretch of river the two stretches before and the two after it, so neighbors draw the same water where they overlap |
 | `src/city/main.js`, `src/city/strings.js` | Controls and text, in Portuguese and English |
 | `data/city/caraguatatuba/beach.bin` | Boats where a satellite saw them, umbrellas and people by rule, made by `tools/build_beach.py` |
