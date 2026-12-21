@@ -50,7 +50,7 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
 
   // On a phone the name gives way to the icon, and the search moves up beside it.
   const name = make('span');
-  const brand = make('h1', { id: 'brand' }, make('img', { src: 'icon.svg', alt: '', width: 36, height: 36 }), name);
+  const brand = make('h1', { id: 'brand' }, make('img', { src: 'icon.svg', alt: '', width: 44, height: 44 }), name);
   const earth = make('a', { href: './', onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); on.home(); } } });
   const path = crumb && make('nav', { id: 'crumb', class: 'glass' }, earth, make('span', { 'aria-hidden': 'true' }, '/'), make('b', { 'aria-current': 'page' }, crumb));
 

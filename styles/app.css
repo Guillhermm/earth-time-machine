@@ -35,7 +35,7 @@ button, summary { cursor: pointer; }
 #scene:active { cursor: grabbing; }
 
 #brand { position: fixed; top: var(--gap); left: var(--gap); height: var(--hit); display: flex; align-items: center; font: 400 1.25rem/1 var(--serif); text-shadow: 0 0 0.8rem rgb(0 0 0 / 0.8), 0 0 0.2rem rgb(0 0 0 / 0.7); pointer-events: none; }
-#brand img { display: none; width: 2.25rem; height: 2.25rem; border-radius: 50%; box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.35); }
+#brand img { display: none; width: var(--hit); height: var(--hit); border-radius: 50%; box-shadow: 0 0 0.5rem rgb(0 0 0 / 0.35); }
 #crumb { position: fixed; top: calc(var(--gap) + var(--hit) + 0.4rem); left: var(--gap); display: flex; align-items: center; gap: 0.5rem; height: 2.25rem; padding: 0 0.9rem; border-radius: 2rem; font-size: 0.875rem; color: var(--dim); }
 #crumb a { color: inherit; padding: 0.4rem 0; text-underline-offset: 0.2em; }
 #crumb a:hover { color: #fff; }
