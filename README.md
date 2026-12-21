@@ -64,7 +64,7 @@ No build step and no dependencies: vanilla ES modules and WebGL 2. The tests nee
 
 ## Citing
 
-Citation details are in [CITATION.cff](CITATION.cff), which GitHub shows as "Cite this repository".
+Concept DOI, for all versions: [10.5281/zenodo.25509813](https://doi.org/10.5281/zenodo.25509813). Version 0.1.1: [10.5281/zenodo.25509814](https://doi.org/10.5281/zenodo.25509814). The archive is the repository at the release tag, code and data together, each under the license given in [DATA-LICENSE.md](DATA-LICENSE.md). Citation details are in [CITATION.cff](CITATION.cff), which GitHub shows as "Cite this repository".
 
 ## License
 

@@ -100,6 +100,7 @@ test('CITATION.cff names the package version, one license for Zenodo, and the da
   const { version } = JSON.parse(read('package.json'));
   assert.match(cff, new RegExp(`^version: "${version.replaceAll('.', '\\.')}"$`, 'm'));
   assert.match(cff, /^license: MIT$/m);
+  assert.match(cff, /^doi: "10\.5281\/zenodo\.25509813"$/m);
   ['ODbL 1.0', 'CC BY 4.0', 'CC BY 3.0', 'OFL 1.1', 'DATA-LICENSE.md'].forEach((name) => assert.ok(cff.match(/^message: .*$/m)[0].includes(name), name));
   assert.match(cff, /^repository-code: "https:\/\/github\.com\/Guillhermm\/earth-time-machine"$/m);
 });

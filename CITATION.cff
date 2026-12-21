@@ -7,6 +7,7 @@ authors:
   - given-names: "Guilherme A."
     family-names: "Zeni"
 version: "0.1.1"
+doi: "10.5281/zenodo.25509813"
 license: MIT
 repository-code: "https://github.com/Guillhermm/earth-time-machine"
 url: "https://earthtimemachine.zenus.systems"
