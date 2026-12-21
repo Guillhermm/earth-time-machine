@@ -1,0 +1,905 @@
+{
+ "date": "2026-12-21",
+ "size": {
+  "width": 1400,
+  "height": 800,
+  "density": 2
+ },
+ "modes": {
+  "normal": {
+   "opened": 4960,
+   "wall": 26558,
+   "graphics": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+   "views": {
+    "city": {
+     "frame": {
+      "median": 16.7,
+      "p95": 50
+     },
+     "size": "1260x720",
+     "ms": 15.68,
+     "cpu": 0.3,
+     "calls": 869,
+     "triangles": 1510705,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0,
+       "calls": 25,
+       "triangles": 217600
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 66650
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0,
+       "calls": 49,
+       "triangles": 91520
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "shadows",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.3,
+       "calls": 789,
+       "triangles": 1058272
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      }
+     ]
+    },
+    "tabatinga": {
+     "frame": {
+      "median": 16.7,
+      "p95": 33.4
+     },
+     "size": "1260x720",
+     "ms": 19.66,
+     "cpu": 1.9,
+     "calls": 249,
+     "triangles": 1530471,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0.1,
+       "calls": 34,
+       "triangles": 295936
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 66650
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0.1,
+       "calls": 35,
+       "triangles": 81600
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "shadows",
+       "cpu": 0.5,
+       "calls": 14,
+       "triangles": 15204
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.2,
+       "calls": 13,
+       "triangles": 36244
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0.5,
+       "calls": 63,
+       "triangles": 874766
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.1,
+       "calls": 54,
+       "triangles": 54757
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 27,
+       "triangles": 25681
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 2970
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      }
+     ]
+    },
+    "ground": {
+     "frame": {
+      "median": 16.7,
+      "p95": 66.6
+     },
+     "size": "1260x720",
+     "ms": 35.15,
+     "cpu": 2.6,
+     "calls": 707,
+     "triangles": 3592359,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0.1,
+       "calls": 42,
+       "triangles": 449536
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 2,
+       "triangles": 133300
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0.1,
+       "calls": 133,
+       "triangles": 715520
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 606
+      },
+      {
+       "name": "shadows",
+       "cpu": 0.6,
+       "calls": 52,
+       "triangles": 712703
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.5,
+       "calls": 360,
+       "triangles": 473102
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0.6,
+       "calls": 58,
+       "triangles": 929896
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.2,
+       "calls": 39,
+       "triangles": 75942
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 2,
+       "triangles": 17209
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 90
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.2,
+       "calls": 10,
+       "triangles": 7792
+      }
+     ]
+    }
+   }
+  },
+  "light 1": {
+   "opened": 3382,
+   "wall": 23953,
+   "graphics": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+   "views": {
+    "city": {
+     "frame": {
+      "median": 16.7,
+      "p95": 33.4
+     },
+     "size": "840x480",
+     "ms": 11.99,
+     "cpu": 1.5,
+     "calls": 869,
+     "triangles": 1510705,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0.1,
+       "calls": 25,
+       "triangles": 217600
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 66650
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0.1,
+       "calls": 49,
+       "triangles": 91520
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "shadows",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.8,
+       "calls": 789,
+       "triangles": 1058272
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      }
+     ]
+    },
+    "tabatinga": {
+     "frame": {
+      "median": 16.7,
+      "p95": 16.7
+     },
+     "size": "840x480",
+     "ms": 9.19,
+     "cpu": 1.8,
+     "calls": 249,
+     "triangles": 1530471,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0.1,
+       "calls": 34,
+       "triangles": 295936
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 66650
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0.1,
+       "calls": 35,
+       "triangles": 81600
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "shadows",
+       "cpu": 0.5,
+       "calls": 14,
+       "triangles": 15204
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.2,
+       "calls": 13,
+       "triangles": 36244
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0.5,
+       "calls": 63,
+       "triangles": 874766
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.2,
+       "calls": 54,
+       "triangles": 54757
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 27,
+       "triangles": 25681
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 2970
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      }
+     ]
+    },
+    "ground": {
+     "frame": {
+      "median": 16.7,
+      "p95": 66.6
+     },
+     "size": "840x480",
+     "ms": 16.28,
+     "cpu": 2.4,
+     "calls": 707,
+     "triangles": 3592359,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0.1,
+       "calls": 42,
+       "triangles": 449536
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 2,
+       "triangles": 133300
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0.1,
+       "calls": 133,
+       "triangles": 715520
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 606
+      },
+      {
+       "name": "shadows",
+       "cpu": 0.6,
+       "calls": 52,
+       "triangles": 712703
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.5,
+       "calls": 360,
+       "triangles": 473102
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0.5,
+       "calls": 58,
+       "triangles": 929896
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.2,
+       "calls": 39,
+       "triangles": 75942
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 2,
+       "triangles": 17209
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 90
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.2,
+       "calls": 10,
+       "triangles": 7792
+      }
+     ]
+    }
+   }
+  },
+  "light 2": {
+   "opened": 4042,
+   "wall": 24292,
+   "graphics": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+   "views": {
+    "city": {
+     "frame": {
+      "median": 16.7,
+      "p95": 33.4
+     },
+     "size": "560x320",
+     "ms": 10.5,
+     "cpu": 0.8,
+     "calls": 869,
+     "triangles": 1510705,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0,
+       "calls": 25,
+       "triangles": 217600
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 66650
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0,
+       "calls": 49,
+       "triangles": 91520
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "shadows",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.5,
+       "calls": 789,
+       "triangles": 1058272
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      }
+     ]
+    },
+    "tabatinga": {
+     "frame": {
+      "median": 16.7,
+      "p95": 16.8
+     },
+     "size": "560x320",
+     "ms": 8.4,
+     "cpu": 1.2,
+     "calls": 249,
+     "triangles": 1530471,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0,
+       "calls": 34,
+       "triangles": 295936
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 66650
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0.1,
+       "calls": 35,
+       "triangles": 81600
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 0,
+       "triangles": 0
+      },
+      {
+       "name": "shadows",
+       "cpu": 0.3,
+       "calls": 14,
+       "triangles": 15204
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.2,
+       "calls": 13,
+       "triangles": 36244
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0.3,
+       "calls": 63,
+       "triangles": 874766
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.1,
+       "calls": 54,
+       "triangles": 54757
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 27,
+       "triangles": 25681
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 2970
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.1,
+       "calls": 0,
+       "triangles": 0
+      }
+     ]
+    },
+    "ground": {
+     "frame": {
+      "median": 16.7,
+      "p95": 66.6
+     },
+     "size": "560x320",
+     "ms": 12.9,
+     "cpu": 2.1,
+     "calls": 707,
+     "triangles": 3592359,
+     "steps": [
+      {
+       "name": "sky",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 1
+      },
+      {
+       "name": "sea and ground",
+       "cpu": 0.1,
+       "calls": 42,
+       "triangles": 449536
+      },
+      {
+       "name": "rivers",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 72918
+      },
+      {
+       "name": "roads",
+       "cpu": 0,
+       "calls": 2,
+       "triangles": 133300
+      },
+      {
+       "name": "bridges and floors",
+       "cpu": 0.1,
+       "calls": 1,
+       "triangles": 3744
+      },
+      {
+       "name": "rocks",
+       "cpu": 0.1,
+       "calls": 133,
+       "triangles": 715520
+      },
+      {
+       "name": "surf on rocks",
+       "cpu": 0,
+       "calls": 3,
+       "triangles": 606
+      },
+      {
+       "name": "shadows",
+       "cpu": 0.6,
+       "calls": 52,
+       "triangles": 712703
+      },
+      {
+       "name": "buildings",
+       "cpu": 0.4,
+       "calls": 360,
+       "triangles": 473102
+      },
+      {
+       "name": "trees and palms",
+       "cpu": 0.5,
+       "calls": 58,
+       "triangles": 929896
+      },
+      {
+       "name": "boats and things",
+       "cpu": 0.1,
+       "calls": 39,
+       "triangles": 75942
+      },
+      {
+       "name": "landmarks",
+       "cpu": 0.1,
+       "calls": 2,
+       "triangles": 17209
+      },
+      {
+       "name": "walls",
+       "cpu": 0,
+       "calls": 1,
+       "triangles": 90
+      },
+      {
+       "name": "wakes and spray",
+       "cpu": 0.1,
+       "calls": 10,
+       "triangles": 7792
+      }
+     ]
+    }
+   }
+  }
+ },
+ "graphics": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+}

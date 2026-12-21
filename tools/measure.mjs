@@ -1,0 +1,210 @@
+// Measures the city in Chrome at fixed views and in each mode, and compares its draws with the baseline in
+// test/performance-baseline.json; exits with 1 when they grew. Usage: node tools/measure.mjs [--save] [--modes 0,1,2]
+// --save writes the result as the new baseline. Needs Google Chrome; no package is installed.
+//
+// It serves the site itself, on a free port, and hands the page a hook to place the camera and profile a frame. The hook is
+// written into src/city/main.js as it is served, so it never ships with the site.
+import { createServer } from 'node:http';
+import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { extname, join, normalize } from 'node:path';
+import { tmpdir } from 'node:os';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const BASELINE = join(ROOT, 'test/performance-baseline.json');
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const SIZE = { width: 1400, height: 800, density: 2 };
+export const VIEWS = {
+  city: [-45.4, -23.65, { distance: 15500, yaw: 335, pitch: 34 }],
+  tabatinga: [-45.2765, -23.5785, { distance: 900, yaw: 200, pitch: 35 }],
+  ground: [-45.2768, -23.5786, { distance: 14, yaw: 200, pitch: -4 }],
+};
+// A view or a step counts as worse past these shares of the baseline. Only the draws are judged: they are the same on any
+// machine and from one run to the next, while times on a laptop swing with its clock, its heat and what else runs.
+export const ALLOWED = { calls: 1.1, triangles: 1.1 };
+
+const HOOK = `window.__measure = {
+    go: (lon, lat, rest = {}) => { trip = null; view = settle({ ...view, ...toWorld(city, { lon, lat }), ...rest }, city); mark(); },
+    profile: () => scene.profile(view, momentAt(position), 0),
+  };
+  const fly = (to) => {`;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2' };
+
+const serve = () => new Promise((done) => {
+  const server = createServer(async (request, reply) => {
+    const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname));
+    if (path.includes('..')) return reply.writeHead(400).end();
+    try {
+      let body = await readFile(join(ROOT, path.endsWith('/') ? `${path}index.html` : path));
+      if (path === '/src/city/main.js') {
+        const text = body.toString();
+        if (!text.includes('  const fly = (to) => {')) throw new Error('src/city/main.js no longer has the line the hook goes before');
+        body = Buffer.from(text.replace('  const fly = (to) => {', HOOK));
+      }
+      reply.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);
+    } catch (error) {
+      reply.writeHead(error.code === 'ENOENT' ? 404 : 500).end(String(error.message));
+    }
+  });
+  server.listen(0, '127.0.0.1', () => done(server));
+  server.keepAliveTimeout = 100;
+});
+
+// A minimal client of the DevTools protocol over the WebSocket that Node ships with.
+const connect = (url) => new Promise((done, fail) => {
+  const socket = new WebSocket(url);
+  const waiting = new Map();
+  let next = 0;
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    const pending = waiting.get(message.id);
+    if (!pending) return;
+    waiting.delete(message.id);
+    if (message.error) pending.fail(new Error(message.error.message));
+    else pending.done(message.result);
+  });
+  socket.addEventListener('error', () => fail(new Error(`no DevTools connection at ${url}`)));
+  socket.addEventListener('open', () => done({
+    send: (method, params = {}) => new Promise((ok, no) => {
+      const id = ++next;
+      waiting.set(id, { done: ok, fail: no });
+      socket.send(JSON.stringify({ id, method, params }));
+    }),
+    close: () => socket.close(),
+  }));
+});
+
+const launch = async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'measure-'));
+  const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--enable-gpu', '--ignore-gpu-blocklist', `--window-size=${SIZE.width},${SIZE.height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const address = await new Promise((done, fail) => {
+    let text = '';
+    chrome.stderr.on('data', (chunk) => {
+      text += chunk;
+      const found = text.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (found) done(found[1]);
+    });
+    chrome.on('exit', (code) => fail(new Error(`Chrome quit with ${code}: ${text.slice(-400)}`)));
+  });
+  say('chrome at', address);
+  const browser = await connect(address);
+  return { browser, address, stop: async () => { chrome.kill(); await wait(300); await rm(profile, { recursive: true, force: true }); } };
+};
+
+const evaluate = async (page, expression) => {
+  const { result, exceptionDetails } = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  return result.value;
+};
+
+const say = (...words) => { if (process.env.VERBOSE) console.error(...words); };
+const median = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+
+const measureMode = async (browser, address, base, light) => {
+  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+  const page = await connect(address.replace(/browser\/.*$/, `page/${targetId}`));
+  await page.send('Emulation.setDeviceMetricsOverride', { width: SIZE.width, height: SIZE.height, deviceScaleFactor: SIZE.density, mobile: false });
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: light ? `sessionStorage.setItem('earth-time-machine-light', '${light}')` : 'sessionStorage.clear()' });
+  await page.send('Page.enable');
+  const began = Date.now();
+  say('navigate', light);
+  await page.send('Page.navigate', { url: `${base}/city.html?time=today&lang=en` });
+  const opened = await evaluate(page, `new Promise((done, fail) => {
+    const t0 = performance.timeOrigin;
+    const check = () => {
+      const status = document.getElementById('status')?.textContent;
+      if (window.__measure && status === '') return done(Math.round(performance.now()));
+      if (/lost|failed|broken/i.test(status ?? '')) return fail(new Error(status));
+      setTimeout(check, 50);
+    };
+    check();
+  })`);
+  say('opened', opened);
+  const graphics = await evaluate(page, `(() => { const gl = document.createElement('canvas').getContext('webgl2'); const i = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : gl.RENDERER); })()`);
+  const views = {};
+  for (const [name, [lon, lat, rest]] of Object.entries(VIEWS)) {
+    await evaluate(page, `__measure.go(${lon}, ${lat}, ${JSON.stringify(rest)})`);
+    say('view', name);
+    await wait(3000);
+    const frames = await evaluate(page, `new Promise((done) => {
+      const gaps = []; let last = performance.now(); const end = last + 3000;
+      const tick = (now) => { gaps.push(now - last); last = now; if (now < end) requestAnimationFrame(tick); else done(gaps); };
+      requestAnimationFrame(tick);
+    })`);
+    const profiled = await evaluate(page, '__measure.profile()');
+    const steps = profiled.steps.map((step) => ({ ...step, cpu: +step.cpu.toFixed(2) }));
+    views[name] = {
+      frame: { median: +median(frames).toFixed(1), p95: +frames.toSorted((a, b) => a - b)[Math.floor(frames.length * 0.95)].toFixed(1) },
+      size: `${profiled.width}x${profiled.height}`,
+      ms: +profiled.ms.toFixed(2),
+      cpu: +steps.reduce((s, x) => s + x.cpu, 0).toFixed(2),
+      calls: steps.reduce((s, x) => s + x.calls, 0),
+      triangles: steps.reduce((s, x) => s + x.triangles, 0),
+      steps,
+    };
+  }
+  page.close();
+  await browser.send('Target.closeTarget', { targetId });
+  return { opened, wall: Date.now() - began, graphics, views };
+};
+
+// The views and steps whose draws grew past what the baseline allows, as lines to print.
+export const compare = (baseline, now) => Object.entries(now.modes).flatMap(([mode, { views }]) => Object.entries(views).flatMap(([view, v]) => {
+  const was = baseline.modes?.[mode]?.views?.[view];
+  if (!was) return [];
+  const worse = (label, a, b, share, least) => (b > a * share && b - a >= least ? [`${mode} ${view} ${label}: ${a} → ${b}`] : []);
+  const judge = (label, old, now) => [
+    ...worse(`${label}calls`, old.calls, now.calls, ALLOWED.calls, 5),
+    ...worse(`${label}triangles`, old.triangles, now.triangles, ALLOWED.triangles, 5000),
+  ];
+  return [
+    ...judge('', was, v),
+    ...v.steps.flatMap((step) => {
+      const old = was.steps.find((s) => s.name === step.name);
+      return old ? judge(`${step.name} `, old, step) : [];
+    }),
+  ];
+}));
+
+const table = (result) => Object.entries(result.modes).flatMap(([mode, { opened, views }]) => [
+  `${mode}: opened in ${(opened / 1000).toFixed(1)} s`,
+  ...Object.entries(views).flatMap(([name, v]) => [
+    `  ${name.padEnd(10)} ${v.size.padEnd(10)} frame ${v.frame.median} ms (p95 ${v.frame.p95}), timed ${v.ms} ms of which CPU ${v.cpu} ms, ${v.calls} calls, ${(v.triangles / 1e6).toFixed(2)} M triangles`,
+    ...v.steps.filter((s) => s.calls).map((s) => `      ${s.name.padEnd(18)} CPU ${String(s.cpu).padStart(5)} ms ${String(s.calls).padStart(6)} calls ${(s.triangles / 1e6).toFixed(2).padStart(6)} M`),
+  ]),
+]).join('\n');
+
+const main = async () => {
+  const args = process.argv.slice(2);
+  const modes = (args[args.indexOf('--modes') + 1] && args.includes('--modes') ? args[args.indexOf('--modes') + 1] : '0,1,2').split(',').map(Number);
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const { browser, address, stop } = await launch();
+  try {
+    const result = { date: new Date().toISOString().slice(0, 10), size: SIZE, modes: {} };
+    for (const light of modes) {
+      result.modes[light ? `light ${light}` : 'normal'] = await measureMode(browser, address, base, light);
+    }
+    result.graphics = Object.values(result.modes)[0]?.graphics;
+    console.log(`${result.graphics}\n${table(result)}`);
+    if (args.includes('--save')) {
+      await writeFile(BASELINE, `${JSON.stringify(result, null, 1)}\n`);
+      console.log(`saved ${BASELINE}`);
+      return;
+    }
+    const baseline = JSON.parse(await readFile(BASELINE, 'utf8').catch(() => '{}'));
+    const worse = compare(baseline, result);
+    if (worse.length) {
+      console.log(`\nWorse than the baseline of ${baseline.date}:\n${worse.map((w) => `  ${w}`).join('\n')}`);
+      process.exitCode = 1;
+    } else if (baseline.date) console.log(`\nWithin the baseline of ${baseline.date}.`);
+  } finally {
+    browser.close();
+    await stop();
+    server.closeAllConnections();
+    server.close();
+  }
+};
+
+if (import.meta.url === `file://${process.argv[1]}`) await main();

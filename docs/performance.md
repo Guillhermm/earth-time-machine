@@ -51,6 +51,29 @@ second at 2520 × 1440. A Chrome window on the same Mac draws faster than this a
 only on the same setup. Near the ground the light modes are no faster than the normal one: there the cost is in the number of
 things drawn, not in the pixels, so a lower resolution does not help.
 
-To repeat the run, set `sessionStorage['earth-time-machine-light']` to nothing, `1` or `2`, reload, wait for the loading cover
-to go, then time the frames at the three views above. Add a dated row with its commit to this table rather than replacing the
-baseline.
+## Measuring
+
+`node tools/measure.mjs` opens Chrome by itself, without a window, at 1400 × 800 and density 2, measures the three views above
+in the three modes, and compares the result with `test/performance-baseline.json`. It exits with 1 when the draw calls or the
+triangles of a view, or of one step of the frame, grew by more than a tenth; `--save` makes the run the new baseline, and
+`--modes 0` measures the normal mode alone. Run it before committing a change to what the city draws, and save the baseline
+with the commit when the growth is meant. It serves the site itself and hands the page a hook to place the camera; the hook is
+written into `src/city/main.js` as it is served, so it never ships.
+
+Only the draws are judged. They are the same on any machine and from one run to the next, while times on a laptop swing with
+its clock, its heat and whatever else is running: two runs minutes apart gave the same step 0 ms and 15 ms. The tool prints the
+whole frame's time and each step's CPU time for reference. It does not time the steps on the GPU: Apple's GPUs, like the Mali
+in phones, draw by tiles and paint all of a frame's draws together at its end, so a step has no time of its own there.
+
+## What the frame is made of, 2026-12-21
+
+From the saved baseline, normal mode. The CPU spends 1 to 2.5 ms on a frame, so the cost is on the GPU.
+
+| View | Calls | Triangles | Largest steps by triangles |
+|---|---|---|---|
+| Whole city | 869 | 1.51 M | buildings 1.06 M in 789 calls, sea and ground 0.22 M |
+| Tabatinga 900 m | 249 | 1.53 M | trees and palms 0.87 M, sea and ground 0.30 M |
+| Tabatinga 14 m | 707 | 3.59 M | trees and palms 0.93 M, rocks 0.72 M, shadows 0.71 M, buildings 0.47 M, sea and ground 0.45 M |
+
+The light modes draw the same 3.59 M triangles near the ground, which is why a lower resolution does not make them faster
+there. The shadows draw the buildings, trees and things a second time.

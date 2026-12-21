@@ -525,6 +525,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
   let sizedFor = '';
+  // While a frame is profiled, where each step of draw() ended, with the draws counted so far.
+  let laps = null;
+  const lapPixel = new Uint8Array(4);
+  const lap = (name) => {
+    if (laps) laps.push({ name, at: performance.now(), ...laps.counted });
+  };
   // hold: a flight is under way. A new pixel ratio waits for it to end, since resizing the canvas stalls a frame; a new window size does not.
   const draw = (view, moment, time, hold = false) => {
     morph(moment);
@@ -542,6 +548,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const peak = Math.max(peakOf(groundOf(moment.from)), peakOf(groundOf(moment.to)));
     gl.viewport(0, 0, w, h);
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    lap('start');
 
     const use = ({ handle, at }, cast = 0) => {
       gl.useProgram(handle);
@@ -572,6 +579,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.bindVertexArray(empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
+    lap('sky');
 
     const clearing = placed.find((l) => l.model === 'summit' && moment.year >= l.from);
     const useGround = (program) => {
@@ -597,6 +605,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform3f(at('tile'), x, y, size / TILE);
       gl.drawElements(gl.TRIANGLES, tile.faces.length, gl.UNSIGNED_SHORT, 0);
     });
+    lap('sea and ground');
     const blend = (paint) => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -632,6 +641,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.depthFunc(gl.LESS);
       gl.disable(gl.STENCIL_TEST);
     }
+    lap('rivers');
     if (moment.natural < 1) {
       blend(() => {
         at = use(programs.road);
@@ -643,6 +653,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       });
     }
 
+    lap('roads');
     if (surveyed && moment.year > 1900) {
       use(programs.bridge);
       gl.bindVertexArray(bridge.array);
@@ -663,6 +674,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       });
     };
     if (surveyed) honor('floor', 0);
+    lap('bridges and floors');
 
     const build3d = (cast) => {
       use(programs.box, cast);
@@ -815,8 +827,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
 
     if (surveyed) pile();
+    lap('rocks');
     const breaking = surveyed && Math.abs(moment.sea) < 0.5 && moment.sand + moment.ice + moment.lava < 0.05;
     if (breaking) splash(programs.collar, collar, strewn, cliffs, COLLARS, [1, 2]);
+    lap('surf on rocks');
 
     // Shadows are everything again, flattened on the ground. The stencil darkens each spot only once.
     if (clearance < SHADOWS && moment.sand + moment.ice + moment.lava < 0.05) {
@@ -833,13 +847,20 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         gl.disable(gl.STENCIL_TEST);
       });
     }
+    lap('shadows');
     if (moment.year > 1900) build3d(0);
+    lap('buildings');
     grow(0);
+    lap('trees and palms');
     if (surveyed) visit(0);
+    lap('boats and things');
     if (surveyed) ['body', 'rocks'].forEach((part) => honor(part, 0));
+    lap('landmarks');
     if (surveyed && moment.year > 1975) enclose(0);
+    lap('walls');
     if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT && KINDS[kind] !== 'buoy') splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
     if (breaking) splash(programs.spray, spray, struck, hits, SPRAY, [1]);
+    lap('wakes and spray');
     return { camera, eye };
   };
 
@@ -848,6 +869,54 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   while (parallel && !programList.every(({ handle }) => gl.getProgramParameter(handle, parallel.COMPLETION_STATUS_KHR))) await breathe(0.97);
   programList.forEach(({ check }) => check());
   progress(1);
+  // What a frame of the view costs, for tools/measure.mjs: the draw calls and triangles of each step, which do not depend on the
+  // machine, its CPU time, and the time of the whole frame to its last pixel, timed in bursts since that wait comes in steps of
+  // several milliseconds. A GPU that draws by tiles, as phones and Apple's do, paints all of a frame's draws together at its
+  // end, so no step can be timed alone on the GPU.
+  const profile = (view, moment, time = 0, repeat = 5, burst = 8) => {
+    const names = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'];
+    const kept = names.map((name) => gl[name]);
+    const counted = { calls: 0, triangles: 0 };
+    names.forEach((name, k) => {
+      gl[name] = (...args) => {
+        const count = name.startsWith('drawArrays') ? args[2] : args[1];
+        counted.calls += 1;
+        counted.triangles += Math.floor(count / 3) * (name.endsWith('Instanced') ? args.at(-1) : 1);
+        return kept[k].apply(gl, args);
+      };
+    });
+    const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, lapPixel);
+    const middle = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+    const one = () => {
+      Object.assign(counted, { calls: 0, triangles: 0 });
+      laps = Object.defineProperty([], 'counted', { get: () => counted });
+      draw(view, moment, time);
+      const done = laps;
+      laps = null;
+      return done;
+    };
+    try {
+      one();
+      const bursts = Array.from({ length: repeat }, () => {
+        sync();
+        const began = performance.now();
+        const marks = Array.from({ length: burst }, one);
+        sync();
+        return { ms: (performance.now() - began) / burst, marks };
+      });
+      const marks = bursts.flatMap((b) => b.marks);
+      const steps = marks[0].slice(1).map((step, k) => ({
+        name: step.name,
+        cpu: middle(marks.map((m) => m[k + 1].at - m[k].at)),
+        calls: step.calls - marks[0][k].calls,
+        triangles: step.triangles - marks[0][k].triangles,
+      }));
+      return { width: canvas.width, height: canvas.height, ms: middle(bursts.map((b) => b.ms)), steps };
+    } finally {
+      names.forEach((name, k) => { gl[name] = kept[k]; });
+      laps = null;
+    }
+  };
   // Times a few frames of the given view to its last pixel and lowers the resolution until one fits, so it need not change mid-flight.
   const calibrate = (view, moment) => {
     const pixel = new Uint8Array(4);
@@ -860,5 +929,5 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (!pace.judge(performance.now() - began)) return;
     }
   };
-  return { draw, heightAt, prepare, calibrate, watchSpeed: pace.watch, picture };
+  return { draw, heightAt, prepare, calibrate, watchSpeed: pace.watch, picture, profile };
 };
