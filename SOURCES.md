@@ -127,7 +127,7 @@ The claims shown under "How we know" carry their own source in `src/evidence.js`
 
 ## To check before publishing
 
-- Planet: the ice over Greenland and Iceland is Gowan's step of 20,000 years, against 21,000 for the rest. Funder et al. 2011 drew a conceptual margin on the inner shelf of central West Greenland, perhaps a minimum (Dowdeswell et al. 2014); the drawn outline reaches the outer shelf in most sectors, through the merges in Gowan's dataset. How the two lines compare is not checked, because the Funder chapter is closed. The source of Iceland's outline for this step is not stated; only the author can say.
+- Planet: the ice over Greenland and Iceland is Gowan's step of 20,000 years, against 21,000 for the rest. Funder et al. 2011 drew a conceptual margin on the inner shelf of central West Greenland, perhaps a minimum (Dowdeswell et al. 2014); between 69 and 72° N the drawn outline stops at about 55 to 57° W, against 60 to 61° W for Batchelor's shelf-break line, some 100 to 170 km short of the shelf edge that the Disko and Uummannaq surveys show the ice reached (measured on `data/planet/ice.webp`); the panel says so. It is also well inside Batchelor's line in the east, where Evans et al. 2009 put the ice on the inner to middle shelf, so nothing is claimed there. How the two lines compare is not checked, because the Funder chapter is closed. The source of Iceland's outline for this step is not stated; only the author can say.
 - Planet: the ice of 300 Ma is a ragged cap around the pole.
 - Planet: deserts and forests of the past come from a rule (latitude and distance from the sea), not from a climate model.
 
