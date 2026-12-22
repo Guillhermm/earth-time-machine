@@ -11,7 +11,7 @@ const FOOT = 3;
 // of several meters, the mean number of loose ones, how far inland and out to sea of the drawn waterline they lie, their least
 // and greatest half size in meters, and how strongly and how far the ground is painted as rock. Shore that is not listed keeps the even belt.
 export const COVERS = {
-  ledge: { slab: 0.5, big: 0.25, loose: 8.7, inland: 6, out: 4, size: [0.25, 1.8], stain: 0.5, reach: 24 },
+  ledge: { slab: 0.5, big: 0.25, loose: 8.68, inland: 6, out: 4, size: [0.25, 1.8], stain: 0.5, reach: 24 },
   boulders: { slab: 0, big: 0.5, loose: 9, inland: 5, out: 4, size: [0.25, 1.8], stain: 0.45, reach: 22 },
   cobbles: { slab: 0, big: 0, loose: 4, inland: 0, out: 10, size: [0.25, 0.8], stain: 0.55, reach: 20 },
   thin: { slab: 0, big: 0.08, loose: 3, inland: 4, out: 2, size: [0.15, 1.2], stain: 0.6, reach: 18 },

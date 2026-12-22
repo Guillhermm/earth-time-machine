@@ -193,6 +193,10 @@ float grain3(vec3 p) { return 0.5 * (noise(p.xz) + noise(vec2(p.y, p.x - p.z) + 
 float faceGreen(float cliff, float patchy, float above) {
   return max(1.0 - smoothstep(1.0, 4.5, cliff), patchy) * smoothstep(2.0, 4.5, above);
 }
+// Where the low shore beside the cut is rock: on the headland, and not on the beach of the river mouth north of it.
+float ledgeReach(vec2 p) {
+  return distance(p, HEADLAND) < 750.0 ? smoothstep(3345.0, 3370.0, p.y) : 0.0;
+}
 vec3 gneiss(vec3 p) {
   float band = noise(vec2(dot(p, vec3(0.5, 1.6, 0.3)) * 2.2 + noise(p.xz * 0.5) * 2.0, dot(p.xz, vec2(0.2, -0.4))));
   vec3 c = mix(vec3(0.47, 0.46, 0.44), vec3(0.60, 0.58, 0.55), noise(p.xz * 0.16 + p.y * 0.2));
@@ -447,8 +451,8 @@ void main() {
   // with greenery hanging from its top and, in places, down to the rocks.
   // The low shore of the headland beside the cut, where nothing was cut, is the same rock.
   float ledge = 0.0;
-  if (surveyed > 0.5 && !sunk && bank.x < 12.0 && distance(spot.xz, HEADLAND) < 750.0)
-    ledge = smoothstep(0.2, 0.5, textureLod(stony, uv, 0.0).g) * (1.0 - smoothstep(6.0, 11.0, bank.x + 5.0 * (noise(spot.xz * 0.19) - 0.5)));
+  if (surveyed > 0.5 && !sunk && bank.x < 12.0)
+    ledge = ledgeReach(spot.xz) * smoothstep(0.2, 0.5, textureLod(stony, uv, 0.0).g) * (1.0 - smoothstep(6.0, 11.0, bank.x + 5.0 * (noise(spot.xz * 0.19) - 0.5)));
   float cutBare = max(smoothstep(0.05, 0.6, cliff), ledge);
   if (surveyed > 0.5 && cutBare > 0.0) {
     vec3 n3 = normalize(cross(dFdx(spot), dFdy(spot)));

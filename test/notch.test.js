@@ -12,7 +12,7 @@ const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
 const city = json('city.json');
-const { width, depth, ground: { cols, rows } } = city;
+const { width, depth, north, south, ground: { cols, rows } } = city;
 const ground = Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10);
 const shore = raw('shore.bin', Uint16Array);
 const squares = readNotch(raw('notch.bin', Uint16Array));
@@ -173,4 +173,13 @@ test('no greenery is painted on the rock by the water, while it hangs from the t
   assert.equal(faceGreen(0.5, 0, 8), 1);
   assert.equal(faceGreen(7, 1, 8), 1);
   assert.equal(faceGreen(7, 0, 8), 0);
+});
+
+test('the low shore is rock on the headland and not on the beach of the river mouth', () => {
+  const { ledgeReach, HEADLAND } = compile(TERRAIN_FRAGMENT, ['ledgeReach'], { distance: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) });
+  const at = (lat) => ledgeReach([HEADLAND[0] - 100, ((north - lat) / (north - south)) * depth]);
+  assert.equal(at(-23.5797), 0);
+  assert.equal(at(-23.5801), 0);
+  assert.equal(at(-23.585), 1);
+  assert.match(TERRAIN_FRAGMENT, /ledge = ledgeReach\(spot\.xz\) \*/);
 });

@@ -77,7 +77,7 @@ test('rocks off the headland are exactly those of the even belt', () => {
   assert.ok(a.length > 20000);
   assert.deepEqual(b, a);
   // The headland keeps to the budget of the belt it replaces.
-  assert.ok(varied.length <= plain.length * 1.001, `${varied.length / 8} rocks against ${plain.length / 8}`);
+  assert.ok(varied.length <= plain.length, `${varied.length / 8} rocks against ${plain.length / 8}`);
 });
 
 test('the headland has sand without rock, forest nearly bare of it and boulders from fists to armchairs', () => {
