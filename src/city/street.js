@@ -3,7 +3,7 @@
 import { FLEET } from './boats.js';
 import { blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
-export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13 };
+export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14 };
 const paint = (color, surface) => [...color, SURFACE[surface] ?? 0];
 
 const WHITE = plain([0.88, 0.88, 0.85]);
@@ -87,35 +87,56 @@ const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [] })
   return [...walls, ...cap, ...extra];
 };
 
-const panel = ({ path: [a, b], low = 0, high, color, surface }) => slice(a, b, 0, along(a, b).long, 0.18, 0.18, low, high, paint(color, surface));
+// The two slopes of a roof over the flat top of a shed, from one end of the ridge to the other, with its gable ends.
+const gable = ({ path: [a, b], half, tall, rise, color }) => {
+  const { dir } = along(a, b);
+  const coat = paint(color, 'corrugated');
+  const at = ([x, z], side, y) => [x - dir[1] * half * side, y, z + dir[0] * half * side];
+  return [-1, 1].flatMap((side) => [
+    ...quad(at(a, side, tall), at(b, side, tall), at(b, 0, tall + rise), at(a, 0, tall + rise), coat),
+    ...[a, b].flatMap((end) => tri(at(end, side, tall), at(end, 0, tall), at(end, 0, tall + rise), coat)),
+  ]).concat(rod([[a[0], tall + rise, a[1], 0.16], [b[0], tall + rise, b[1], 0.16]], 4, plain([0.72, 0.72, 0.70])));
+};
+
+const panel = ({ path: [a, b], low = 0, high, thick = 0.36, color, surface }) => slice(a, b, 0, along(a, b).long, thick / 2, thick / 2, low, high, paint(color, surface));
 
 // An open shed: a roof on posts before a back wall.
-const lean = ({ path: [a, b], deep, tall, color }) => {
+const lean = ({ path: [a, b], deep, tall, color, out = 0.5 }) => {
   const { long } = along(a, b);
   return [
-    ...slice(a, b, 0, long, 0.5, deep, tall, tall + 0.2, paint([0.50, 0.50, 0.48], 'corrugated')),
+    ...slice(a, b, 0, long, out, deep, tall, tall + 0.2, paint([0.50, 0.50, 0.48], 'corrugated')),
     ...slice(a, b, 0, long, -(deep - 0.1), deep + 0.1, -1, tall, paint(color, 'corrugated')),
-    ...[0.15, long / 2, long - 0.15].flatMap((s) => slice(a, b, s - 0.07, s + 0.07, 0.1, 0.05, -0.5, tall, STEEL)),
+    ...[0.15, long / 2, long - 0.15].flatMap((s) => slice(a, b, s - 0.07, s + 0.07, out - 0.3, 0.45 - out, -0.5, tall, STEEL)),
   ];
 };
 
-// A hut with its front from a to b, the back to the right of that walk. plank and white are closed, kiosk is glazed in a wooden frame.
+const POST_WOOD = plain([0.66, 0.50, 0.30]);
+// An open timber frame: posts left as they grew, two plank rails, a plank floor and a low counter at the back. The sea shows through.
+const kiosk = ({ a, b, long, deep, tall }) => {
+  const rail = (s0, s1, out, back, y) => slice(a, b, s0, s1, out, back, y, y + 0.14, paint([0.60, 0.44, 0.24], 'planks'));
+  const posts_ = Array.from({ length: 5 }, (_, i) => (i * (long - 0.14)) / 4);
+  return [
+    ...posts_.flatMap((s) => [...slice(a, b, s, s + 0.14, 0, 0.14, -0.2, tall, POST_WOOD), ...slice(a, b, s, s + 0.14, -(deep - 0.14), deep, -0.2, tall, POST_WOOD)]),
+    ...[0.45, 1.0].flatMap((y) => [...rail(0, long, 0.04, 0.03, y), ...rail(0, long, -(deep - 0.03), deep + 0.04, y)]),
+    ...[0.02, long - 0.1].flatMap((s) => rail(s, s + 0.08, 0, deep, 1.0)),
+    ...slice(a, b, 0, long, 0, deep, -0.3, 0.16, paint([0.52, 0.39, 0.22], 'planks')),
+    ...slice(a, b, 0.5, long * 0.6, -(deep - 0.8), deep - 0.25, 0.16, 1.05, paint([0.46, 0.32, 0.18], 'planks')),
+  ];
+};
+
+// A hut with its front from a to b, the back to the right of that walk. plank and white are closed, kiosk is open.
 const hut = ({ path: [a, b], deep, tall, color, look, sign }) => {
   const { long } = along(a, b);
   const roof = paint(look === 'kiosk' ? [0.45, 0.43, 0.40] : [0.52, 0.50, 0.47], 'corrugated');
-  const body = slice(a, b, 0, long, 0, deep, -1, tall, paint(color, look === 'white' ? undefined : 'planks'));
   const top = slice(a, b, -0.25, long + 0.25, 0.55, deep + 0.3, tall, tall + 0.14, roof);
   const gable = slice(a, b, 0.1, long - 0.1, -0.5, deep - 0.5, tall + 0.14, tall + 0.34, roof);
-  const front = look === 'kiosk'
-    ? [
-      ...slice(a, b, 0.15, long - 0.15, 0.03, 0, 1.0, tall - 0.2, GLASS),
-      ...Array.from({ length: 5 }, (_, i) => (i * (long - 0.14)) / 4).flatMap((s) => slice(a, b, s, s + 0.14, 0.09, 0, -0.2, tall, plain([0.55, 0.38, 0.20]))),
-      ...[0.95, 1.2].flatMap((y) => slice(a, b, 0, long, 0.1, 0, y, y + 0.09, plain([0.55, 0.38, 0.20]))),
-    ]
-    : [
-      ...slice(a, b, long * 0.1, long * 0.1 + 0.9, 0.04, 0, 0, 2.05, look === 'white' ? GLASS : WOOD),
-      ...[0.02, long - 0.14].flatMap((s) => slice(a, b, s, s + 0.12, 0.06, 0, -0.2, tall, look === 'white' ? WHITE : WOOD)),
-    ];
+  if (look === 'kiosk') return [...kiosk({ a, b, long, deep, tall }), ...top, ...gable];
+  const body = slice(a, b, 0, long, 0, deep, -1, tall, paint(color, look === 'white' ? 'painted' : 'planks'));
+  const front = [
+    ...slice(a, b, long * 0.1, long * 0.1 + 0.9, 0.04, 0, 0, 2.05, look === 'white' ? GLASS : paint([0.45, 0.31, 0.17], 'planks')),
+    ...[0.02, long - 0.14].flatMap((s) => slice(a, b, s, s + 0.12, 0.06, 0, -0.2, tall, look === 'white' ? WHITE : POST_WOOD)),
+    ...(look === 'plank' ? slice(a, b, 0, long, 0.05, 0, 1.0, 1.12, POST_WOOD) : []),
+  ];
   const board = sign ? slice(a, b, long * 0.42, long * 0.92, 0.1, 0, 1.35, 2.25, plain(sign)) : [];
   return [...body, ...top, ...gable, ...front, ...board];
 };
@@ -125,21 +146,26 @@ const posts = ({ path, every = 1.4 }) => spots(path, every).flatMap(({ x, z }) =
 const bollards = ({ path, every = 1.3 }) => spots(path, every).flatMap(({ x, z }) => rod([[x, -0.1, z, 0.07], [x, 0.8, z, 0.06]], 6, DARK));
 const hedge = ({ path, wide = 1.6, tall = 1.9 }) => spots(path, wide * 0.55).flatMap(({ x, z }, i) => blob([x, tall * 0.45, z], [wide * 0.55, tall * (0.5 + 0.1 * (i % 3)), wide * 0.55], plain(LEAF.slice(0, 3).map((c) => c * (0.85 + 0.12 * ((i * 7) % 4)))), 7, 4));
 
-// The slim palm of the gardens: a ringed trunk, a green shaft and a few arching fronds.
+// The slim palm of the gardens: a ringed trunk, a green shaft and arched fronds combed into leaflets.
+const BLADE = plain([0.50, 0.66, 0.24]);
 const slim = ({ path, tall = 5 }) => path.flatMap(([x, z], k) => {
   const h = tall * (0.85 + 0.1 * (k % 4));
-  const fronds = Array.from({ length: 7 }, (_, i) => {
+  const fronds = Array.from({ length: 9 }, (_, i) => {
     const a = i * 2.4 + k;
-    const at = (t, side) => {
-      const r = 1.7 * t;
-      const w = side * 0.32 * Math.sin(Math.PI * Math.min(0.95, t + 0.05));
-      return [x + Math.cos(a) * r - Math.sin(a) * w, h + 0.55 + 1.1 * t - 1.7 * t * t - Math.abs(side) * 0.12, z + Math.sin(a) * r + Math.cos(a) * w];
-    };
-    return Array.from({ length: 4 }, (_, j) => [-1, 1].flatMap((s) => quad(at(j / 4, 0), at((j + 1) / 4, 0), at((j + 1) / 4, s), at(j / 4, s), LEAF))).flat();
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const lift = 1.5 - 0.12 * (i % 4);
+    const spine = (t) => [x + c * 1.9 * t, h + 0.55 + lift * t - 1.9 * t * t, z + s * 1.9 * t];
+    const leaflets = Array.from({ length: 12 }, (_, j) => {
+      const t = 0.08 + (j / 12) * 0.9;
+      const reach = 0.55 * Math.sin(Math.PI * (0.12 + 0.82 * t));
+      const [px, py, pz] = spine(t);
+      return [-1, 1].flatMap((side) => tri(spine(t - 0.035), spine(t + 0.035), [px + (c * 0.3 - s * side) * reach, py - 0.45 * reach, pz + (s * 0.3 + c * side) * reach], BLADE));
+    }).flat();
+    return [...rod(Array.from({ length: 6 }, (_, j) => [...spine(j / 5), 0.018]), 3, BLADE), ...leaflets];
   }).flat();
   return [
-    ...rod([[x, -0.3, z, 0.11], [x, h * 0.5, z, 0.08], [x, h, z, 0.075]], 6, plain([0.48, 0.45, 0.38])),
-    ...rod([[x, h, z, 0.1], [x, h + 0.6, z, 0.05]], 6, plain([0.30, 0.45, 0.18])),
+    ...rod([[x, -0.3, z, 0.11], [x, h * 0.5, z, 0.08], [x, h, z, 0.075]], 6, plain([0.55, 0.52, 0.44])),
+    ...rod([[x, h, z, 0.1], [x, h + 0.6, z, 0.05]], 6, plain([0.42, 0.60, 0.24])),
     ...fronds,
   ];
 });
@@ -228,7 +254,13 @@ const tractor = ({ path: [p], turn = 0 }) => facing([
 
 const rocks = ({ path }) => path.flatMap(([x, z], i) => blob([x, 0.15, z], [0.9 - 0.2 * (i % 2), 0.55, 0.6 + 0.2 * (i % 3)], plain([0.72, 0.70, 0.64]), 7, 4));
 
-const BODY = { shed, panel, lean, hut, curb, posts, bollards, hedge, slim, board, signpost, noParking, poles, boat, tractor, rocks };
+// Tables with a bench on each side, under the roof of an open shed.
+const tables = ({ path }) => path.flatMap(([x, z]) => [
+  ...box([x - 0.45, 0.72, z - 0.7], [x + 0.45, 0.78, z + 0.7], WHITE), ...box([x - 0.05, -0.1, z - 0.05], [x + 0.05, 0.72, z + 0.05], STEEL),
+  ...[-0.75, 0.75].flatMap((s) => [...box([x + s - 0.15, 0.42, z - 0.7], [x + s + 0.15, 0.48, z + 0.7], WOOD), ...box([x + s - 0.04, -0.1, z - 0.04], [x + s + 0.04, 0.42, z + 0.04], STEEL)]),
+]);
+
+const BODY = { tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge, slim, board, signpost, noParking, poles, boat, tractor, rocks };
 const FLOOR = {
   ground: ({ path, color, surface, y, ragged }) => patch(ragged ? frayed(path, ragged) : path, y, paint(color, surface)),
   paving: ({ path, width, color, surface = 'pavers', y }) => ribbon(path, width, y, paint(color, surface)),

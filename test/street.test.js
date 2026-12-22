@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf } from '../src/city/landmarks.js';
+import { OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf } from '../src/city/landmarks.js';
 import { SURFACE, streetscape } from '../src/city/street.js';
 import { readBeach } from '../src/city/beach.js';
 import { plantPalms } from '../src/city/palms.js';
-import { BUILDING_VERTEX } from '../src/city/shaders.js';
+import { BUILDING_VERTEX, LEAFY_VERTEX } from '../src/city/shaders.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
@@ -42,7 +42,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
 });
 
 test('no wall of the buildings reaches into the paved street', () => {
-  const walls = ['shed', 'panel', 'lean', 'hut'].flatMap(items);
+  const walls = ['shed', 'gable', 'panel', 'lean', 'hut', 'tables'].flatMap(items);
   const { body } = streetscape({ items: walls });
   items('paving').forEach(({ path, width }) => {
     const low = corners(body).filter((c) => c[1] < 2.5);
@@ -94,7 +94,7 @@ test('the palm and the sea almonds of a street are planted with the city', () =>
   const almonds = items('almonds').flatMap((a) => a.path);
   almonds.forEach(([x, z]) => {
     const tree = treesOf(placed).find(([a, b]) => Math.hypot(a - x, b - z) < 0.1);
-    assert.ok(tree && tree[3] > -9, 'a heading past -9 is what makes it an almond');
+    assert.ok(tree && tree[3] === OPEN_ALMOND, 'the heading marks a tall green almond');
   });
 });
 
@@ -103,4 +103,21 @@ test('wires hang from pole to pole', () => {
   const middle = corners(body).filter((c) => Math.abs(c[0] - 10) < 0.1);
   assert.ok(middle.length > 0);
   assert.ok(middle.every((c) => c[1] > 5 && c[1] < 10));
+});
+
+test('the open almonds stand taller than the tropical kind and keep their leaves green', () => {
+  assert.ok(OPEN_ALMOND > -9, 'still an almond to the shader');
+  assert.ok(LEAFY_VERTEX.includes(`step(${(OPEN_ALMOND - 0.5).toFixed(1)}, place.w)`));
+});
+
+test('the kiosk is an open frame: nothing fills it at chest height between its posts', () => {
+  const path = [[0, 0], [6, 0]];
+  const { body } = streetscape({ items: [{ kind: 'hut', path, deep: 4, tall: 3, color: [0.3, 0.2, 0.1], look: 'kiosk' }] });
+  const triangles = Array.from({ length: body.length / 30 }, (_, i) => corners(body.slice(i * 30, i * 30 + 30)));
+  const covers = (tri_, x, y) => {
+    const side = (a, b) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+    const s = [side(tri_[0], tri_[1]), side(tri_[1], tri_[2]), side(tri_[2], tri_[0])];
+    return s.every((v) => v > 1e-9) || s.every((v) => v < -1e-9);
+  };
+  [0.8, 2.2, 3.7, 5.2].forEach((x) => assert.ok(!triangles.some((t) => covers(t, x, 1.8)), `open at ${x} m`));
 });
