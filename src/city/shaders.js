@@ -1017,7 +1017,7 @@ void chain() {
 // The water level under a point, read off the straight stretches: enough to find where a ray meets the water.
 float levelAt(vec2 p) {
   float best = 1e9, level = low[2];
-  for (int i = 1; i < 4; i++) {
+  for (int i = 0; i < 5; i++) {
     vec2 d = pts[i + 1] - pts[i];
     float k = clamp(dot(p - pts[i], d) / max(dot(d, d), 1e-4), 0.0, 1.0), off = distance(p, pts[i] + d * k);
     if (off < best) { best = off; level = mix(low[i], low[i + 1], k); }
