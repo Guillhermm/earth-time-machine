@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneYears, reachOf, tooFar } from '../src/city/landmarks.js';
-import { SURFACE, streetscape } from '../src/city/street.js';
+import { OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneYears, reachOf, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { takenCells, withLots } from '../src/city/trees.js';
-import { BUILDING_VERTEX, LEAFY_VERTEX } from '../src/city/shaders.js';
+import { BUILDING_VERTEX, LANDMARK_FRAGMENT, LEAFY_VERTEX } from '../src/city/shaders.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
@@ -41,7 +41,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
   streets.forEach((s) => {
     const { floor, body } = landmarkMesh(s);
     corners([...floor]).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || Object.values(SURFACE).includes(Math.floor(c[9])), `${s.id} ${c[9]}`));
+    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])), `${s.id} ${c[9]}`));
   });
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -129,12 +129,58 @@ test('the kiosk is an open frame: nothing fills it at chest height between its p
   [0.8, 2.2, 3.7, 5.2].forEach((x) => assert.ok(!triangles.some((t) => covers(t, x, 1.8)), `open at ${x} m`));
 });
 
-test('the small things of a street stop being drawn far off, the buildings that replace blocks do not', () => {
+const rows = numbers('buildings.bin');
+const spots = Array.from({ length: rows.length / 8 }, (_, i) => [(rows[i * 8] / 65535) * city.width, (rows[i * 8 + 1] / 65535) * city.depth]);
+const hidden = (entries) => [...goneYears(rows, city, yardsOf(entries))].flatMap((year, i) => (year ? [i] : []));
+const modeled = streets.filter(swapped);
+
+test('a street that stands where blocks were is swapped with them by distance, the rest of a street only stops past its near', () => {
+  assert.ok(modeled.length >= 4);
   streets.forEach((s) => {
-    const sheds = s.items.some((i) => i.kind === 'shed');
-    assert.equal(s.near === undefined, sheds, s.id);
-    if (!sheds) assert.ok(s.near >= 300 && s.near < 700, s.id);
+    const built = s.items.some((i) => i.kind === 'shed' || i.kind === 'yard');
+    assert.equal(swapped(s), built, s.id);
+    assert.equal(s.near === undefined, built, s.id);
+    if (!built) assert.ok(s.near >= 300 && s.near < 700, s.id);
   });
+});
+
+test('each swapped street hides the blocks under its own sheds, so it never leaves them to another', () => {
+  modeled.forEach((s) => {
+    const sheds = of(s.id, 'shed').map((i) => i.path);
+    const own = new Set(hidden([s]));
+    own.forEach((i) => assert.ok(sheds.some((ring) => inside(spots[i], ring) || distance(spots[i], [...ring, ring[0]]) < 6), `${s.id} hides ${spots[i]}`));
+    spots.forEach((p, i) => { if (sheds.some((ring) => inside(p, ring))) assert.ok(own.has(i), `${s.id} stands on ${p}`); });
+  });
+});
+
+test('seen from any distance and at any year, a street and its blocks are never both there nor both missing', () => {
+  const update = streetSwap(placed);
+  const ramp = modeled.find((s) => s.id === 'tabatingaRampa');
+  const path = [2000, 900, 640, 560, 100, 0, 620, 700, 1500, 620, 500, 0, 3000];
+  const own = new Map(modeled.map((s) => [s, new Set(hidden([s]))]));
+  let changes = 0;
+  path.forEach((d) => {
+    const { shown, changed } = update([ramp.x, 0, ramp.z - d], 0);
+    changes += changed;
+    const gone = goneYears(rows, city, yardsOf([...shown]));
+    modeled.forEach((s) => own.get(s).forEach((i) => [1975, 2000, 2020, 2022, 2026].forEach((year) => {
+      const drawn = shown.has(s) && year >= s.from;
+      const blockGone = gone[i] > 0 && year >= gone[i] / 16;
+      const another = modeled.some((o) => o !== s && shown.has(o) && year >= o.from && own.get(o).has(i));
+      assert.equal(blockGone, drawn || another, `${s.id} at ${d} m in ${year}`);
+    })));
+  });
+  assert.ok(changes >= 6);
+});
+
+test('a street is swapped out past the far distance and back within the near one, from its edge and from above', () => {
+  const one = { model: 'street', x: 0, z: 0, items: [{ kind: 'shed', path: [[0, 0], [50, 0]] }] };
+  const update = streetSwap([one]);
+  const at = (d, height = 0) => update([50 + d, 0, 0], height).shown.has(one);
+  assert.deepEqual([at(SWAP.far + 100), at((SWAP.near + SWAP.far) / 2), at(SWAP.near - 10), at((SWAP.near + SWAP.far) / 2), at(SWAP.far + 10), at((SWAP.near + SWAP.far) / 2)], [false, false, true, true, false, false]);
+  assert.equal(at(0, 2000), false);
+  assert.equal(update([0, 0, 0], 0).changed, true);
+  assert.equal(update([0, 0, 0], 0).changed, false);
 });
 
 test('the slate sign wall is a narrow panel beside the long yellow shed, and no taller than it', () => {
@@ -237,6 +283,23 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
   }));
 });
 
+// A color handed over with its role already on it shifts every number after it, and the shapes come out twisted across the street.
+test('every part of a street is made of corners of ten numbers that stay beside its own path', () => {
+  streets.forEach((s) => s.items.forEach((item) => {
+    const { body, floor } = streetscape({ items: [item] });
+    const points = [...floor, ...body];
+    assert.equal(points.length % 30, 0, `${s.id} ${item.kind}`);
+    const xs = item.path.map(([x]) => x);
+    const zs = item.path.map(([, z]) => z);
+    // Poles carry a lamp arm and the roofs and canopies jut out; nothing reaches farther than that.
+    const margin = 10;
+    corners(points).forEach((c) => {
+      assert.ok(c[0] > Math.min(...xs) - margin && c[0] < Math.max(...xs) + margin && c[2] > Math.min(...zs) - margin && c[2] < Math.max(...zs) + margin, `${s.id} ${item.kind} ${c[0]} ${c[2]}`);
+      assert.ok(Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-3 || Math.hypot(c[3], c[4], c[5]) === 0, `${s.id} ${item.kind} normal`);
+    });
+  }));
+});
+
 test('a street clears its lots only from the year it is drawn: before it the beach is as it was', () => {
   const clear = keptClear(placed);
   const lots = clear.filter((c) => c.from > 2000);
@@ -266,4 +329,49 @@ test('the grid of the planted forest keeps a lot free only from the year of its 
   const circles = [{ x: 20, z: 20, clear: 15, from: 2021 }];
   assert.ok(withLots(grid, size, circles, 1975).cells.every((v) => v === 0));
   assert.ok(withLots(grid, size, circles, 2026).cells.some((v) => v === 128));
+});
+
+test('a window can be set on the last side of a shed, the one that closes its ring', () => {
+  const window_ = { from: 3, at: 1, wide: 2, low: 1, high: 2, color: [0, 0, 1], surface: 'painted' };
+  const { body } = streetscape({ items: [{ kind: 'shed', path: [[0, 0], [10, 0], [10, 10], [0, 10]], tall: 5, color: [1, 1, 0], roof: [1, 1, 1], details: [window_] }] });
+  const blue = corners(body).filter((c) => c[6] === 0 && c[8] === 1);
+  assert.ok(blue.length && blue.every((c) => Math.abs(c[0]) < 0.1 && c[2] >= 0 && c[2] <= 10));
+});
+
+// scene.js needs WebGL, so how it wires the tested parts together is read from its source.
+const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+
+test('the scene reaches each model as far as its items go and skips it only past that', () => {
+  assert.match(scene, /const reach = reachOf\(one\);/);
+  assert.match(scene, /monuments\.push\(\{ \.\.\.one, \.\.\.parts, place: one, swaps: swapped\(one\), reach,/);
+  assert.match(scene, /const off = one\.swaps \? !modeled\.has\(one\.place\) \|\| \(cast && tooFar\(one, eye, clearance, cast\)\) : tooFar\(one, eye, clearance, limit\);\s*if \(off \|\|/);
+});
+
+test('each block of buildings reads its own years of going, from a table in the order the blocks were sorted', () => {
+  assert.match(scene, /const streets = swap\(eye, clearance\);\s*modeled = streets\.shown;\s*if \(streets\.changed\) \{[^}]*goneYears\(city3d\.sorted, city, yardsOf\(\[\.\.\.modeled\]\)\)/);
+  assert.ok(scene.indexOf('swap(eye, clearance)') < scene.indexOf('build3d(within.shadows)'), 'decided before the first pass that reads it');
+  assert.match(scene, /gl\.bindBuffer\(gl\.ARRAY_BUFFER, gone\);\s*gl\.vertexAttribPointer\(5, 1, gl\.UNSIGNED_SHORT, false, 2, first \* 2\);/);
+});
+
+test('the stain under the eaves follows how high each wall goes', () => {
+  const [, expression] = /float eaves = (step\(0\.5, top\).*?) \* smoothstep\(0\.3/.exec(LANDMARK_FRAGMENT);
+  const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const step = (edge, x) => (x < edge ? 0 : 1);
+  const eaves = new Function('top', 'h', 'step', 'smoothstep', `return ${expression};`);
+  [2, 4, 6.5].forEach((top) => {
+    assert.ok(eaves(top, top - 0.15, step, smoothstep) > 0.9, `under the eaves of a wall of ${top} m`);
+    assert.equal(eaves(top, top - 2.5, step, smoothstep), 0, `well below the eaves of a wall of ${top} m`);
+  });
+  assert.equal(eaves(0, 1, step, smoothstep), 0, 'no eaves, no stain');
+});
+
+test('the flat lots by the seafront have no hill left by the surface model', () => {
+  const file = readFileSync(new URL('ground.bin', folder));
+  const heights = new Int16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+  const { cols, rows } = city.ground;
+  [[-45.27541, -23.57680], [-45.27569, -23.57681], [-45.27542, -23.57708]].forEach(([lon, lat]) => {
+    const col = Math.floor(((lon - city.west) / (city.east - city.west)) * cols);
+    const row = Math.floor(((city.north - lat) / (city.north - city.south)) * rows);
+    assert.ok(heights[row * cols + col] <= 25, `${lon} ${lat}: ${heights[row * cols + col] / 10} m`);
+  });
 });

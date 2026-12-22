@@ -489,6 +489,22 @@ const listed = (placed, kind) => placed.flatMap(({ x, z, items }) => (items ?? [
 export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...items.map((item) => item.path)].flat().map(([a, b]) => Math.hypot(a, b)));
 // Too far to draw: past the limit of its kind, or past its own near, both counted from its edge.
 export const tooFar = ({ x, z, reach, near = Infinity }, eye, clearance, limit) => Math.hypot(x - eye[0], z - eye[2], clearance) - reach > Math.min(near, limit);
+// Past this distance from its edge, in metres, a street that stands where blocks of the estimate were hands them back, so
+// that a street adds nothing seen from afar. It goes at `far` and returns at `near`, so as not to flicker between them.
+export const SWAP = { near: 600, far: 660 };
+export const swapped = ({ model, items = [] }) => model === 'street' && items.some(({ kind }) => kind === 'shed' || kind === 'yard');
+// Which of those streets are modeled from where the eye is. The one answer serves both for drawing a street and for hiding
+// its blocks, so the two cannot disagree.
+export const streetSwap = (placed) => {
+  const streets = placed.filter(swapped).map((one) => ({ one, reach: reachOf(one) }));
+  let shown = new Set();
+  return (eye, clearance) => {
+    const next = new Set(streets.filter(({ one, reach }) => !tooFar({ ...one, reach }, eye, clearance, shown.has(one) ? SWAP.far : SWAP.near)).map(({ one }) => one));
+    const changed = next.size !== shown.size || [...next].some((one) => !shown.has(one));
+    shown = next;
+    return { shown, changed };
+  };
+};
 // For each building of the table, the year a modeled street takes its place, in sixteenths of a year, or 0 for never.
 export const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length: table.length / 8 }, (_, i) => {
   const [x, z] = [(table[i * 8] / 65535) * width, (table[i * 8 + 1] / 65535) * depth];

@@ -1953,11 +1953,11 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
     vec2 a = mod(q, cell) - h, b = mod(q - h, cell) - h;
     vec2 g = dot(a, a) < dot(b, b) ? a : b;
     float edge = 0.15 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)));
-    float near = smoothstep(0.08, 0.02, pixel);
+    // The street is old and pale: past a few meters the joints are gone.
+    float near = smoothstep(0.045, 0.012, pixel);
     float joint = smoothstep(0.012 + pixel, 0.004, edge);
-    float crack = smoothstep(0.035, 0.0, abs(noise(q * 0.55) - 0.5)) * smoothstep(0.55, 0.75, noise(q * 0.13 + 5.0));
     vec3 c = base * (0.90 + 0.12 * noise(q * 0.7) + 0.10 * (hash(floor((q - g) * 7.0)) - 0.5) * near);
-    return c * (1.0 - 0.32 * joint * near - 0.05 * (1.0 - near) - 0.14 * crack);
+    return c * (1.0 - 0.18 * joint * near - 0.03 * (1.0 - near));
   }
   if (kind < 10.5) {
     float crack = smoothstep(0.025, 0.0, abs(noise(q * 0.4 + 11.0) - 0.5)) * smoothstep(0.10, 0.03, pixel);
@@ -1974,6 +1974,14 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
   float top = fract(kind) * 64.0;
   float eaves = step(0.5, top) * smoothstep(top - 2.3, top - 0.1, h) * smoothstep(0.3, 0.75, noise(vec2((q.x + q.y) * 1.8, h * 0.25)));
   vec3 grime = vec3(0.17, 0.15, 0.11);
+  if (kind > 14.5) {
+    // Bare concrete blocks, 40 by 20 cm, the joints staggered from one course to the next.
+    float course = floor(h / 0.2), run = dot(q, vec2(-n.z, n.x) / max(length(n.xz), 0.01)) / 0.4 + 0.5 * mod(course, 2.0);
+    float fine = max(fwidth(h), fwidth(run * 0.4));
+    float joint = max(smoothstep(0.012 + fine, 0.004, abs(fract(h / 0.2 - 0.5) - 0.5) * 0.2), smoothstep(0.012 + fine, 0.004, abs(fract(run - 0.5) - 0.5) * 0.4));
+    float each = hash(vec2(floor(run), course)) - 0.5;
+    return mix(base * (0.95 + 0.14 * each * smoothstep(0.1, 0.03, fine) + 0.08 * noise(q * 1.7 + h)) * (1.0 - 0.3 * joint * smoothstep(0.08, 0.02, fine)), grime, 0.5 * foot);
+  }
   if (kind > 13.5) {
     float blot = smoothstep(0.55, 0.85, noise(vec2((q.x + q.y) * 0.45, h * 0.6)));
     float streak = smoothstep(0.55, 0.85, noise(vec2((q.x - q.y) * 1.9, h * 0.22)));
