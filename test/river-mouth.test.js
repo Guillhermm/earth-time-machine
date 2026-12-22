@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
-import { SEA_FRAGMENT, STREAM_FRAGMENT } from '../src/city/shaders.js';
+import { SEA_FRAGMENT, STREAM_FRAGMENT, STREAM_VERTEX } from '../src/city/shaders.js';
 import { MOUTH, SHOALS } from '../src/city/streams.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -29,7 +29,7 @@ const mix = (a, b, t) => a + (b - a) * t;
 const rule = (shader, name, names) => {
   const found = shader.match(new RegExp(`float ${name} = ([^;]+);`));
   assert.ok(found, `${name} is in the shader`);
-  const scope = { smoothstep, mix, clamp: (v, a, b) => Math.min(b, Math.max(a, v)), max: Math.max, abs: Math.abs, noise: () => 0.5 };
+  const scope = { vec2: () => 0, smoothstep, mix, clamp: (v, a, b) => Math.min(b, Math.max(a, v)), max: Math.max, abs: Math.abs, noise: () => 0.5 };
   return new Function(...Object.keys(scope), ...names, `return ${found[1].replaceAll('w / ', '0 * ')};`).bind(null, ...Object.values(scope));
 };
 
@@ -52,19 +52,21 @@ test('the river fades out over its last meters instead of running on into the se
 });
 
 test('its brown goes on into the sea, spreading and thinning, and ends', () => {
-  const plume = rule(SEA_FRAGMENT, 'plume', ['outward', 'aside', 'w']);
-  assert.ok(plume(5, 0, 0) > 0.9, 'right off the mouth');
-  assert.ok(plume(100, 0, 0) > 0.1 && plume(100, 0, 0) < 0.8, 'thinner 100 m out, past the reach of the shore map');
-  assert.equal(plume(200, 0, 0), 0, 'gone by 200 m');
-  assert.equal(plume(5, 30, 0), 0, 'narrow at the mouth');
-  assert.ok(plume(80, 30, 0) > 0, 'wider farther out');
-  assert.equal(plume(-60, 0, 0), 0, 'none behind the beach');
+  const shape = rule(SEA_FRAGMENT, 'plume', ['outward', 'ragged2', 'streak']);
+  // With the noise at its middle, the edge is not ragged.
+  const plume = (outward, aside) => shape(outward, aside, 0);
+  assert.ok(plume(5, 0) > 0.9, 'right off the mouth');
+  assert.ok(plume(80, 0) > 0.02 && plume(80, 0) < 0.5, 'thin 80 m out, past the reach of the shore map');
+  assert.equal(plume(200, 0), 0, 'gone by 200 m');
+  assert.equal(plume(5, 30), 0, 'narrow at the mouth');
+  assert.ok(plume(30, 18) > plume(0, 18), 'wider farther out');
+  assert.equal(plume(-60, 0), 0, 'none behind the beach');
   assert.match(SEA_FRAGMENT, /silt = max\(silt, [\d.]+ \* closed \* plume\);/);
 });
 
 test('across a beach the bank is a scarp of some decimeters or a wet slope, and elsewhere it keeps its step', () => {
-  const tall = rule(STREAM_FRAGMENT, 'tall', ['CUT', 'strand', 'bank', 'p', 'scarp', 'sandy', 'atMouth', 'seaward']);
-  const at = (scarp, sandy, seaward = -100) => tall(0.3, () => 0, 0, { y: 0 }, scarp, sandy, 1, seaward);
+  const tall = rule(STREAM_FRAGMENT, 'tall', ['CUT', 'strand', 'bank', 'p', 'scarp', 'sandy', 'atMouth', 'seaward', 'along', 'north']);
+  const at = (scarp, sandy, seaward = -100) => tall(0.3, () => 0, 0, { y: 0 }, scarp, sandy, 1, seaward, 0, 1);
   assert.ok(at(1, 1) >= 0.2 && at(1, 1) <= 0.5, 'the scarp');
   assert.ok(at(0, 1) < 0.1, 'the slope');
   assert.equal(at(1, 0), 0.3, 'an earth bank');
@@ -80,4 +82,21 @@ test('a widening river has the same width on both sides of the line between two 
   const third = widthAt(20, 7, { x: 6, y: 7 }, [0, 0, 20, 30]);
   assert.equal(second, 6.5);
   assert.equal(third, second);
+});
+
+test('the sand of the banks is named once, where it can be swapped', () => {
+  assert.equal(STREAM_FRAGMENT.match(/const vec3 BANK_DRY = [^;]+;/g).length, 1);
+  const body = STREAM_FRAGMENT.slice(STREAM_FRAGMENT.indexOf('void main()'));
+  assert.ok(body.includes('BANK_DAMP') && body.includes('BANK_SOAKED'));
+});
+
+test('a scarp is long and even, and stands only past the edge of the water', () => {
+  const [, period] = STREAM_FRAGMENT.match(/float scarp = [^;]*noise\(vec2\(along \/ ([\d.]+),/);
+  assert.ok(Number(period) >= 30, `stretches of ${period} m`);
+  assert.match(STREAM_FRAGMENT, /cut \*= mix\(1\.0, [^;]*\* \(1\.0 - smoothstep\(edge - pixel, edge \+ pixel, deep\)\), sandy\);/);
+});
+
+test('the ray is taken through the strip as it is drawn, so neighbor stretches agree near the eye', () => {
+  assert.match(STREAM_VERTEX, /drawn = mix\(spot, eye, [^;]+;\n  gl_Position = camera \* vec4\(drawn, 1\.0\);/);
+  assert.match(STREAM_FRAGMENT, /vec3 dir = normalize\(drawn - eye\);/);
 });

@@ -564,11 +564,12 @@ void main() {
     reached = 0.25 * (bankAt((at + step8.xy) / span).x + bankAt((at - step8.xy) / span).x + bankAt((at + step8.yx) / span).x + bankAt((at - step8.yx) / span).x);
   }
   float silt = closed * max((1.0 - smoothstep(0.2, 1.8, depth)) * smoothstep(-60.0, -35.0, reached) * 0.6, (1.0 - smoothstep(6.0, 64.0, bank.y)) * (1.0 - smoothstep(1.0, 8.0, depth)) * 0.85);
-  // The river carries its brown out past its mouth, spreading and thinning; the shore map stops far short of that.
+  // The river carries its brown out past its mouth, spreading and thinning, in streaks drawn out along the current.
   vec2 off = w - mouth.xy;
-  float outward = dot(off, mouth.zw), aside = dot(off, vec2(-mouth.w, mouth.z)) + 26.0 * (noise(w / 29.0) - 0.5) + 9.0 * (noise(w / 8.0) - 0.5);
-  float plume = smoothstep(-35.0, -5.0, outward) * (1.0 - smoothstep(20.0, 170.0, outward + 30.0 * (noise(w / 41.0 + 5.0) - 0.5))) * (1.0 - smoothstep(0.3, 1.0, abs(aside) / (16.0 + 0.45 * max(outward, 0.0))));
-  silt = max(silt, 0.8 * closed * plume);
+  float outward = dot(off, mouth.zw), aside = dot(off, vec2(-mouth.w, mouth.z));
+  float streak = noise(vec2(outward / 24.0, aside / 11.0)) - 0.5, ragged2 = aside + 8.0 * streak + 4.0 * (noise(w / 6.0 + 7.0) - 0.5);
+  float plume = smoothstep(-40.0, -20.0, outward) * (1.0 - smoothstep(0.0, 110.0, outward + 40.0 * streak)) * (1.0 - smoothstep(0.2, 1.15, abs(ragged2) / (11.0 + 0.3 * max(outward, 0.0))));
+  silt = max(silt, 0.7 * closed * plume);
   water = mix(water, vec3(0.40, 0.33, 0.18), silt);
   // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough. In a sheltered bay the
   // swell is a few centimeters high and the water looks still, as in the drone videos of Tabatinga.
@@ -940,6 +941,8 @@ layout(location = 4) in vec4 downstream;
 layout(location = 5) in vec2 beside;
 out vec3 spot;
 flat out vec2 halves;
+// The strip as drawn, pulled toward the eye: unlike spot, what is interpolated of it lies on the pixel's own ray.
+out vec3 drawn;
 // The stretch and two more on each side of it, so that where stretches overlap each reads the same river.
 flat out vec4 back, middle, ahead;
 flat out vec3 lowBack, lowAhead, lopBack;
@@ -983,13 +986,14 @@ void main() {
   float h = mix(lowBack.z, lowAhead.x, clamp(along / size, 0.0, 1.0));
   spot = vec3(p.x, h, p.y);
   // Drawn as if closer, at the same place on screen: the river cuts into sloping ground instead of vanishing under it.
-  gl_Position = camera * vec4(mix(spot, eye, min(0.3, 2.2 / distance(spot, eye))), 1.0);
+  drawn = mix(spot, eye, min(0.3, 2.2 / distance(spot, eye)));
+  gl_Position = camera * vec4(drawn, 1.0);
   gl_Position.z -= 0.0005 * gl_Position.w;
   if ((dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 export const STREAM_FRAGMENT = `${COMMON}
-in vec3 spot;
+in vec3 spot, drawn;
 flat in vec4 back, middle, ahead;
 flat in vec3 lowBack, lowAhead, lopBack;
 flat in vec2 sized, lopAhead, halves;
@@ -999,6 +1003,8 @@ uniform float step;
 uniform vec4 mouth, shoals[2];
 out vec4 color;
 const float CUT = 0.3;
+// The sand of the banks: dry, damp and soaked.
+const vec3 BANK_DRY = vec3(0.74, 0.67, 0.53), BANK_DAMP = vec3(0.50, 0.43, 0.32), BANK_SOAKED = vec3(0.27, 0.22, 0.15);
 struct Near { float off, along, level; vec2 axis, flow; float woods; };
 vec2 pts[6];
 float low[6], s[6], lop[5];
@@ -1059,7 +1065,7 @@ Near nearest(vec2 p) {
   return best;
 }
 void main() {
-  vec3 dir = normalize(spot - eye);
+  vec3 dir = normalize(drawn - eye);
   // Each stretch reads the pixel where the ray meets the water, not where its flat strip happens to be drawn.
   chain();
   float t = distance(spot, eye);
@@ -1071,21 +1077,22 @@ void main() {
   // The width runs from the middle of one stretch to the middle of the next, so neighbors agree where they overlap.
   float past = along - (s[2] + s[3]) * 0.5;
   float reach = mix(sized.x, past < 0.0 ? halves.x : halves.y, clamp(abs(past) / max(s[3] - s[2], 1.0), 0.0, 1.0));
-  // The banks wander slowly, as a current leaves them, with a little grit on the edge.
-  float shift = min(reach * 0.3, 1.2) * (noise(p.xz * 0.05) - 0.5) * 2.0 + 0.14 * (noise(p.xz * 0.6) - 0.5);
+  // Across a sandy beach the bank is now a low scarp, now a wet slope, in long stretches along each side.
+  vec3 bank = surveyed > 0.0 ? bankAt(p.xz / span) : vec3(99.0, 99.0, 0.0);
+  float sandy = surveyed * smoothstep(0.4, 0.7, bank.z) * smoothstep(4.0, 8.0, 2.0 * reach);
+  float north = float(across >= 0.0);
+  float low2 = 0.26 + 0.16 * (1.0 - north);
+  float scarp = sandy * smoothstep(low2, low2 + 0.22, noise(vec2(along / 42.0, 3.3 + north * 7.7)));
+  // The banks wander slowly, as a current leaves them, with a little grit on the edge. A scarp keeps a clean one.
+  float shift = min(reach * 0.3, 1.2) * (noise(p.xz * 0.05) - 0.5) * 2.0 + 0.14 * (noise(p.xz * 0.6) - 0.5) * (1.0 - sandy);
   float deep = reach - off + shift, pixel = fwidth(deep);
   // Near the sea, how far down the last stretch this is, with a wandering edge: the river spreads and fades over its last meters.
   float seaward = dot(p.xz - mouth.xy, mouth.zw), atMouth = surveyed * (1.0 - smoothstep(55.0, 80.0, distance(p.xz, mouth.xy)));
   seaward += 9.0 * (noise(p.xz * 0.09) - 0.5) + 4.0 * (noise(p.xz * 0.35 + 7.0) - 0.5);
   float spread = atMouth * smoothstep(-32.0, 0.0, seaward);
   deep += 3.5 * spread;
-  // Across a sandy beach the bank is now a low scarp, now a wet slope, by turns along each side.
-  vec3 bank = surveyed > 0.0 ? bankAt(p.xz / span) : vec3(99.0, 99.0, 0.0);
-  float sandy = surveyed * smoothstep(0.4, 0.7, bank.z) * smoothstep(4.0, 8.0, 2.0 * reach);
-  float north = float(across >= 0.0);
-  float scarp = sandy * smoothstep(0.30 + 0.14 * (1.0 - north), 0.44 + 0.14 * (1.0 - north), noise(vec2(along / 19.0, 3.3 + north * 7.7)));
-  // Slumps and crumbs break its edge.
-  deep += scarp * (0.7 * (noise(vec2(along * 0.45, north * 5.0)) - 0.5) + 0.3 * (noise(vec2(along * 2.1, north * 9.0)) - 0.5));
+  // It waves a little over some meters.
+  deep += sandy * 0.45 * (noise(vec2(along / 6.0, north * 5.0)) - 0.5);
   if (deep < -1.8 - 4.0 * spread) discard;
   if (step > 1.5) {
     // The water stands in depth only where it is drawn: past its edge a rock lower than the water's level would be hidden behind
@@ -1113,58 +1120,55 @@ void main() {
   vec2 toEye = normalize(eye.xz - p.xz + 1e-4);
   float facing = dot(-outward, toEye), lean = max(-dir.y, 0.03) / sqrt(max(1.0 - dir.y * dir.y, 1e-4));
   // Across a beach the step is the edge of the berm, which at low water stands twice as high over the bed.
-  float tall = mix(CUT * (1.0 + strand(bank, p.y)), mix(0.03, 0.5, scarp), sandy) * (1.0 - atMouth * smoothstep(-24.0, -6.0, seaward));
+  float tall = mix(CUT * (1.0 + strand(bank, p.y)), mix(0.03, 0.5, scarp * (0.4 + 1.1 * smoothstep(0.25, 0.75, noise(vec2(along / 9.0, north * 3.0 + 1.0))))), sandy) * (1.0 - atMouth * smoothstep(-24.0, -6.0, seaward));
   // What has slumped off a scarp leaves it sloping, so it shows even along the current.
   float face = min(tall * max(abs(facing), 0.35 * scarp) / lean, 1.5);
-  float edge = facing < 0.0 ? face : 0.0, seen = facing > 0.0 ? face : 0.0;
+  float edge = facing < 0.0 ? face * (1.0 - sandy) : 0.0, seen = facing > 0.0 ? face : 0.0;
   float depthm = mix(0.35, 1.2, smoothstep(2.0, 12.0, reach)) * (1.0 - exp(-max(deep - edge, 0.0) / max(0.25 * reach, 0.4)));
   // Where one bank is wooded and the other open, the current runs deep and dark under the trees and shoals onto the sand.
   vec3 woodsAt = vec3(0.0, 0.0, -1.0);
   float lopsided = smoothstep(0.15, 0.85, abs(at.woods)), to = sign(at.woods);
   if (lopsided > 0.0) {
-    woodsAt = vec3(side * to, mix(30.0, max(reach - across * to, 0.0), lopsided));
-    float sunk = smoothstep(-0.5, 0.7, across * to / reach);
+    // The edge of the shade follows the crowns, not the course of the river.
+    float into = across * to + 5.0 * (noise(p.xz * 0.2) - 0.5) + 2.0 * (noise(p.xz * 0.75 + 4.0) - 0.5);
+    woodsAt = vec3(side * to, mix(30.0, max(reach - into, 0.0), lopsided));
+    float sunk = smoothstep(-0.6, 0.8, into / reach);
     depthm = mix(depthm, mix(0.04 + 0.5 * smoothstep(0.0, reach, deep - edge), 1.9, sunk), lopsided * smoothstep(0.0, 0.6, deep - edge));
   }
   // Toward the sea the channel loses its depth.
   depthm *= 1.0 - 0.9 * atMouth * smoothstep(-45.0, -5.0, seaward);
-  // The bars: a tongue of sand out of the water and a patch just under it.
+  // The bars, shaped by how deep the water over them is: a long tongue that comes out of it and a patch just under it.
   vec2 bars = vec2(0.0);
   for (int i = 0; i < 2; i++) {
     vec2 from = p.xz - shoals[i].xy;
-    float u = dot(from, flow), v = dot(from, side) - 0.12 * u;
-    bars[i] = surveyed * (1.0 - smoothstep(0.55, 1.05, length(vec2(u, v) / max(shoals[i].zw, vec2(0.1))) + 0.45 * (noise(p.xz * 0.5) - 0.5)));
+    float u = dot(from, flow), v = dot(from, side) - 0.22 * u;
+    bars[i] = surveyed * (1.0 - smoothstep(0.2, 1.35, length(vec2(u, v) / max(shoals[i].zw, vec2(0.1)))));
   }
-  depthm = mix(depthm, 0.04, max(smoothstep(0.0, 0.6, bars[0]), 0.9 * bars[1]));
+  depthm *= (1.0 - smoothstep(0.0, 0.65, bars[0])) * (1.0 - 0.92 * bars[1]);
   still = atMouth;
   // Narrow streams run faster than broad rivers.
   vec3 c = brook(p, flow, vec2(along, across), mix(0.9, 0.35, smoothstep(2.0, 12.0, reach)), depthm, woodsAt);
-  float soft = pixel + 2.5 * spread;
+  // Behind a sandy bank the water thins out into the wet sand.
+  float soft = pixel + 2.5 * spread + 0.8 * sandy * float(facing < 0.0);
   float water = smoothstep(edge - soft, edge + soft, deep) * mix(smoothstep(-11.0, 0.0, bank.x), 1.0, atMouth);
-  // Damp at its edge, pale and dry along its back.
-  float dry = smoothstep(0.45, 0.75, bars[0]) * water;
-  c = mix(c, mix(vec3(0.42, 0.33, 0.21), vec3(0.68, 0.59, 0.43), smoothstep(0.6, 0.95, bars[0])) * (0.9 + 0.2 * noise(p.xz * 5.0)), dry);
+  // Out of the water the bar is sand like that of the banks, damp at its edges and a little drier along its back.
+  c = mix(c, mix(BANK_DAMP, BANK_DRY, 0.55 * smoothstep(0.6, 1.0, bars[0])) * (0.93 + 0.14 * noise(p.xz * 3.0)), smoothstep(0.3, 0.85, bars[0]) * water);
   // The face of the step: wet sand standing up, lit or not by the sun.
-  vec3 sand = vec3(0.50, 0.43, 0.32) * (0.85 + 0.3 * noise(p.xz * vec2(3.0, 0.7)));
-  vec3 wall = sand * (0.45 + 0.5 * max(dot(normalize(vec3(-outward.x, 0.25, -outward.y)), sun), 0.0));
+  vec3 wall = BANK_DAMP * (0.85 + 0.3 * noise(p.xz * vec2(3.0, 0.7))) * (0.45 + 0.5 * max(dot(normalize(vec3(-outward.x, 0.25, -outward.y)), sun), 0.0));
   float cut = smoothstep(-seen - pixel, -seen + pixel, deep) * (1.0 - water) * float(seen > 0.01);
   if (sandy > 0.0) {
-    // A scarp stands dark and crumbling, its wet foot darkest, under a sharp lip of dry sand. A wet slope has neither.
+    // A scarp is a low wall, its wet foot darkest, under a clean top edge of dry sand. It sinks into the slope at both ends.
     float rise = clamp(-deep / max(seen, 0.05), 0.0, 1.0);
-    float crumbs = noise(vec2(along * 3.5, rise * 2.5)) * 0.65 + noise(vec2(along * 9.0, rise * 6.0 + 3.0)) * 0.35;
-    vec3 broken = mix(vec3(0.17, 0.12, 0.08), vec3(0.56, 0.45, 0.30), smoothstep(0.1, 0.85, rise + 1.3 * (crumbs - 0.5)));
-    broken = mix(broken, vec3(0.93, 0.84, 0.65), smoothstep(0.66, 0.74, rise + 0.35 * (crumbs - 0.5)));
-    wall = mix(wall, broken * (0.75 + 0.35 * max(dot(vec3(-outward.x, 0.0, -outward.y), sun), 0.0)), sandy);
-    cut *= mix(1.0, smoothstep(0.05, 0.4, scarp), sandy);
-    // Lumps that have fallen from it lie at its foot.
-    float lumps = scarp * float(facing > 0.0) * smoothstep(0.70, 0.76, noise(p.xz * 5.0)) * smoothstep(0.4, 0.05, deep - edge) * smoothstep(-0.05, 0.1, deep - edge);
-    wall = mix(wall, vec3(0.24, 0.18, 0.11), lumps);
+    vec3 broken = mix(BANK_SOAKED * 0.6, BANK_SOAKED * (1.0 + 0.3 * noise(vec2(along * 0.7, 2.0))), smoothstep(0.1, 0.7, rise));
+    broken = mix(broken, BANK_DRY, 0.75 * smoothstep(0.82, 0.92, rise));
+    wall = mix(wall, broken, sandy);
+    // It stands only past the water's edge, however thin the water is there.
+    cut *= mix(1.0, smoothstep(0.15, 0.6, scarp) * (1.0 - smoothstep(edge - pixel, edge + pixel, deep)), sandy);
+    // A few lumps have fallen to its foot.
+    float lumps = smoothstep(0.5, 0.9, scarp) * north * float(facing > 0.0) * smoothstep(0.7, 0.78, noise(p.xz * 2.3)) * smoothstep(0.55, 0.7, noise(vec2(along / 4.0, 9.0))) * smoothstep(0.55, 0.2, deep) * smoothstep(-0.05, 0.15, deep);
+    wall = mix(wall, BANK_SOAKED * 0.8, lumps);
     cut = max(cut, lumps);
     water *= 1.0 - lumps;
-    // Seen from behind, its lip is the line between the dry sand and the water.
-    float lip = scarp * float(facing < 0.0) * smoothstep(edge - 0.2, edge - 0.08, deep) * (1.0 - smoothstep(edge - pixel, edge + pixel, deep));
-    wall = mix(wall, vec3(0.83, 0.74, 0.57), lip);
-    cut = max(cut, lip * 0.75);
   }
   // Beyond the step the sand is damp for a stride or two.
   float damp = mix(0.22, mix(0.26, 0.08, scarp), sandy) * smoothstep(mix(-1.8, -1.3, sandy), -0.2, deep) * (1.0 - cut) * (1.0 - water);
