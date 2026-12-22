@@ -497,4 +497,15 @@ test('the flat lots by the seafront have no hill left by the surface model', () 
     const row = Math.floor(((city.north - lat) / (city.north - city.south)) * rows);
     assert.ok(heights[row * cols + col] <= 25, `${lon} ${lat}: ${heights[row * cols + col] / 10} m`);
   });
+  // The committed ground is what the tool leaves: each cell at the height written there, so that a run changes nothing.
+  const tool = readFileSync(new URL('../tools/flatten_spikes.py', import.meta.url), 'utf8');
+  const spikes = [...tool.match(/^SPIKES = \[(.*)\]$/m)[1].matchAll(/\(([-\d.]+), ([-\d.]+), (\d+)\)/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(spikes.length, 3);
+  spikes.forEach(([lon, lat, height]) => {
+    const col = Math.floor(((lon - city.west) / (city.east - city.west)) * cols);
+    const row = Math.floor(((city.north - lat) / (city.north - city.south)) * rows);
+    assert.equal(heights[row * cols + col], height);
+  });
+  const build = readFileSync(new URL('../tools/build_city.py', import.meta.url), 'utf8');
+  assert.match(build, /level\(stored, WEST, EAST, SOUTH, NORTH\)\nstored\.tofile\(out \/ 'ground\.bin'\)/);
 });

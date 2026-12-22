@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 
+from flatten_spikes import level
 from places import utm
 
 Image.MAX_IMAGE_PIXELS = None
@@ -69,7 +70,9 @@ top = head['yllcorner'] + len(deep) * head['cellsize']
 bed = pick(np.where(deep < -1000, 0, deep), (top - lat) / head['cellsize'] - 0.5, (lon - head['xllcorner']) / head['cellsize'] - 0.5)
 offshore = nd.distance_transform_edt(sea) * 29
 ground = np.where(sea, np.minimum(bed, -np.minimum(offshore * 0.01, 4)), np.maximum(ground, 0.3))
-np.round(ground * 10).astype('<i2').tofile(out / 'ground.bin')
+stored = np.round(ground * 10).astype('<i2')
+level(stored, WEST, EAST, SOUTH, NORTH)
+stored.tofile(out / 'ground.bin')
 
 tlon, tlat = grid(*TEX)
 x, y = utm(tlon, tlat)
