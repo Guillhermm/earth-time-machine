@@ -1,4 +1,5 @@
 import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
+import { streetscape } from './street.js';
 
 // Places built one by one after photos. Each model looks along x and stands on y = 0.
 // floor is paving laid on the ground, body is what stands. In a model that lies along the ground every corner takes the height of its
@@ -481,7 +482,13 @@ const martimPlaza = (one) => {
   };
 };
 
+// The items of one kind listed by the streets, with their places over the city.
+const listed = (placed, kind) => placed.flatMap(({ x, z, items }) => (items ?? []).filter((item) => item.kind === kind)
+  .flatMap((item) => item.path.map(([a, b, ...rest]) => [x + a, z + b, ...rest])));
+// Where buildings of the estimate give way to the models of a street, as x, z and radius, from the year the street is shown.
+export const yardsOf = (placed) => placed.flatMap((one) => listed([one], 'yard').map(([x, z, r]) => ({ x, z, r, from: one.from })));
 export const palmsOf = (placed) => [
+  ...listed(placed, 'coconut'),
   ...placed.filter(({ model }) => model === 'median').flatMap(({ x, z, path, gaps }) => every(path, 15, 7.5, (gaps ?? []).map(([a, b]) => [a - 3, b + 3]))
     .filter(({ wide }) => wide > 0.6).map((p) => [x + p.x, z + p.z])),
   ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path, kind }) => path.map(([a, b]) => [x + a, z + b, kind])),
@@ -493,6 +500,8 @@ export const palmsOf = (placed) => [
 export const palmFree = (placed) => placed.filter(({ model }) => model === 'lawn')
   .flatMap(({ x, z, path }) => every(path, 10, 0).map((p) => ({ x: x + p.x, z: z + p.z, clear: p.wide + 5, palmsOnly: true })));
 export const keptClear = (placed) => [
+  ...listed(placed, 'clearing').map(([x, z, clear]) => ({ x, z, clear })),
+  ...listed(placed, 'coconut').map(([x, z]) => ({ x, z, clear: 3 })),
   ...placed.filter(({ model }) => model === 'waves' || model === 'median' || model === 'canalMedian').flatMap(({ x, z, path, half, bike }) => every(path, 4, 0)
     .map((p) => ({ x: x + p.x, z: z + p.z, clear: (half ?? p.wide) + Math.abs(bike ?? 0) }))),
   ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => {
@@ -996,9 +1005,9 @@ const MODELS = {
   promenade: ({ path }) => promenade(path),
   waves, median, canalMedian, lawn, stageRoof,
   grove: () => ({}), palmRows: () => ({}), woods: () => ({}),
-  ledge, martimPlaza, jetty, lighthouse,
+  ledge, martimPlaza, jetty, lighthouse, street: streetscape,
 };
-export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'canalMedian', 'lawn', 'ledge', 'martimPlaza', 'court']);
+export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'canalMedian', 'lawn', 'ledge', 'martimPlaza', 'court', 'street']);
 // Those that stand on the sea take their heights from the water, not from the sea floor under them.
 export const AT_SEA = new Set(['jetty', 'lighthouse']);
 
@@ -1007,7 +1016,9 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
   return list.map((one) => {
     const path = one.path?.map(at);
     const [x, z] = path ? [0, 1].map((k) => (path[0][k] + path.at(-1)[k]) / 2) : at([one.lon, one.lat]);
-    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: path?.map(([a, b, ...rest]) => [a - x, b - z, ...rest]), rings: one.rings?.map((ring) => ring.map(at)) };
+    const own = (line) => line?.map(at).map(([a, b, ...rest]) => [a - x, b - z, ...rest]);
+    const items = one.items?.map((item) => ({ ...item, path: own(item.path) }));
+    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: own(one.path), items, rings: one.rings?.map((ring) => ring.map(at)) };
   });
 };
 
@@ -1018,6 +1029,7 @@ const COMMON = -10;
 // A tree that leans out over open ground carries its heading in degrees below this.
 export const LEANING = -100;
 export const treesOf = (placed) => [
+  ...listed(placed, 'almonds').map(([x, z], i) => [x, z, (i * 0.37 + 0.55) % 1, 0]),
   ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
     .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
   ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b, lean], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, lean === undefined ? COMMON : LEANING - lean])),

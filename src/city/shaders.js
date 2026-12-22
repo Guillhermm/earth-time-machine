@@ -643,6 +643,8 @@ out vec3 local;
 out float level;
 flat out vec3 trait;
 flat out vec4 plan;
+// Circles, x, z and radius, where a modeled street takes the place of estimated buildings.
+uniform vec3 yard[4];
 void main() {
   vec2 center = place * span;
   float tall = turnTall.y * 655.35, luck = bornLuck.y, born = bornLuck.x * 65535.0;
@@ -691,6 +693,7 @@ void main() {
   vec2 off = eye.xz - center;
   vec2 inside = abs(vec2(off.x * cos(a) + off.y * sin(a), -off.x * sin(a) + off.y * cos(a))) - s * 0.5;
   if (max(inside.x, inside.y) < 2.0 && eye.y < base + tall + 1.0) rise = 0.0;
+  for (int k = 0; k < 4; k++) if (distance(center, yard[k].xy) < yard[k].z) rise = 0.0;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = rise <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
@@ -1923,6 +1926,41 @@ vec3 seafront(vec2 q, float brown) {
   c *= 1.0 + near * (0.18 * (hash(floor(cell)) - 0.5) - 0.3 * smoothstep(0.40, 0.5, max(edge.x, edge.y)));
   return c * (0.92 + 0.14 * noise(q * 0.5));
 }
+// Surfaces of the streets modeled one by one, after street photos of Tabatinga: hexagonal concrete pavers, worn concrete,
+// coarse sand, corrugated sheet and boards. Far off each gives way to its mean, so none shimmers.
+vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
+  vec2 q = p.xz;
+  float pixel = max(fwidth(q.x), fwidth(q.y));
+  if (kind < 9.5) {
+    vec2 cell = vec2(0.30, 0.52), h = cell * 0.5;
+    vec2 a = mod(q, cell) - h, b = mod(q - h, cell) - h;
+    vec2 g = dot(a, a) < dot(b, b) ? a : b;
+    float edge = 0.15 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)));
+    float near = smoothstep(0.08, 0.02, pixel);
+    float joint = smoothstep(0.012 + pixel, 0.004, edge);
+    float crack = smoothstep(0.035, 0.0, abs(noise(q * 0.55) - 0.5)) * smoothstep(0.55, 0.75, noise(q * 0.13 + 5.0));
+    vec3 c = base * (0.90 + 0.12 * noise(q * 0.7) + 0.10 * (hash(floor((q - g) * 7.0)) - 0.5) * near);
+    return c * (1.0 - 0.32 * joint * near - 0.05 * (1.0 - near) - 0.14 * crack);
+  }
+  if (kind < 10.5) {
+    float crack = smoothstep(0.025, 0.0, abs(noise(q * 0.4 + 11.0) - 0.5)) * smoothstep(0.10, 0.03, pixel);
+    return base * (0.82 + 0.24 * noise(q * 0.9) + 0.12 * noise(q * 0.17) - 0.16 * crack);
+  }
+  if (kind < 11.5) {
+    float grain = noise(q * 17.0) - 0.5, near = smoothstep(0.09, 0.02, pixel);
+    return base * (0.86 + 0.16 * noise(q * 0.8) + 0.14 * noise(q * 0.11) + 0.5 * grain * near);
+  }
+  // Along the wall, or slantwise over a roof.
+  float t = abs(n.y) > 0.7 ? dot(q, vec2(0.87, 0.5)) : dot(q, vec2(-n.z, n.x) / max(length(n.xz), 0.01));
+  float fine = max(fwidth(t), 1e-4);
+  if (kind < 12.5) {
+    float wave = sin(t * 6.2832 / 0.26) * smoothstep(0.11, 0.04, fine);
+    float stain = smoothstep(0.55, 0.85, noise(vec2(t * 1.3, p.y * 0.35)));
+    return base * (0.98 + 0.17 * wave - 0.14 * stain);
+  }
+  float seam = smoothstep(0.025 + fine, 0.008, abs(fract(t / 0.19) - 0.5) * 0.19);
+  return base * (0.86 + 0.28 * noise(vec2(floor(t / 0.19 - 0.5) * 7.3, p.y * 1.5)) - 0.4 * seam * smoothstep(0.08, 0.02, fine));
+}
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
 vec3 parking(vec2 q) {
   float pixel = max(fwidth(q.x), fwidth(q.y));
@@ -1935,6 +1973,12 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+  if (dye.a > 8.5) {
+    vec3 c = surface(dye.rgb, dye.a, spot, n);
+    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 7.5) {
     // A lawn kept by the city, as those of Tabatinga are drawn on the ground: green in patches, yellower where it dries.
     float far = distance(spot, eye), grain = noise(spot.xz * 1.9);

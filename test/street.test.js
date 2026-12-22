@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf } from '../src/city/landmarks.js';
+import { SURFACE, streetscape } from '../src/city/street.js';
+import { readBeach } from '../src/city/beach.js';
+import { plantPalms } from '../src/city/palms.js';
+import { BUILDING_VERTEX } from '../src/city/shaders.js';
+
+const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
+const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
+const numbers = (name) => { const file = readFileSync(new URL(name, folder)); return new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)); };
+const city = json('city.json');
+const placed = placeLandmarks(json('landmarks.json'), city);
+const streets = placed.filter((l) => l.model === 'street');
+const items = (kind) => streets.flatMap((s) => s.items.filter((i) => i.kind === kind).map((i) => ({ ...i, path: i.path.map(([x, z, ...rest]) => [s.x + x, s.z + z, ...rest]) })));
+const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));
+const inside = ([x, z], ring) => ring.reduce((odd, [ax, az], i) => {
+  const [bx, bz] = ring[(i + 1) % ring.length];
+  return (az > z) !== (bz > z) && x < ax + ((z - az) / (bz - az)) * (bx - ax) ? !odd : odd;
+}, false);
+const away = ([x, z], [ax, az], [bx, bz]) => {
+  const [dx, dz] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(x - ax - t * dx, z - az - t * dz);
+};
+const distance = (p, path) => Math.min(...path.slice(1).map((b, i) => away(p, path[i], b)));
+
+test('a street item of a kind nobody draws or reads is a typo', () => {
+  const drawn = (kind) => { const { body, floor } = streetscape({ items: items(kind) }); return body.length + floor.length > 0; };
+  const kinds = new Set(streets.flatMap((s) => s.items.map((i) => i.kind)));
+  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds'].includes(kind) || drawn(kind), kind));
+});
+
+test('the ground of a street lies flat just over the terrain, and every surface is one the shader draws', () => {
+  streets.forEach((s) => {
+    const { floor, body } = landmarkMesh(s);
+    corners([...floor]).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
+    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || Object.values(SURFACE).includes(c[9]), `${s.id} ${c[9]}`));
+  });
+  assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
+});
+
+test('no wall of the buildings reaches into the paved street', () => {
+  const walls = ['shed', 'panel', 'lean', 'hut'].flatMap(items);
+  const { body } = streetscape({ items: walls });
+  items('paving').forEach(({ path, width }) => {
+    const low = corners(body).filter((c) => c[1] < 2.5);
+    assert.ok(low.length > 100);
+    low.forEach((c) => assert.ok(distance([c[0], c[2]], path) > width / 2 - 0.6, `${c[0]} ${c[2]}`));
+  });
+});
+
+test('doors and bands stand outside the shed, whichever way its footprint is listed', () => {
+  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  [square, [...square].reverse()].forEach((path) => {
+    const door = { from: 0, at: 2, wide: 2, low: 0, high: 3, color: [0, 0, 1] };
+    const { body } = streetscape({ items: [{ kind: 'shed', path, tall: 5, color: [1, 1, 0], roof: [1, 1, 1], surface: 'flat', details: [door] }] });
+    const blue = corners(body).filter((c) => c[6] === 0 && c[8] === 1);
+    assert.ok(blue.some((c) => !inside([c[0], c[2]], square)), 'it shows');
+  });
+});
+
+test('the estimated blocks give way to the modeled sheds, from 2021 on, and nothing else does', () => {
+  const rows = numbers('buildings.bin');
+  const spots = Array.from({ length: rows.length / 8 }, (_, i) => [(rows[i * 8] / 65535) * city.width, (rows[i * 8 + 1] / 65535) * city.depth]);
+  const yards = yardsOf(placed);
+  assert.ok(yards.length > 0 && yards.length <= Number(BUILDING_VERTEX.match(/uniform vec3 yard\[(\d+)\]/)[1]));
+  yards.forEach(({ from }) => assert.ok(from > 2000 && from <= 2026));
+  const sheds = items('shed').map((s) => s.path);
+  const gone = spots.filter(([x, z]) => yards.some((y) => Math.hypot(x - y.x, z - y.z) < y.r));
+  assert.ok(gone.length >= 4);
+  gone.forEach((p) => assert.ok(sheds.some((ring) => inside(p, ring) || distance(p, [...ring, ring[0]]) < 6), `${p}`));
+  spots.filter((p) => sheds.some((ring) => inside(p, ring))).forEach((p) => assert.ok(gone.includes(p), `${p} stands inside a shed`));
+});
+
+test('the ramp is left to the boats: no umbrella or person, and no palm of the gardens', () => {
+  const [ramp] = placeLandmarks([{ lon: -45.27688, lat: -23.57553 }], city);
+  const near = (x, z) => Math.hypot(x - ramp.x, z - ramp.z) < 8;
+  const before = readBeach(numbers('beach.bin'), city.width, city.depth);
+  const after = readBeach(numbers('beach.bin'), city.width, city.depth, keptClear(placed));
+  const count = (kinds) => kinds.flatMap(({ list }) => corners([...list].flatMap((v, i) => (i % 4 === 3 ? [v, 0, 0, 0, 0, 0, 0] : [v])))).length;
+  assert.ok(count(after) < count(before));
+  after.forEach(({ list }) => { for (let i = 0; i < list.length; i += 4) assert.ok(!near(list[i], list[i + 1])); });
+  const flat = new Float32Array(16);
+  const lot = { ground: flat, cols: 4, rows: 4, width: 65535, depth: 65535, buildings: [], roads: [], garden: [100, 100, 500, 500] };
+  assert.equal(plantPalms(lot).palms.length, 8);
+  assert.equal(plantPalms({ ...lot, cleared: [{ x: 100, z: 100, clear: 5 }] }).palms.length, 4);
+});
+
+test('the palm and the sea almonds of a street are planted with the city', () => {
+  const [coconut] = items('coconut')[0].path;
+  assert.ok(palmsOf(placed).some(([x, z]) => Math.hypot(x - coconut[0], z - coconut[1]) < 0.1));
+  const almonds = items('almonds').flatMap((a) => a.path);
+  almonds.forEach(([x, z]) => {
+    const tree = treesOf(placed).find(([a, b]) => Math.hypot(a - x, b - z) < 0.1);
+    assert.ok(tree && tree[3] > -9, 'a heading past -9 is what makes it an almond');
+  });
+});
+
+test('wires hang from pole to pole', () => {
+  const { body } = streetscape({ items: [{ kind: 'poles', path: [[0, 0], [20, 0]] }] });
+  const middle = corners(body).filter((c) => Math.abs(c[0] - 10) < 0.1);
+  assert.ok(middle.length > 0);
+  assert.ok(middle.every((c) => c[1] > 5 && c[1] < 10));
+});

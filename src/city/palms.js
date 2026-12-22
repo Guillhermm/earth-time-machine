@@ -78,7 +78,12 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
   const wild = palms.splice(0).filter(([x, z]) => !lawns.some((c) => Math.hypot(c.x - x, c.z - z) < c.clear));
   palms.push(...wild);
   // Those of the gardens of Tabatinga come with the city, already clear of everything.
-  for (let i = 0; i < garden.length; i += 2) { const luck = hash(garden[i], garden[i + 1], 9); palms.push([garden[i] * sx, garden[i + 1] * sz, luck, luck * 40]); }
+  // Only a street modeled later may still take one away.
+  for (let i = 0; i < garden.length; i += 2) {
+    const [x, z] = [garden[i] * sx, garden[i + 1] * sz];
+    const luck = hash(garden[i], garden[i + 1], 9);
+    if (!cleared.some((c) => !c.palmsOnly && Math.hypot(c.x - x, c.z - z) < c.clear)) palms.push([x, z, luck, luck * 40]);
+  }
   // Those planted in rows, as in the middle of the avenue, stand where they were put.
   // A royal palm is told apart by a lean past 50, which the shader reads.
   lined.forEach(([x, z, kind]) => { const luck = hash(Math.floor(x * 10), Math.floor(z * 10), 9); palms.push([x, z, luck, (kind === 'royal' ? 100 : 0) + luck * 40]); });
