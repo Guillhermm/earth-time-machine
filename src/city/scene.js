@@ -7,9 +7,9 @@ import { budgetFor } from './budget.js';
 import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
-import { AT_SEA, LAID, goneYears, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, tooFar, treesOf, yardsOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
-import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
+import { leafyMesh, lotPatches, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
@@ -301,8 +301,17 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const shaped = shapeLandmarks(placed);
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
-  const lots = keptClear(placed).filter((c) => c.from > -Infinity);
+  const lots = lotPatches(held, keptClear(placed).filter((c) => c.from > -Infinity));
   let lotsShown = 0;
+  // The lots of the streets leave the grid of planted trees from the year of their street, so their cells go up again across one.
+  const clearLots = (year) => {
+    const due = lots.years.filter((from) => year >= from).length;
+    if (due === lotsShown) return;
+    lotsShown = due;
+    gl.activeTexture(gl.TEXTURE9);
+    lots.patches.forEach(({ left, top, width, height, data }) => gl.texSubImage2D(gl.TEXTURE_2D, 0, left, top, width, height, gl.RED, gl.UNSIGNED_BYTE, data[due]));
+    gl.activeTexture(gl.TEXTURE0);
+  };
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 3);
@@ -409,7 +418,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
   const gone = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, gone);
-  gl.bufferData(gl.ARRAY_BUFFER, goneYears(city3d.sorted, city, yardsOf(placed)), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, new Uint16Array(city3d.sorted.length / 8), gl.DYNAMIC_DRAW);
+  const retake = goneTable(city3d.sorted.length / 8, streetBlocks(city3d.sorted, city, placed));
+  const swap = streetSwap(placed);
+  let modeled;
   [box, rich].forEach(({ array }) => {
     gl.bindVertexArray(array);
     gl.enableVertexAttribArray(5);
@@ -521,7 +533,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const parts = Object.fromEntries(Object.entries(await shaped[i]).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
-    monuments.push({ ...one, ...parts, reach, lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
+    monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
   }
   await breathe(0.95);
   const shading = gl.createBuffer();
@@ -603,6 +615,14 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
     const sees = lens(camera);
+    clearLots(moment.year);
+    const streets = swap(eye, clearance);
+    modeled = streets.shown;
+    const taken = streets.changed && retake(modeled);
+    if (taken) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, gone);
+      gl.bufferSubData(gl.ARRAY_BUFFER, taken.first * 2, taken.years, taken.first, taken.length);
+    }
     const peak = Math.max(peakOf(groundOf(moment.from)), peakOf(groundOf(moment.to)));
     gl.viewport(0, 0, w, h);
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -733,7 +753,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const { model, x, z, turn, from, to, lies, reach, [part]: shape } = one;
         if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge'))) return;
         const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
-        if (tooFar(one, eye, clearance, limit) || !sees(x, heightAt(x, z), z, 130 + reach)) return;
+        const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
+        // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
+        if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
         gl.uniform3f(at('place'), x, z, turn);
         gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
         gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);

@@ -483,18 +483,62 @@ const martimPlaza = (one) => {
 };
 
 // The items of one kind listed by the streets, with their places over the city.
-const listed = (placed, kind) => placed.flatMap(({ x, z, items }) => (items ?? []).filter((item) => item.kind === kind)
-  .flatMap((item) => item.path.map(([a, b, ...rest]) => [x + a, z + b, ...rest])));
+// A dated item is born with its street: before that year there is nothing of it, not even as illustration.
+const listed = (placed, kind) => placed.flatMap(({ x, z, from, items }) => (items ?? []).filter((item) => item.kind === kind)
+  .flatMap((item) => item.path.map(([a, b, ...rest]) => Object.assign([x + a, z + b, ...rest], item.dated && { born: from }))));
 // How far from its middle a landmark reaches, along its path or the items listed in it.
 export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...items.map((item) => item.path)].flat().map(([a, b]) => Math.hypot(a, b)));
 // Too far to draw: past the limit of its kind, or past its own near, both counted from its edge.
 export const tooFar = ({ x, z, reach, near = Infinity }, eye, clearance, limit) => Math.hypot(x - eye[0], z - eye[2], clearance) - reach > Math.min(near, limit);
-// For each building of the table, the year a modeled street takes its place, in sixteenths of a year, or 0 for never.
-export const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length: table.length / 8 }, (_, i) => {
-  const [x, z] = [(table[i * 8] / 65535) * width, (table[i * 8 + 1] / 65535) * depth];
-  const years = yards.filter((y) => Math.hypot(x - y.x, z - y.z) < y.r).map((y) => y.from);
-  return years.length ? Math.round(Math.min(...years) * 16) : 0;
-});
+// Past this distance from its edge, in metres, a street that stands where blocks of the estimate were hands them back, so
+// that a street adds nothing seen from afar. It goes at `far` and returns at `near`, so as not to flicker between them.
+export const SWAP = { near: 550, far: 600 };
+export const swapped = ({ model, items = [] }) => model === 'street' && items.some(({ kind }) => kind === 'shed' || kind === 'yard');
+// Which of those streets are modeled from where the eye is. The one answer serves both for drawing a street and for hiding
+// its blocks, so the two cannot disagree.
+export const streetSwap = (placed) => {
+  const streets = placed.filter(swapped).map((one) => ({ one, reach: reachOf(one) }));
+  let shown = new Set();
+  return (eye, clearance) => {
+    const next = new Set(streets.filter(({ one, reach }) => !tooFar({ ...one, reach }, eye, clearance, shown.has(one) ? SWAP.far : SWAP.near)).map(({ one }) => one));
+    const changed = next.size !== shown.size || [...next].some((one) => !shown.has(one));
+    shown = next;
+    return { shown, changed };
+  };
+};
+// The blocks each swapped street takes the place of, each with the year it goes, in sixteenths of a year. Found once, in one
+// pass, since the table has tens of thousands of buildings: the box around a street's yards rules out nearly all of them.
+export const streetBlocks = (table, { width, depth }, placed) => {
+  const streets = placed.filter(swapped).map((one) => {
+    const yards = yardsOf([one]);
+    const span = (k) => [Math.min(...yards.map((y) => y[k] - y.r)), Math.max(...yards.map((y) => y[k] + y.r))];
+    return { one, yards, across: span('x'), along: span('z'), blocks: [] };
+  });
+  for (let i = 0; i < table.length / 8; i++) {
+    const [x, z] = [(table[i * 8] / 65535) * width, (table[i * 8 + 1] / 65535) * depth];
+    streets.forEach(({ yards, across, along, blocks }) => {
+      if (x < across[0] || x > across[1] || z < along[0] || z > along[1]) return;
+      const years = yards.filter((y) => Math.hypot(x - y.x, z - y.z) < y.r).map((y) => y.from);
+      if (years.length) blocks.push([i, Math.round(Math.min(...years) * 16)]);
+    });
+  }
+  return new Map(streets.map(({ one, blocks }) => [one, blocks]));
+};
+// The years of going as the streets shown change. Only the blocks of those that came or left are written, and the span of
+// the table that holds them is returned, to be sent again; nothing when none has to be.
+export const goneTable = (count, listed) => {
+  const years = new Uint16Array(count);
+  let before = new Set();
+  return (shown) => {
+    const touched = new Set([...listed.keys()].filter((one) => shown.has(one) !== before.has(one)).flatMap((one) => listed.get(one).map(([i]) => i)));
+    before = shown;
+    if (!touched.size) return null;
+    touched.forEach((i) => { years[i] = 0; });
+    shown.forEach((one) => listed.get(one)?.forEach(([i, year]) => { if (touched.has(i) && (!years[i] || year < years[i])) years[i] = year; }));
+    const first = [...touched].reduce((a, b) => Math.min(a, b));
+    return { years, first, length: [...touched].reduce((a, b) => Math.max(a, b)) - first + 1 };
+  };
+};
 // Where buildings of the estimate give way to the models of a street, as x, z and radius, from the year the street is shown.
 export const yardsOf = (placed) => placed.flatMap((one) => listed([one], 'yard').map(([x, z, r]) => ({ x, z, r, from: one.from })));
 export const palmsOf = (placed) => [
@@ -1044,7 +1088,7 @@ export const LEANING = -100;
 // A heading past this marks a tall, open sea almond in full green, as those that shade the huts of Tabatinga.
 export const OPEN_ALMOND = 7;
 export const treesOf = (placed) => [
-  ...listed(placed, 'almonds').map(([x, z], i) => [x, z, (i * 0.37 + 0.55) % 1, OPEN_ALMOND]),
+  ...listed(placed, 'almonds').map(({ 0: x, 1: z, born }, i) => Object.assign([x, z, (i * 0.37 + 0.55) % 1, OPEN_ALMOND], born && { born })),
   ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
     .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
   ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b, lean], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, lean === undefined ? COMMON : LEANING - lean])),

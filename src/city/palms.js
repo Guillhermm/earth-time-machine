@@ -13,24 +13,26 @@ const BLOCK = 200;
 
 const lasting = (p) => p.gone ?? Number.MAX_VALUE;
 // How many of a square still stand in a year: a street modeled later takes some away from then on.
-export const standing = ({ count, leaves = [] }, year) => count - leaves.filter((from) => year >= from).length;
+export const standing = ({ count, leaves = [], born = -Infinity }, year) => (year >= born ? count - leaves.filter((from) => year >= from).length : 0);
 
 // The same places sorted into squares, each with where its own begin and how many they are. Those with a year to go come last
-// in their square, the first to go at the very end, so that drawing fewer leaves them out.
+// in their square, the first to go at the very end, so that drawing fewer leaves them out. Those born in a later year have
+// squares of their own, drawn from that year on.
 export const inBlocks = (places) => {
   const groups = new Map();
   [...places].sort((a, b) => lasting(b) - lasting(a)).forEach((p) => {
     const id = Math.floor(p[1] / BLOCK) * 4096 + Math.floor(p[0] / BLOCK);
-    if (!groups.has(id)) groups.set(id, []);
-    groups.get(id).push(p);
+    const key = `${id} ${p.born ?? ''}`;
+    if (!groups.has(key)) groups.set(key, { id, born: p.born, held: [] });
+    groups.get(key).held.push(p);
   });
   let first = 0;
-  const blocks = [...groups].map(([id, held]) => {
-    const block = { first, count: held.length, leaves: held.flatMap((p) => p.gone ?? []), x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
+  const blocks = [...groups.values()].map(({ id, born, held }) => {
+    const block = { first, count: held.length, ...(born && { born }), leaves: held.flatMap((p) => p.gone ?? []), x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
     first += held.length;
     return block;
   });
-  return { list: new Float32Array([...groups.values()].flat(2)), blocks, radius: BLOCK * 0.75 };
+  return { list: new Float32Array([...groups.values()].flatMap(({ held }) => held).flat()), blocks, radius: BLOCK * 0.75 };
 };
 
 // Low ground close to the sea, in loose groups, away from buildings, streets, rivers and rocks.
@@ -99,7 +101,10 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
   }
   // Those planted in rows, as in the middle of the avenue, stand where they were put.
   // A royal palm is told apart by a lean past 50, which the shader reads.
-  lined.forEach(([x, z, kind]) => { const luck = hash(Math.floor(x * 10), Math.floor(z * 10), 9); palms.push([x, z, luck, (kind === 'royal' ? 100 : 0) + luck * 40]); });
+  lined.forEach(({ 0: x, 1: z, 2: kind, born }) => {
+    const luck = hash(Math.floor(x * 10), Math.floor(z * 10), 9);
+    palms.push(Object.assign([x, z, luck, (kind === 'royal' ? 100 : 0) + luck * 40], born && { born }));
+  });
   const shade = inBlocks([...almonds, ...shading]);
   const { list, blocks } = inBlocks(palms);
   return { palms: list, blocks, radius: BLOCK * 0.75, shade };
