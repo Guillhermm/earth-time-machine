@@ -740,10 +740,10 @@ const poolTerrace = ({ shapes, deck, tents, top }) => {
 };
 
 // The granite foot of the headland at the mouth of the Tabatinga, after photos taken from the river and the sand: a smooth slab
-// leaning some 35 degrees out of the water, a rounded lip at the waterline, about 3.3 m up to the trees, and behind its crest
+// leaning some 35 degrees out of the water, an uneven foot, about 3.3 m up to the trees along a nearly level crest, and behind it
 // the forest floor going down to the road. path follows the bank with the land on its right. Each corner keeps in its color
 // where it lies on the rock, meters along and across, so stains run down the face.
-const LEDGE = [[-1.6, -0.7], [-0.9, -0.25], [-0.6, 0.05], [-0.68, 0.3], [-0.55, 0.55], [-0.2, 0.8], [0.4, 1.2], [1.1, 1.7], [1.8, 2.2],
+const LEDGE = [[-1.6, -0.7], [-1.0, -0.3], [-0.68, 0.02], [-0.55, 0.25], [-0.32, 0.45], [-0.05, 0.64], [0.4, 1.0], [1.1, 1.7], [1.8, 2.2],
   [2.5, 2.65], [3.2, 3.0], [3.9, 3.35], [3.9, 3.35], [4.6, 3.2], [5.4, 3.05], [6.0, 2.85], [6.6, 2.6], [7.4, 1.9], [8.1, 1.1], [8.7, 0.4], [9.3, 0.1], [10.5, 0.08]];
 // The crest is listed twice so the face and the forest floor behind it each keep their own normal and meet in an edge.
 // Past the crest the sheet is the forest floor, a hand above the ground.
@@ -768,22 +768,30 @@ const chunk = ([x, y, z], size, seed, paint) => {
   ];
 };
 // rock: from and to, in meters along the path, where the granite shows; elsewhere the bank is earth under the forest. Toward
-// each end of the rock it sinks, so its lowest part, at the water, goes on longest.
-const ledge = ({ path, rock = [0, Infinity], beach = 0 }) => {
+// each end of the rock it sinks, so its lowest part, at the water, goes on longest. A little short of its end up the river a low
+// shelf of the same rock comes forward, as the photos show.
+const ledge = ({ path, rock = [0, Infinity] }) => {
   const all = stations(path);
   const length = all.at(-1).far;
-  const rows = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]).map(({ x, z, nx, nz, far }) => {
+  const spots = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]);
+  const rows = spots.map(({ far }, i) => {
+    // The line and the way out are averaged over a few meters, or the face pinches into teeth at every bend of the bank.
+    const near = spots.slice(i - min(6, i, spots.length - 1 - i), i + min(6, i, spots.length - 1 - i) + 1);
+    const [x, z, sx, sz] = near.reduce((sum, q) => [q.x, q.z, q.nx, q.nz].map((v, k) => sum[k] + v / near.length), [0, 0, 0, 0]);
+    const nx = sx / Math.hypot(sx, sz), nz = sz / Math.hypot(sx, sz);
     const ends = min(1, far / 8, (length - far) / 8);
-    // Along the beach, the first beach meters, the rock comes and goes in humps; where the river scours it, it is smoother.
-    const humps = 0.22 * sin(far * 0.09 + 0.5) + 0.12 * sin(far * 0.27 + 2) + 0.06 * sin(far * 0.83);
-    const swell = 0.95 + 0.08 * sin(far * 0.23) + 0.04 * sin(far * 0.71 + 1) + 0.015 * sin(far * 2.9) + humps * min(1, max(0, (beach - far) / 15));
+    const swell = 1 + 0.035 * sin(far * 0.06 + 0.5) + 0.015 * sin(far * 0.17 + 2);
+    // Nothing shorter than a few meters, or the waterline turns saw-toothed seen from low over the river.
+    const wander = 0.22 * sin(far * 0.41) + 0.08 * sin(far * 1.13 + 2) + 0.16 * sin(far * 0.19 + 4);
+    const shelf = max(0, 1 - ((far - rock[1] + 13) / 7) ** 2);
     return LEDGE.map(([across, up]) => {
       if (across > 9.0) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
-      // The lip stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
       const rough = min(1, max(0, across / 2));
-      const lumps = 0.03 * sin(across * 2.3 + far * 1.7) + 0.03 * sin(across * 5.1 - far * 3.3);
-      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps) - 0.8 * (1 - ends) * (1 - rough);
-      return [x + nx * across, y, z + nz * across, across];
+      const lumps = 0.02 * sin(across * 2.3 + far * 0.2) + 0.02 * sin(across * 5.1 - far * 0.35);
+      const flat = up + shelf * min(0, 0.6 + 0.08 * up - up) * (up < 1.5 ? 1 : 0);
+      const out = across + wander * min(1, max(0, (2.2 - across) / 1.8)) - 1.9 * shelf * min(1, max(0, (2 - up) / 1.4));
+      const y = flat + rough * (flat * (swell * ends - 1) - 0.6 * (1 - ends) + lumps) - 0.8 * (1 - ends) * (1 - rough);
+      return [x + nx * out, y, z + nz * out, across];
     });
   });
   // Across the face a neighbor that lies on the point itself is skipped, which leaves the crest an edge.

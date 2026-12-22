@@ -1775,7 +1775,7 @@ void main() {
     level = max(level, moment.z - 0.6) + 0.2;
     // Noise wants small numbers: at city coordinates its finest octaves turn to speckle.
     vec2 q = mod(spot.xz, 512.0);
-    float above = spot.y - level + 0.08 * (noise(q * 1.7 + time * 0.3) - 0.5);
+    float above = spot.y - level + 0.05 * (noise(q * 0.9 + time * 0.3) - 0.5);
     // Under the water the river is drawn instead: its own surface stands in depth there, and a rock deeper than it would show
     // only where that surface happens to stop.
     if (above < 0.0) discard;
@@ -1784,11 +1784,18 @@ void main() {
     vec2 bump = vec2(noise(bq + vec2(e, 0.0)) - noise(bq - vec2(e, 0.0)), noise(bq + vec2(0.0, e)) - noise(bq - vec2(0.0, e))) / (2.0 * e);
     n = normalize(n - vec3(bump.x, 0.0, bump.y) * 0.10);
     float grain = mix(noise(q * 4.0 + spot.y * 2.0), 0.5, smoothstep(10.0, 40.0, distance(spot, eye)));
-    vec3 c = mix(vec3(0.27, 0.26, 0.25), vec3(0.52, 0.45, 0.36), smoothstep(0.3, 0.7, noise(q * 0.22 + 4.0))) * (0.9 + 0.2 * grain);
-    // Stains run down the face: across the bank they change fast, down it slowly. dye.yz is meters along and across.
-    float run = noise(vec2(dye.y * 0.9, dye.z * 0.12 + noise(q * 0.2) * 0.6));
-    c = mix(c, vec3(0.27, 0.26, 0.25), 0.75 * smoothstep(0.5, 0.75, run) * smoothstep(0.3, 1.2, above));
-    c = mix(c, vec3(0.58, 0.57, 0.54), 0.45 * smoothstep(0.4, 0.2, run));
+    vec3 c = mix(vec3(0.24, 0.22, 0.20), vec3(0.52, 0.42, 0.29), smoothstep(0.3, 0.7, noise(q * 0.12 + 4.0))) * (0.9 + 0.2 * grain);
+    // Rain runs off the face slantwise, down and toward the sea, so the stains are long along that slant and narrow across it.
+    // dye.yz is meters along and across.
+    float slant = dye.y - 1.6 * dye.z + 2.2 * noise(q * 0.25);
+    float fine = mix(noise(vec2(slant * 2.3, dye.z * 0.5 + 5.0)), 0.5, smoothstep(18.0, 50.0, distance(spot, eye)));
+    float pale = 0.7 * noise(vec2(slant * 0.8, dye.z * 0.2)) + 0.3 * fine;
+    float dark = 0.7 * noise(vec2(slant * 0.45 + 9.0, dye.z * 0.15)) + 0.3 * fine;
+    // Far off the finest stains would break into dashes, so they fade into the rock.
+    float away = 1.0 - 0.5 * smoothstep(40.0, 140.0, distance(spot, eye));
+    c = mix(c, vec3(0.11, 0.10, 0.09), 0.7 * smoothstep(0.52, 0.34, noise(vec2(slant * 0.14 + 3.0, dye.z * 0.22))) * smoothstep(0.3, 1.0, above));
+    c = mix(c, vec3(0.11, 0.10, 0.09), 0.75 * away * smoothstep(0.46, 0.32, dark) * smoothstep(0.3, 1.0, above));
+    c = mix(c, vec3(0.70, 0.58, 0.39), 0.8 * away * smoothstep(0.60, 0.74, pale));
     // Two long cracks along the bank, low on the face and halfway up, each broken here and there.
     float crack = 0.0;
     for (int k = 0; k < 2; k++) {
@@ -1796,10 +1803,12 @@ void main() {
       crack = max(crack, smoothstep(0.05, 0.015, abs(dye.z - at)) * smoothstep(0.35, 0.55, noise(vec2(dye.y * 0.1, float(k) * 5.0 + 5.0))));
     }
     c *= 1.0 - 0.35 * crack * smoothstep(30.0, 12.0, distance(spot, eye));
-    float salt = smoothstep(0.15, 0.35, above) * smoothstep(1.0, 0.5, above + 0.15 * (noise(q * vec2(0.6, 2.0)) - 0.5));
-    c = mix(c, vec3(0.64, 0.63, 0.60), 0.45 * salt);
-    float wet = smoothstep(0.35, 0.1, above);
-    c = mix(c, vec3(0.15, 0.14, 0.12), 0.85 * wet);
+    // At the foot a thin band of dark weed, and over it the rock bleached pale, both with ragged upper edges.
+    float ragged = above + 0.22 * (noise(q * 0.9 + 11.0) - 0.5) + 0.05 * (noise(q * 3.0) - 0.5);
+    float salt = smoothstep(0.08, 0.2, ragged) * smoothstep(0.75, 0.4, ragged);
+    c = mix(c, vec3(0.68, 0.63, 0.51), 0.55 * salt);
+    float wet = smoothstep(0.14, 0.06, ragged);
+    c = mix(c, vec3(0.13, 0.13, 0.07), 0.75 * wet);
     // Over the crest, and wherever the bank is earth rather than rock, the forest floor: dark earth under fallen leaves, with
     // roots across it. The edge of the rock is ragged, and the face of an earth bank is crossed by roots and stones.
     float stone = clamp((dye.a - 6.0) / 0.98, 0.0, 1.0);
