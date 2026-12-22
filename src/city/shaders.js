@@ -1364,6 +1364,8 @@ void main() {
     facing = normal;
     if (kind > 1.5) { at.y = at.y < 0.3 ? at.y * 2.1 : 0.63 + (at.y - 0.3) * 0.82; at.xz *= 0.8; }
     shade = 0.0;
+    // The open almonds hold slighter wood, thinning to twigs where the branches end among the leaves.
+    at -= open_ * normal * card.y * (0.4 + 0.6 * corner.y);
   } else {
     vec3 d = normal;
     float id = corner.z, n = mod(id, 6.0), a = n * 1.2566;
@@ -1374,11 +1376,18 @@ void main() {
       vec3 half_ = n > 4.5 ? vec3(0.56, 0.22, 0.56) : vec3(0.47, 0.17, 0.47) * (0.8 + 0.4 * fract(n * 0.37 + t.luck.x * 5.0));
       at = middle + d * half_ * (0.62 + 0.38 * card.y);
       shade = 0.50 + 0.28 * card.y + 0.22 * smoothstep(-0.6, 0.8, d.y);
+    } else if (open_ > 0.5) {
+      // A clump of leaves closes over the end of each of the five branches, and three more make the top.
+      float m = mod(id, 8.0), b = m * 1.2566;
+      vec3 middle = m < 4.5 ? vec3(cos(b) * 0.52, 0.62, sin(b) * 0.52) : vec3(cos(m * 2.1) * 0.22, 0.74 + 0.09 * (m - 5.0), sin(m * 2.1) * 0.22);
+      at = middle + d * vec3(0.40, 0.12, 0.40) * (0.55 + 0.45 * card.y);
+      wide *= 0.72;
+      d = normalize(vec3(d.x * 0.35, 1.0, d.z * 0.35));
+      shade = 0.62 + 0.25 * at.y;
     } else if (kind < 1.5) {
       // Almonds hold their branches out flat, in floors.
       float level = floor(card.y * 4.0), reach = (1.08 - 0.20 * level) * sqrt(card.z), b = id * 2.39996;
-      at = vec3(cos(b) * reach, mix(0.50 + 0.135 * level, 0.43 + 0.17 * level, open_) - 0.05 * reach, sin(b) * reach);
-      wide *= 1.0 - 0.32 * open_;
+      at = vec3(cos(b) * reach, 0.50 + 0.135 * level - 0.05 * reach, sin(b) * reach);
       d = normalize(vec3(d.x * 0.35, 1.0, d.z * 0.35));
       shade = 0.58 + 0.10 * level + 0.2 * reach;
     } else {
@@ -1960,11 +1969,13 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
   }
   // Height over the ground, for the weather a wall gathers: splashed dark at the foot, streaked from the top.
   float h = p.y - heightAt(q);
-  float foot = smoothstep(1.3, 0.1, h) * (0.35 + 0.65 * noise(vec2(q.x + q.y, h * 1.4) * 1.6));
+  float foot = smoothstep(1.7, 0.2, h + 1.1 * noise(vec2(q.x + q.y, h) * 1.7) - 0.55);
+  float eaves = smoothstep(4.4, 6.7, h) * smoothstep(0.3, 0.75, noise(vec2((q.x + q.y) * 1.8, h * 0.25)));
+  vec3 grime = vec3(0.17, 0.15, 0.11);
   if (kind > 13.5) {
     float blot = smoothstep(0.55, 0.85, noise(vec2((q.x + q.y) * 0.45, h * 0.6)));
     float streak = smoothstep(0.55, 0.85, noise(vec2((q.x - q.y) * 1.9, h * 0.22)));
-    return base * (0.96 + 0.08 * noise(q * 3.0 + h) - 0.13 * blot - 0.09 * streak - 0.38 * foot);
+    return mix(base * (0.96 + 0.08 * noise(q * 3.0 + h) - 0.14 * blot - 0.12 * streak), grime, max(0.6 * foot, 0.4 * eaves));
   }
   // Along the wall, or slantwise over a roof.
   float t = abs(n.y) > 0.7 ? dot(q, vec2(0.87, 0.5)) : dot(q, vec2(-n.z, n.x) / max(length(n.xz), 0.01));
@@ -1974,7 +1985,8 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
     float stain = smoothstep(0.55, 0.85, noise(vec2(t * 1.3, p.y * 0.35)));
     // Seen from above, the sheets of a roof overlap in long rows.
     float row = abs(n.y) > 0.7 ? smoothstep(0.08, 0.0, abs(fract((q.x * 0.5 - q.y * 0.87) / 2.2) - 0.5) * 2.2) * smoothstep(0.6, 0.2, pixel) : 0.0;
-    return base * (0.98 + 0.17 * wave - 0.14 * stain - 0.14 * row - (abs(n.y) > 0.7 ? 0.0 : 0.22 * foot));
+    vec3 sheet = base * (0.98 + 0.17 * wave - 0.14 * stain - 0.14 * row);
+    return abs(n.y) > 0.7 ? sheet : mix(sheet, grime, max(0.55 * foot, 0.5 * eaves));
   }
   float seam = smoothstep(0.025 + fine, 0.008, abs(fract(t / 0.19) - 0.5) * 0.19);
   // Old boards: each its own shade, some gone gray, darker where the rain splashes.

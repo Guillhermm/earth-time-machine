@@ -17,14 +17,14 @@ export const limb = (path, sides) => {
     return Array.from({ length: sides + 1 }, (_, k) => {
       const t = ((k % sides) / sides) * Math.PI * 2;
       const n = u.map((c, j) => c * Math.cos(t) + v[j] * Math.sin(t));
-      return [x + n[0] * r, y + n[1] * r, z + n[2] * r, ...n, 0, 0, 0];
+      return [x + n[0] * r, y + n[1] * r, z + n[2] * r, ...n, 0, r, 0];
     });
   };
   const rings = path.map(ring);
   return rings.slice(1).flatMap((b, i) => Array.from({ length: sides }, (_, k) => [rings[i][k], b[k], rings[i][k + 1], rings[i][k + 1], b[k], b[k + 1]])).flat(2);
 };
 
-// Nine numbers per corner. Wood: place, normal, zeros. Cards: corner from -1 to 1 and index, a direction, then 1 and two numbers of its own.
+// Nine numbers per corner. Wood: place, normal, then 0, the radius there and 0. Cards: corner from -1 to 1 and index, a direction, then 1 and two numbers of its own.
 export const leafyMesh = (cards, sides) => {
   const wood = [
     ...limb([[0, -0.04, 0, 0.1], [0, 0.04, 0, 0.066], [0.02, 0.34, 0, 0.05], [0, 0.66, 0, 0.02]], sides),

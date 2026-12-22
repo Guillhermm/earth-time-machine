@@ -59,3 +59,11 @@ test('forest lit by the sun still reads as forest, while pasture and lawns do no
   assert.ok(wooded(0.42, 0.46, 0.22) < 0.25, 'pasture');
   assert.ok(wooded(0.4, 0.49, 0.2) < 0.25, 'mown lawn');
 });
+
+test('every corner of the wood carries its radius, so a shader can thin the trunk back to its axis', () => {
+  const mesh = leafyMesh(48, 4);
+  const wood = Array.from({ length: mesh.length / 9 }, (_, i) => mesh.subarray(i * 9, i * 9 + 9)).filter((c) => c[6] === 0);
+  wood.forEach((c) => assert.ok(c[7] > 0 && c[7] <= 0.1001 && c[8] === 0));
+  const foot = wood.filter((c) => c[1] < 0);
+  assert.ok(foot.length && foot.every((c) => Math.hypot(c[0] - c[3] * c[7], c[2] - c[5] * c[7]) < 1e-4));
+});

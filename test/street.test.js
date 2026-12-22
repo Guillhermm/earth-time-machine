@@ -129,3 +129,11 @@ test('the small things of a street stop being drawn far off, the buildings that 
     if (!sheds) assert.ok(s.near >= 300 && s.near < 700, s.id);
   });
 });
+
+test('the slate sign wall is a narrow panel beside the long yellow shed, and no taller than it', () => {
+  const [panel] = items('panel');
+  const yellow = items('shed').filter((s) => s.surface === 'painted' && s.color[0] > s.color[2] + 0.2);
+  const front = Math.max(...yellow.flatMap((s) => s.path.flatMap((a) => s.path.map((b) => Math.hypot(a[0] - b[0], a[1] - b[1])))));
+  assert.ok(Math.hypot(panel.path[0][0] - panel.path[1][0], panel.path[0][1] - panel.path[1][1]) < front / 5);
+  assert.ok(panel.high <= Math.max(...yellow.map((s) => s.tall)));
+});
