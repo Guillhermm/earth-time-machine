@@ -295,6 +295,13 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
   }));
 });
 
+test('no tree, palm or pole of any street stands on the asphalt of a road of the map', () => {
+  const planted = ['almonds', 'coconut', 'slim', 'poles'];
+  const on = streets.flatMap((s) => s.items.filter((i) => planted.includes(i.kind)).flatMap((i) => i.path
+    .filter(([a, b]) => onto([s.x + a, 0, s.z + b], 0)).map(([a, b]) => `${s.id} ${i.kind} ${a.toFixed(1)},${b.toFixed(1)} at ${(s.x + a).toFixed(1)},${(s.z + b).toFixed(1)}`)));
+  assert.deepEqual(on, []);
+});
+
 // A color handed over with its role already on it shifts every number after it, and the shapes come out twisted across the street.
 test('every part of a street is made of corners of ten numbers that stay beside its own path', () => {
   streets.forEach((s) => s.items.forEach((item) => {
