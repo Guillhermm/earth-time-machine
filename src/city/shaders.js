@@ -272,7 +272,7 @@ void main() {
 
 // A program that may drop a pixel keeps the graphics card from skipping what is hidden, so only the sea does it.
 const surface = (dry) => `${COMMON}${SWELL}${SAND}
-uniform vec4 field, mouth;
+uniform vec4 field;
 uniform vec3 lawn;
 in vec3 spot;
 in float coarse;
@@ -986,7 +986,7 @@ void main() {
   if ((dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
-export const STREAM_FRAGMENT = `${COMMON}
+export const STREAM_FRAGMENT = `${COMMON}${SAND}
 in vec3 spot, drawn;
 flat in vec4 back, middle, ahead;
 flat in vec3 lowBack, lowAhead, lopBack;
@@ -995,13 +995,8 @@ flat in vec2 sized, lopAhead, halves;
 // step 2 gives the ground back its own depth, so nothing standing by the river is cut by the water drawn in front of it.
 uniform float step;
 uniform vec4 mouth, shoals[2];
-uniform float sparing;
 out vec4 color;
 const float CUT = 0.3;
-// The sand of the banks: dry, damp and soaked.
-const vec3 BANK_DRY = vec3(0.74, 0.67, 0.53);
-const vec3 BANK_DAMP = vec3(0.50, 0.43, 0.32);
-const vec3 BANK_SOAKED = vec3(0.27, 0.22, 0.15);
 struct Near { float off, along, level; vec2 axis, flow; float woods; };
 vec2 pts[6];
 float low[6], s[6], lop[5];
@@ -1063,7 +1058,7 @@ Near nearest(vec2 p) {
 }
 // The finest grain is left out in the light modes.
 float grit(vec2 q) {
-  if (sparing > 0.0) return 0.5;
+  if (lavish < 0.5) return 0.5;
   return noise(q);
 }
 void main() {
@@ -1156,15 +1151,17 @@ void main() {
   float soft = pixel + 2.5 * spread + 0.8 * sandy * float(facing < 0.0);
   float water = smoothstep(edge - soft, edge + soft, deep) * mix(smoothstep(-11.0, 0.0, bank.x), 1.0, atMouth);
   // Out of the water the bar is sand like that of the banks, damp at its edges and a little drier along its back.
-  c = mix(c, mix(BANK_DAMP, BANK_DRY, 0.55 * smoothstep(0.6, 1.0, bars[0])) * (0.93 + 0.14 * grit(p.xz * 3.0)), smoothstep(0.3, 0.85, bars[0]) * water);
+  // The flat is lit as level ground is, so sand laid over the river takes the same light and meets it without a seam.
+  vec3 lit = (0.62 + 0.55 * max(sun.y, 0.0)) * vec3(1.03, 1.0, 0.96);
+  c = mix(c, mix(SAND_SOAKED, SAND_DAMP, smoothstep(0.6, 1.0, bars[0])) * lit * (0.95 + 0.1 * grit(p.xz * 3.0)), smoothstep(0.3, 0.85, bars[0]) * water);
   // The face of the step: wet sand standing up, lit or not by the sun.
-  vec3 wall = BANK_DAMP * (0.85 + 0.3 * grit(p.xz * vec2(3.0, 0.7))) * (0.45 + 0.5 * max(dot(normalize(vec3(-outward.x, 0.25, -outward.y)), sun), 0.0));
+  vec3 wall = SAND_SOAKED * (0.85 + 0.3 * grit(p.xz * vec2(3.0, 0.7))) * (0.45 + 0.5 * max(dot(normalize(vec3(-outward.x, 0.25, -outward.y)), sun), 0.0));
   float cut = smoothstep(-seen - pixel, -seen + pixel, deep) * (1.0 - water) * float(seen > 0.01);
   if (sandy > 0.0) {
-    // A scarp is a low wall, its wet foot darkest, under a clean top edge of dry sand. It sinks into the slope at both ends.
+    // A scarp is a low wall of wet sand, dark in the shade of its own lip, crumbled in streaks. It sinks into the slope at both ends.
     float rise = clamp(-deep / max(seen, 0.05), 0.0, 1.0);
-    vec3 broken = mix(BANK_SOAKED * 0.7, BANK_DAMP * (0.45 + 0.5 * grit(vec2(along * 1.8, rise * 2.0))), smoothstep(0.05, 0.3, rise));
-    broken = mix(broken, BANK_DRY, smoothstep(0.86, 0.94, rise));
+    vec3 broken = SAND_SOAKED * mix(0.4, 0.4 + 0.4 * grit(vec2(along * 2.5, rise * 2.0)), smoothstep(0.05, 0.3, rise));
+    broken = mix(broken, mix(SAND_DAMP, SAND_DRY, 0.5) * lit, smoothstep(0.82, 0.92, rise));
     wall = mix(wall, broken, sandy);
     // It stands only past the water's edge, however thin the water is there.
     cut *= mix(1.0, smoothstep(0.02, 0.12, scarp) * (1.0 - smoothstep(edge - pixel, edge + pixel, deep)), sandy);

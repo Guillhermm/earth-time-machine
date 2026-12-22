@@ -28,7 +28,7 @@ const river = (spot) => {
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
 const rule = (shader, name, names) => {
-  const found = shader.match(new RegExp(`float ${name} = ([^;]+);`));
+  const found = shader.slice(shader.lastIndexOf('void main()')).match(new RegExp(`float ${name} = ([^;]+);`));
   assert.ok(found, `${name} is in the shader`);
   const scope = { vec2: () => 0, smoothstep, mix, clamp: (v, a, b) => Math.min(b, Math.max(a, v)), max: Math.max, abs: Math.abs, noise: () => 0.5, grit: () => 0.5 };
   return new Function(...Object.keys(scope), ...names, `return ${found[1]};`).bind(null, ...Object.values(scope));
@@ -73,9 +73,9 @@ test('a widening river has the same width on both sides of the line between two 
 });
 
 test('the sand of the banks is named once, where it can be swapped', () => {
-  assert.equal(STREAM_FRAGMENT.match(/const vec3 BANK_DRY = [^;]+;/g).length, 1);
+  assert.equal(STREAM_FRAGMENT.match(/const vec3 SAND_DRY = [^;]+;/g).length, 1);
   const body = STREAM_FRAGMENT.slice(STREAM_FRAGMENT.indexOf('void main()'));
-  assert.ok(body.includes('BANK_DAMP') && body.includes('BANK_SOAKED'));
+  assert.ok(body.includes('SAND_DAMP') && body.includes('SAND_SOAKED'));
 });
 
 test('a scarp is long and even, and stands only past the edge of the water', () => {
@@ -95,7 +95,7 @@ const between = (from, to, shader = STREAM_FRAGMENT) => {
   assert.ok(start >= 0 && end > start, `${from} ... ${to}`);
   return shader.slice(start, end);
 };
-const glsl = (noise, more = {}) => compile(STREAM_FRAGMENT, ['grit'], { noise: () => noise, sparing: 0, float: Number, ...more });
+const glsl = (noise, more = {}) => compile(STREAM_FRAGMENT, ['grit'], { noise: () => noise, lavish: 1, float: Number, ...more });
 
 // A bank of sand seen from 10 m off at eye height. The noise sets whether the stretch is a scarp.
 const bankSeen = ({ noise, towards = 1, sandy = 1, eyeHeight = 1.7 }) => {
@@ -122,9 +122,9 @@ test('a scarp stands on the far side of a sandy stretch, higher than a slope, an
 
 test('the face of a scarp is painted past the water and nowhere on the water or on a slope', () => {
   const painted = (scarp, deep, water = 0) => {
-    const { run, grit, BANK_DRY, BANK_DAMP, BANK_SOAKED } = glsl(0.5);
+    const { run, grit, SAND_DRY, SAND_DAMP, SAND_SOAKED } = glsl(0.5);
     return run(between('vec3 wall =', '// Beyond the step'), {
-      grit, BANK_DRY, BANK_DAMP, BANK_SOAKED, outward: [0, 1], p: [0, 0, 0], sun: [0, 1, 0], seen: 2, edge: 0,
+      grit, SAND_DRY, SAND_DAMP, SAND_SOAKED, lit: [1, 1, 1], outward: [0, 1], p: [0, 0, 0], sun: [0, 1, 0], seen: 2, edge: 0,
       deep, pixel: 0.05, water, sandy: 1, scarp, along: 0,
     }, ['cut']).cut;
   };
@@ -150,10 +150,10 @@ test('the sand bars come out of the water as sand, and leave it deep elsewhere',
   assert.equal(depth(1, 0), 0, 'the tongue stands dry');
   assert.ok(depth(0, 1) > 0 && depth(0, 1) < 0.1, 'the patch is just under');
   assert.equal(depth(0, 0), 1);
-  const paint = between('c = mix(c, mix(BANK_DAMP', '\n').replaceAll('bars[0]', 'long');
+  const paint = between('c = mix(c, mix(SAND_', '\n').replaceAll('bars[0]', 'long');
   const color = (long) => {
-    const { run, grit, BANK_DRY, BANK_DAMP } = glsl(0.5);
-    return run(paint, { grit, BANK_DRY, BANK_DAMP, c: [0, 0, 0], p: [0, 0, 0], long, water: 1 }, ['c']).c;
+    const { run, grit, SAND_SOAKED, SAND_DAMP } = glsl(0.5);
+    return run(paint, { grit, SAND_SOAKED, SAND_DAMP, lit: [1, 1, 1], c: [0, 0, 0], p: [0, 0, 0], long, water: 1 }, ['c']).c;
   };
   assert.ok(color(1)[0] > 0.5, 'sand');
   assert.deepEqual(color(0), [0, 0, 0]);
@@ -185,7 +185,7 @@ test('the woods over a river are those of the map, not every green pixel of the 
 test('every uniform the rivers declare is set by the scene', () => {
   const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
   const names = [...(STREAM_VERTEX + STREAM_FRAGMENT).matchAll(/^uniform \w+ ([^;]+);/gm)].flatMap(([, list]) => list.split(',').map((n) => n.trim().replace(/\[.*/, '')));
-  assert.ok(names.includes('shoals') && names.includes('mouth') && names.includes('sparing'));
+  assert.ok(names.includes('shoals') && names.includes('mouth') && names.includes('lavish'));
   // Textures are bound to their units by name, from a list.
   const unset = names.filter((name) => !scene.includes(`at('${name}')`) && !new RegExp(`'${name}'[,\\]]`).test(scene));
   assert.deepEqual(unset, []);
@@ -256,9 +256,9 @@ test('each attribute of a river stretch is read from its place in the data, the 
 });
 
 test('the finest grain is left out in the light modes only', () => {
-  const [, value] = scene().match(/at\('sparing'\), ([^)]*)\);/);
-  const sparing = (light) => new Function('light', `return ${value};`)(light);
-  const grain = (light) => glsl(0.9, { sparing: sparing(light) }).grit([0, 0]);
+  const [, value] = scene().match(/at\('lavish'\), ([^)]*)\);/);
+  const lavish = (light) => new Function('light', `return ${value};`)(light);
+  const grain = (light) => glsl(0.9, { lavish: lavish(light) }).grit([0, 0]);
   assert.equal(grain(0), 0.9);
   assert.equal(grain(1), 0.5);
   assert.equal(grain(2), 0.5);
