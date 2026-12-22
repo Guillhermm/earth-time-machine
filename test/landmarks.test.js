@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LEDGE_SOIL, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
+import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
 import { ears, pierced } from '../src/city/shapes.js';
 import { shareCorners } from '../src/city/cull.js';
 import { readBeach } from '../src/city/beach.js';
+import { LANDMARK_VERTEX } from '../src/city/shaders.js';
+import { STOPS } from '../src/city/timeline.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
@@ -387,4 +389,11 @@ test('the Porto Novo lawn keeps out the beach palms only', () => {
   const free = palmFree([lawn]);
   assert.ok(free.length > 100 && free.every((c) => c.palmsOnly));
   assert.ok(lawn.gaps.length > 0);
+});
+
+test('the ledge sinks into the ground under a raised sea, and stands as modeled at every other time', () => {
+  assert.ok(LANDMARK_VERTEX.includes(`if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);`), 'nothing moves while the sea is at today’s level or below');
+  STOPS.forEach(({ id, sea }) => assert.ok(id === 'highSea' ? sea >= LEDGE_DROWNED : sea <= 0, `${id}: wholly sunk or not at all`));
+  const lowest = Math.min(...corners(landmarkMesh(find('tabatingaLedge')).body).map((v) => v[1]));
+  assert.ok(lowest > -2, 'no corner is raised by the sinking');
 });

@@ -748,6 +748,9 @@ const LEDGE = [[-1.6, -0.7], [-1.0, -0.3], [-0.68, 0.02], [-0.55, 0.25], [-0.32,
 // The crest is listed twice so the face and the forest floor behind it each keep their own normal and meet in an edge.
 // Past the crest the sheet is the forest floor, a hand above the ground.
 export const LEDGE_SOIL = 5.4;
+// The sheet is modeled on today's bank, and the ground behind it lies lower than a sea a few meters up, which would leave a wall
+// out in the bay. It sinks into the ground as the sea rises and is gone by this many meters over today's level.
+export const LEDGE_DROWNED = 3;
 // Loose blocks in the water by the lip, with where they lie along the ledge, across it and their size. The photos show none on
 // the face, which the river keeps bare.
 const BLOCKS = [[0.15, -1.6, 0.7], [0.42, -1.4, 0.9], [0.7, -1.8, 0.6], [0.9, -0.6, 1.0], [0.98, -1.9, 0.7]];

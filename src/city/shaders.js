@@ -1,5 +1,5 @@
 import { PERIOD } from './swell.js';
-import { LEANING, LEDGE_SOIL } from './landmarks.js';
+import { LEANING, LEDGE_DROWNED, LEDGE_SOIL } from './landmarks.js';
 import { WOODS } from './trees.js';
 
 const COMMON = `#version 300 es
@@ -1689,13 +1689,16 @@ void main() {
   // What lies on the ground keeps above both the smooth ground and the triangles the terrain is drawn with, which on a slope
   // can stand higher inside a square.
   spot = vec3(p.x, (lies > 1.5 ? moment.z : lies > 0.5 ? max(heightAt(p), surfaceOver(p, -1e4)) : heightAt(place.xy)) + corner.y, p.y);
+  bool bank = paint.a > 5.5 && paint.a < 7.5;
+  // Two meters under the ground, deeper than the nudge toward the eye below.
+  if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
   dye = paint;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0 || floored > 0.5) gl_Position.z -= (floored > 0.5 ? 0.0003 : 0.0010) * gl_Position.w;
   // Bank rock: the ground's 28 m triangles stand above heightAt by the river and would bite straight notches out of its foot,
   // so its depth is taken half a meter nearer the eye.
-  if (paint.a > 5.5 && paint.a < 7.5) {
+  if (bank) {
     vec4 nearer = camera * vec4(spot + normalize(eye - spot) * min(0.5, 0.05 * distance(eye, spot)), 1.0);
     gl_Position.z = nearer.z / nearer.w * gl_Position.w;
   }
