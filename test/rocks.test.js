@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { COVERS, ballMesh, coverOf, drops, layRocks, stain, stainMap, strikes } from '../src/city/rocks.js';
+import { COVERS, ballMesh, coverOf, drops, layRocks, offRock, stain, stainMap, strikes } from '../src/city/rocks.js';
 import { plantPalms } from '../src/city/palms.js';
 import { surfaceAt } from '../src/city/relief.js';
 
@@ -171,6 +171,26 @@ test('where the ground climbs from the water a rock walks down to its foot, or i
   assert.equal(coast(60, slope, { kind: 'ledge', ...COVERS.ledge, waterline: 0 }).length, 0);
 });
 
+// Before the ground was graded, the grid crossed sea level in steps, with cliffs of up to 40 m beside them.
+test('the ground meets the sea gently at the drawn waterline of the headland', () => {
+  const unclamped = (x, z) => surfaceAt(ground, cols, rows, (x / width) * cols - 0.5, (z / depth) * rows - 0.5, -100);
+  const rocky = covers.flatMap((c, n) => (c && c.kind !== 'sand' && n > 3321 - 200 * (n < 3311) ? [[n, c.waterline]] : []));
+  const gentle = rocky.filter(([n, waterline]) => {
+    const [x, z, a] = points[n];
+    const at = (out) => unclamped(x + Math.cos(a) * (waterline + out), z + Math.sin(a) * (waterline + out));
+    return Math.abs(at(0)) < 0.6 && at(-10) > at(10) && at(-10) - at(10) < 6;
+  });
+  assert.ok(rocky.length > 150 && gentle.length > 0.85 * rocky.length, `${gentle.length} of ${rocky.length}`);
+});
+
+test('no palm of the beach stands on the rock of the headland', () => {
+  const none = new Uint16Array(0);
+  const cleared = offRock({ shore, width, depth, covers });
+  const { palms } = plantPalms({ ground, ...size, buildings: none, roads: none, shore, cleared });
+  assert.ok(cleared.length > 150);
+  for (let i = 0; i < palms.length; i += 4) assert.ok(cleared.every((c) => Math.hypot(palms[i] - c.x, palms[i + 1] - c.z) > 45));
+});
+
 // tools/build_rocky.py repeats in Python what these decide, so `edge` in rocky.json is only as good as they are unchanged.
 test('rocky.json is in step with what tools/build_rocky.py copies and reads', () => {
   const sha = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
@@ -186,7 +206,7 @@ test('rocky.json is in step with what tools/build_rocky.py copies and reads', ()
     bankAt: 'a7366cae7f548a9e',
     mask: '3990548c61a90579',
     'shore.bin': 'b040c8759cd35b7e',
-    'ground.bin': 'b13dc9db57f8e64e',
+    'ground.bin': '89a2ae0dcda30787',
     'water.webp': 'a7ca7af61153982d',
   }, 'run tools/build_rocky.py (change it first if the shader or the mask did), then update this pin');
   const edges = stretches.flatMap((s) => s.edge);

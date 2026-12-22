@@ -5,13 +5,23 @@ water. Each runs along the points of shore.bin from one end to the other, from t
 then from the point to the Galhetas. How wide each kind is drawn is a preset of src/city/rocks.js. For every point it writes
 where the waterline is drawn today, in meters from the point toward the open water: the shader keeps the coarse ground where the
 rock mask of the shore is strong, and follows water.webp elsewhere.
-Writes rocky.json. Run it again after shore.bin, ground.bin or water.webp change.
+
+It first grades the ground at the water. The elevation model puts a flat seabed beside land of anything from 0.1 to 40 m, so the
+ground crossed sea level in steps of its 28 m grid, up to 20 m off the mapped coast. The points of the grid on both sides of the
+coast of these stretches, all but sand, take SLOPE times their distance to the mapped waterline, which the grid then crosses
+along that line. No other point of ground.bin changes, and a second run changes nothing.
+Writes ground.bin and rocky.json. Run it again after shore.bin, ground.bin or water.webp change.
 """
 import json, sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+# Meters of height for each meter from the waterline: low enough that the sea painted up to the line does not seem to climb.
+SLOPE = 0.1
+# The granite ledge at the mouth is built to the measured ground, which stays as it is this close to it.
+LEDGE_CLEAR = 45
 
 STRETCHES = [
     ('sand', (-45.277398, -23.579147), (-45.277291, -23.579583)),
@@ -77,6 +87,33 @@ def rock_mask(sand):
     return mask
 
 
+def local(lon, lat):
+    return np.array([(lon - meta['west']) / (meta['east'] - meta['west']), (meta['north'] - lat) / (meta['north'] - meta['south'])]) * size
+
+
+def grade(listed):
+    """Set the grid points beside the coast of the listed shore points so that the ground meets the sea at the mapped line."""
+    cell = size / [cols, rows]
+    ledge = next(l for l in json.loads((city / 'landmarks.json').read_text()) if l['id'] == 'tabatingaLedge')
+    ledge = np.array([local(*p[:2]) for p in ledge['path']])
+    stored = np.fromfile(city / 'ground.bin', '<i2').reshape(rows, cols)
+    near = set()
+    for n in listed:
+        i, j = (places[n] // cell).astype(int)
+        near.update((x, y) for y in range(j - 2, j + 3) for x in range(i - 2, i + 3))
+    for x, y in sorted(near):
+        at = (np.array([x, y]) + 0.5) * cell
+        if np.hypot(*(places[listed] - at).T).min() > 45 or np.hypot(*(ledge - at).T).min() < LEDGE_CLEAR:
+            continue
+        here = read(ashore, at)
+        beside = [read(ashore, at + cell * [a, b]) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        if all((other > 0) == (here > 0) for other in beside):
+            continue
+        stored[y, x] = round(SLOPE * here * 10)
+    stored.tofile(city / 'ground.bin')
+    return stored / 10
+
+
 def smooth(a, b, v):
     t = min(1, max(0, (v - a) / (b - a)))
     return t * t * (3 - 2 * t)
@@ -102,7 +139,9 @@ spans = []
 for kind, start, end in STRETCHES:
     a = nearest(*start)
     spans.append((kind, start, end, a, nearest(*end, first=a, last=a + 81)))
-mask = rock_mask({n for kind, _, _, a, b in spans if kind == 'sand' for n in range(a, b + 1)})
+sand = {n for kind, _, _, a, b in spans if kind == 'sand' for n in range(a, b + 1)}
+ground = grade([n for _, _, _, a, b in spans for n in range(a, b + 1) if n not in sand])
+mask = rock_mask(sand)
 found_rows = []
 for kind, start, end, a, b in spans:
     edges = [edge(n) for n in range(a, b + 1)]

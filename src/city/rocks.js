@@ -130,6 +130,13 @@ export const layRocks = ({ shore, ground, cols, rows, width, depth, covers = [] 
   return { rocks: new Float32Array([...groups.values()].flat(3)), blocks, radius: BLOCK * 0.75 };
 };
 
+// Keeps the palms of the beaches off the rock where the drawn waterline runs apart from the shore points.
+export const offRock = ({ shore, width, depth, covers }) => covers.flatMap((c, n) => {
+  if (!c || c.kind === 'sand') return [];
+  const turn = (shore[n * 3 + 2] / 65535) * Math.PI * 2;
+  return [{ x: (shore[n * 3] / 65535) * width + Math.cos(turn) * c.waterline, z: (shore[n * 3 + 1] / 65535) * depth + Math.sin(turn) * c.waterline, clear: 45 }];
+});
+
 // Where the swell hits: one place every 12 m or so, with the heading of the open water and a number of its own. On a listed
 // stretch it hits at the drawn waterline, and only where one of the rocks stands.
 export const strikes = ({ shore, width, depth, covers = [], rocks = [] }) => {

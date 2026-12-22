@@ -10,7 +10,7 @@ import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js'
 import { AT_SEA, LAID, goneYears, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, tooFar, treesOf, yardsOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
-import { ballMesh, drops, layRocks, strikes, coverOf, stainMap } from './rocks.js';
+import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { BAR, unswept } from './swell.js';
 import { MOUTH_FLAT } from './sand.js';
@@ -420,7 +420,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed), ...palmFree(placed)] });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed), ...palmFree(placed), ...offRock({ shore: coast, width: city.width, depth: city.depth, covers })] });
   await breathe(0.34);
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
