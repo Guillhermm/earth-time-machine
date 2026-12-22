@@ -9,6 +9,7 @@
 // written into src/city/main.js as it is served, so it never ships with the site; the detail steps of src/city/scene.js are
 // turned off the same way, so a run never gives up detail halfway.
 import { createServer } from 'node:http';
+import { rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { extname, join, normalize } from 'node:path';
@@ -94,6 +95,15 @@ const connect = (url) => new Promise((done, fail) => {
 const launch = async () => {
   const profile = await mkdtemp(join(tmpdir(), 'measure-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--enable-gpu', '--ignore-gpu-blocklist', `--window-size=${SIZE.width},${SIZE.height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // A cut run (Ctrl+C, a kill or a time limit) takes Chrome and its profile along, or both would stay behind.
+  const cut = (code) => {
+    chrome.once('exit', () => {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      process.exit(code);
+    });
+    chrome.kill('SIGKILL');
+  };
+  Object.entries({ SIGINT: 130, SIGALRM: 142, SIGTERM: 143 }).forEach(([signal, code]) => process.once(signal, () => cut(code)));
   const address = await new Promise((done, fail) => {
     let text = '';
     chrome.stderr.on('data', (chunk) => {
@@ -105,15 +115,12 @@ const launch = async () => {
   });
   say('chrome at', address);
   const browser = await connect(address);
-  const quit = () => chrome.kill();
-  process.once('SIGINT', () => { quit(); process.exit(130); });
-  process.once('SIGTERM', () => { quit(); process.exit(143); });
   return {
     browser,
     address,
     stop: async () => {
       const gone = new Promise((done) => chrome.once('exit', done));
-      quit();
+      chrome.kill();
       await gone;
       await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
