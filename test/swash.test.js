@@ -87,7 +87,7 @@ test('brown water lies over the shallows by the shore and by a river, not far ou
   assert.equal(siltOf(3, -10), 0, 'deeper water');
   assert.ok(siltOf(2, -63.5, 6) > 0.5, 'by the river');
   assert.equal(siltRule(0, 0.3, { x: -10, y: 6 }, -10), 0, 'open water has none');
-  assert.match(SEA_FRAGMENT, /water = mix\(water, vec3\([^)]*\) \* [^;]*, closed \* [\d.]+\);/);
+  assert.match(SEA_FRAGMENT, /water = mix\(water, vec3\([^)]*\), closed \* [\d.]+\);/);
   assert.match(SEA_FRAGMENT, /water = mix\(water, vec3\([^)]*\), silt\);/);
 });
 

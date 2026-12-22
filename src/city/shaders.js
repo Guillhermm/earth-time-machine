@@ -525,7 +525,7 @@ void main() {
     deep = min(depth, 0.25 * (max(moment.z - heightAt(spot.xz + ring.xy), 0.0) + max(moment.z - heightAt(spot.xz - ring.xy), 0.0) + max(moment.z - heightAt(spot.xz + ring.yx), 0.0) + max(moment.z - heightAt(spot.xz - ring.yx), 0.0)));
   }
   float closed = surveyed * (1.0 - smoothstep(0.12, 0.45, sheltered)) * (1.0 - smoothstep(6.0, 12.0, deep));
-  water = mix(water, vec3(0.13, 0.32, 0.29) * (0.9 + 0.2 * noise(w / 60.0)), closed * 0.92);
+  water = mix(water, vec3(0.13, 0.32, 0.29), closed * 0.92);
   // By the spit the shore map jumps from the waterline to its far end within a pixel, which would edge the brown in regular lobes:
   // it is read at four points around, pushed about by noise.
   float reached = bank.x;
