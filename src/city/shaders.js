@@ -1761,9 +1761,10 @@ void main() {
     return;
   }
   if (dye.a > 5.5) {
-    // Granite of the river bank, after photos of the mouth of the Tabatinga: gray brown, stained dark where rain runs down, broken by long cracks along the bank, with a pale band of salt above a dark wet line. Heights
-    // come from the ground here rather than the corners, so the waterline is a smooth curve; the water level is guessed as the
-    // stream guesses it, from the lowest ground nearby.
+    // Granite of the river bank, after photos of the mouth of the Tabatinga: gray brown, stained dark where rain runs down,
+    // broken by long cracks along the bank, with a pale band of salt above a dark wet line. Heights come from the ground here
+    // rather than the corners, so the waterline is a smooth curve; the water level is guessed as the stream guesses it, from the
+    // lowest ground nearby.
     float h = spot.y - heightAt(spot.xz);
     if (h < -0.08) discard;
     float level = heightAt(spot.xz);
