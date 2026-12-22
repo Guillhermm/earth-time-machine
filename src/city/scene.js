@@ -6,7 +6,7 @@ import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
 import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
-import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
+import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { AT_SEA, LAID, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
@@ -215,7 +215,7 @@ const beastMesh = () => new Float32Array([
 
 export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
   const bar = toWorld(city, BAR);
-  const mouth = toWorld(city, MOUTH_FLAT);
+  const plain = toWorld(city, MOUTH_FLAT);
   let ground = measured;
   const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
@@ -584,7 +584,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
       gl.uniform4f(at('bar'), bar.x, bar.z, ...BAR.seaward);
       gl.uniform2f(at('barSize'), BAR.along, BAR.across);
-      gl.uniform2f(at('mouth'), mouth.x, mouth.z);
+      gl.uniform2f(at('plain'), plain.x, plain.z);
+      gl.uniform1f(at('lavish'), light ? 0 : 1);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
       ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass'].forEach((name, i) => gl.uniform1i(at(name), i));
@@ -748,7 +749,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       at = use(programs.thing, cast);
       things.forEach(({ blocks, radius, where, makes }, kind) => makes.forEach(({ array, count, from, within }) => {
         // The boats are those of one morning of 2026.
-        if (kind >= AFLOAT ? (cast && from > 0) || moment.year < 2015 : moment.year < 1960) return;
+        if (kind >= AFLOAT ? (cast && from > 0) || moment.year < 2015 : moment.year < PEOPLE_SINCE) return;
         const reach = Math.min(within, cast || within);
         gl.uniform1f(at('kind'), kind);
         gl.uniform1f(at('within'), reach);

@@ -1,35 +1,35 @@
+import { PEOPLE_SINCE } from './beach.js';
+
 // The middle of the flat at the mouth of the Rio Tabatinga, which the drainage streaks are laid around.
 export const MOUTH_FLAT = { lon: -45.27697, lat: -23.57802 };
 
 // The colors are read from the photos taken in a neutral light (tabatinga-2, tabatinga-9, tabatinga-11 and the drone videos):
 // those of the late sun (tabatinga-1, tabatinga-10, rio-tabatinga-1) run much warmer and are left out.
 export const SAND = `
-uniform vec2 mouth;
+uniform vec2 plain;
+// 0 in the light modes, which leave out prints, ripples and the mirror.
+uniform float lavish;
 const vec3 SAND_DRY = vec3(0.732, 0.687, 0.595);
 const vec3 SAND_DAMP = vec3(0.585, 0.545, 0.490);
 const vec3 SAND_SOAKED = vec3(0.478, 0.443, 0.395);
 // Where the falling tide drained, broad damp streaks run side by side: down the flat at its head, turning west along the river
 // lower down, as Esri World Imagery shows on one day and the photos show from the sand. One frame bent over the whole flat keeps
 // them parallel. They move with every tide, so their places are drawn by lot.
-float streaks(vec2 w) {
-  vec2 q = w - mouth;
+float streaks(vec2 w, float slow) {
+  vec2 q = w - plain;
   float reach = 1.0 - smoothstep(95.0, 160.0, length(q));
   if (reach <= 0.0) return 0.0;
   float along = dot(q, vec2(-0.45, 0.89));
-  float across = dot(q, vec2(0.89, 0.45)) + 0.006 * along * along + 7.0 * (noise(w / 31.0) - 0.5);
+  float across = dot(q, vec2(0.89, 0.45)) + 0.006 * along * along + 7.0 * (slow - 0.5);
   float wide = 0.65 * noise(vec2(across / 8.0, along / 60.0)) + 0.35 * noise(vec2(across / 4.3 + 19.0, along / 39.0 + 7.0));
   // Each dies out somewhere along its way.
   return reach * smoothstep(0.47, 0.76, wide) * smoothstep(0.22, 0.62, noise(vec2(across / 17.0 + 31.0, along / 34.0)));
 }
-// Ripple marks a hand or two apart, broken into short crescents. Two fixed grains, taking turns over some tens of meters: the shore
-// map jumps by the mouth, so a direction read from it would cut the ripples along straight lines.
-float ripplesAlong(vec2 w, float angle) {
-  vec2 along = vec2(cos(angle), sin(angle));
-  // The noise in the phase pulls the crests closer here and apart there.
-  return sin(dot(w - mouth, along) * 22.0 + 16.0 * noise(w * 0.55 + angle * 11.0) + 6.0 * noise(w * 1.9));
-}
+// Ripple marks a hand or two apart, broken into short crescents. One fixed grain: the shore map jumps by the mouth, so a
+// direction read from it would cut the ripples along straight lines. The noise in the phase pulls the crests closer here and apart
+// there.
 float ripples(vec2 w) {
-  return mix(ripplesAlong(w, 2.9), ripplesAlong(w, 2.2), smoothstep(0.35, 0.65, noise(w / 23.0 + 41.0)));
+  return sin(dot(w - plain, vec2(-0.971, 0.239)) * 22.0 + 16.0 * noise(w * 0.55 + 32.0) + 6.0 * noise(w * 1.9));
 }
 // Prints of bare feet on dry sand: at most one to a square of 0.6 m, long, turned by lot. Returns how much lighter or darker the
 // sand is there: a hollow, shaded on the side toward the sun and lit on the far one.
@@ -45,53 +45,47 @@ float footprints(vec2 w) {
 }
 // The color of the sand before the light. wet is 1 where the tide comes and goes; gloss comes out as how much of a film of water
 // lies on it; pale as how far the color may stay above what the light is held to elsewhere.
-vec3 beachSand(vec2 w, vec3 bank, float wet, float grain, float far, out float gloss, out float pale) {
+// raw is the height of the sand, and seaside 1 where the sea is within a few steps.
+vec3 beachSand(vec2 w, vec3 bank, float raw, float seaside, float wet, float grain, float far, out float gloss, out float pale) {
   // Meters of sand to a pixel, from the height of the eye: the derivatives jump from one triangle of the ground to the next.
-  float footprint = far * 0.0012 / sqrt(clamp((eye.y - surfaceAt(w)) / max(far, 1.0), 0.02, 1.0));
+  float footprint = far * 0.0012 / sqrt(clamp((eye.y - max(raw, moment.z)) / max(far, 1.0), 0.02, 1.0));
   float edge = bank.x + 4.0 * (noise(w / 9.0) - 0.5);
   // By the water a band of smooth wet sand, on every beach.
-  float band = (1.0 - smoothstep(5.0, 10.0, edge)) * smoothstep(0.55, 0.75, bank.z);
+  float band = (1.0 - smoothstep(5.0, 10.0, edge)) * smoothstep(0.55, 0.75, bank.z) * seaside;
   float damp = max(wet, band);
   gloss = 0.0;
   pale = 1.0 - damp;
   float fine = exp(-far / 60.0);
   vec3 dry = SAND_DRY * (0.95 + 0.1 * grain);
-  if (pale > 0.0) {
-    // Trodden sand is mottled with shallow hollows; up close each print shows.
-    float near = smoothstep(75.0, 35.0, far) * step(1979.0, moment.x) * step(moment.y, 0.0) * smoothstep(9.0, 16.0, bank.x) * smoothstep(0.09, 0.03, footprint);
+  if (pale > 0.0 && lavish > 0.5) {
+    // Trodden sand is mottled with shallow hollows; up close each print shows. Feet mark it whenever people are on the beach.
+    float near = smoothstep(75.0, 35.0, far) * step(${PEOPLE_SINCE}.0, moment.x) * smoothstep(9.0, 16.0, bank.x) * smoothstep(0.09, 0.03, footprint);
     if (near > 0.0) dry *= 1.0 + footprints(w) * near;
     dry *= 1.0 + 0.09 * fine * smoothstep(0.5, 0.1, footprint) * (noise(w * 1.7) - 0.5);
   }
   if (damp <= 0.0) return dry;
   float soaked = 0.0;
-  vec3 sand = SAND_DAMP * (0.96 + 0.05 * grain + 0.06 * noise(w / 31.0));
+  float slow = noise(w / 31.0);
+  vec3 sand = SAND_DAMP * (0.96 + 0.05 * grain + 0.06 * slow);
   if (bank.z > 0.5) {
     // The tide map ends in straight runs of its pixels: what is drawn on the sand fades out over a wider and ragged margin.
     float firm = smoothstep(0.55, 0.95, bank.z + 0.25 * (noise(w / 7.0) - 0.5)) * (1.0 - band);
     float low = wet * (1.0 - band);
-    float line = streaks(w) * firm;
+    float line = streaks(w, slow) * firm;
     sand = mix(sand, SAND_SOAKED * 0.92, 0.85 * line);
     // Low on the flat, sheets of water stay behind in the shallowest hollows.
-    float pool = low * (1.0 - smoothstep(14.0, 34.0, edge)) * smoothstep(0.36, 0.82, 0.55 * noise(w / 21.0 + 57.0) + 0.3 * noise(w / 6.0 + 71.0) + 0.15 * noise(w / 1.6));
+    float pool = low * smoothstep(0.36, 0.82, 0.55 * noise(w / 21.0 + 57.0) + 0.3 * noise(w / 6.0 + 71.0) + 0.15 * noise(w / 1.6));
     sand = mix(sand, SAND_SOAKED, 0.45 * pool);
     soaked = max(soaked, max(line * 0.35, pool));
-    float close = firm * (1.0 - pool) * smoothstep(0.09, 0.025, footprint) * exp(-far / 35.0);
+    float close = lavish * firm * (1.0 - pool) * smoothstep(0.09, 0.025, footprint) * exp(-far / 35.0);
     if (close > 0.0) sand *= 1.0 + 0.085 * close * ripples(w) * smoothstep(0.3, 0.6, noise(w / 3.5 + 13.0)) * (0.3 + 0.7 * noise(w * 0.8 + 29.0));
   }
   sand = mix(sand, SAND_SOAKED, band);
-  gloss = damp * max(1.0 - smoothstep(2.0, 11.0, edge), 0.8 * smoothstep(0.2, 1.0, soaked));
+  gloss = lavish * damp * max(1.0 - smoothstep(2.0, 11.0, edge), 0.8 * smoothstep(0.2, 1.0, soaked));
   return mix(dry, sand, damp);
 }
-// What the film of water on the sand gives back: the sky, or the woods and hills that stand in the way of the mirrored ray.
-vec3 mirrored(vec3 p, vec3 look, float gloss) {
-  vec3 up = vec3(look.x, -look.y, look.z);
-  vec3 sky = mix(haze * 0.97, zenith, clamp(up.y * 1.6, 0.0, 1.0));
-  vec2 out2 = up.xz / max(length(up.xz), 1e-4);
-  float climb = up.y / max(length(up.xz), 1e-4);
-  float wall = wooded(groundAt((p.xz + out2 * 30.0) / span, vec2(0.0), vec2(0.0))) * smoothstep(0.45, 0.1, climb);
-  float hill = max(smoothstep(-10.0, 24.0, heightAt(p.xz + out2 * 160.0) - p.y - climb * 160.0), smoothstep(-20.0, 60.0, heightAt(p.xz + out2 * 520.0) - p.y - climb * 520.0));
-  // Sand is a poor mirror: the woods come back only as a faint shade, and only where the film is thickest.
-  float shade = max(wall, hill * 0.85) * smoothstep(0.5, 0.95, gloss) * (0.3 + 0.2 * noise(out2 * 40.0 + up.y * 90.0));
-  return mix(sky, vec3(0.20, 0.26, 0.21), shade);
+// What the film of water on the sand gives back. Sand is a poor mirror, so only the sky comes back.
+vec3 mirrored(vec3 look) {
+  return mix(haze * 0.97, zenith, clamp(-look.y * 1.6, 0.0, 1.0));
 }
 `;

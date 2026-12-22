@@ -6,6 +6,8 @@ import { blob, plain, quad, rod, role, skin, turned } from './shapes.js';
 // The role of a corner, read by the shader: 0 keeps the color, 1 and 5 take the colors of the thing, 2 is skin, 3 shorts, 4 hair, 6 the cloth of a beach chair, darkened by its red. A quarter or three quarters on top of a role swings with the steps.
 export const KINDS = ['umbrella', 'table', 'standing', 'sitting', 'walking', 'bathing', 'motorboat', 'yacht', 'fishing', 'cruiser', 'sailboat', 'inflatable', 'buoy'];
 export const AFLOAT = 6;
+// The first year people are drawn on the beach, and their prints in the sand.
+export const PEOPLE_SINCE = 1960;
 
 const METAL = [0.70, 0.71, 0.70];
 
