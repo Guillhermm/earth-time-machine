@@ -13,6 +13,8 @@ uniform vec3 haze, zenith;
 uniform float beasts;
 uniform float shares[5];
 uniform float time, swell, thrown, surveyed;
+uniform vec4 bar;
+uniform vec2 barSize;
 uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken, echo, grass;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -179,9 +181,11 @@ float crestsBy(float wait, vec2 w, float depth) { return (OMEGA * (time - wait) 
 // Waves come in groups, some high and some low.
 float groupAt(vec2 w) { return 0.45 + 0.8 * noise(w / 210.0 - WIND * time * 0.02); }
 // What is left of the swell inside each bay.
+float shareOf(ivec2 at) { return texelFetch(arrival, clamp(at, ivec2(0), ivec2(cells) - 1), 0).g; }
 float shelterAt(vec2 uv) {
-  ivec2 i = ivec2(uv * cells);
-  return texelFetch(arrival, clamp(i, ivec2(0), ivec2(cells) - 1), 0).g;
+  vec2 g = uv * cells - 0.5, f = fract(g);
+  ivec2 i = ivec2(floor(g));
+  return mix(mix(shareOf(i), shareOf(i + ivec2(1, 0)), f.x), mix(shareOf(i + ivec2(0, 1)), shareOf(i + ivec2(1, 1)), f.x), f.y);
 }
 // Half the height of the swell. Waves grow as they slow down, until the depth no longer holds them, and then they break.
 float tallAt(float depth, float force) { float d = max(depth, 0.05); return min(0.4 * pow(12.0 / max(d, 0.4), 0.25) * force, 0.39 * d); }
@@ -406,7 +410,7 @@ void main() {
   float sets = groupAt(w);
   float since = fract(turns);
   float depth = sea - raw;
-  float force = sets * shelterAt(uv), tall = tallAt(depth, force), breaking = breakingAt(depth, tall);
+  float sheltered = shelterAt(uv), force = sets * sheltered, tall = tallAt(depth, force), breaking = breakingAt(depth, tall);
   float surf = smoothstep(-0.5, 0.1, depth) * breaking * step(-0.5, sea) * crisp;
   float shore = smoothstep(0.8, 0.0, abs(depth)) * crisp * step(-0.5, sea);
   // On a flooded plain the same rise would run inland for hundreds of meters and comb the waterline.
@@ -431,7 +435,7 @@ void main() {
         cycle = fract(crestsBy(wait, edge, 0.3));
       }
     }
-    reach = 0.26 * (0.4 + 0.6 * shelterAt(uv)) * sets;
+    reach = 0.26 * (0.4 + 0.6 * sheltered) * sets;
     float rise = cycle < SWASH_UP ? 1.0 - pow(1.0 - cycle / SWASH_UP, 2.0) : 1.0 - pow((cycle - SWASH_UP) / (1.0 - SWASH_UP), 2.0);
     float level = reach * (1.25 * rise - 0.25) * shore;
     backwash = smoothstep(SWASH_UP - 0.03, SWASH_UP + 0.1, cycle);
@@ -494,10 +498,11 @@ void main() {
   vec3 water = mix(shallow, now * 0.9 + vec3(0.02, 0.06, 0.07), (1.0 - moment.y) * smoothstep(0.0, 1.0, -raw) * smoothstep(0.95, 1.15, now.b / max(now.r, 0.01)));
   // A closed bay is dark, greenish and opaque, not the bright turquoise the satellite sees over the open sea: in the photos and
   // drone videos of Tabatinga the water is a deep teal, with a golden brown band over the sand. The shelter is that of today's
-  // coast, so the color is left out on invented ground and when the sea stood far from where it is.
-  float closed = surveyed * smoothstep(8.0, 4.0, abs(moment.z)) * (1.0 - smoothstep(0.12, 0.45, shelterAt(uv)));
+  // coast, so the color is left out on invented ground and when the sea stood far from where it is. Open water in the lee of an
+  // island is as sheltered but deep, and stays as the satellite has it; so does the sea past the reach of the shore map.
+  float closed = surveyed * (1.0 - smoothstep(0.12, 0.45, sheltered)) * (1.0 - smoothstep(6.0, 12.0, depth));
   water = mix(water, vec3(0.13, 0.32, 0.29) * (0.9 + 0.2 * noise(w / 60.0)), closed * 0.92);
-  float silt = closed * max(smoothstep(1.8, 0.2, depth) * 0.6, smoothstep(64.0, 6.0, bank.y) * smoothstep(8.0, 1.0, depth) * 0.85);
+  float silt = closed * max((1.0 - smoothstep(0.2, 1.8, depth)) * smoothstep(-60.0, -35.0, bank.x) * 0.6, (1.0 - smoothstep(6.0, 64.0, bank.y)) * (1.0 - smoothstep(1.0, 8.0, depth)) * 0.85);
   water = mix(water, vec3(0.40, 0.33, 0.18), silt);
   // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough. In a sheltered bay the
   // swell is a few centimeters high and the water looks still, as in the drone videos of Tabatinga.
@@ -515,6 +520,15 @@ void main() {
   float stretch = smoothstep(0.42, 0.62, noise(w * 0.035 + vec2(0.0, floor(turns) * 3.7)));
   float spill = surf * smoothstep(0.25, 0.6, force) * smoothstep(0.5, 1.0, breaking) * smoothstep(2.4, 1.2, depth);
   foam = max(foam, spill * (0.85 * stretch * smoothstep(0.4, 0.05, since) * smoothstep(0.2, 0.9, lace + 0.45) + 0.15 * smoothstep(0.55, 0.95, lace + 0.15 * noise(w * 0.05 + time * 0.03))));
+  // Over the bar off the river mouth a few broken lines roll in toward the sand.
+  vec2 off = w - bar.xy;
+  float out2sea = dot(off, bar.zw), aside = dot(off, vec2(-bar.w, bar.z));
+  float onBar = surveyed * (1.0 - smoothstep(0.6, 1.0, length(vec2(aside, out2sea) / barSize))) * smoothstep(0.1, 0.5, depth);
+  if (onBar > 0.0) {
+    float roll = out2sea / 19.0 + time / float(${PERIOD}) + 0.3 * noise(w / 23.0), q = fract(roll);
+    float broken = smoothstep(0.32, 0.52, noise(w * 0.06 + vec2(0.0, floor(roll) * 3.7)));
+    foam = max(foam, 0.85 * onBar * broken * smoothstep(0.0, 0.05, q) * (1.0 - smoothstep(0.1, 0.42, q)) * smoothstep(0.1, 0.9, lace + 0.5));
+  }
   if (shore > 0.0 && film > 0.0) {
     // Foam rides the sheet: a thick front on the way up, then streaks drawn out down the slope as it runs back.
     float carried = 1.0 - 2.4 * abs(noise(flowAt * 0.8 + noise(flowAt * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(flowAt * 2.3 + 7.0) - 0.5);

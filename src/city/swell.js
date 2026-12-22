@@ -164,3 +164,11 @@ export const opennessOf = (ground, { cols, rows, width, depth }) => {
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const STILLEST = 0.05;
 export const shelterOf = (open) => STILLEST + (0.16 + 0.84 * open - STILLEST) * smooth(0.05, 0.3, open);
+
+// The arrival texture until the worker answers: no crest yet, and the whole sea open, or it would all be painted as a closed bay.
+export const unswept = (cells) => Float32Array.from({ length: cells * 2 }, (_, i) => i % 2);
+
+// Off the mouth of the Rio Tabatinga photos show broken lines of surf in water the bay otherwise leaves still. Nothing in the data
+// sets that bar apart (the ground grid is 3 m deep there and the shore map stops short), so it is placed by hand: its middle, the
+// way out to sea as east and south parts of a unit step, and how far it reaches along the shore and across it, in meters.
+export const BAR = { lon: -45.278, lat: -23.5784, seaward: [-0.91, -0.42], along: 85, across: 32 };

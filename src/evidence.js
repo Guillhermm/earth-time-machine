@@ -72,6 +72,8 @@ const ground2000 = claim('reconstruction', 'Matas, campos e clareiras vêm de um
 const PSL = ['NCEP/NCAR Reanalysis, NOAA PSL', 'https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html'];
 const windPast = claim('illustration', 'O vento que leva as nuvens. São as faixas de vento de hoje, porque ninguém mediu as de antes.', 'The wind that carries the clouds. These are today\'s wind belts, because nobody measured the older ones.', [], PSL);
 const waves = claim('reconstruction', 'As ondas dobram até ficar de frente para a praia. A velocidade de cada uma vem da profundidade medida da baía. Nas pedras elas voltam, como num espelho. Baías fechadas, como a Tabatinga, ficam mais calmas que praias abertas.', 'The waves bend until they face the beach. The speed of each one comes from the measured depth of the bay. Off the rocks they come back, as in a mirror. Closed bays, such as Tabatinga, are calmer than open beaches.', [], ['GMRT', 'https://www.gmrt.org']);
+const bayWater = claim('reconstruction', 'A cor e a calma da água nas baías fechadas vêm de fotos e vídeos da Tabatinga, com as cores escolhidas a olho. Nas outras baías é ilustração.', 'The color and calm of the water in closed bays come from photos and videos of Tabatinga, with colors set by eye. In other bays it is illustration.');
+const bayWaterPast = claim('reconstruction', 'A cor e a calma da água nas baías fechadas vêm de fotos e vídeos de hoje da Tabatinga, com as cores escolhidas a olho. Nas outras baías, e nesta época, é ilustração.', 'The color and calm of the water in closed bays come from present-day photos and videos of Tabatinga, with colors set by eye. In other bays, and at this time, it is illustration.');
 const monuments = claim('evidence', 'O Morro Santo Antônio já teve três monumentos: um pequeno, do começo dos anos 1950, destruído por vândalos; um de uns 15 m, de 2008; e o de 20 m, inaugurado em 8 de julho de 2023.', 'Santo Antônio hill has had three monuments: a small one from the early 1950s, destroyed by vandals; one of about 15 m, from 2008; and the one of 20 m, opened on 8 July 2023.', [], ['Notícias das Praias', 'https://noticiasdaspraias.com/2023/07/07/missa-campal-inaugura-novo-monumento-de-santo-antonio-em-caraguatatuba/']);
 const landmarks = claim('reconstruction', 'A igreja matriz, a fonte, a torneira, o relógio de sol, o calçadão e a estátua foram modelados por fotos, no lugar que o mapa dá. As medidas são estimadas nas fotos, menos a altura da estátua e a do relógio de sol. Fundos e laterais da igreja são inventados.', 'The main church, the fountain, the public tap, the sundial, the pedestrian street and the statue were modeled after photos, at the places the map gives. Sizes are estimated from the photos, except the height of the statue and of the sundial. The back and sides of the church are invented.', [], ['Fala Caraguá', 'https://falacaragua.com.br/2020/10/obelisco-relogio-do-sol/']);
 const seafront = claim('reconstruction', 'A orla do Centro: o canteiro, os calçadões e a ciclovia seguem as vias do mapa. A largura, o desenho de ondas, os postes de asas vermelhas e as palmeiras do canteiro foram estimados em vídeos de 2025. O ano em que foram feitos não foi encontrado, por isso só aparecem hoje. A cobertura da Praça da Cultura tem a medida do mapa, 120 por 30 m.', 'The seafront of the Centro: the median, the walks and the cycle path follow the roads of the map. Their width, the wave pattern, the lamp posts with red wings and the palms of the median are estimated from videos of 2025. The year they were built was not found, so they show only today. The roof of the Praça da Cultura has the size the map gives, 120 by 30 m.', [], ['Prefeitura de Caraguatatuba', 'https://www.caraguatatuba.sp.gov.br/pmc/2022/09/prefeitura-de-caraguatatuba-conclui-primeira-fase-da-iluminacao-da-orla-da-praia-do-centro/']);
@@ -180,6 +182,7 @@ export const EVIDENCE = {
       claim('hypothesis', 'A planície em 1500: plantas rasteiras e jundu atrás da praia, mata de restinga adiante e manguezal nas margens baixas perto da foz dos rios. As faixas estão descritas para Caraguatatuba; onde ficavam em 1500 é inferido do relevo.', 'The plain in 1500: creeping plants and jundu behind the beach, restinga forest beyond, and mangrove on the low banks near the river mouths. The belts are described for Caraguatatuba; where they lay in 1500 is inferred from the relief.', [], ['Mantovani 1992, A vegetação sobre a restinga em Caraguatatuba', 'https://rif.emnuvens.com.br/revista/article/download/249/232/229']),
       claim('hypothesis', 'O Rio Juqueriquerê como limite sul das terras tupinambás, e a enseada como dos gueromimis, que Campos (2000) põe entre os povos de língua jê. Não há fonte que situe aldeias aqui.', 'The Juqueriquerê as the southern edge of Tupinambá land, and the bay as that of the Gueromimis, whom Campos (2000) places among the Jê-speaking peoples. No source locates villages here.', [], ['Grinet 2015, dissertação, citando Campos 2000', 'https://universidadebrasil.edu.br/portal/_biblioteca/uploads/20210519005909.pdf']),
       claim('illustration', 'As cores e as árvores. O relevo é o de hoje. O manguezal fica onde o chão é baixo junto aos rios, o jundu nos 60 m atrás da praia; aldeias e clareiras não estão desenhadas.', 'The colors and the trees. The relief is today\'s. Mangrove is drawn where the ground is low by the rivers, jundu in the 60 m behind the beach; villages and clearings are not drawn.'),
+      bayWaterPast,
       waves,
       breeze,
     ],
@@ -194,6 +197,7 @@ export const EVIDENCE = {
       landmarks,
       squares,
       crowd,
+      bayWaterPast,
       waves,
       breeze,
     ],
@@ -217,6 +221,7 @@ export const EVIDENCE = {
       barra,
       squares,
       crowd,
+      bayWater,
       waves,
       breeze,
     ],

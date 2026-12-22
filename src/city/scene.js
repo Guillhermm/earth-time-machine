@@ -4,7 +4,7 @@ import { shapeGround, surfaceAt } from './relief.js';
 import { createPace } from '../pace.js';
 import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
-import { eyeOf, viewMatrix } from './camera.js';
+import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, readBeach, thingMeshes } from './beach.js';
 import { AT_SEA, LAID, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from './landmarks.js';
@@ -12,6 +12,7 @@ import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
 import { STRIDE, chained } from './streams.js';
+import { BAR, unswept } from './swell.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -212,6 +213,7 @@ const beastMesh = () => new Float32Array([
 ]);
 
 export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
+  const bar = toWorld(city, BAR);
   let ground = measured;
   const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
@@ -275,7 +277,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   Object.entries({ today, before, y1975, y2000 }).forEach(([name, source]) => picture(name, source));
   texture(3, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, city.growth.cols, city.growth.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, growth));
 
-  texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cols, rows, 0, gl.RG, gl.FLOAT, new Float32Array(cols * rows * 2)));
+  texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cols, rows, 0, gl.RG, gl.FLOAT, unswept(cols * rows)));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth })));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
@@ -578,6 +580,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1fv(at('shares'), growthWeights(moment.year, city.growth.years));
       gl.uniform1f(at('thrown'), cast);
       gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
+      gl.uniform4f(at('bar'), bar.x, bar.z, ...BAR.seaward);
+      gl.uniform2f(at('barSize'), BAR.along, BAR.across);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
       ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass'].forEach((name, i) => gl.uniform1i(at(name), i));
