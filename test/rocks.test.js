@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { COVERS, ballMesh, coverOf, drops, layRocks, offRock, stain, stainMap, strikes } from '../src/city/rocks.js';
 import { plantPalms } from '../src/city/palms.js';
 import { surfaceAt } from '../src/city/relief.js';
+import { TERRAIN_FRAGMENT } from '../src/city/shaders.js';
+import { compile } from './glsl.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -172,15 +174,15 @@ test('where the ground climbs from the water a rock walks down to its foot, or i
 });
 
 // Before the ground was graded, the grid crossed sea level in steps, up to 20 m off the mapped coast.
-test('the ground crosses sea level by the drawn waterline of the headland', () => {
+test('the mapped waterline of the headland runs on low ground', () => {
   const unclamped = (x, z) => surfaceAt(ground, cols, rows, (x / width) * cols - 0.5, (z / depth) * rows - 0.5, -100);
   const rocky = covers.flatMap((c, n) => (c && c.kind !== 'sand' && n > 3321 - 200 * (n < 3311) ? [[n, c.waterline]] : []));
-  const near = rocky.filter(([n, waterline]) => {
+  const low = rocky.filter(([n, waterline]) => {
     const [x, z, a] = points[n];
-    const at = (out) => unclamped(x + Math.cos(a) * (waterline + out), z + Math.sin(a) * (waterline + out));
-    return at(-8) > 0 && at(8) < 0;
+    const h = unclamped(x + Math.cos(a) * waterline, z + Math.sin(a) * waterline);
+    return h > -3 && h < 8;
   });
-  assert.ok(rocky.length > 150 && near.length > 0.95 * rocky.length, `${near.length} of ${rocky.length}`);
+  assert.ok(rocky.length > 150 && low.length > 0.95 * rocky.length, `${low.length} of ${rocky.length}`);
 });
 
 test('the grading leaves the hill standing down to the shore of the headland', () => {
@@ -193,6 +195,17 @@ test('the grading leaves the hill standing down to the shore of the headland', (
   });
   const tall = beside.filter((h) => h > 12).length;
   assert.ok(tall > 0.25 * beside.length, `${tall} of ${beside.length}`);
+});
+
+// The shader text is run here: by the grid alone the waterline of the headland was a staircase.
+test('the map draws the waterline of the headland, a little way up the slope, and nowhere else', () => {
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const gpu = compile(TERRAIN_FRAGMENT, ['shoreGround'], { surveyed: 1, span: [width, depth], stony: 0, textureLod: () => [1, 1], distance });
+  const at = (p, coarse, mapped) => gpu.shoreGround([p[0] / width, p[1] / depth], coarse, [mapped, 99, 0], 0)[0];
+  const [on, off] = [gpu.HEADLAND, [gpu.HEADLAND[0] - 3000, gpu.HEADLAND[1]]];
+  assert.ok(at(on, 3, -5) < 0 && at(off, 3, -5) === 3, 'water where the map says so, on ground a few meters high');
+  assert.ok(at(on, 20, -5) === 20, 'the sea does not climb the hill');
+  assert.ok(at(on, -2, 5) > 0, 'land where the map says so');
 });
 
 test('no palm of the beach stands on the rock of the headland', () => {
@@ -214,7 +227,7 @@ test('rocky.json is in step with what tools/build_rocky.py copies and reads', ()
     ...Object.fromEntries(['shore.bin', 'ground.bin', 'water.webp'].map((name) => [name, readFileSync(new URL(name, folder))])),
   };
   assert.deepEqual(Object.fromEntries(Object.entries(pieces).map(([name, piece]) => [name, sha(piece)])), {
-    shoreGround: 'd3b28c6e4ed921af',
+    shoreGround: '75eda80142f94a33',
     bankAt: 'a7366cae7f548a9e',
     mask: '3990548c61a90579',
     'shore.bin': 'b040c8759cd35b7e',
@@ -262,7 +275,8 @@ test('the swell hits all along the rock, and nowhere else', () => {
 
 test('the warm tone of the rock covers the whole listed headland and nothing of the next beach', () => {
   const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
-  const [, full, x, z] = shaders.match(/smoothstep\(750\.0, ([\d.]+), distance\(p\.xz, vec2\(([\d.]+), ([\d.]+)\)/).map(Number);
+  const [, full] = shaders.match(/smoothstep\(750\.0, ([\d.]+), distance\(p\.xz, HEADLAND\)/).map(Number);
+  const [, x, z] = shaders.match(/const vec2 HEADLAND = vec2\(([\d.]+), ([\d.]+)\);/).map(Number);
   covers.forEach((c, i) => c && assert.ok(Math.hypot(points[i][0] - x, points[i][1] - z) <= full, `point ${i}`));
   assert.ok(Math.hypot(((-45.2932 - west) / (east - west)) * width - x, ((north + 23.5744) / (north - south)) * depth - z) > 750);
 });

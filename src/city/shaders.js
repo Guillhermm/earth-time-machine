@@ -72,12 +72,16 @@ float wildHeight(vec3 bank, float h) {
   float jundu = mix(1.0, 0.2 + 0.8 * smoothstep(15.0, 63.0, bank.x), strand(bank, h));
   return jundu * mix(1.0, 0.7, tidal() * smoothstep(10.0, 4.0, h)) * mix(1.0, 0.5, mangal(bank, h));
 }
+// The headland south of the Rio Tabatinga, where the ground at the water is graded.
+const vec2 HEADLAND = vec2(28704.0, 3843.0);
 // Height of the ground for the waterline. On low shores the mapped one replaces the one that the 28 m grid would draw.
 float shoreGround(vec2 uv, float coarse, vec3 bank, out float trust) {
   // Seaward of it the grid may still hold a bump of sand a few meters high, which is water all the same.
-  trust = surveyed * smoothstep(60.0, 35.0, abs(bank.x)) * (bank.x < 0.0 ? smoothstep(7.0, 4.0, coarse) : smoothstep(3.2, 1.6, coarse));
+  // On the headland the map draws the line, a little higher up the slope: the 28 m grid would draw it in steps.
+  float head = smoothstep(750.0, 700.0, distance(uv * span, HEADLAND));
+  trust = surveyed * smoothstep(60.0, 35.0, abs(bank.x)) * (bank.x < 0.0 ? smoothstep(7.0 + 2.0 * head, 4.0 + 2.0 * head, coarse) : smoothstep(3.2, 1.6, coarse));
   // Where rock already stands out of the sea, the map must not paint water on its slope.
-  if (bank.x < 4.0 && coarse > 0.1) trust *= 1.0 - smoothstep(0.1, 0.4, coarse) * smoothstep(0.3, 0.6, textureLod(stony, uv, 0.0).g) * (1.0 - smoothstep(0.2, 0.6, bank.z));
+  if (bank.x < 4.0 && coarse > 0.1) trust *= 1.0 - smoothstep(0.1, 0.4, coarse) * smoothstep(0.3, 0.6, textureLod(stony, uv, 0.0).g) * (1.0 - smoothstep(0.2, 0.6, bank.z)) * (1.0 - head);
   return mix(coarse, bank.x > 0.0 ? 0.045 * bank.x : 0.035 * bank.x, trust);
 }
 // Trees grow where the picture is a dark enough green. Forest on a slope facing the sun is lighter, but its green still stands
@@ -150,7 +154,7 @@ vec3 gneiss(vec3 p) {
   c = mix(c, vec3(0.52, 0.45, 0.39), 0.35 * smoothstep(0.70, 0.88, noise(p.xz * 0.45 + 9.0)));
   c = mix(c, vec3(0.66, 0.64, 0.58), 0.22 * smoothstep(0.62, 0.8, noise(p.xz * 1.6 + p.y)));
   // Around the headland of Tabatinga the rock is a warmer, pinkish granite gneiss, as in an ungraded photo of its boulders.
-  return c * mix(vec3(1.0), vec3(1.09, 0.98, 0.9), smoothstep(750.0, 650.0, distance(p.xz, vec2(28704.0, 3843.0))));
+  return c * mix(vec3(1.0), vec3(1.09, 0.98, 0.9), smoothstep(750.0, 650.0, distance(p.xz, HEADLAND)));
 }
 // One wind moves the clouds, their shadows, the trees and the ripples. It comes from the east-northeast, as it does here on average.
 const vec2 WIND = vec2(-0.87, 0.49);

@@ -4,7 +4,7 @@ STRETCHES was taken by eye from Esri World Imagery at zoom 18, seen in December 
 water. Each runs along the points of shore.bin from one end to the other, from the river mouth round the point,
 then from the point to the Galhetas. How wide each kind is drawn is a preset of src/city/rocks.js. For every point it writes
 where the waterline is drawn today, in meters from the point toward the open water: the shader keeps the coarse ground where the
-rock mask of the shore is strong, and follows water.webp elsewhere.
+rock mask of the shore is strong, and follows water.webp elsewhere. On this headland it follows water.webp whatever the mask.
 
 It first grades the ground at the water. The elevation model puts a flat seabed beside land of anything from 0.1 to 40 m, so the
 ground crossed sea level in steps of its 28 m grid, up to 20 m off the mapped coast. The points of the grid on both sides of the
@@ -25,6 +25,8 @@ from PIL import Image
 # land side at or under the sea is raised just enough to stand out of it. A bed as steep as the land draws the line exactly, but
 # the mesh then rises from the point in the water and the sea is painted meters up the slope; a flat one brings the steps back.
 STEEPEST, LOWEST, BED = 1.0, 0.1, 0.3
+# The same point and name as in shaders.js.
+HEADLAND = np.array([28704.0, 3843.0])
 # The granite ledge at the mouth is built to the measured ground, which stays as it is this close to it.
 LEDGE_CLEAR = 45
 
@@ -134,9 +136,10 @@ def smooth(a, b, v):
 def height(p):
     """shoreGround in shaders.js, today: under zero the point is drawn as water."""
     coarse, bank = read(ground, p), read(ashore, p)
-    trust = smooth(60, 35, abs(bank)) * (smooth(7, 4, coarse) if bank < 0 else smooth(3.2, 1.6, coarse))
+    head = smooth(750, 700, np.hypot(*(p - HEADLAND)))
+    trust = smooth(60, 35, abs(bank)) * (smooth(7 + 2 * head, 4 + 2 * head, coarse) if bank < 0 else smooth(3.2, 1.6, coarse))
     if bank < 4 and coarse > 0.1:
-        trust *= 1 - smooth(0.1, 0.4, coarse) * smooth(0.3, 0.6, read(mask, p)) * (1 - smooth(0.2, 0.6, read(shelter, p)))
+        trust *= 1 - smooth(0.1, 0.4, coarse) * smooth(0.3, 0.6, read(mask, p)) * (1 - smooth(0.2, 0.6, read(shelter, p))) * (1 - head)
     return coarse + ((0.045 if bank > 0 else 0.035) * bank - coarse) * trust
 
 

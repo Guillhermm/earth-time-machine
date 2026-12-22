@@ -92,7 +92,14 @@ const translate = (source, outs, ints = new Set()) => {
     }
     return value;
   };
-  const expression = () => binary(0);
+  const expression = () => {
+    const test = binary(0);
+    if (peek() !== '?') return test;
+    next();
+    const then = expression();
+    expect(':');
+    return `(${test} ? ${then} : ${expression()})`;
+  };
   const assigned = (name, value) => {
     const back = called;
     called = null;
