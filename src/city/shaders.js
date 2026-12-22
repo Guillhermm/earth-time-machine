@@ -201,6 +201,19 @@ vec3 chop(float turns, vec2 w) {
   float a = turns * 6.2831853;
   return vec3(0.030 * sin(a * 7.0 + 5.0 * noise(w / 13.0)), 0.018 * sin(a * 13.0 + 6.0 * noise(w / 6.0 + 3.0)), 0.030 * 7.0 * cos(a * 7.0 + 5.0 * noise(w / 13.0)) + 0.018 * 13.0 * cos(a * 13.0 + 6.0 * noise(w / 6.0 + 3.0)));
 }
+// The broken lines off the river mouth, over a spot placed by hand: how strong the line is here, and how far behind its front,
+// from 0 to 1. The front is on the side of the sand.
+vec2 barAt(vec2 w, float depth) {
+  vec2 off = w - bar.xy;
+  float out2sea = dot(off, bar.zw), aside = dot(off, vec2(-bar.w, bar.z));
+  float onBar = surveyed * (1.0 - smoothstep(0.6, 1.0, length(vec2(aside / barSize.x, out2sea / barSize.y)))) * smoothstep(0.1, 0.5, depth);
+  if (onBar <= 0.0) return vec2(0.0);
+  float roll = out2sea / 19.0 + time / float(${PERIOD}) + 0.3 * noise(w / 23.0) + 0.05 * noise(w / 2.5);
+  float line = floor(roll);
+  // Each line has its own strength and its own gaps, and thins out toward its ends.
+  float broken = smoothstep(0.34, 0.68, noise(w * 0.07 + vec2(0.0, line * 3.7)));
+  return vec2(onBar * broken * (0.55 + 0.45 * noise(vec2(line * 0.73, 3.1))), fract(roll));
+}
 const float CALM_FROM = 260.0, CALM_TO = 430.0;
 const float SWASH_UP = 0.4;
 // How far the water stands above the flat sea. Only close to the viewer, where it can be seen.
@@ -212,7 +225,9 @@ float seaLift(vec2 p) {
   if (depth <= 0.0) return 0.0;
   float turns = crestsBy(arrivalAt(uv), p, depth), force = groupAt(p) * shelterAt(uv), tall = tallAt(depth, force);
   vec3 small = chop(turns, p);
-  return near * (2.0 * tall * profile(fract(turns), breakingAt(depth, tall)) + (small.x + small.y + 0.048) * smoothstep(0.1, 1.2, depth));
+  vec2 line = barAt(p, depth);
+  float crest = 0.22 * line.x * smoothstep(0.86, 1.0, 1.0 - line.y) + 0.22 * line.x * (1.0 - smoothstep(0.0, 0.2, line.y));
+  return near * (2.0 * tall * profile(fract(turns), breakingAt(depth, tall)) + (small.x + small.y + 0.048) * smoothstep(0.1, 1.2, depth) + crest);
 }
 `;
 
@@ -499,10 +514,25 @@ void main() {
   // A closed bay is dark, greenish and opaque, not the bright turquoise the satellite sees over the open sea: in the photos and
   // drone videos of Tabatinga the water is a deep teal, with a golden brown band over the sand. The shelter is that of today's
   // coast, so the color is left out on invented ground and when the sea stood far from where it is. Open water in the lee of an
-  // island is as sheltered but deep, and stays as the satellite has it; so does the sea past the reach of the shore map.
-  float closed = surveyed * (1.0 - smoothstep(0.12, 0.45, sheltered)) * (1.0 - smoothstep(6.0, 12.0, depth));
+  // island is as sheltered but deep, and stays as the satellite has it. The brown over the sand also stops at the reach of the shore
+  // map.
+  // A narrow hole in the seabed grid would cut a turquoise patch out of the dark water, so the fade goes by the lesser of the
+  // depth here and the depth around.
+  float deep = depth;
+  if (depth > 6.0 && sheltered < 0.45) {
+    vec2 ring = vec2(180.0, 0.0);
+    deep = min(depth, 0.25 * (max(moment.z - heightAt(spot.xz + ring.xy), 0.0) + max(moment.z - heightAt(spot.xz - ring.xy), 0.0) + max(moment.z - heightAt(spot.xz + ring.yx), 0.0) + max(moment.z - heightAt(spot.xz - ring.yx), 0.0)));
+  }
+  float closed = surveyed * (1.0 - smoothstep(0.12, 0.45, sheltered)) * (1.0 - smoothstep(6.0, 12.0, deep));
   water = mix(water, vec3(0.13, 0.32, 0.29) * (0.9 + 0.2 * noise(w / 60.0)), closed * 0.92);
-  float silt = closed * max((1.0 - smoothstep(0.2, 1.8, depth)) * smoothstep(-60.0, -35.0, bank.x) * 0.6, (1.0 - smoothstep(6.0, 64.0, bank.y)) * (1.0 - smoothstep(1.0, 8.0, depth)) * 0.85);
+  // By the spit the shore map jumps from the waterline to its far end within a pixel, which would edge the brown in regular lobes:
+  // it is read at four points around, pushed about by noise.
+  float reached = bank.x;
+  if (closed > 0.0 && depth < 1.8) {
+    vec2 at = w + 14.0 * vec2(noise(w / 13.0) - 0.5, noise(w / 13.0 + 7.0) - 0.5), step8 = vec2(8.0, 0.0);
+    reached = 0.25 * (bankAt((at + step8.xy) / span).x + bankAt((at - step8.xy) / span).x + bankAt((at + step8.yx) / span).x + bankAt((at - step8.yx) / span).x);
+  }
+  float silt = closed * max((1.0 - smoothstep(0.2, 1.8, depth)) * smoothstep(-60.0, -35.0, reached) * 0.6, (1.0 - smoothstep(6.0, 64.0, bank.y)) * (1.0 - smoothstep(1.0, 8.0, depth)) * 0.85);
   water = mix(water, vec3(0.40, 0.33, 0.18), silt);
   // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough. In a sheltered bay the
   // swell is a few centimeters high and the water looks still, as in the drone videos of Tabatinga.
@@ -520,14 +550,15 @@ void main() {
   float stretch = smoothstep(0.42, 0.62, noise(w * 0.035 + vec2(0.0, floor(turns) * 3.7)));
   float spill = surf * smoothstep(0.25, 0.6, force) * smoothstep(0.5, 1.0, breaking) * smoothstep(2.4, 1.2, depth);
   foam = max(foam, spill * (0.85 * stretch * smoothstep(0.4, 0.05, since) * smoothstep(0.2, 0.9, lace + 0.45) + 0.15 * smoothstep(0.55, 0.95, lace + 0.15 * noise(w * 0.05 + time * 0.03))));
-  // Over the bar off the river mouth a few broken lines roll in toward the sand.
-  vec2 off = w - bar.xy;
-  float out2sea = dot(off, bar.zw), aside = dot(off, vec2(-bar.w, bar.z));
-  float onBar = surveyed * (1.0 - smoothstep(0.6, 1.0, length(vec2(aside, out2sea) / barSize))) * smoothstep(0.1, 0.5, depth);
-  if (onBar > 0.0) {
-    float roll = out2sea / 19.0 + time / float(${PERIOD}) + 0.3 * noise(w / 23.0), q = fract(roll);
-    float broken = smoothstep(0.32, 0.52, noise(w * 0.06 + vec2(0.0, floor(roll) * 3.7)));
-    foam = max(foam, 0.85 * onBar * broken * smoothstep(0.0, 0.05, q) * (1.0 - smoothstep(0.1, 0.42, q)) * smoothstep(0.1, 0.9, lace + 0.5));
+  // Over the bar off the river mouth small waves spill: a thin bright front that breaks into lace behind it, and the darker face
+  // of the wave just ahead.
+  vec2 line = barAt(w, depth);
+  if (line.x > 0.0) {
+    float q = line.y, torn = smoothstep(0.1, 0.9, lace + 0.45);
+    float front = smoothstep(0.0, 0.012, q) * (1.0 - smoothstep(0.025, 0.08, q));
+    float wake = smoothstep(0.02, 0.07, q) * exp(-q * 7.0) * smoothstep(0.4, 0.95, lace + 0.2);
+    water *= 1.0 - 0.3 * line.x * smoothstep(0.86, 0.99, q);
+    foam = max(foam, line.x * max(front * (0.7 + 0.3 * torn), 0.85 * wake));
   }
   if (shore > 0.0 && film > 0.0) {
     // Foam rides the sheet: a thick front on the way up, then streaks drawn out down the slope as it runs back.

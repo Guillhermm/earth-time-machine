@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { TERRAIN_FRAGMENT, SEA_FRAGMENT } from '../src/city/shaders.js';
+import { TERRAIN_FRAGMENT, SEA_FRAGMENT, SEA_VERTEX } from '../src/city/shaders.js';
 import { BAR, STILLEST, opennessOf, shelterOf, unswept } from '../src/city/swell.js';
 
 // The swash is drawn in GLSL; its arithmetic is pulled out of the shader text and run here.
@@ -67,9 +68,9 @@ test('closed bays are stiller than before and open beaches are as they were', ()
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const run = (name, names) => new Function('smoothstep', 'max', ...names, `return ${SEA_FRAGMENT.match(new RegExp(`float ${name} = ([^;]+);`))[1]};`).bind(null, smoothstep, Math.max);
-const closedOf = run('closed', ['surveyed', 'sheltered', 'depth']);
-const siltRule = run('silt', ['closed', 'depth', 'bank']);
-const siltOf = (depth, x, river = 64) => siltRule(1, depth, { x, y: river });
+const closedOf = run('closed', ['surveyed', 'sheltered', 'deep']);
+const siltRule = run('silt', ['closed', 'depth', 'bank', 'reached']);
+const siltOf = (depth, x, river = 64) => siltRule(1, depth, { x, y: river }, x);
 
 test('the bay color falls on closed, shallow water over measured ground', () => {
   const bay = shelterOf(0.1);
@@ -85,7 +86,7 @@ test('brown water lies over the shallows by the shore and by a river, not far ou
   assert.equal(siltOf(0.3, -63.5), 0, 'past the reach of the shore map');
   assert.equal(siltOf(3, -10), 0, 'deeper water');
   assert.ok(siltOf(2, -63.5, 6) > 0.5, 'by the river');
-  assert.equal(siltRule(0, 0.3, { x: -10, y: 6 }), 0, 'open water has none');
+  assert.equal(siltRule(0, 0.3, { x: -10, y: 6 }, -10), 0, 'open water has none');
   assert.match(SEA_FRAGMENT, /water = mix\(water, vec3\([^)]*\) \* [^;]*, closed \* [\d.]+\);/);
   assert.match(SEA_FRAGMENT, /water = mix\(water, vec3\([^)]*\), silt\);/);
 });
@@ -96,8 +97,55 @@ test('the surf off the river mouth is a small spot of water just seaward of it',
   assert.ok(x < 0, 'out to sea is west of this mouth');
   assert.ok(BAR.along < 120 && BAR.across < 50, 'it stays small');
   assert.ok(Math.abs(BAR.lon + 45.2776) < 0.001 && Math.abs(BAR.lat + 23.5785) < 0.001, 'by the Rio Tabatinga');
-  assert.match(SEA_FRAGMENT, /float onBar = surveyed \*/);
-  assert.match(SEA_FRAGMENT, /foam = max\(foam, [\d.]+ \* onBar \*/);
+});
+
+// The surf's arithmetic, taken from the shader text.
+const rule = (name) => SEA_FRAGMENT.match(new RegExp(`float ${name} = ([^;]+);`))[1];
+const onBarOf = new Function('surveyed', 'aside', 'out2sea', 'barSize', 'depth', 'smoothstep', 'vec2', 'length', `return ${rule('onBar')};`);
+const strength = (surveyed, aside, out2sea, depth) => onBarOf(surveyed, aside, out2sea, { x: BAR.along, y: BAR.across }, depth, smoothstep, (a, b) => [a, b], ([a, b]) => Math.hypot(a, b));
+const rollOf = new Function('out2sea', 'time', 'noise', 'vec2', 'w', `return ${rule('roll').replace(/float\(/g, 'Number(').replaceAll('w / ', '0 * ')};`);
+const roll = (out2sea, time) => rollOf(out2sea, time, () => 0, () => 0, 0);
+
+test('the lines stand only on the bar, over water and over measured ground', () => {
+  assert.equal(strength(1, 0, 0, 2), 1);
+  assert.equal(strength(1, BAR.along + 1, 0, 2), 0, 'past its end');
+  assert.equal(strength(1, 0, BAR.across + 1, 2), 0, 'too far out');
+  assert.ok(strength(1, BAR.across + 1, 0, 2) > 0, 'longer along the shore than across it');
+  assert.equal(strength(1, 0, 0, 0.05), 0, 'on the sand');
+  assert.equal(strength(0, 0, 0, 2), 0, 'invented ground');
+});
+
+test('each line rolls in toward the sand', () => {
+  // A second later the same line, the same value of roll, is nearer the shore.
+  const perMeter = roll(1, 0) - roll(0, 0);
+  const perSecond = roll(0, 1) - roll(0, 0);
+  assert.ok(perMeter > 0 && perSecond > 0);
+  const moved = -perSecond / perMeter;
+  assert.ok(moved < -0.5 && moved > -6, `${moved} m in a second`);
+  assert.ok(Math.abs(roll(10 + moved, 1) - roll(10, 0)) < 1e-9);
+});
+
+test('the sea near the viewer rises with the same lines the paint draws', () => {
+  [SEA_VERTEX, SEA_FRAGMENT].forEach((shader) => assert.match(shader, /vec2 line = barAt\([pw], depth\);/));
+});
+
+test('the shelter is blended between the four cells around', () => {
+  const body = SEA_FRAGMENT.match(/float shelterAt\(vec2 uv\) \{\s*vec2 g = uv \* cells - 0\.5, f = fract\(g\);\s*ivec2 i = ivec2\(floor\(g\)\);\s*return ([^;]+);/);
+  assert.ok(body, 'read from the cell centers around the point');
+  const blend = new Function('mix', 'shareOf', 'i', 'ivec2', 'f', `return ${body[1].replace(/i \+ ivec2/g, 'ivec2').replace(/shareOf\(i\)/g, 'shareOf(ivec2(0, 0))')};`);
+  const at = (fx, fy) => blend((a, b, t) => a + (b - a) * t, ([x, y]) => 1 + 2 * x + 5 * y, null, (x, y) => [x, y], { x: fx, y: fy });
+  assert.equal(at(0, 0), 1);
+  assert.equal(at(0.25, 0), 1.5);
+  assert.equal(at(0, 0.5), 3.5);
+  assert.equal(at(1, 1), 8);
+});
+
+test('the scene fills the swell open and tells the shaders where the bar is', () => {
+  const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+  assert.match(scene, /texture\(6, \(\) => gl\.texImage2D\([^;]*, unswept\(cols \* rows\)\)\);/);
+  assert.match(scene, /const bar = toWorld\(city, BAR\);/);
+  assert.match(scene, /gl\.uniform4f\(at\('bar'\), bar\.x, bar\.z, \.\.\.BAR\.seaward\);/);
+  assert.match(scene, /gl\.uniform2f\(at\('barSize'\), BAR\.along, BAR\.across\);/);
 });
 
 test('before the worker answers the whole sea counts as open', () => {
