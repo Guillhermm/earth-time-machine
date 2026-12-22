@@ -355,6 +355,39 @@ test('each block of buildings reads its own years of going, from a table in the 
   assert.match(scene, /gl\.bindBuffer\(gl\.ARRAY_BUFFER, gone\);\s*gl\.vertexAttribPointer\(5, 1, gl\.UNSIGNED_SHORT, false, 2, first \* 2\);/);
 });
 
+// The pieces of the scene are cut from its source and run over a stand-in for the graphics card.
+const part = (from, to) => {
+  const start = scene.indexOf(from);
+  const end = scene.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, `${from} ... ${to}`);
+  return scene.slice(start, end);
+};
+const run = (code, given) => new Function(...Object.keys(given), code)(...Object.values(given));
+const named = (calls) => new Proxy(calls, { get: (own, name) => own[name] ?? (/^[A-Z_0-9]+$/.test(name) ? name : () => {}) });
+
+test('the scene takes the planted trees off the lots of the streets from their year on, and gives them back before it', () => {
+  const uploads = [];
+  let unit;
+  let grid;
+  const gl = named({
+    activeTexture: (value) => { unit = value; },
+    texImage2D: (...args) => { grid = args.at(-1); },
+    texSubImage2D: (...args) => { assert.equal(unit, 'TEXTURE9'); uploads.push(args.at(-1)); },
+  });
+  const texture = (at, upload) => { assert.equal(at, 9); upload(); };
+  const given = { gl, texture, takenCells, withLots, keptClear, city, placed, buildings: [], roads: [], streams: [] };
+  const clearLots = run(`${part('const held = takenCells(', 'gl.activeTexture(gl.TEXTURE10)')}return clearLots;`, given);
+  [1975, 2026, 2026, 1975].forEach(clearLots);
+  assert.equal(uploads.length, 2, 'only a year that crosses a street sends the grid again');
+  const [today, back] = uploads;
+  assert.deepEqual(back, grid);
+  const freed = today.reduce((n, v, i) => n + (v !== grid[i]), 0);
+  assert.ok(freed > 50, `${freed} cells`);
+  const lots = keptClear(placed).filter((c) => c.from > -Infinity);
+  assert.deepEqual(today, withLots({ cells: grid, cols: Math.ceil(city.width / 8), rows: Math.ceil(city.depth / 8) }, city, lots, 2026).cells);
+  assert.match(part('const draw = (view, moment', "lap('start');"), /\n    clearLots\(moment\.year\);/);
+});
+
 test('the stain under the eaves follows how high each wall goes', () => {
   const [, expression] = /float eaves = (step\(0\.5, top\).*?) \* smoothstep\(0\.3/.exec(LANDMARK_FRAGMENT);
   const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

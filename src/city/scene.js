@@ -294,6 +294,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
   const lots = keptClear(placed).filter((c) => c.from > -Infinity);
   let lotsShown = 0;
+  // The lots of the streets leave the grid of planted trees from the year of their street, so it goes up again across one.
+  const clearLots = (year) => {
+    const due = lots.filter((c) => year >= c.from).length;
+    if (due === lotsShown) return;
+    lotsShown = due;
+    gl.activeTexture(gl.TEXTURE9);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, held.cols, held.rows, gl.RED, gl.UNSIGNED_BYTE, withLots(held, city, lots, year).cells);
+    gl.activeTexture(gl.TEXTURE0);
+  };
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 3);
@@ -583,6 +592,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
     const sees = lens(camera);
+    clearLots(moment.year);
     const streets = swap(eye, clearance);
     modeled = streets.shown;
     if (streets.changed) {
