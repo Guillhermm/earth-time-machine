@@ -54,8 +54,13 @@ test('each stretch of river knows the two before and the two after it', () => {
   assert.equal(out.length, 4 * STRIDE);
   const around = (i) => [...out.subarray(i * STRIDE + 6, i * STRIDE + STRIDE)];
   assert.deepEqual([...out.subarray(STRIDE, STRIDE + 6)], [10, 0, 20, 5, 500, 2]);
-  assert.deepEqual(around(0), [0, 0, 0, 0, 20, 5, 30, 5]);
-  assert.deepEqual(around(1), [0, 0, 0, 0, 30, 5, 30, 5]);
-  assert.deepEqual(around(2), [0, 0, 10, 0, 30, 5, 30, 5]);
-  assert.deepEqual(around(3), [100, 100, 100, 100, 110, 100, 110, 100]);
+  assert.deepEqual(around(0), [0, 0, 0, 0, 20, 5, 30, 5, 500, 500]);
+  assert.deepEqual(around(1), [0, 0, 0, 0, 30, 5, 30, 5, 500, 500]);
+  assert.deepEqual(around(2), [0, 0, 10, 0, 30, 5, 30, 5, 500, 500]);
+  assert.deepEqual(around(3), [100, 100, 100, 100, 110, 100, 110, 100, 300, 300]);
+});
+
+test('each stretch knows how wide the river is just before and just after it', () => {
+  const out = chained(new Uint16Array([0, 0, 10, 0, 1000, 1, 10, 0, 20, 0, 1200, 2, 20, 0, 30, 0, 1400, 3]));
+  assert.deepEqual([0, 1, 2].map((i) => [...out.subarray(i * STRIDE + 14, i * STRIDE + 16)]), [[1000, 1200], [1000, 1400], [1200, 1400]]);
 });

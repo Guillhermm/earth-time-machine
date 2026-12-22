@@ -11,7 +11,7 @@ import { AT_SEA, LAID, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmark
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
-import { STRIDE, chained } from './streams.js';
+import { MOUTH, SHOALS, STRIDE, chained } from './streams.js';
 import { BAR, unswept } from './swell.js';
 import { MOUTH_FLAT } from './sand.js';
 
@@ -216,6 +216,8 @@ const beastMesh = () => new Float32Array([
 export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
   const bar = toWorld(city, BAR);
   const plain = toWorld(city, MOUTH_FLAT);
+  const mouth = toWorld(city, MOUTH);
+  const shoals = new Float32Array(SHOALS.flatMap((s) => { const at = toWorld(city, s); return [at.x, at.z, s.along, s.across]; }));
   let ground = measured;
   const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
@@ -382,7 +384,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   await breathe(0.22);
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
   const road = mesh(flat, roads, [[4, 0], [2, 8]], 12);
-  const stream = mesh(flat, chained(streams), [[4, 0], [2, 8], [4, 12], [4, 20]], STRIDE * 2);
+  const stream = mesh(flat, chained(streams), [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]], STRIDE * 2);
   const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
@@ -586,6 +588,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform2f(at('barSize'), BAR.along, BAR.across);
       gl.uniform2f(at('plain'), plain.x, plain.z);
       gl.uniform1f(at('lavish'), light ? 0 : 1);
+      gl.uniform4f(at('mouth'), mouth.x, mouth.z, ...MOUTH.seaward);
+      gl.uniform4fv(at('shoals'), shoals);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
       ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass'].forEach((name, i) => gl.uniform1i(at(name), i));
