@@ -491,7 +491,7 @@ export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...i
 export const tooFar = ({ x, z, reach, near = Infinity }, eye, clearance, limit) => Math.hypot(x - eye[0], z - eye[2], clearance) - reach > Math.min(near, limit);
 // Past this distance from its edge, in metres, a street that stands where blocks of the estimate were hands them back, so
 // that a street adds nothing seen from afar. It goes at `far` and returns at `near`, so as not to flicker between them.
-export const SWAP = { near: 600, far: 660 };
+export const SWAP = { near: 550, far: 600 };
 export const swapped = ({ model, items = [] }) => model === 'street' && items.some(({ kind }) => kind === 'shed' || kind === 'yard');
 // Which of those streets are modeled from where the eye is. The one answer serves both for drawing a street and for hiding
 // its blocks, so the two cannot disagree.

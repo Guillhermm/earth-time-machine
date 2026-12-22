@@ -344,7 +344,9 @@ const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'ut
 test('the scene reaches each model as far as its items go and skips it only past that', () => {
   assert.match(scene, /const reach = reachOf\(one\);/);
   assert.match(scene, /monuments\.push\(\{ \.\.\.one, \.\.\.parts, place: one, swaps: swapped\(one\), reach,/);
-  assert.match(scene, /const off = one\.swaps \? !modeled\.has\(one\.place\) \|\| \(cast && tooFar\(one, eye, clearance, cast\)\) : tooFar\(one, eye, clearance, limit\);\s*if \(off \|\|/);
+  assert.match(scene, /const off = one\.swaps \? !modeled\.has\(one\.place\) \|\| \(cast && tooFar\(one, eye, clearance, cast\)\) : tooFar\(one, eye, clearance, limit\);/);
+  // A street behind the view is left out by a smaller margin than a monument, which keeps the far views within budget.
+  assert.match(scene, /if \(off \|\| !sees\(x, heightAt\(x, z\), z, \(model === 'street' \? 30 : 130\) \+ reach\)\) return;/);
 });
 
 test('each block of buildings reads its own years of going, from a table in the order the blocks were sorted', () => {
