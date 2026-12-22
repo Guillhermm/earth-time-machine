@@ -79,6 +79,17 @@ test('the green wall of Costa Verde runs from the highway to the beach, and stop
   assert.ok(long > 1200 && long < 1800, `${long}`);
 });
 
+test('the green wall stands where PAINTED in the build script puts it', () => {
+  const script = readFileSync(new URL('../tools/build_gates.py', import.meta.url), 'utf8');
+  const list = script.match(/PAINTED = \{'costaVerde': \[([^\]]*)\]/)[1];
+  const path = placeLandmarks([...list.matchAll(/\((-[\d.]+), (-[\d.]+)\)/g)].map(([, lon, lat]) => ({ lon: +lon, lat: +lat })), city)
+    .map(({ x, z }) => [x, z]);
+  const ends = walls.filter(({ kind }) => kind === 2).flatMap(({ a: from, b }) => [from, b]);
+  // The first vertex is moved to the post of the beach gate.
+  path.slice(1).forEach((p) => assert.ok(ends.some((e) => Math.hypot(e[0] - p[0], e[1] - p[1]) < 1), `no wall at ${p}`));
+  ends.forEach((e) => assert.ok(path.slice(1).some((p, i) => away(e, path[i], p) < 3), `wall off the path at ${e}`));
+});
+
 test('houses of Costa Verde have at most two stories', () => {
   const b = raw('buildings.bin');
   const homes = Array.from({ length: city.buildings }, (_, i) => b.subarray(i * 8, i * 8 + 8)).filter((r) => Math.floor(r[6] / 4096) === 4);

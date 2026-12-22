@@ -1,4 +1,5 @@
 """Draw the walls and the gates of the gated communities. Usage: python tools/build_gates.py <gated.json> <roads.json> <city folder>
+       python tools/build_gates.py --green <city folder>
 
 Runs last. gated.json is an Overpass answer (out tags geom) with the private highways, the gates and the residential areas; roads.json
 is the one of build_city.py. A community is a mapped condominium, or a group of private streets with at least two gates and 25
@@ -7,6 +8,9 @@ faces a street, a hedge where it faces woods or fields, and nothing toward the b
 Writes outlines.json, which only build_tabatinga.py reads, and walls.bin: both ends of each stretch over the size of the city, kind (0 wall, 1 hedge, 2 wall painted green), the year it starts, its height in
 centimeters and the number of the community. Writes gates.json, read like landmarks.json. Marks the buildings inside, which have no
 shops, and moves those of the two checked communities out of 1975.
+
+With --green it only redraws the painted wall after PAINTED: the other rows of walls.bin stay as they are, along with what later scripts
+and hand fixes did to them.
 """
 import json, math, sys
 from pathlib import Path
@@ -25,12 +29,50 @@ CELL, MARGIN, STRETCH = 2.0, 140, 7.0
 CHECKED = {'costaVerde': (-45.2814, -23.5706), 'marVerde': (-45.2954, -23.563)}
 SEEN, UNSEEN = 1980, 2001
 # People who know Costa Verde tell of a wall painted green, between 2 and 3 m tall, along its east side from the beach to the highway.
-# It stands at the edge of the public streets there, and goes around the houses that open to them.
+# Street photos show it from the beach gate north and at the end of Rua Dezesseis. From there up it is inferred from satellite imagery:
+# behind the lots that open to the public streets, along the east side of the trees beside the inner street. The highway end is a guess.
 PAINTED = {'costaVerde': [
     (-45.276742, -23.575404), (-45.276374, -23.574789), (-45.276087, -23.574301), (-45.275689, -23.573733), (-45.27544, -23.573256), (-45.275491, -23.573277),
-    (-45.274628, -23.571795), (-45.274085, -23.571915), (-45.273746, -23.57124), (-45.273288, -23.570443), (-45.273716, -23.570285), (-45.27391, -23.570052),
-    (-45.274073, -23.569928), (-45.274235, -23.570003), (-45.274407, -23.570119), (-45.27447, -23.570052), (-45.274023, -23.569383), (-45.273405, -23.568329),
-    (-45.272934, -23.567581), (-45.27245, -23.566613), (-45.272511, -23.566123), (-45.273491, -23.56619)]}
+    (-45.274628, -23.571795), (-45.274508, -23.571510), (-45.274279, -23.571228), (-45.274279, -23.570945), (-45.273868, -23.570399), (-45.273868, -23.570071),
+    (-45.274470, -23.570052), (-45.274669, -23.569978), (-45.274665, -23.569781), (-45.274583, -23.569429), (-45.274513, -23.569199), (-45.274360, -23.569064),
+    (-45.273985, -23.568412), (-45.273784, -23.567995), (-45.273736, -23.567891), (-45.273596, -23.567847), (-45.273542, -23.567675), (-45.273408, -23.567429),
+    (-45.273113, -23.567085), (-45.273086, -23.566937), (-45.272925, -23.566827), (-45.272630, -23.566802), (-45.27245, -23.566613), (-45.272511, -23.566123),
+    (-45.273491, -23.56619)]}
+
+
+def painted_rows(path, year, number, size):
+    rows = []
+    for a, b in zip(path[:-1], path[1:]):
+        cuts = np.linspace(0, 1, max(1, round(np.hypot(*(b - a)) / STRETCH)) + 1)[:, None]
+        rows.extend((*(q / size * 65535), *(r / size * 65535), GREEN, year, 250, number) for q, r in zip(a + (b - a) * cuts[:-1], a + (b - a) * cuts[1:]))
+    return rows
+
+
+def repaint(city):
+    meta = json.loads((city / 'city.json').read_text())
+    size = np.array([meta['width'], meta['depth']])
+    table = np.fromfile(city / 'walls.bin', '<u2').reshape(-1, 8)
+    green = np.flatnonzero(table[:, 4] == GREEN)
+    first, last = green[0], green[-1] + 1
+    assert last - first == len(green), 'the green rows are expected in one run'
+    lonlat = np.array(PAINTED['costaVerde'])
+    path = (lonlat - [meta['west'], meta['north']]) / [meta['east'] - meta['west'], meta['south'] - meta['north']] * size
+    # The full run moved the first point to the post of the beach gate, so it is kept.
+    path[0] = table[first, :2] / 65535 * size
+    rows = np.round(np.array(painted_rows(path, table[first, 5], table[first, 7], size))).astype('<u2')
+    # A stretch that did not move keeps its bytes, which rounding the same point again could change by one.
+    near = (np.abs(rows[:, None, :4].astype(int) - table[None, first:last, :4]) <= 1).all(2)
+    rows[near.any(1)] = table[first:last][near.argmax(1)[near.any(1)]]
+    np.vstack([table[:first], rows, table[last:]]).tofile(city / 'walls.bin')
+    meta['walls'] = len(table) - len(green) + len(rows)
+    (city / 'city.json').write_text(json.dumps(meta, indent=2) + '\n')
+    print(len(green), 'green stretches before,', len(rows), 'now')
+
+
+if sys.argv[1] == '--green':
+    repaint(Path(sys.argv[2]))
+    sys.exit()
+
 city = Path(sys.argv[3])
 meta = json.loads((city / 'city.json').read_text())
 WIDTH, DEPTH = meta['width'], meta['depth']
@@ -222,9 +264,7 @@ for number, (name, ring, year) in enumerate(communities):
         # The outline closes on itself, so the run may be the other way around.
         if replaced.sum() > len(middles) / 2:
             replaced = ~replaced
-        for a, b in zip(path[:-1], path[1:]):
-            cuts = np.linspace(0, 1, max(1, round(np.hypot(*(b - a)) / STRETCH)) + 1)[:, None]
-            rows.extend((*(q / [WIDTH, DEPTH] * 65535), *(r / [WIDTH, DEPTH] * 65535), GREEN, year, 250, number) for q, r in zip(a + (b - a) * cuts[:-1], a + (b - a) * cuts[1:]))
+        rows.extend(painted_rows(path, year, number, [WIDTH, DEPTH]))
     for k, m in enumerate(middles):
         near = house_tree.query_ball_point(m, 12)
         if replaced[k]:
