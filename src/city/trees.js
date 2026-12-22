@@ -47,6 +47,8 @@ const CELL = 8;
 // Cells of the planting grid whose tree would stand in a river (255) or in a street or house (128).
 // Cells of a mapped forest hold WOODS, below anything else, so a road or a house in it still keeps its trees off.
 export const WOODS = 40;
+// Where the tree of a cell of the planting grid stands.
+const planting = (i, j) => [(i + 0.15 + 0.7 * hash(i, j, 1)) * CELL, (j + 0.15 + 0.7 * hash(i, j, 2)) * CELL];
 export const takenCells = ({ width, depth, buildings, roads, streams, clear = [], woods = [] }) => {
   const [cols, rows] = [Math.ceil(width / CELL), Math.ceil(depth / CELL)];
   const cells = new Uint8Array(cols * rows);
@@ -54,7 +56,7 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
   const mark = (x0, z0, x1, z1, value, covers) => {
     for (let j = Math.max(0, Math.floor(z0 / CELL)); j <= Math.min(rows - 1, Math.floor(z1 / CELL)); j++) {
       for (let i = Math.max(0, Math.floor(x0 / CELL)); i <= Math.min(cols - 1, Math.floor(x1 / CELL)); i++) {
-        if (cells[j * cols + i] < value && covers((i + 0.15 + 0.7 * hash(i, j, 1)) * CELL, (j + 0.15 + 0.7 * hash(i, j, 2)) * CELL)) cells[j * cols + i] = value;
+        if (cells[j * cols + i] < value && covers(...planting(i, j))) cells[j * cols + i] = value;
       }
     }
   };
@@ -85,10 +87,26 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
   return { cells, cols, rows };
 };
 
-// The grid with the lots of the streets already standing in a year kept off it too.
-export const withLots = ({ cells, cols, rows }, size, circles, year) => {
-  const lots = takenCells({ ...size, buildings: [], roads: [], streams: [], clear: circles.filter((c) => year >= c.from) }).cells;
-  return { cells: cells.map((held, k) => Math.max(held, lots[k])), cols, rows };
+// The rectangle of the grid around each lot of a street, as it reads before the first year of the lots and from each of their
+// years on. Made once, so that crossing a year sends a few cells and not the whole grid, which takes a third of a second to rebuild.
+export const lotPatches = ({ cells, cols, rows }, circles) => {
+  const years = [...new Set(circles.map((c) => c.from))].sort((a, b) => a - b);
+  const span = (at, reach, last) => [Math.max(0, Math.floor((at - reach) / CELL)), Math.min(last, Math.floor((at + reach) / CELL))];
+  const patches = circles.flatMap(({ x, z, clear }) => {
+    const [[left, right], [top, bottom]] = [span(x, clear, cols - 1), span(z, clear, rows - 1)];
+    const [width, height] = [right - left + 1, bottom - top + 1];
+    if (width < 1 || height < 1) return [];
+    // Lots overlap, so each rectangle holds what every lot near it takes.
+    const near = circles.filter((c) => Math.abs(c.x - x) < c.clear + clear + CELL && Math.abs(c.z - z) < c.clear + clear + CELL);
+    const data = [-Infinity, ...years].map((year) => Uint8Array.from({ length: width * height }, (_, k) => {
+      const [i, j] = [left + (k % width), top + Math.floor(k / width)];
+      const [px, pz] = planting(i, j);
+      const taken = near.some((c) => year >= c.from && Math.hypot(px - c.x, pz - c.z) < c.clear);
+      return Math.max(cells[j * cols + i], taken ? 128 : 0);
+    }));
+    return [{ left, top, width, height, data }];
+  });
+  return { years, patches };
 };
 
 // Sprigs drawn once, one square for each kind: common leaves, rosettes of the tropical almond, the hand of a cecropia.

@@ -6,7 +6,7 @@ import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { blocksOf } from '../src/city/cull.js';
-import { takenCells, withLots } from '../src/city/trees.js';
+import { lotPatches, takenCells } from '../src/city/trees.js';
 import { BUILDING_VERTEX, LANDMARK_FRAGMENT, LEAFY_VERTEX } from '../src/city/shaders.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -355,12 +355,25 @@ test('a street clears its lots only from the year it is drawn: before it the bea
   assert.deepEqual([1975, 2026].map((year) => blocks.reduce((n, b) => n + standing(b, year), 0)), [2, 1]);
 });
 
-test('the grid of the planted forest keeps a lot free only from the year of its street', () => {
+// The grid as it has to read in a year, rebuilt whole: what the patches have to add up to.
+const rebuilt = ({ cells }, size, circles, year) => {
+  const lots = takenCells({ ...size, buildings: [], roads: [], streams: [], clear: circles.filter((c) => year >= c.from) }).cells;
+  return cells.map((held, k) => Math.max(held, lots[k]));
+};
+const patched = (cells, cols, { left, top, width }, data) => data.forEach((v, k) => { cells[(top + Math.floor(k / width)) * cols + left + (k % width)] = v; });
+
+test('the patches of the lots add up to the whole grid rebuilt, in every state their years give', () => {
   const size = { width: 80, depth: 80 };
   const grid = takenCells({ ...size, buildings: [], roads: [], streams: [] });
-  const circles = [{ x: 20, z: 20, clear: 15, from: 2021 }];
-  assert.ok(withLots(grid, size, circles, 1975).cells.every((v) => v === 0));
-  assert.ok(withLots(grid, size, circles, 2026).cells.some((v) => v === 128));
+  grid.cells[11] = 255;
+  const circles = [{ x: 20, z: 20, clear: 15, from: 2021 }, { x: 34, z: 22, clear: 9, from: 2030 }, { x: 2, z: 78, clear: 12, from: 2021 }];
+  const { years, patches } = lotPatches(grid, circles);
+  assert.deepEqual(years, [2021, 2030]);
+  const cells = grid.cells.slice();
+  [[2026, 1], [2031, 2], [1975, 0], [2031, 2], [2021, 1]].forEach(([year, state]) => {
+    patches.forEach((p) => patched(cells, grid.cols, p, p.data[state]));
+    assert.deepEqual(cells, rebuilt(grid, size, circles, year), `${year}`);
+  });
 });
 
 test('a window can be set on the last side of a shed, the one that closes its ring', () => {
@@ -473,27 +486,52 @@ test('palms, people and boats are drawn only as many as stand in the year', () =
   });
 });
 
-test('the scene takes the planted trees off the lots of the streets from their year on, and gives them back before it', () => {
+test('the scene takes the planted trees off the lots of the streets from their year on, sending only their cells', () => {
   const uploads = [];
   let unit;
   let grid;
   const gl = named({
     activeTexture: (value) => { unit = value; },
     texImage2D: (...args) => { grid = args.at(-1); },
-    texSubImage2D: (...args) => { assert.equal(unit, 'TEXTURE9'); uploads.push(args.at(-1)); },
+    texSubImage2D: (target, level, left, top, width, height, format, type, data) => { assert.equal(unit, 'TEXTURE9'); uploads.push([{ left, top, width, height }, data]); },
   });
   const texture = (at, upload) => { assert.equal(at, 9); upload(); };
-  const given = { gl, texture, takenCells, withLots, keptClear, city, placed, buildings: [], roads: [], streams: [] };
+  const given = { gl, texture, takenCells, lotPatches, keptClear, city, placed, buildings: [], roads: [], streams: [] };
   const clearLots = run(`${part('const held = takenCells(', 'gl.activeTexture(gl.TEXTURE10)')}return clearLots;`, given);
-  [1975, 2026, 2026, 1975].forEach(clearLots);
-  assert.equal(uploads.length, 2, 'only a year that crosses a street sends the grid again');
-  const [today, back] = uploads;
-  assert.deepEqual(back, grid);
-  const freed = today.reduce((n, v, i) => n + (v !== grid[i]), 0);
-  assert.ok(freed > 50, `${freed} cells`);
+  const cols = Math.ceil(city.width / 8);
   const lots = keptClear(placed).filter((c) => c.from > -Infinity);
-  assert.deepEqual(today, withLots({ cells: grid, cols: Math.ceil(city.width / 8), rows: Math.ceil(city.depth / 8) }, city, lots, 2026).cells);
+  const texels = grid.slice();
+  const cross = (year) => {
+    uploads.length = 0;
+    clearLots(year);
+    uploads.forEach(([at, data]) => { assert.equal(data.length, at.width * at.height); patched(texels, cols, at, data); });
+    return uploads.reduce((n, [, data]) => n + data.length, 0);
+  };
+  assert.equal(cross(1975), 0);
+  const sent = cross(2026);
+  assert.ok(sent > 0 && sent < grid.length / 100, `${sent} cells sent`);
+  assert.deepEqual(texels, rebuilt({ cells: grid }, city, lots, 2026));
+  assert.ok(texels.reduce((n, v, i) => n + (v !== grid[i]), 0) > 50);
+  assert.equal(cross(2026), 0, 'only a year that crosses a street sends cells again');
+  cross(1975);
+  assert.deepEqual(texels, grid);
   assert.match(part('const draw = (view, moment', "lap('start');"), /\n    clearLots\(moment\.year\);/);
+});
+
+test('the trees listed one by one are drawn only as many as stand in the year', () => {
+  const block = { first: 0, count: 10, x: 0, z: 0, leaves: [2021.15, 2021.15, 2030] };
+  const { gl, draws, scatter } = holding();
+  const shape = () => ({ array: gl.createVertexArray(), count: 3 });
+  const given = {
+    gl, scatter, standing, programs: {}, use: () => () => {}, sees: () => true, plant: () => {}, line: () => {}, eye: [0, 0, 0], clearance: 0,
+    GROVE: { reach: 1000 }, PINES: {}, HERD: {}, within: { leaves: 100, sprigs: 0, understory: 0 }, shading: gl.createBuffer(), shore: { shade: { blocks: [block], radius: 10 } },
+    tree: null, pine: null, beast: null, woods: null, thicket: null, understory: null, leafyTree: shape(), nearTree: shape(),
+  };
+  [[2020, 10], [2026, 8], [2031, 7]].forEach(([year, count]) => {
+    draws.length = 0;
+    run(`let at; ${part('const grow = (cast) => {', 'if (surveyed) pile();')} grow(0);`, { ...given, moment: { year, sand: 0, ice: 0, lava: 0, cool: 0, natural: 0, beasts: 0 } });
+    assert.deepEqual(draws.map((d) => d.instances), [count, count], `in ${year}`);
+  });
 });
 
 test('the stain under the eaves follows how high each wall goes', () => {

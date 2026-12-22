@@ -9,7 +9,7 @@ import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
-import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
+import { leafyMesh, lotPatches, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { BAR, unswept } from './swell.js';
@@ -292,15 +292,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const shaped = shapeLandmarks(placed);
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
-  const lots = keptClear(placed).filter((c) => c.from > -Infinity);
+  const lots = lotPatches(held, keptClear(placed).filter((c) => c.from > -Infinity));
   let lotsShown = 0;
-  // The lots of the streets leave the grid of planted trees from the year of their street, so it goes up again across one.
+  // The lots of the streets leave the grid of planted trees from the year of their street, so their cells go up again across one.
   const clearLots = (year) => {
-    const due = lots.filter((c) => year >= c.from).length;
+    const due = lots.years.filter((from) => year >= from).length;
     if (due === lotsShown) return;
     lotsShown = due;
     gl.activeTexture(gl.TEXTURE9);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, held.cols, held.rows, gl.RED, gl.UNSIGNED_BYTE, withLots(held, city, lots, year).cells);
+    lots.patches.forEach(({ left, top, width, height, data }) => gl.texSubImage2D(gl.TEXTURE_2D, 0, left, top, width, height, gl.RED, gl.UNSIGNED_BYTE, data[due]));
     gl.activeTexture(gl.TEXTURE0);
   };
   gl.activeTexture(gl.TEXTURE10);
