@@ -10,7 +10,7 @@ import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js'
 import { AT_SEA, LAID, goneYears, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, tooFar, treesOf, yardsOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
-import { ballMesh, drops, layRocks, stain, strikes, coverOf } from './rocks.js';
+import { ballMesh, drops, layRocks, strikes, coverOf, stainMap } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { BAR, unswept } from './swell.js';
 import { MOUTH_FLAT } from './sand.js';
@@ -286,7 +286,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cols, rows, 0, gl.RG, gl.FLOAT, unswept(cols * rows)));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   const covers = coverOf(rocky, coast, city);
-  texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, cols, rows, 0, gl.RED, gl.UNSIGNED_BYTE, stain({ shore: coast, cols, rows, width: city.width, depth: city.depth, covers })));
+  texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, cols, rows, 0, gl.RG, gl.UNSIGNED_BYTE, stainMap({ shore: coast, cols, rows, width: city.width, depth: city.depth, covers })));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   await breathe(0.08);
   const placed = placeLandmarks(landmarks, city);
@@ -463,7 +463,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bufferData(gl.ARRAY_BUFFER, fences.sorted, gl.STATIC_DRAW);
   const wake = loose([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1], 2, [1]);
   const spray = loose(drops(DROPS), 3, [1]);
-  const hits = strikes({ shore: coast, width: city.width, depth: city.depth, covers });
+  const hits = strikes({ shore: coast, width: city.width, depth: city.depth, covers, rocks: cliffs.rocks });
   const struck = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, struck);
   gl.bufferData(gl.ARRAY_BUFFER, hits.list, gl.STATIC_DRAW);

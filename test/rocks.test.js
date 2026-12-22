@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { COVERS, ballMesh, coverOf, drops, layRocks, stain, strikes } from '../src/city/rocks.js';
+import { COVERS, ballMesh, coverOf, drops, layRocks, stain, stainMap, strikes } from '../src/city/rocks.js';
 import { plantPalms } from '../src/city/palms.js';
 import { surfaceAt } from '../src/city/relief.js';
 
@@ -105,16 +105,69 @@ test('the rocks of the headland stand at the drawn waterline, on the ground as i
   });
 });
 
-test('no swell breaks on the sand, and the ground there is not painted as rock', () => {
-  const sand = covers.flatMap((c, i) => (c?.kind === 'sand' && i % 2 === 0 ? [i] : []));
-  const [all, some] = [{}, { covers }].map((more) => strikes({ shore, width, depth, ...more }).list.length / 4);
-  assert.equal(all - some, sand.length);
+test('the swell breaks on the headland only at the waterline where a rock stands', () => {
+  const { rocks } = layRocks({ shore, ground, ...size, covers });
+  const { list } = strikes({ shore, width, depth, covers, rocks });
+  const stood = inBoxes(rocks);
+  const hits = new Set(Array.from({ length: list.length / 4 }, (_, i) => `${list[i * 4].toFixed(1)} ${list[i * 4 + 1].toFixed(1)}`));
+  let struck = 0;
+  covers.forEach((c, n) => {
+    if (!c || n % 2) return;
+    const [x, z, a] = points[n];
+    const [px, pz] = [x + Math.cos(a) * c.waterline, z + Math.sin(a) * c.waterline];
+    if (!hits.has(`${Math.fround(px).toFixed(1)} ${Math.fround(pz).toFixed(1)}`)) return;
+    struck += 1;
+    assert.ok(stood.some((r) => Math.hypot(r[0] - px, r[2] - pz) - Math.max(r[4], r[6]) <= 2.01), `point ${n}`);
+  });
+  assert.ok(struck > 60, `${struck}`);
+  // With no rock anywhere, none is left on the listed shore and the rest is as before.
+  const listed = covers.filter((c, n) => c && n % 2 === 0).length;
+  assert.equal(strikes({ shore, width, depth, covers }).list.length, strikes({ shore, width, depth }).list.length - listed * 4);
+});
+
+test('the paint of the rock varies by stretch and the sea is held off as before, except on sand', () => {
   const [plain, varied] = [{}, { covers }].map((more) => stain({ shore, ...size, ...more }));
+  const both = stainMap({ shore, ...size, covers });
+  const hold = both.filter((_, i) => i % 2);
+  assert.deepEqual(both.filter((_, i) => i % 2 === 0), varied);
   // The middle of the longest sand, well away from the rock at either end.
-  const [x, z] = points[3350];
-  const at = Math.floor((z / depth) * rows) * cols + Math.floor((x / width) * cols);
+  const cell = ([x, z]) => Math.floor((z / depth) * rows) * cols + Math.floor((x / width) * cols);
   assert.equal(covers[3350].kind, 'sand');
-  assert.ok(plain[at] > 200 && varied[at] <= 0.25 * 255 + 1, `${plain[at]} ${varied[at]}`);
+  assert.ok(plain[cell(points[3350])] > 200 && hold[cell(points[3350])] <= 0.25 * 255 + 1);
+  // Under the forest the paint is faint and the hold is whole.
+  assert.equal(covers[3452].kind, 'hidden');
+  assert.ok(varied[cell(points[3452])] < 0.5 * 255 && hold[cell(points[3452])] === plain[cell(points[3452])], `${varied[cell(points[3452])]}`);
+});
+
+test('no rock of the headland stands up the hill', () => {
+  const bare = covers.map((c) => c && { ...c, slab: 0, big: 0, loose: -9 });
+  const without = new Set(inBoxes(layRocks({ shore, ground, ...size, covers: bare }).rocks).map(String));
+  const own = inBoxes(layRocks({ shore, ground, ...size, covers }).rocks).filter((r) => !without.has(String(r)));
+  const floors = own.map(([x, , z]) => surfaceAt(ground, cols, rows, (x / width) * cols - 0.5, (z / depth) * rows - 0.5, 0));
+  assert.ok(floors.length > 900 && Math.max(...floors) < 3, `${Math.max(...floors)}`);
+});
+
+// A made-up shore of points running south at x meters, the sea to the east, over ground 10 cells by 10.
+const coast = (x, height, cover) => {
+  const made = { cols: 10, rows: 10, width: 280, depth: 280 };
+  const shoreAt = Uint16Array.from(Array.from({ length: 20 }, (_, i) => [(x / 280) * 65535, ((80 + i * 6) / 280) * 65535, 0]).flat());
+  const flat = Float32Array.from({ length: 100 }, (_, i) => height(((i % 10) + 0.5) * 28));
+  return inBoxes(layRocks({ shore: shoreAt, ground: flat, ...made, covers: Array(20).fill(cover) }).rocks);
+};
+
+test('rocks are set from the drawn waterline, not from the shore point', () => {
+  const rocks = coast(100, () => 0, { kind: 'ledge', ...COVERS.ledge, waterline: 20 });
+  const { inland, out } = COVERS.ledge;
+  assert.ok(rocks.length > 100);
+  rocks.forEach(([x]) => assert.ok(x > 120 - inland - 0.1 && x < 120 + out + 0.1, `${x}`));
+});
+
+test('where the ground climbs from the water a rock walks down to its foot, or is left out', () => {
+  const slope = (x) => Math.max(0, (140 - x) * 0.5);
+  const walked = coast(115, slope, { kind: 'ledge', ...COVERS.ledge, waterline: 0 });
+  assert.ok(walked.length > 100);
+  walked.forEach(([x]) => assert.ok(x > 133, `${x}`));
+  assert.equal(coast(60, slope, { kind: 'ledge', ...COVERS.ledge, waterline: 0 }).length, 0);
 });
 
 test('palms keep off the rocks', () => {

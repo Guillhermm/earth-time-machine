@@ -3,6 +3,8 @@ import { hash } from './palms.js';
 import { surfaceAt } from './relief.js';
 
 const BLOCK = 300;
+// The highest ground a rock of a listed stretch stands on.
+const FOOT = 3;
 
 // How rock stands on a stretch listed in rocky.json, per shore point (one every 6 m): the chance of a wide slab and of a boulder
 // of several meters, the mean number of loose ones, how far inland and out to sea of the drawn waterline they lie, their least
@@ -10,8 +12,8 @@ const BLOCK = 300;
 export const COVERS = {
   ledge: { slab: 0.5, big: 0.25, loose: 8.7, inland: 6, out: 4, size: [0.25, 1.8], stain: 0.5, reach: 24 },
   boulders: { slab: 0, big: 0.5, loose: 9, inland: 5, out: 4, size: [0.25, 1.8], stain: 0.45, reach: 22 },
-  cobbles: { slab: 0, big: 0, loose: 4, inland: 0, out: 10, size: [0.25, 0.8], stain: 0.35, reach: 20 },
-  thin: { slab: 0, big: 0.08, loose: 3, inland: 4, out: 2, size: [0.15, 1.2], stain: 0.4, reach: 18 },
+  cobbles: { slab: 0, big: 0, loose: 4, inland: 0, out: 10, size: [0.25, 0.8], stain: 0.55, reach: 20 },
+  thin: { slab: 0, big: 0.08, loose: 3, inland: 4, out: 2, size: [0.15, 1.2], stain: 0.6, reach: 18 },
   // Forest down to the water. A faint stain stays, under the 0.25 where the ground shader starts to paint stone, so that the
   // satellite's sea color on land is still turned to forest.
   hidden: { slab: 0, big: 0.03, loose: 0.8, inland: 2, out: 2, size: [0.2, 1.2], stain: 0.25, reach: 20 },
@@ -75,21 +77,22 @@ export const layRocks = ({ shore, ground, cols, rows, width, depth, covers = [] 
       const gather = (group * 3 + 1 - n) * 6 * 0.6;
       // A spot so far seaward of the drawn waterline, and the height of the ground as it is drawn there, which by the shore
       // stands well above heightAt: a rock set by the latter is buried. Where the grid climbs straight from the water the spot
-      // moves seaward to the foot of the slope, so that rock is not strewn up the hill.
+      // moves seaward to the foot of the slope, and a rock that finds no foot is left out, so that none is strewn up the hill.
       const beside = (ahead, along) => {
         for (let step = ahead; ; step += 2) {
           const [px, pz] = at(waterline + step, along);
           const floor = surfaceAt(ground, cols, rows, (px / width) * cols - 0.5, (pz / depth) * rows - 0.5, 0);
-          if (floor < 3 || step >= out + 8) return [px, pz, floor];
+          if (floor < FOOT) return [px, pz, floor];
+          if (step >= ahead + 30) return [px, pz, null];
         }
       };
       if (luck(1) < slab) {
         const [px, pz, floor] = beside(-1 - 4 * luck(2), 4 * luck(3) - 2);
-        put(true, px, floor - 0.3, pz, a + Math.PI / 2 + (luck(4) - 0.5) * 0.9, 4 + 5 * luck(5), 1.8 + 0.8 * luck(6), 3 + 3 * luck(8), luck(9));
+        if (floor !== null) put(true, px, floor - 0.3, pz, a + Math.PI / 2 + (luck(4) - 0.5) * 0.9, 4 + 5 * luck(5), 1.8 + 0.8 * luck(6), 3 + 3 * luck(8), luck(9));
       }
       if (luck(10) < big * rich) {
         const [px, pz, floor] = beside(-inland * 0.6 + (out * 0.7 + inland * 0.6) * luck(11), gather + 4 * luck(12) - 2);
-        put(true, px, floor + 0.4, pz, luck(13) * Math.PI * 2, 1.9 + 1.7 * luck(14) ** 2, 1.8 + 0.5 * luck(15), 1.6 + 1.5 * luck(16), luck(17));
+        if (floor !== null) put(true, px, floor + 0.4, pz, luck(13) * Math.PI * 2, 1.9 + 1.7 * luck(14) ** 2, 1.8 + 0.5 * luck(15), 1.6 + 1.5 * luck(16), luck(17));
       }
       const count = Math.floor(loose * rich + luck(18));
       for (let k = 0; k < count; k++) {
@@ -98,7 +101,7 @@ export const layRocks = ({ shore, ground, cols, rows, width, depth, covers = [] 
         // Even steps of luck give even ratios of size: as many fists as heads, as many heads as armchairs.
         const size = least * (most / least) ** (own(2) ** 0.7);
         const up = size * (0.6 + 0.3 * own(5));
-        put(false, px, floor + up * 0.6, pz, own(3) * Math.PI * 2, size * (1 + 0.6 * own(4)), up, size * (0.8 + 0.4 * own(6)), own(7));
+        if (floor !== null) put(false, px, floor + up * 0.6, pz, own(3) * Math.PI * 2, size * (1 + 0.6 * own(4)), up, size * (0.8 + 0.4 * own(6)), own(7));
       }
       continue;
     }
@@ -127,12 +130,22 @@ export const layRocks = ({ shore, ground, cols, rows, width, depth, covers = [] 
   return { rocks: new Float32Array([...groups.values()].flat(3)), blocks, radius: BLOCK * 0.75 };
 };
 
-// Where the swell hits: one place every 12 m or so, with the heading of the open water and a number of its own. None on sand.
-export const strikes = ({ shore, width, depth, covers = [] }) => {
+// Where the swell hits: one place every 12 m or so, with the heading of the open water and a number of its own. On a listed
+// stretch it hits at the drawn waterline, and only where one of the rocks stands.
+export const strikes = ({ shore, width, depth, covers = [], rocks = [] }) => {
+  const standing = (x, z) => {
+    for (let k = 0; k < rocks.length; k += 8) if (Math.hypot(rocks[k] - x, rocks[k + 2] - z) - Math.max(rocks[k + 4], rocks[k + 6]) <= 2) return true;
+    return false;
+  };
   const groups = new Map();
   for (let n = 0; n < shore.length / 3; n += 2) {
-    if (covers[n]?.kind === 'sand') continue;
-    const [x, z, turn] = [(shore[n * 3] / 65535) * width, (shore[n * 3 + 1] / 65535) * depth, (shore[n * 3 + 2] / 65535) * Math.PI * 2];
+    let [x, z] = [(shore[n * 3] / 65535) * width, (shore[n * 3 + 1] / 65535) * depth];
+    const turn = (shore[n * 3 + 2] / 65535) * Math.PI * 2;
+    const cover = covers[n];
+    if (cover) {
+      [x, z] = [x + Math.cos(turn) * cover.waterline, z + Math.sin(turn) * cover.waterline];
+      if (!standing(x, z)) continue;
+    }
     const id = Math.floor(z / BLOCK) * 4096 + Math.floor(x / BLOCK);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push([x, z, turn, hash(n, 3, 17)]);
@@ -149,7 +162,7 @@ export const strikes = ({ shore, width, depth, covers = [] }) => {
 // Little squares, each with its number, that the shader throws in the air.
 export const drops = (count) => Float32Array.from(Array.from({ length: count }, (_, i) => [-1, -1, i, 1, -1, i, 1, 1, i, -1, -1, i, 1, 1, i, -1, 1, i]).flat());
 
-// How rocky each cell of the ground is, from 0 to 255, for the shader that colors it.
+// How rocky each cell of the ground is, from 0 to 255, by the covers given.
 export const stain = ({ shore, cols, rows, width, depth, covers = [] }) => {
   const mask = new Uint8Array(cols * rows);
   const [cw, cd] = [width / cols, depth / rows];
@@ -162,6 +175,16 @@ export const stain = ({ shore, cols, rows, width, depth, covers = [] }) => {
     }
   }
   return mask;
+};
+
+// Two numbers for each cell: how much the shader paints it as rock, and how firmly it holds the sea off the ground there.
+// The second is the belt's own mask on every stretch but sand: thinned with the paint, it would let the sea up the hill.
+export const stainMap = ({ covers = [], ...ground }) => {
+  const paint = stain({ ...ground, covers });
+  const hold = stain({ ...ground, covers: covers.map((c) => (c?.kind === 'sand' ? c : undefined)) });
+  const both = new Uint8Array(paint.length * 2);
+  paint.forEach((v, i) => { both[i * 2] = v; both[i * 2 + 1] = hold[i]; });
+  return both;
 };
 
 // A ball of even triangles, which the shader breaks into a rock.
