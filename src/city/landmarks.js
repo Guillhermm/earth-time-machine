@@ -769,8 +769,8 @@ const chunk = ([x, y, z], size, seed, paint) => {
 };
 // rock: from and to, in meters along the path, where the granite shows; elsewhere the bank is earth under the forest. Toward
 // each end of the rock it sinks, so its lowest part, at the water, goes on longest. A little short of its end up the river a low
-// shelf of the same rock comes forward, as the photos show.
-const ledge = ({ path, rock = [0, Infinity] }) => {
+// shelf of the same rock comes forward, and toward the corner, beach meters along, the crest dips, as the photos show.
+const ledge = ({ path, rock = [0, Infinity], beach = 0 }) => {
   const all = stations(path);
   const length = all.at(-1).far;
   const spots = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]);
@@ -780,19 +780,23 @@ const ledge = ({ path, rock = [0, Infinity] }) => {
     const [x, z, sx, sz] = near.reduce((sum, q) => [q.x, q.z, q.nx, q.nz].map((v, k) => sum[k] + v / near.length), [0, 0, 0, 0]);
     const nx = sx / Math.hypot(sx, sz), nz = sz / Math.hypot(sx, sz);
     const ends = min(1, far / 8, (length - far) / 8);
-    const swell = 1 + 0.035 * sin(far * 0.06 + 0.5) + 0.015 * sin(far * 0.17 + 2);
+    const low = max(0, 1 - ((far - beach) / 30) ** 2) ** 2;
+    const swell = (1 + 0.035 * sin(far * 0.06 + 0.5) + 0.015 * sin(far * 0.17 + 2)) * (1 - 0.35 * low);
     // Nothing shorter than a few meters, or the waterline turns saw-toothed seen from low over the river.
     const wander = 0.22 * sin(far * 0.41) + 0.08 * sin(far * 1.13 + 2) + 0.16 * sin(far * 0.19 + 4);
     const shelf = max(0, 1 - ((far - rock[1] + 13) / 7) ** 2);
-    return LEDGE.map(([across, up]) => {
+    const row = LEDGE.map(([across, up]) => {
       if (across > 9.0) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
       const rough = min(1, max(0, across / 2));
       const lumps = 0.02 * sin(across * 2.3 + far * 0.2) + 0.02 * sin(across * 5.1 - far * 0.35);
-      const flat = up + shelf * min(0, 0.6 + 0.08 * up - up) * (up < 1.5 ? 1 : 0);
-      const out = across + wander * min(1, max(0, (2.2 - across) / 1.8)) - 1.9 * shelf * min(1, max(0, (2 - up) / 1.4));
+      // The shelf is part of the face: behind the crest it would fold the forest floor over itself.
+      const ahead = across < 3.9 ? shelf : 0;
+      const flat = up + ahead * min(0, 0.6 + 0.08 * up - up) * (up < 1.5 ? 1 : 0);
+      const out = across + wander * min(1, max(0, (2.2 - across) / 1.8)) - 1.9 * ahead * min(1, max(0, (2 - up) / 1.4));
       const y = flat + rough * (flat * (swell * ends - 1) - 0.6 * (1 - ends) + lumps) - 0.8 * (1 - ends) * (1 - rough);
       return [x + nx * out, y, z + nz * out, across, out];
     });
+    return Object.assign(row, { line: { x, z, nx, nz } });
   });
   // Across the face a neighbor that lies on the point itself is skipped, which leaves the crest an edge.
   const normal = (i, k) => {
@@ -824,9 +828,13 @@ const ledge = ({ path, rock = [0, Infinity] }) => {
   const blocks = BLOCKS.flatMap(([share, across, size], n) => {
     const [from, to] = [max(0, rock[0]), min(length, rock[1])];
     const i = Math.round(from + share * (to - from));
-    const { x, z, nx, nz } = every(path, 1, min(i, length - 0.01))[0];
-    const base = across < -0.6 ? -0.1 : max(face(rows[i], across), 0);
-    return chunk([x + nx * across, base, z + nz * across], size, n + 1, [base + size * 0.5, i, min(across, 10), 6.98]);
+    const { x, z, nx, nz } = rows[i].line;
+    // A block at the lip is bedded in it, or it stands on end like a post.
+    const base = across < -0.6 ? -0.1 : max(face(rows[i], across), 0) - 0.3 * size;
+    // As far from the foot as listed, wherever the foot has wandered or come forward in this row.
+    const [, , , foot, stands] = rows[i][2];
+    const out = across + stands - foot;
+    return chunk([x + nx * out, base, z + nz * out], size, n + 1, [base + size * 0.5, i, min(out, 10), 6.98]);
   });
   return {
     body: [

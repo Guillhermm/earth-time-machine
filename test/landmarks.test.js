@@ -117,8 +117,18 @@ test('a granite ledge rises straight out of the river at the mouth and goes on a
   const heights = rock.map((v) => v[1]);
   assert.ok(Math.max(...heights) > 2.8 && Math.max(...heights) < 5, 'it rises 3 to 5 m to the trees');
   assert.ok(Math.min(...heights) < 0, 'its foot is under the ground and the water');
-  const crest = rock.filter((v) => Math.abs(v[8] - 3.9) < 0.01 && v[7] > 10 && v[7] < to).map((v) => v[1]);
+  const top = rock.filter((v) => Math.abs(v[8] - 3.9) < 0.01 && v[7] > 10 && v[7] < to);
+  const crest = top.filter((v) => Math.abs(v[7] - ledge.beach) > 30).map((v) => v[1]);
   assert.ok(crest.length > 0 && Math.max(...crest) - Math.min(...crest) < 0.4, 'its crest runs nearly level');
+  const dip = top.filter((v) => Math.abs(v[7] - ledge.beach) < 2).map((v) => v[1]);
+  assert.ok(dip.length > 0 && Math.max(...dip) < Math.min(...crest) - 0.6, 'and dips toward the corner');
+  // Seen from above every triangle of the sheet turns the same way; the loose blocks keep to one row each.
+  const turns = [];
+  for (let k = 0; k < rock.length; k += 3) {
+    const [a, b, c] = rock.slice(k, k + 3);
+    if (a[7] !== b[7] || a[7] !== c[7]) turns.push((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]));
+  }
+  assert.ok(turns.every((t) => t < 1e-6) || turns.every((t) => t > -1e-6), 'no triangle of the sheet is flipped');
   const woods = world(find('tabatingaWoods'));
   woods.forEach(([x, z]) => assert.ok(nearest(line, x, z) > LEDGE_SOIL - 0.5, 'no trunk on its face'));
   const leaning = woods.filter((t) => t.length === 3);
