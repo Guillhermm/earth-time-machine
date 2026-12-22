@@ -946,7 +946,7 @@ float waterAt(vec2 p) {
   float h = min(heightAt(p), min(min(heightAt(p + vec2(4.0, 0.0)), heightAt(p - vec2(4.0, 0.0))), min(heightAt(p + vec2(0.0, 4.0)), heightAt(p - vec2(0.0, 4.0)))));
   return max(h, moment.z - 0.6) + 0.2;
 }
-// Green on the satellite, or a wood laid down on the map.
+// A wood laid down on the map.
 float woodedAt(vec2 w) {
   float mapped = float(abs(texelFetch(taken, ivec2(floor(w / 8.0)), 0).r * 255.0 - ${WOODS}.0) < 0.5);
   return mapped;
@@ -1122,9 +1122,9 @@ void main() {
   vec2 toEye = normalize(eye.xz - p.xz + 1e-4);
   float facing = dot(-outward, toEye), lean = max(-dir.y, 0.03) / sqrt(max(1.0 - dir.y * dir.y, 1e-4));
   // Across a beach the step is the edge of the berm, which at low water stands twice as high over the bed.
-  float tall = mix(CUT * (1.0 + strand(bank, p.y)), mix(0.03, 0.5, scarp * (0.25 + 1.0 * noise(vec2(along / 7.0, north * 3.0 + 1.0)) + 0.5 * (grit(vec2(along / 1.1, 5.0)) - 0.5))), sandy) * (1.0 - atMouth * smoothstep(-24.0, -6.0, seaward));
+  float tall = mix(CUT * (1.0 + strand(bank, p.y)), mix(0.03, 0.2, scarp * (0.25 + 1.0 * noise(vec2(along / 7.0, north * 3.0 + 1.0)) + 0.5 * (grit(vec2(along / 1.1, 5.0)) - 0.5))), sandy) * (1.0 - atMouth * smoothstep(-24.0, -6.0, seaward));
   // The sand thins to nothing where the scarp turns away from the eye, and from above it may slump some meters.
-  float face = min(tall * mix(abs(facing), smoothstep(0.0, 0.5, facing), sandy) / lean, mix(1.5, 4.0, sandy));
+  float face = min(tall * mix(abs(facing), smoothstep(0.0, 0.5, facing), sandy) / lean, mix(1.5, 2.4, sandy));
   // Its top breaks every meter or two, while the foot stays with the water, so it is not drawn like a rail.
   if (scarp > 0.0) face *= 1.0 + scarp * (1.5 * grit(vec2(along / 2.3, north * 5.0 + 2.0)) - 0.75);
   float edge = float(facing < 0.0) * face * (1.0 - sandy), seen = float(facing > 0.0) * face;

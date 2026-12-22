@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
 import { STREAM_FRAGMENT, STREAM_VERTEX } from '../src/city/shaders.js';
-import { MOUTH, SHOALS } from '../src/city/streams.js';
+import { MOUTH, SHOALS, STRIDE } from '../src/city/streams.js';
 import { compile } from './glsl.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -55,7 +55,7 @@ test('the river fades out over its last meters instead of running on into the se
 test('across a beach the bank is a scarp of some decimeters or a wet slope, and elsewhere it keeps its step', () => {
   const tall = rule(STREAM_FRAGMENT, 'tall', ['CUT', 'strand', 'bank', 'p', 'scarp', 'sandy', 'atMouth', 'seaward', 'along', 'north']);
   const at = (scarp, sandy, seaward = -100) => tall(0.3, () => 0, 0, { y: 0 }, scarp, sandy, 1, seaward, 0, 1);
-  assert.ok(at(1, 1) >= 0.2 && at(1, 1) <= 0.5, 'the scarp');
+  assert.ok(at(1, 1) >= 0.12 && at(1, 1) <= 0.5, 'the scarp');
   assert.ok(at(0, 1) < 0.1, 'the slope');
   assert.equal(at(1, 0), 0.3, 'an earth bank');
   assert.equal(at(1, 1, 0), 0, 'nothing stands at the waterline of the sea');
@@ -115,7 +115,7 @@ test('a scarp stands on the far side of a sandy stretch, higher than a slope, an
   assert.ok(scarp.seen > 5 * slope.seen && scarp.seen > 1, `${scarp.seen} against ${slope.seen}`);
   assert.equal(bankSeen({ noise: 0.9, towards: -1 }).seen, 0, 'its back is not seen');
   assert.equal(bankSeen({ noise: 0.9, towards: -1 }).edge, 0, 'and sand hides no water');
-  assert.ok(bankSeen({ noise: 0.9, eyeHeight: 0.01 }).seen <= 4 * 1.75, 'capped, with its broken top');
+  assert.ok(bankSeen({ noise: 0.9, eyeHeight: 0.01 }).seen <= 2.4 * 1.75, 'capped, with its broken top');
   assert.ok(bankSeen({ noise: 0.9, towards: -1, sandy: 0 }).edge > 0, 'an earth step still hides its water');
   assert.equal(bankSeen({ noise: 0.9, towards: -1, sandy: 0 }).seen, 0, 'and shows no face from behind');
 });
@@ -189,4 +189,77 @@ test('every uniform the rivers declare is set by the scene', () => {
   // Textures are bound to their units by name, from a list.
   const unset = names.filter((name) => !scene.includes(`at('${name}')`) && !new RegExp(`'${name}'[,\\]]`).test(scene));
   assert.deepEqual(unset, []);
+});
+
+test('a scarp at its highest, broken top and all, is half a meter', () => {
+  const { run, grit } = glsl(1);
+  const { face } = run(between('float tall =', 'float edge ='), {
+    grit, noise: () => 1, CUT: 0.3, strand: () => 0, bank: [5, 0, 1], p: [0, 0, 0], scarp: 1, sandy: 1,
+    atMouth: 0, seaward: -100, along: 0, north: 1, facing: 1, lean: 1,
+  }, ['face']);
+  assert.ok(face > 0.45 && face <= 0.5, `${face} m`);
+});
+
+test('a broad river across a surveyed beach is sandy, and nothing else is', () => {
+  const sandy = (surveyed, stony, reach) => glsl(0.5).run(between('float sandy =', 'float north ='), { surveyed, bank: [5, 0, stony], reach }, ['sandy']).sandy;
+  assert.equal(sandy(1, 1, 6), 1);
+  assert.equal(sandy(1, 0, 6), 0, 'off the beach');
+  assert.equal(sandy(1, 1, 1), 0, 'a creek');
+  assert.equal(sandy(0, 1, 6), 0, 'another time');
+});
+
+test('where one bank alone is wooded, that side runs deep and the other shallow', () => {
+  const block = between('float lopsided =', '// Toward the sea the channel').replace('at.woods', 'woods').replace('to = sign(at.woods)', 'to = sign(woods)');
+  const depth = (woods, across) => glsl(0.5).run(block, {
+    noise: () => 0.5, grit: () => 0.5, sign: Math.sign, woods, across, side: [0, 1], reach: 6, p: [0, 0, 0],
+    deep: 3, edge: 0, depthm: 1, woodsAt: [0, 0, -1],
+  }, ['depthm']).depthm;
+  assert.ok(depth(1, 4) > 1.5, 'under the trees');
+  assert.ok(depth(1, -4) < 0.6, 'on the open side');
+  assert.ok(depth(-1, -4) > 1.5, 'whichever side they stand on');
+  assert.equal(depth(0, 4), 1, 'both banks alike');
+});
+
+test('the level under a point is read from all five stretches of the chain', () => {
+  const [, from, to, body] = STREAM_FRAGMENT.match(/float levelAt\(vec2 p\) \{\n[^\n]*\n\s*for \(int i = (\d+); i < (\d+); i\+\+\) \{\n([\s\S]*?)\n  \}/);
+  const points = [0, 1, 2, 3, 4, 5].map((i) => [10 * i, 0]), levels = [0, 1, 2, 3, 4, 5];
+  const levelAt = (x) => {
+    let found = { best: 1e9, level: levels[2] };
+    for (let i = Number(from); i < Number(to); i++) {
+      const text = body.replaceAll('pts[i + 1]', 'b').replaceAll('pts[i]', 'a').replaceAll('low[i + 1]', 'high').replaceAll('low[i]', 'base');
+      const { run } = glsl(0.5, { distance: (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1]) });
+      found = run(text, { ...found, p: [x, 1], a: points[i], b: points[i + 1], base: levels[i], high: levels[i + 1] }, ['best', 'level']);
+    }
+    return found.level;
+  };
+  [5, 15, 25, 35, 45].forEach((x) => assert.ok(Math.abs(levelAt(x) - x / 10) < 1e-9, `at ${x}`));
+});
+
+test('the ray is followed to where it meets the sloping water', () => {
+  const [, times, step] = STREAM_FRAGMENT.match(/if \(dir\.y < -0\.002\) for \(int i = 0; i < (\d+); i\+\+\) (t = [^\n]*;)/);
+  const eye = [0, 10, 0], dir = [0.8, -0.6, 0];
+  let t = 5;
+  for (let i = 0; i < Number(times); i++) t = glsl(0.5).run(step, { t, eye, dir, levelAt: (xz) => 0.1 * xz[0] }, ['t']).t;
+  assert.ok(Math.abs(eye[1] + dir[1] * t - 0.1 * dir[0] * t) < 0.05, `stopped at ${t}`);
+});
+
+const scene = () => readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+
+test('each attribute of a river stretch is read from its place in the data, the widths beside it too', () => {
+  const [, list] = scene().match(/const stream = mesh\(flat, chained\(streams\), (\[.*\]), STRIDE \* 2\);/);
+  const layout = JSON.parse(list);
+  const sizes = [...STREAM_VERTEX.matchAll(/layout\(location = [1-9]\) in vec(\d) \w+;/g)].map(([, size]) => Number(size));
+  assert.deepEqual(layout.map(([size]) => size), sizes);
+  let offset = 0;
+  layout.forEach(([size, at]) => { assert.equal(at, offset); offset += 2 * size; });
+  assert.equal(offset, 2 * STRIDE);
+});
+
+test('the finest grain is left out in the light modes only', () => {
+  const [, value] = scene().match(/at\('sparing'\), ([^)]*)\);/);
+  const sparing = (light) => new Function('light', `return ${value};`)(light);
+  const grain = (light) => glsl(0.9, { sparing: sparing(light) }).grit([0, 0]);
+  assert.equal(grain(0), 0.9);
+  assert.equal(grain(1), 0.5);
+  assert.equal(grain(2), 0.5);
 });
