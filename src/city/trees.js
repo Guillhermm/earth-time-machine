@@ -85,6 +85,12 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
   return { cells, cols, rows };
 };
 
+// The grid with the lots of the streets already standing in a year kept off it too.
+export const withLots = ({ cells, cols, rows }, size, circles, year) => {
+  const lots = takenCells({ ...size, buildings: [], roads: [], streams: [], clear: circles.filter((c) => year >= c.from) }).cells;
+  return { cells: cells.map((held, k) => Math.max(held, lots[k])), cols, rows };
+};
+
 // Sprigs drawn once, one square for each kind: common leaves, rosettes of the tropical almond, the hand of a cecropia.
 export const sprigs = (size) => {
   const luck = (i, c) => hash(i, 7, c);

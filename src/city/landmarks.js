@@ -510,8 +510,11 @@ export const palmsOf = (placed) => [
 export const palmFree = (placed) => placed.filter(({ model }) => model === 'lawn')
   .flatMap(({ x, z, path }) => every(path, 10, 0).map((p) => ({ x: x + p.x, z: z + p.z, clear: p.wide + 5, palmsOnly: true })));
 export const keptClear = (placed) => [
-  ...listed(placed, 'clearing').map(([x, z, clear]) => ({ x, z, clear })),
-  ...listed(placed, 'coconut').map(([x, z]) => ({ x, z, clear: 3 })),
+  // Those of a street carry its year: nothing gives way before it is there.
+  ...placed.flatMap((one) => [
+    ...listed([one], 'clearing').map(([x, z, clear]) => ({ x, z, clear, from: one.from })),
+    ...listed([one], 'coconut').map(([x, z]) => ({ x, z, clear: 3, from: one.from })),
+  ]),
   ...placed.filter(({ model }) => model === 'waves' || model === 'median' || model === 'canalMedian').flatMap(({ x, z, path, half, bike }) => every(path, 4, 0)
     .map((p) => ({ x: x + p.x, z: z + p.z, clear: (half ?? p.wide) + Math.abs(bike ?? 0) }))),
   ...placed.filter(({ model }) => model === 'martimPlaza').flatMap((one) => {

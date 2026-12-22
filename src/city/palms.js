@@ -11,17 +11,22 @@ const REACH = 75;
 const COMPASS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 const BLOCK = 200;
 
-// The same places sorted into squares, each with where its own begin and how many they are.
+const lasting = (p) => p.gone ?? Number.MAX_VALUE;
+// How many of a square still stand in a year: a street modeled later takes some away from then on.
+export const standing = ({ count, leaves = [] }, year) => count - leaves.filter((from) => year >= from).length;
+
+// The same places sorted into squares, each with where its own begin and how many they are. Those with a year to go come last
+// in their square, the first to go at the very end, so that drawing fewer leaves them out.
 export const inBlocks = (places) => {
   const groups = new Map();
-  places.forEach((p) => {
+  [...places].sort((a, b) => lasting(b) - lasting(a)).forEach((p) => {
     const id = Math.floor(p[1] / BLOCK) * 4096 + Math.floor(p[0] / BLOCK);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push(p);
   });
   let first = 0;
   const blocks = [...groups].map(([id, held]) => {
-    const block = { first, count: held.length, x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
+    const block = { first, count: held.length, leaves: held.flatMap((p) => p.gone ?? []), x: ((id % 4096) + 0.5) * BLOCK, z: (Math.floor(id / 4096) + 0.5) * BLOCK };
     first += held.length;
     return block;
   });
@@ -52,11 +57,18 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
     }
   }
 
-  const clear = (x, z, r) => {
+  // A circle with a year takes nothing before it: what it covers is only marked.
+  const taken = (p, x, z, r, from) => {
+    if (Math.hypot(p[0] - x, p[1] - z) > r) return true;
+    if (!(from > -Infinity)) return false;
+    p.gone = Math.min(from, lasting(p));
+    return true;
+  };
+  const clear = (x, z, r, from) => {
     for (let v = Math.floor((z - r) / 50); v <= Math.floor((z + r) / 50); v++) for (let u = Math.floor((x - r) / 50); u <= Math.floor((x + r) / 50); u++) {
       const id = v * 4096 + u;
       const near = bins.get(id);
-      if (near) bins.set(id, near.filter((p) => Math.hypot(p[0] - x, p[1] - z) > r));
+      if (near) bins.set(id, near.filter((p) => taken(p, x, z, r, from)));
     }
   };
   const [sx, sz] = [width / 65535, depth / 65535];
@@ -67,7 +79,7 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
     for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), ways[i + 4] / 200 + 2.5);
   } });
 
-  cleared.filter((c) => !c.palmsOnly).forEach(({ x, z, clear: r }) => clear(x, z, r + 1.5));
+  cleared.filter((c) => !c.palmsOnly).forEach(({ x, z, clear: r, from }) => clear(x, z, r + 1.5, from));
   for (let i = 0; i < shore.length; i += 3) clear(shore[i] * sx, shore[i + 1] * sz, 30);
 
   // One in six gives its place to a tropical almond, the other tree of these beaches.
@@ -82,7 +94,8 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
   for (let i = 0; i < garden.length; i += 2) {
     const [x, z] = [garden[i] * sx, garden[i + 1] * sz];
     const luck = hash(garden[i], garden[i + 1], 9);
-    if (!cleared.some((c) => !c.palmsOnly && Math.hypot(c.x - x, c.z - z) < c.clear)) palms.push([x, z, luck, luck * 40]);
+    const p = [x, z, luck, luck * 40];
+    if (cleared.every((c) => c.palmsOnly || taken(p, c.x, c.z, c.clear, c.from))) palms.push(p);
   }
   // Those planted in rows, as in the middle of the avenue, stand where they were put.
   // A royal palm is told apart by a lean past 50, which the shader reads.

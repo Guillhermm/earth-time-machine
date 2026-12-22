@@ -8,8 +8,8 @@ import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { AT_SEA, LAID, goneYears, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, tooFar, treesOf, yardsOf } from './landmarks.js';
-import { palmMesh, plantPalms } from './palms.js';
-import { leafyMesh, sprigs, takenCells } from './trees.js';
+import { palmMesh, plantPalms, standing } from './palms.js';
+import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { BAR, unswept } from './swell.js';
@@ -290,8 +290,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   await breathe(0.08);
   const placed = placeLandmarks(landmarks, city);
   const shaped = shapeLandmarks(placed);
-  const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed)], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
+  const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
+  const lots = keptClear(placed).filter((c) => c.from > -Infinity);
+  let lotsShown = 0;
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 3);
@@ -779,10 +781,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         gl.uniform1f(at('from'), from);
         gl.bindVertexArray(array);
         gl.bindBuffer(gl.ARRAY_BUFFER, where);
-        blocks.forEach(({ first, count: times, x, z }) => {
+        blocks.forEach((block) => {
+          const { first, x, z } = block;
           if (Math.hypot(x - eye[0], z - eye[2], clearance) - radius > reach || !sees(x, 0, z, radius + 20)) return;
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
-          scatter(count, times);
+          scatter(count, standing(block, moment.year));
         });
       }));
     };
@@ -794,11 +797,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         gl.uniform1f(at('detail'), shape === nearPalm ? 1 : 0);
         gl.bindVertexArray(shape.array);
         gl.bindBuffer(gl.ARRAY_BUFFER, planted);
-        shore.blocks.forEach(({ first, count, x, z }) => {
+        shore.blocks.forEach((block) => {
+          const { first, x, z } = block;
           const away = Math.hypot(x - eye[0], z - eye[2], clearance) - shore.radius;
           if (away > (cast || PALM_FAR) || (shape === nearPalm && away > within.palms) || !sees(x, 0, z, shore.radius + 30)) return;
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
-          scatter(shape.count, count);
+          scatter(shape.count, standing(block, moment.year));
         });
       });
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
@@ -876,10 +880,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
             gl.bindVertexArray(shape.array);
             gl.bindBuffer(gl.ARRAY_BUFFER, shading);
             gl.enableVertexAttribArray(3);
-            shore.shade.blocks.forEach(({ first, count, x, z }) => {
+            shore.shade.blocks.forEach((block) => {
+              const { first, x, z } = block;
               if (Math.hypot(x - eye[0], z - eye[2], clearance) - shore.shade.radius > to || !sees(x, 0, z, shore.shade.radius + 20)) return;
               gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
-              scatter(shape.count, count);
+              scatter(shape.count, standing(block, moment.year));
             });
             gl.disableVertexAttribArray(3);
           });
