@@ -553,18 +553,18 @@ const gate = (half = 4.2) => ({ body: [...post(0, -half, 2.8), ...post(0, half, 
 const OLD_TILE = plain([0.34, 0.26, 0.21]);
 const BEAM = plain([0.22, 0.12, 0.09]);
 const YELLOW = plain([0.90, 0.62, 0.10]);
-const hipped = (half, low, high, paint) => {
+const hipped = (half, low, high, paint, rolls = 26) => {
   const at = (k, t) => { const a = (k + 0.5) * PI * 0.5; const r = half * Math.SQRT2 * (1 - t); return [cos(a) * r, low + (high - low) * t, sin(a) * r]; };
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
   return [0, 1, 2, 3].flatMap((k) => Array.from({ length: 11 }, (_, c) => {
     const [u, v] = [c / 11, (c + 1) / 11];
     const lift = (p) => [p[0], p[1] + 0.07, p[2]];
-    const rolls = Array.from({ length: max(2, Math.round(26 * (1 - u))) }, (_, r, n = max(2, Math.round(26 * (1 - u)))) => {
+    const row = Array.from({ length: max(2, Math.round(rolls * (1 - u))) }, (_, r, n = max(2, Math.round(rolls * (1 - u)))) => {
       const [p, q] = [mix(at(k, u), at(k + 1, u), (r + 0.5) / n), mix(at(k, v), at(k + 1, v), (r + 0.5) / n)];
       const tone = 0.8 + 0.45 * abs(sin(k * 31 + c * 12.7 + r * 78.2));
       return rod([[...lift(p), 0.075], [...q, 0.06]], 4, [...paint.slice(0, 3).map((x) => x * tone), 0]);
     }).flat();
-    return [...quad(at(k, u), at(k + 1, u), at(k + 1, v), at(k, v), paint), ...rolls];
+    return [...quad(at(k, u), at(k + 1, u), at(k + 1, v), at(k, v), paint), ...row];
   }).flat());
 };
 const barrier = (x, z, way, long) => [
@@ -593,6 +593,24 @@ const mainGate = () => ({ body: [
   ...barrier(3.4, -2.95, -1, 5.4), ...barrier(3.4, 2.95, 1, 5.4),
   ...sign(4.4, 0, 2.2, 0.95, 0.72, [['PORTARIA', 0.88, 0.05], ['PRINCIPAL', 0.44, 0.05]]), ...sign(1.42, 5.6, 3.02, 0.95, 0.38, [['CONDOMINOS', 0.8, 0.044]]), ...sign(1.42, 8.4, 2.5, 0.6, 0.92, [['VISITANTES', 0.8, 0.027]]),
   ...[-1, 1].flatMap((s) => [...box([-0.12, -1, min(s * 9.45, s * 11.2)], [0.12, 2.6, max(s * 9.45, s * 11.2)], WHITE), ...box([-0.2, -1, s * 10.4 - 0.2], [0.2, 2.8, s * 10.4 + 0.2], WHITE)]),
+] });
+
+// The gate of Costa Verde at the beach end of Rua João Manoel de Oliveira, after a street photo of 2021 on Mapillary: a guard
+// kiosk built into the green wall, two openings with iron bars toward the street, a roof of clay tiles over it and a barrier
+// across the lane beside it. The street is toward x and the east wall meets the kiosk at z = -2.6.
+const MOSS = plain([0.17, 0.23, 0.19]);
+const barred = (x0, x1, y0, y1, z, out) => [
+  ...box([x0, y0, z + min(0, out * 0.01)], [x1, y1, z + max(0, out * 0.01)], DARK),
+  ...Array.from({ length: Math.round((x1 - x0) / 0.12) }, (_, i) => box([x0 + 0.05 + i * 0.12, y0, z + out * 0.02], [x0 + 0.08 + i * 0.12, y1, z + out * 0.05], DARK)).flat(),
+];
+const beachGate = () => ({ body: [
+  ...box([-4.4, -1, -3.4], [0.6, 0.12, 3.0], CONCRETE),
+  ...box([-3.6, -1, -2.6], [-0.2, 2.6, -0.4], MOSS), ...box([-3.7, 2.6, -2.7], [-0.1, 2.75, -0.3], MOSS),
+  ...[[-2.6, -1], [-0.4, 1]].flatMap(([z, out]) => [...barred(-3.2, -2.2, 1.0, 2.2, z, out), ...barred(-1.7, -0.7, 1.0, 2.2, z, out)]),
+  ...turned(barred(-2.1, -0.9, 1.0, 2.2, 0, -1), 0, 1, -0.2, 0),
+  ...turned(hipped(2.3, 2.75, 3.75, OLD_TILE, 14), 1, 0, -1.9, -1.5),
+  ...box([-0.25, -1, 2.3], [0.25, 2.7, 2.9], MOSS),
+  ...barrier(0.3, -0.15, 1, 2.6),
 ] });
 
 // Role 3 is water with a tiled floor under it.
@@ -959,7 +977,7 @@ const lighthouse = () => {
 };
 
 const MODELS = {
-  church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, mainGate, gate: () => gate(), narrowGate: () => gate(2.6), summit, today, first, ramp,
+  church: () => ({ floor: quad([0, 0.05, -15], [0, 0.05, 15], [24, 0.05, 15], [24, 0.05, -15], plain([0.62, 0.59, 0.53])), body: church() }), bandstand, tap, sundial, fountain, gatehouse, mainGate, gate: () => gate(), narrowGate: beachGate, summit, today, first, ramp,
   before: () => ({ body: saint(plain([0.62, 0.50, 0.34]), 0.75) }),
   pool, poolTerrace, court,
   churchSquare: () => square(SQUARES.church), fountainSquare: () => square(SQUARES.fountain),

@@ -155,13 +155,15 @@ const pitched = [[-0.5, 7, -0.5, 0.5, 7, -0.5, 0.5, 2, 0, -0.5, 7, -0.5, 0.5, 2,
 const boxMesh = () => new Float32Array([...band(0, 1), ...lid(1), ...pitched]);
 const richMesh = () => new Float32Array([...band(0, 1), ...band(1, 3), ...band(3, 4), ...band(4, 5), ...band(5, 6), ...lid(6), ...pitched, ...band(8, 9), ...lid(9)]);
 
-// A deck with a parapet on each side. The second number is the height in meters over the road.
+// A thin sheet over the top where the razor wire of the green wall is drawn; up from 2 counts meters above the wall.
+const razorSheet = [[0, 2], [1, 2], [1, 2.62], [0, 2], [1, 2.62], [0, 2.62]].flatMap(([i, up]) => [i, 0, up, 0]);
 // A stretch of wall: how far along it, meters past that, up (1 is the top) and across.
 const wallMesh = () => new Float32Array([[[0, 0], [1, 0], -1, 0.97, 0.08], [[0, -0.05], [1, 0.05], 0.97, 1, 0.14], [[0, -0.19], [0, 0.19], -1, 1.05, 0.19]].flatMap(([[a, da], [b, db], low, top, half]) => {
   const p = (i, j, k) => [i ? b : a, i ? db : da, j ? top : low, k ? half : -half];
   return [[p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], [p(1, 0, 0), p(0, 0, 0), p(0, 1, 0), p(1, 1, 0)], [p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), p(0, 1, 0)], [p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)], [p(1, 0, 1), p(1, 0, 0), p(1, 1, 0), p(1, 1, 1)]]
     .flatMap(([q, r, s, t]) => [q, r, s, q, s, t].flat());
-}));
+}).concat(razorSheet));
+// A deck with a parapet on each side. The second number is the height in meters over the road.
 const deckMesh = () => new Float32Array([[-0.5, 0.5, -0.9, 0], [-0.5, -0.46, 0, 0.95], [0.46, 0.5, 0, 0.95]].flatMap(([a, b, low, top]) => {
   const face = (p, q, r, s) => [p, q, r, p, r, s].flat();
   const [p, q, r, s] = [[a, low], [b, low], [b, top], [a, top]];

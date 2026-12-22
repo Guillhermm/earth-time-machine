@@ -46,7 +46,7 @@ test('Costa Verde has its gatehouse on the highway, missing in 1975 and there in
 });
 
 test('a gate is made of whole triangles', () => {
-  ['gatehouse', 'gate'].forEach((model) => {
+  ['gatehouse', 'gate', 'mainGate', 'narrowGate'].forEach((model) => {
     const { body } = landmarkMesh({ model });
     assert.equal(body.length % 30, 0);
     assert.ok(body.every(Number.isFinite));
@@ -126,4 +126,10 @@ test('no wall of Costa Verde goes through a house', () => {
     const points = [0, 0.25, 0.5, 0.75, 1].map((t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
     assert.ok(!near.some((s) => points.some((p) => covers(s, p))), `${a}`);
   });
+});
+
+test('the beach gate of Costa Verde has a tiled roof, a yellow barrier and barred openings', () => {
+  const { body } = landmarkMesh({ model: 'narrowGate' });
+  const paints = Array.from({ length: body.length / 10 }, (_, i) => body.slice(i * 10 + 6, i * 10 + 9).map((v) => Math.round(v * 100)).join());
+  ['34,26,21', '90,62,10', '7,7,8', '17,23,19'].forEach((paint) => assert.ok(paints.includes(paint), paint));
 });

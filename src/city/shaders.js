@@ -2004,7 +2004,7 @@ layout(location = 2) in vec4 trait;
 out vec3 spot;
 out vec3 facing;
 out vec2 face;
-flat out vec2 kind;
+flat out vec3 kind;
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
   float size = max(distance(a, b), 0.01), tall = trait.z / 100.0;
@@ -2012,13 +2012,15 @@ void main() {
   bool hedge = trait.x > 0.5 && trait.x < 1.5;
   float thick = hedge ? corner.w * 5.0 : corner.w, at = corner.x * size + corner.y;
   // A hedge has no posts.
-  if (moment.x < trait.y || (hedge && abs(corner.w) > 0.18)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  bool razor = corner.z > 1.5;
+  if (moment.x < trait.y || (hedge && abs(corner.w) > 0.18) || (razor && abs(trait.x - 2.0) > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float up = corner.z < 0.0 ? -1.0 : razor ? tall + corner.z - 2.0 : corner.z * tall;
   vec2 p = a + along * at + across * thick;
   float base = heightAt(a + along * clamp(at, 0.0, size));
-  spot = vec3(p.x, base + (corner.z < 0.0 ? -1.0 : corner.z * tall + (hedge ? 0.25 * (noise(p * 1.7) - 0.5) : 0.0)), p.y);
+  spot = vec3(p.x, base + up + (hedge && corner.z >= 0.0 ? 0.25 * (noise(p * 1.7) - 0.5) : 0.0), p.y);
   facing = vec3(across.x, 0.0, across.y);
-  face = vec2(at, corner.z < 0.0 ? -1.0 : corner.z * tall);
-  kind = vec2(trait.x, trait.w);
+  face = vec2(at, up);
+  kind = vec3(trait.x, trait.w, tall);
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
@@ -2028,10 +2030,25 @@ export const WALL_FRAGMENT = `${COMMON}
 in vec3 spot;
 in vec3 facing;
 in vec2 face;
-flat in vec2 kind;
+flat in vec3 kind;
 out vec4 color;
 void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
+  float above = face.y - kind.z;
+  if (above > 0.06) {
+    // Razor wire in coils some 50 cm across, a loop every 13 cm, as on the photos of the east side. Each wire is too thin
+    // for a pixel past a few meters, so a pixel keeps it by chance, as often as the wire would cover it.
+    float wire = 1.0, width = max(fwidth(face.x), fwidth(face.y));
+    for (float k = -2.0; k <= 2.0; k += 1.0) {
+      float loop = floor(face.x / 0.13) + k;
+      vec2 d = vec2(face.x - loop * 0.13 - 0.065 + 0.03 * sin(loop * 7.1), above - 0.3);
+      wire = min(wire, abs(length(d * vec2(1.0, 1.0 + 0.15 * sin(loop * 3.7))) - 0.25));
+    }
+    float cover = clamp(0.014 / max(width, 0.014), 0.0, 1.0) * (1.0 - smoothstep(0.007, 0.007 + width, wire));
+    if (hash(floor(gl_FragCoord.xy) + fract(face.x)) > cover) discard;
+    color = vec4(hazed(shaded(vec3(0.55, 0.56, 0.55), spot, 0.3), spot), 1.0);
+    return;
+  }
   vec3 look = normalize(eye - spot), n = normalize(cross(dFdx(spot), dFdy(spot)));
   if (dot(n, look) < 0.0) n = -n;
   float fine = 1.0 - smoothstep(0.03, 0.3, length(fwidth(spot)));
@@ -2043,7 +2060,13 @@ void main() {
   } else {
     float tone = hash(vec2(kind.y, 3.0));
     c = tone < 0.5 ? vec3(0.83, 0.80, 0.73) : tone < 0.8 ? vec3(0.80, 0.72, 0.58) : vec3(0.74, 0.74, 0.72);
-    if (kind.x > 1.5) c = vec3(0.20, 0.42, 0.25);
+    if (kind.x > 1.5) {
+      // Dark gray green over concrete blocks, 40 by 20 cm, the paint thinning in the joints. Sampled from the photos of the east
+      // side in the shade and from the green of the beach gate in the sun.
+      c = vec3(0.17, 0.23, 0.19);
+      float course = floor(face.y / 0.2), joint = max(abs(fract(face.y / 0.2) - 0.5), abs(fract(face.x / 0.4 + 0.5 * course) - 0.5));
+      c *= 1.0 - 0.18 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
+    }
     // Rain runs down from the top and the earth splashes the foot.
     float drip = noise(vec2(spot.x + spot.z, 0.0) * 1.9) * smoothstep(0.6, 2.5, face.y);
     c *= 1.0 - 0.26 * smoothstep(0.45, 0.9, drip) - 0.22 * smoothstep(0.55, 0.0, face.y + 0.3 * noise(spot.xz * 1.5));
