@@ -289,8 +289,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const covers = coverOf(rocky, coast, city);
   const notches = readNotch(notch);
   const stains = stainMap({ shore: coast, cols, rows, width: city.width, depth: city.depth, covers });
-  const { mask: cutMask, caps, wide } = notchMask(notches, cols, rows);
-  texture(13, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, wide, caps.length / wide, 0, gl.RED, gl.FLOAT, caps));
+  const { mask: cutMask, caps, wide: capsWide } = notchMask(notches, cols, rows);
+  texture(13, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, capsWide, caps.length / capsWide, 0, gl.RED, gl.FLOAT, caps));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   const marks = new Uint8Array(cols * rows * 3);
   cutMask.forEach((cut, i) => { marks[i * 3] = stains[i * 2]; marks[i * 3 + 1] = stains[i * 2 + 1]; marks[i * 3 + 2] = cut; });

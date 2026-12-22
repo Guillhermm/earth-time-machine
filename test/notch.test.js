@@ -129,3 +129,8 @@ test('the shaders and the tool number the fine points alike', () => {
   assert.match(tool, new RegExp(`CUTS, FLAT, STEEP, DEPTH = ${NOTCH_CUTS}, 5\\.0, 1\\.5, ${NOTCH_DEPTH}\\.0`));
   assert.match(TERRAIN_VERTEX, /float cap = surveyed > 0\.5 \? corner\.w/);
 });
+
+// Importing the scene parses it: a name declared twice there stops the page before anything is drawn.
+test('the scene that draws the cut loads', async () => {
+  assert.equal(typeof (await import('../src/city/scene.js')).createScene, 'function');
+});
