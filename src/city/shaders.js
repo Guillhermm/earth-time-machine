@@ -32,7 +32,18 @@ vec3 jungle(vec2 p) {
   float n = noise(p / 420.0) * 0.5 + noise(p / 60.0) * 0.3 + noise(p / 14.0) * 0.2;
   return mix(vec3(0.13, 0.24, 0.11), vec3(0.27, 0.38, 0.17), n);
 }
-float heightAt(vec2 p) { return textureLod(ground, p / span, 0.0).r; }
+// Meters to the sea and to wide rivers, positive on land, and the share of mapped beach.
+vec3 bankAt(vec2 uv) { return (textureLod(banks, uv, 0.0).rgb * 255.0 - vec3(128.0, 128.0, 0.0)) * vec3(0.5, 0.5, 1.0 / 255.0); }
+// The foot of the headland of Tabatinga, cut where the grid would stand out of the mapped sea, as notched in notch.js does.
+float notched(vec2 p, float h) {
+  if (surveyed < 0.5) return h;
+  if (texelFetch(stony, ivec2(floor(p / span * cells - 0.5)), 0).b < 0.5) return h;
+  return max(min(h, 1.5 * max(bankAt(p / span).x - 5.0, 0.0)), h - 10.0);
+}
+float heightAt(vec2 p) {
+  float h = textureLod(ground, p / span, 0.0).r;
+  return max(notched(p, h), min(h, 0.0));
+}
 // The surface as it is drawn: two triangles to a square, with no corner below the sea. By the shore it stands well above heightAt.
 // surfaceAt in relief.js does the same.
 float surfaceOver(vec2 p, float sea) {
@@ -41,7 +52,8 @@ float surfaceOver(vec2 p, float sea) {
   vec2 f = q - vec2(i);
   float a = max(texelFetch(ground, i, 0).r, sea), b = max(texelFetch(ground, i + ivec2(1, 0), 0).r, sea);
   float c = max(texelFetch(ground, i + ivec2(0, 1), 0).r, sea), d = max(texelFetch(ground, i + 1, 0).r, sea);
-  return f.x + f.y < 1.0 ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);
+  float h = f.x + f.y < 1.0 ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);
+  return max(notched(p, h), min(h, sea));
 }
 float surfaceAt(vec2 p) { return surfaceOver(p, moment.z); }
 float cityAt(vec2 uv) {
@@ -57,8 +69,6 @@ vec3 groundNow(vec2 uv, vec2 dx, vec2 dy) {
   if (y == 2000.0) return middle;
   return y < 2000.0 ? mix(textureGrad(y1975, uv, dx, dy).rgb, middle, (y - 1975.0) / 25.0) : mix(middle, textureGrad(today, uv, dx, dy).rgb, (y - 2000.0) / 26.0);
 }
-// Meters to the sea and to wide rivers, positive on land, and the share of mapped beach.
-vec3 bankAt(vec2 uv) { return (textureLod(banks, uv, 0.0).rgb * 255.0 - vec3(128.0, 128.0, 0.0)) * vec3(0.5, 0.5, 1.0 / 255.0); }
 // Meters from p to the nearest sea or wide river, negative in the water. Finer than the ground, which has one point every 28 m.
 float ashore(vec2 p) { vec3 b = bankAt(p / span); return min(b.x, b.y); }
 // Before the city the plain was not all tall forest (Mantovani 1992): mangrove on the tidal flats by the river mouths, and behind
@@ -250,16 +260,30 @@ float seaLift(vec2 p) {
 `;
 
 export const TERRAIN_VERTEX = `${COMMON}
-layout(location = 0) in vec3 corner;
+// x and y in cells of the tile, whether the point hangs as the skirt, and the height it may reach where the ground is cut.
+layout(location = 0) in vec4 corner;
 uniform vec3 tile;
 out vec3 spot;
 out float coarse;
+out float cliff;
 void main() {
   vec2 cell = min(tile.xy + corner.xy * tile.z, cells - 1.0);
-  float raw = texelFetch(ground, ivec2(cell), 0).r;
+  // Between the points of the grid, on the same two triangles of each square.
+  ivec2 i = ivec2(cell), far = min(i + 1, ivec2(cells) - 1);
+  vec2 f = cell - vec2(i);
+  float a = texelFetch(ground, i, 0).r, b = texelFetch(ground, ivec2(far.x, i.y), 0).r;
+  float c = texelFetch(ground, ivec2(i.x, far.y), 0).r, d = texelFetch(ground, far, 0).r;
+  bool low = f.x + f.y < 1.0;
+  float raw = low ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);
+  float sea = moment.z;
+  a = max(a, sea), b = max(b, sea), c = max(c, sea), d = max(d, sea);
+  float drawn = low ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);
+  float cap = surveyed > 0.5 ? corner.w : 1e4;
+  float y = max(max(min(drawn, cap), drawn - 10.0), min(drawn, sea));
+  cliff = drawn - y;
+  coarse = max(max(min(raw, cap), raw - 10.0), min(raw, 0.0));
   vec2 p = (cell + 0.5) / cells * span;
-  coarse = raw;
-  spot = vec3(p.x, max(raw, moment.z) - corner.z * 60.0, p.y);
+  spot = vec3(p.x, y - corner.z * 60.0, p.y);
   gl_Position = camera * vec4(spot, 1.0);
 }`;
 
@@ -269,7 +293,9 @@ layout(location = 0) in vec2 corner;
 uniform float wedge, first;
 out vec3 spot;
 out float coarse;
+out float cliff;
 void main() {
+  cliff = 0.0;
   float r = first * pow(CALM_TO / first, corner.x), a = wedge + corner.y;
   vec2 p = clamp(eye.xz + r * vec2(cos(a), sin(a)), vec2(1.0), span - 1.0);
   coarse = heightAt(p);
@@ -283,6 +309,7 @@ uniform vec4 field;
 uniform vec3 lawn;
 in vec3 spot;
 in float coarse;
+in float cliff;
 out vec4 color;
 void main() {
   vec2 uv = spot.xz / span;
@@ -380,6 +407,8 @@ void main() {
   // The shoreline of the satellite and that of the terrain differ by a few meters, which leaves sea color on land.
   if (stone > 0.0) land = mix(land, jungle(spot.xz) * (0.75 + 0.5 * grain), smoothstep(36.0, 26.0, raw) * smoothstep(0.0, 0.3, stone) * smoothstep(0.95, 1.25, land.b / max(land.r, 0.01)) * smoothstep(0.0, 0.5, raw));
   if (stone > 0.0) land = mix(land, gneiss(vec3(spot.x, raw, spot.z)) * 0.92, smoothstep(0.25, 0.7, stone) * smoothstep(7.0, 2.5, raw + 4.0 * (noise(spot.xz * 0.11) - 0.5)));
+  // Where the foot of the headland was cut, the face it leaves is bare rock.
+  if (cliff > 0.0) land = mix(land, gneiss(spot) * (0.55 + 0.5 * noise(spot.xz * 0.3 + spot.y * 0.55)), smoothstep(0.8, 2.5, cliff + 2.0 * (noise(spot.xz * 0.2) - 0.5)));
   float gloss = 0.0, pale = 0.0;
   // Sand within a few steps: the map's sand fades out before the waterline, and the satellite's picture, a few meters off, then
   // rings the beach in the color of its sea. Rock has no sand near it.

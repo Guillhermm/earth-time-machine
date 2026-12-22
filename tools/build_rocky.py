@@ -12,7 +12,7 @@ coast of these stretches, all but sand, are cut only as far as that needs: inlan
 to the mapped waterline, and never a point more than one step inland; in the water, to a bed that falls from the line at BED
 times the slope of the land beside it, and no deeper than the bed the model had there, or 2 m, which would show as dark patches
 under a higher sea. No other point of ground.bin changes, and a second run changes nothing.
-Writes ground.bin and rocky.json. Run it again after shore.bin, ground.bin or water.webp change. To change the constants,
+Writes ground.bin, notch.bin and rocky.json. Run it again after shore.bin, ground.bin or water.webp change. To change the constants,
 shore.bin or water.webp, first restore ground.bin from before the grading.
 """
 import json, sys
@@ -29,6 +29,10 @@ STEEPEST, LOWEST, BED = 1.0, 0.1, 0.3
 HEADLAND = np.array([28704.0, 3843.0])
 # The granite ledge at the mouth is built to the measured ground, which stays as it is this close to it.
 LEDGE_CLEAR = 45
+# The cut of src/city/notch.js. The grid still stands meters high at the mapped line in places, since grading it that far would
+# change the hill. There the squares of the grid are drawn in CUTS by CUTS, level with the sea up to FLAT meters behind the
+# line, more than the diagonal of a fine square, and rising from there STEEP meters for each meter, never cut more than DEPTH.
+CUTS, FLAT, STEEP, DEPTH = 8, 5.0, 1.5, 10.0
 
 STRETCHES = [
     ('sand', (-45.277398, -23.579147), (-45.277291, -23.579583)),
@@ -136,11 +140,51 @@ def smooth(a, b, v):
 def height(p):
     """shoreGround in shaders.js, today: under zero the point is drawn as water."""
     coarse, bank = read(ground, p), read(ashore, p)
+    if tuple((p / size * [cols, rows] - 0.5).astype(int)) in notches:
+        coarse = max(min(coarse, STEEP * max(bank - FLAT, 0)), coarse - DEPTH, min(coarse, 0))
     head = smooth(750, 700, np.hypot(*(p - HEADLAND)))
     trust = smooth(60, 35, abs(bank)) * (smooth(7 + 2 * head, 4 + 2 * head, coarse) if bank < 0 else smooth(3.2, 1.6, coarse))
     if bank < 4 and coarse > 0.1:
         trust *= 1 - smooth(0.1, 0.4, coarse) * smooth(0.3, 0.6, read(mask, p)) * (1 - smooth(0.2, 0.6, read(shelter, p))) * (1 - head)
     return coarse + ((0.045 if bank > 0 else 0.035) * bank - coarse) * trust
+
+
+def drawn(p):
+    """surfaceAt in relief.js at today's sea."""
+    q = np.clip(p / size * [cols, rows] - 0.5, 0, [cols - 1.001, rows - 1.001])
+    i, j = q.astype(int)
+    f, g = q - [i, j]
+    a, b, c, d = (max(ground[y, x], 0) for x, y in ((i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)))
+    return a + (b - a) * f + (c - a) * g if f + g < 1 else d + (c - d) * (1 - f) + (b - d) * (1 - g)
+
+
+def notch(listed):
+    """The squares of the grid near the listed shore points that are cut, each with the height its fine points may reach."""
+    cell = size / [cols, rows]
+    ledge = next(l for l in json.loads((city / 'landmarks.json').read_text()) if l['id'] == 'tabatingaLedge')
+    ledge = np.array([local(*p[:2]) for p in ledge['path']])
+    near = set()
+    for n in listed:
+        i, j = (places[n] / cell - 0.5).astype(int)
+        near.update((x, y) for y in range(j - 2, j + 3) for x in range(i - 2, i + 3))
+    found = {}
+    for i, j in sorted(near, key=lambda s: (s[1], s[0])):
+        points = [(np.array([i + 0.5 + a / CUTS, j + 0.5 + b / CUTS]) * cell) for b in range(CUTS + 1) for a in range(CUTS + 1)]
+        if min(np.hypot(*(places[listed] - p).T).min() for p in points) > 30:
+            continue
+        if min(np.hypot(*(ledge - p).T).min() for p in points) < LEDGE_CLEAR:
+            continue
+        caps = [STEEP * max(read(ashore, p) - FLAT, 0) for p in points]
+        if any(cap < drawn(p) - 0.25 for p, cap in zip(points, caps)):
+            found[i, j] = caps
+    # An edge shared with a square left whole stays on the grid, or the ground would open there.
+    for (i, j), caps in found.items():
+        for k in range(CUTS + 1):
+            for side, n in (((i - 1, j), k * (CUTS + 1)), ((i + 1, j), k * (CUTS + 1) + CUTS), ((i, j - 1), k), ((i, j + 1), CUTS * (CUTS + 1) + k)):
+                if side not in found and caps[n] < drawn(np.array([i + 0.5 + n % (CUTS + 1) / CUTS, j + 0.5 + n // (CUTS + 1) / CUTS]) * cell) - 0.25:
+                    caps[n] = 1000
+    np.array([v for (i, j), caps in found.items() for v in [i, j, *(min(10000, round(10 * c)) for c in caps)]], '<u2').tofile(city / 'notch.bin')
+    return found
 
 
 def edge(n):
@@ -157,6 +201,7 @@ for kind, start, end in STRETCHES:
 sand = {n for kind, _, _, a, b in spans if kind == 'sand' for n in range(a, b + 1)}
 ground = grade([n for _, _, _, a, b in spans for n in range(a, b + 1) if n not in sand])
 mask = rock_mask(sand)
+notches = notch([n for kind, _, _, a, b in spans if kind != 'sand' for n in range(a, b + 1)])
 found_rows = []
 for kind, start, end, a, b in spans:
     edges = [edge(n) for n in range(a, b + 1)]

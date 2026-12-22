@@ -12,6 +12,7 @@ import { palmMesh, plantPalms, standing } from './palms.js';
 import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
+import { UNCUT, notchMask, notchTile, notched, readNotch } from './notch.js';
 import { BAR, unswept } from './swell.js';
 import { MOUTH_FLAT } from './sand.js';
 
@@ -215,7 +216,7 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
-export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, rocky = [], streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
+export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, rocky = [], notch = new Uint16Array(0), streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
   const bar = toWorld(city, BAR);
   const plain = toWorld(city, MOUTH_FLAT);
   const mouth = toWorld(city, MOUTH);
@@ -286,7 +287,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(6, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cols, rows, 0, gl.RG, gl.FLOAT, unswept(cols * rows)));
   [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST));
   const covers = coverOf(rocky, coast, city);
-  texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, cols, rows, 0, gl.RG, gl.UNSIGNED_BYTE, stainMap({ shore: coast, cols, rows, width: city.width, depth: city.depth, covers })));
+  const notches = readNotch(notch);
+  const stains = stainMap({ shore: coast, cols, rows, width: city.width, depth: city.depth, covers });
+  const cutMask = notchMask(notches, cols, rows);
+  const marks = new Uint8Array(cols * rows * 3);
+  cutMask.forEach((cut, i) => { marks[i * 3] = stains[i * 2]; marks[i * 3 + 1] = stains[i * 2 + 1]; marks[i * 3 + 2] = cut; });
+  texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, cols, rows, 0, gl.RGB, gl.UNSIGNED_BYTE, marks));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   await breathe(0.08);
   const placed = placeLandmarks(landmarks, city);
@@ -366,14 +372,27 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   });
   await breathe(0.14);
   const tile = tileMesh();
-  const land = { array: gl.createVertexArray() };
-  gl.bindVertexArray(land.array);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, tile.points, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tile.faces, gl.STATIC_DRAW);
+  const ground4 = ({ points, faces }) => {
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW);
+    return { array, count: faces.length };
+  };
+  const land = ground4({ points: new Float32Array(Array.from({ length: tile.points.length / 3 }, (_, i) => [...tile.points.subarray(i * 3, i * 3 + 3), UNCUT]).flat()), faces: tile.faces });
+  const cutTiles = new Map();
+  const cutTile = (x, y) => {
+    const id = `${x} ${y}`;
+    if (!cutTiles.has(id)) {
+      const shape = notchTile(tile, notches, x, y, TILE);
+      cutTiles.set(id, shape && ground4(shape));
+    }
+    return cutTiles.get(id);
+  };
   const cut = slice(150, 64);
   const sea = { array: gl.createVertexArray(), count: cut.faces.length };
   gl.bindVertexArray(sea.array);
@@ -432,7 +451,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     return shape;
   });
   await breathe(0.38);
-  const cliffs = layRocks({ shore: coast, ground: measured, cols, rows, width: city.width, depth: city.depth, covers });
+  const cliffs = layRocks({ shore: coast, ground: measured, cols, rows, width: city.width, depth: city.depth, covers, notches });
   const strewn = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
   gl.bufferData(gl.ARRAY_BUFFER, cliffs.rocks, gl.STATIC_DRAW);
@@ -543,7 +562,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, ground);
   };
 
-  const heightAt = (x, z, sea = 0) => surfaceAt(ground, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, sea);
+  const heightAt = (x, z, sea = 0) => {
+    const [across, down] = [(x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5];
+    const h = surfaceAt(ground, cols, rows, across, down, sea);
+    return ground === measured ? notched(notches, across, down, h, sea) : h;
+  };
   // Whether a square has any ground above the sea, looked at every 23 m or so.
   const dry = (x, z, size, sea) => {
     const n = Math.ceil(size / 23);
@@ -646,7 +669,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.bindVertexArray(land.array);
     groundTiles({ cols, rows, cellX, cellZ, least: TILE, eye, clearance, peak, sees }).forEach(([x, y, size]) => {
       gl.uniform3f(at('tile'), x, y, size / TILE);
-      gl.drawElements(gl.TRIANGLES, tile.faces.length, gl.UNSIGNED_SHORT, 0);
+      // Only the tiles at full detail are cut: farther off the foot of the headland is under a pixel.
+      const cut = size === TILE && cutTile(x, y);
+      gl.bindVertexArray(cut ? cut.array : land.array);
+      gl.drawElements(gl.TRIANGLES, cut ? cut.count : tile.faces.length, gl.UNSIGNED_SHORT, 0);
     });
     lap('sea and ground');
     const blend = (paint) => {

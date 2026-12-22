@@ -1,5 +1,6 @@
 // The rocky shore between the beaches: wide slabs along the waterline and boulders in front of them.
 import { hash } from './palms.js';
+import { notched } from './notch.js';
 import { surfaceAt } from './relief.js';
 
 const BLOCK = 300;
@@ -50,7 +51,7 @@ export const coverOf = (stretches, shore, { west, east, north, south, width, dep
 
 // Reads points of 3 numbers (place and heading of the open water) and returns rocks of 8:
 // center, heading, half sizes along, up and across, and a number of its own. In each block the slabs come first.
-export const layRocks = ({ shore, ground, cols, rows, width, depth, covers = [] }) => {
+export const layRocks = ({ shore, ground, cols, rows, width, depth, covers = [], notches = new Map() }) => {
   const heightAt = (x, z) => {
     const [u, v] = [Math.min(cols - 1.001, Math.max(0, (x / width) * cols - 0.5)), Math.min(rows - 1.001, Math.max(0, (z / depth) * rows - 0.5))];
     const [i, j] = [Math.floor(u), Math.floor(v)];
@@ -81,7 +82,8 @@ export const layRocks = ({ shore, ground, cols, rows, width, depth, covers = [] 
       const beside = (ahead, along) => {
         for (let step = ahead; ; step += 2) {
           const [px, pz] = at(waterline + step, along);
-          const floor = surfaceAt(ground, cols, rows, (px / width) * cols - 0.5, (pz / depth) * rows - 0.5, 0);
+          const [across, down] = [(px / width) * cols - 0.5, (pz / depth) * rows - 0.5];
+          const floor = notched(notches, across, down, surfaceAt(ground, cols, rows, across, down, 0));
           if (floor < FOOT) return [px, pz, floor];
           if (step >= ahead + 30) return [px, pz, null];
         }
