@@ -791,7 +791,7 @@ const ledge = ({ path, rock = [0, Infinity] }) => {
       const flat = up + shelf * min(0, 0.6 + 0.08 * up - up) * (up < 1.5 ? 1 : 0);
       const out = across + wander * min(1, max(0, (2.2 - across) / 1.8)) - 1.9 * shelf * min(1, max(0, (2 - up) / 1.4));
       const y = flat + rough * (flat * (swell * ends - 1) - 0.6 * (1 - ends) + lumps) - 0.8 * (1 - ends) * (1 - rough);
-      return [x + nx * out, y, z + nz * out, across];
+      return [x + nx * out, y, z + nz * out, across, out];
     });
   });
   // Across the face a neighbor that lies on the point itself is skipped, which leaves the crest an edge.
@@ -810,8 +810,10 @@ const ledge = ({ path, rock = [0, Infinity] }) => {
   // between them rather than one row's step.
   const bare = (i) => min(1, max(0, min(i - rock[0], rock[1] - i) / 8 + 0.15));
   const corner = (i, k) => {
-    const [x, y, z, across] = rows[i][k];
-    return [x, y, z, ...normal(i, k), y, i, across, 6 + 0.98 * bare(i)];
+    const [x, y, z, across, out = across] = rows[i][k];
+    // The stains are laid out by where the corner really stands, so they do not bend where the foot wanders or the shelf
+    // comes forward.
+    return [x, y, z, ...normal(i, k), y, i, out, 6 + 0.98 * bare(i)];
   };
   // Where the rock's face is, at a row and a distance across, so a block sits on it rather than inside it.
   const face = (row, across) => {

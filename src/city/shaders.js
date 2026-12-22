@@ -1784,18 +1784,19 @@ void main() {
     vec2 bump = vec2(noise(bq + vec2(e, 0.0)) - noise(bq - vec2(e, 0.0)), noise(bq + vec2(0.0, e)) - noise(bq - vec2(0.0, e))) / (2.0 * e);
     n = normalize(n - vec3(bump.x, 0.0, bump.y) * 0.10);
     float grain = mix(noise(q * 4.0 + spot.y * 2.0), 0.5, smoothstep(10.0, 40.0, distance(spot, eye)));
-    vec3 c = mix(vec3(0.24, 0.22, 0.20), vec3(0.52, 0.42, 0.29), smoothstep(0.3, 0.7, noise(q * 0.12 + 4.0))) * (0.9 + 0.2 * grain);
-    // Rain runs off the face slantwise, down and toward the sea, so the stains are long along that slant and narrow across it.
-    // dye.yz is meters along and across.
-    float slant = dye.y - 1.6 * dye.z + 2.2 * noise(q * 0.25);
-    float fine = mix(noise(vec2(slant * 2.3, dye.z * 0.5 + 5.0)), 0.5, smoothstep(18.0, 50.0, distance(spot, eye)));
-    float pale = 0.7 * noise(vec2(slant * 0.8, dye.z * 0.2)) + 0.3 * fine;
-    float dark = 0.7 * noise(vec2(slant * 0.45 + 9.0, dye.z * 0.15)) + 0.3 * fine;
-    // Far off the finest stains would break into dashes, so they fade into the rock.
-    float away = 1.0 - 0.5 * smoothstep(40.0, 140.0, distance(spot, eye));
-    c = mix(c, vec3(0.11, 0.10, 0.09), 0.7 * smoothstep(0.52, 0.34, noise(vec2(slant * 0.14 + 3.0, dye.z * 0.22))) * smoothstep(0.3, 1.0, above));
-    c = mix(c, vec3(0.11, 0.10, 0.09), 0.75 * away * smoothstep(0.46, 0.32, dark) * smoothstep(0.3, 1.0, above));
-    c = mix(c, vec3(0.70, 0.58, 0.39), 0.8 * away * smoothstep(0.60, 0.74, pale));
+    // Base, stain and streak colors are sampled from those photos and raised for the light put on them below.
+    vec3 c = mix(vec3(0.47, 0.42, 0.37), vec3(0.69, 0.59, 0.49), smoothstep(0.3, 0.7, noise(q * 0.15 + 4.0))) * (0.92 + 0.16 * grain);
+    // Rain runs off the face slantwise, down and toward the sea. dye.yz is meters along and across; the warp keeps the
+    // runs from being evenly spaced.
+    float slant = dye.y - 1.6 * dye.z + 3.5 * noise(vec2(dye.y * 0.13, dye.z * 0.4));
+    // Far off the marks would turn into stripes, so they give way to their average.
+    float away = smoothstep(25.0, 90.0, distance(spot, eye));
+    float blot = 0.65 * noise(vec2(slant * 0.14 + 3.0, dye.z * 0.35)) + 0.35 * noise(vec2(slant * 0.55, dye.z * 0.8 + 9.0));
+    float stain = mix(smoothstep(0.63, 0.40, blot), 0.5, 0.8 * away) * mix(0.3, 1.0, smoothstep(0.5, 2.2, above));
+    c = mix(c, vec3(0.15, 0.14, 0.14) * (0.85 + 0.3 * grain), 0.9 * stain);
+    // A few thin pale runs, each coming and going along its length.
+    float pale = smoothstep(0.57, 0.80, noise(vec2(slant * 0.85, dye.z * 0.1))) * smoothstep(0.30, 0.68, noise(vec2(slant * 0.23 + 17.0, dye.z * 0.6)));
+    c = mix(c, vec3(0.90, 0.75, 0.57), 0.85 * pale * (1.0 - 0.75 * away));
     // Two long cracks along the bank, low on the face and halfway up, each broken here and there.
     float crack = 0.0;
     for (int k = 0; k < 2; k++) {
