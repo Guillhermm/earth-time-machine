@@ -172,7 +172,7 @@ vec3 brook(vec3 p, vec2 flow, vec2 q, float speed, float depth, vec3 woodsAt) {
 // Joints break the rock into slabs, longer along the ledge than tall. Cells in three dimensions, so that nothing is drawn out
 // on a steep face. Returns a number of the slab's own, and how close p is to a joint.
 float slab(vec3 p, out float joint) {
-  vec3 q = vec3(p.x + 0.35 * p.y, p.y * 2.2, p.z) / 3.4;
+  vec3 q = vec3(p.x + 0.35 * p.y, p.y * 1.8, p.z) / 6.0;
   vec3 i = floor(q - 0.5);
   float first = 9.0, second = 9.0, own = 0.0;
   for (int k = 0; k < 8; k++) {
@@ -181,7 +181,7 @@ float slab(vec3 p, out float joint) {
     float d = distance(q, c + 0.2 + 0.6 * fract(h * vec3(7.1, 13.7, 29.3)));
     if (d < first) { second = first; first = d; own = h; } else second = min(second, d);
   }
-  joint = 1.0 - smoothstep(0.0, 0.35, second - first);
+  joint = 1.0 - smoothstep(0.0, 0.2, second - first);
   return own;
 }
 vec3 gneiss(vec3 p) {
@@ -436,18 +436,22 @@ void main() {
   if (stone > 0.0) land = mix(land, gneiss(vec3(spot.x, raw, spot.z)) * 0.92, smoothstep(0.25, 0.7, stone) * smoothstep(7.0, 2.5, raw + 4.0 * (noise(spot.xz * 0.11) - 0.5)));
   // Where the foot of the headland was cut, the face it leaves is slabs and ledges of rock, wet and dark by the water,
   // with greenery hanging from its top and, in places, down to the rocks.
-  float cutBare = smoothstep(0.05, 0.6, cliff);
-  if (surveyed > 0.5 && cliff > 0.0) {
+  // The low shore of the headland beside the cut, where nothing was cut, is the same rock.
+  float ledge = 0.0;
+  if (surveyed > 0.5 && !sunk && bank.x < 12.0 && distance(spot.xz, HEADLAND) < 750.0)
+    ledge = smoothstep(0.2, 0.5, textureLod(stony, uv, 0.0).g) * (1.0 - smoothstep(6.0, 11.0, bank.x + 5.0 * (noise(spot.xz * 0.19) - 0.5)));
+  float cutBare = max(smoothstep(0.05, 0.6, cliff), ledge);
+  if (surveyed > 0.5 && cutBare > 0.0) {
     vec3 n3 = normalize(cross(dFdx(spot), dFdy(spot)));
     n3 *= sign(n3.y + 0.0001);
     float joint, own = slab(spot, joint);
     // Pinkish tan granite gneiss with a rust stain here and there, as a photo of 2005 shows it, and dark with lichen and
     // cyanobacteria where the spray reaches.
-    vec3 rock = vec3(0.55, 0.48, 0.435) * (0.84 + 0.3 * own) * (1.0 - 0.28 * joint);
+    vec3 rock = vec3(0.62, 0.54, 0.485) * (0.88 + 0.24 * own) * (1.0 - 0.22 * joint);
     rock = mix(rock, vec3(0.50, 0.33, 0.22), 0.6 * smoothstep(0.66, 0.8, noise(spot.xz * 0.23 + spot.y * 0.31)));
     rock *= 0.9 + 0.2 * noise(spot.xz * 1.9 + spot.y * 2.3);
-    rock *= mix(0.4, 1.0, smoothstep(0.9, 2.8, spot.y - sea + 1.6 * (noise(spot.xz * 0.3 + spot.y * 0.2) - 0.5)));
-    rock *= (0.55 + 0.65 * max(dot(n3, sun), 0.0)) / light;
+    rock *= mix(0.45, 1.0, smoothstep(0.2, 1.6, spot.y - sea + 1.2 * (noise(spot.xz * 0.3 + spot.y * 0.2) - 0.5)));
+    rock *= (0.78 + 0.45 * max(dot(n3, sun), 0.0)) / light;
     float hang = 1.0 - smoothstep(1.0, 4.5, cliff + 4.0 * (noise(spot.xz * 0.23) - 0.5));
     float green = max(hang, overgrown(spot.xz) * smoothstep(1.0, 2.5, spot.y - sea));
     rock = mix(rock, jungle(spot.xz) * (0.5 + 0.7 * noise(spot.xz * 0.9 + spot.y * 1.3)), green * smoothstep(0.6, 1.4, spot.y - sea));
@@ -1335,7 +1339,10 @@ bool rooted(vec4 place, out Tree t) {
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
   // The cut face of the headland is bare of trees. Shrubs hang from its top, and come down it where it is overgrown.
   float cut = surveyed > 0.0 ? textureLod(ground, uv, 0.0).r - t.h : 0.0;
-  t.shrub = step(0.3, cut);
+  // Along the rock of the headland the forest ends some meters from the water, in shrubs.
+  float shoreward = surveyed > 0.0 && distance(t.p, HEADLAND) < 750.0 ? ashore(t.p) : 99.0;
+  if (shoreward < 6.0) return false;
+  t.shrub = max(step(0.3, cut), step(shoreward, 11.0));
   if (cut > 4.0 && (overgrown(t.p) < 0.5 || ashore(t.p) < 7.0)) return false;
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
   if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0 && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
