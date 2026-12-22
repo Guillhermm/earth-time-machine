@@ -90,6 +90,19 @@ test('the green wall stands where PAINTED in the build script puts it', () => {
   ends.forEach((e) => assert.ok(path.slice(1).some((p, i) => away(e, path[i], p) < 3), `wall off the path at ${e}`));
 });
 
+test('the green wall has no gap, and crosses no building', () => {
+  const green = walls.filter(({ kind }) => kind === 2);
+  green.slice(1).forEach(({ a }, i) => assert.ok(Math.hypot(a[0] - green[i].b[0], a[1] - green[i].b[1]) < 1, `gap at ${a}`));
+  const [middle] = placeLandmarks([{ lon: -45.2814, lat: -23.5706 }], city);
+  const near = solids(middle.x, middle.z, 1600, 0);
+  green.forEach(({ a, b }) => {
+    for (let t = 0; t <= 1; t += 1 / 64) {
+      const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      assert.ok(!near.some((s) => covers(s, p)), `${p}`);
+    }
+  });
+});
+
 test('houses of Costa Verde have at most two stories', () => {
   const b = raw('buildings.bin');
   const homes = Array.from({ length: city.buildings }, (_, i) => b.subarray(i * 8, i * 8 + 8)).filter((r) => Math.floor(r[6] / 4096) === 4);
