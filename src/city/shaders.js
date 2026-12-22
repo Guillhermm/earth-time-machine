@@ -1,6 +1,7 @@
 import { PERIOD } from './swell.js';
 import { LEANING, LEDGE_DROWNED, LEDGE_SOIL } from './landmarks.js';
 import { WOODS } from './trees.js';
+import { SAND } from './sand.js';
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -261,7 +262,7 @@ void main() {
 }`;
 
 // A program that may drop a pixel keeps the graphics card from skipping what is hidden, so only the sea does it.
-const surface = (dry) => `${COMMON}${SWELL}
+const surface = (dry) => `${COMMON}${SWELL}${SAND}
 uniform vec4 field;
 uniform vec3 lawn;
 in vec3 spot;
@@ -358,19 +359,18 @@ void main() {
   // The shoreline of the satellite and that of the terrain differ by a few meters, which leaves sea color on land.
   if (stone > 0.0) land = mix(land, jungle(spot.xz) * (0.75 + 0.5 * grain), smoothstep(36.0, 26.0, raw) * smoothstep(0.0, 0.3, stone) * smoothstep(0.95, 1.25, land.b / max(land.r, 0.01)) * smoothstep(0.0, 0.5, raw));
   if (stone > 0.0) land = mix(land, gneiss(vec3(spot.x, raw, spot.z)) * 0.92, smoothstep(0.25, 0.7, stone) * smoothstep(7.0, 2.5, raw + 4.0 * (noise(spot.xz * 0.11) - 0.5)));
+  float gloss = 0.0, pale = 0.0;
   if (surveyed > 0.5 && bank.x < 63.0 && coarse < 4.0) {
     // The picture is a few meters off the map, so water color on dry sand gives way to sand.
-    vec3 sand = mix(vec3(0.80, 0.73, 0.60), vec3(0.70, 0.62, 0.49), smoothstep(22.0, 3.0, bank.x)) * (0.94 + 0.12 * grain);
     float blue = smoothstep(0.92, 1.12, land.b / max(land.r, 0.01));
-    // Where the tide comes and goes the sand is dark and holds a film of water.
     float wet = surveyed * smoothstep(0.80, 0.97, bank.z);
-    if (wet > 0.0) {
-      vec3 gaze = normalize(spot - eye);
-      float film = smoothstep(0.42, 0.62, noise(spot.xz / 23.0) * 0.6 + noise(spot.xz / 7.0) * 0.4);
-      sand = mix(sand, mix(vec3(0.60, 0.53, 0.41), vec3(0.50, 0.45, 0.36), film) * (0.96 + 0.08 * grain), wet);
-      sand = mix(sand, haze * 0.95, wet * (0.06 + 0.5 * film) * pow(1.0 - abs(gaze.y), 3.0));
+    float cover = (1.0 - stone) * step(0.0, bank.x) * max(max(wet, blue * smoothstep(63.0, 55.0, bank.x)), trust * 0.75 * smoothstep(0.3, 0.8, bank.z) * smoothstep(50.0, 30.0, bank.x));
+    if (cover > 0.0) {
+      vec3 sand = beachSand(spot.xz, bank, wet, grain, far, gloss, pale);
+      land = mix(land, sand, cover);
+      gloss *= cover;
+      pale *= cover;
     }
-    land = mix(land, sand, (1.0 - stone) * step(0.0, bank.x) * max(max(wet, blue * smoothstep(63.0, 55.0, bank.x)), trust * 0.75 * smoothstep(0.3, 0.8, bank.z) * smoothstep(50.0, 30.0, bank.x)));
   }
   float steep = 1.0 - n.y;
   vec3 rock = mix(vec3(0.42, 0.38, 0.34), vec3(0.55, 0.49, 0.42), patches);
@@ -397,7 +397,12 @@ void main() {
   }
   land *= light * vec3(1.03, 1.0, 0.96);
   float top = max(land.r, max(land.g, land.b));
-  land *= top > 0.62 ? (0.62 + (top - 0.62) * mix(0.35, 0.85, cover.z)) / top : 1.0;
+  land *= top > 0.62 ? (0.62 + (top - 0.62) * mix(0.35, 0.85, max(cover.z, pale))) / top : 1.0;
+  if (gloss > 0.0) {
+    vec3 gaze = normalize(spot - eye);
+    float mirror = 0.03 + 0.97 * pow(1.0 - max(-gaze.y, 0.0), 4.0);
+    land = mix(land, mirrored(spot, gaze), min(0.85, gloss * mirror * 1.15));
+  }
 
   if (cover.w > 0.0) {
     vec2 flow = spot.xz / 340.0 + time * 0.004;

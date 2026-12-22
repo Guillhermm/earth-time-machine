@@ -13,6 +13,7 @@ import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
 import { STRIDE, chained } from './streams.js';
 import { BAR, unswept } from './swell.js';
+import { VEINS_ORIGIN } from './sand.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -214,6 +215,7 @@ const beastMesh = () => new Float32Array([
 
 export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
   const bar = toWorld(city, BAR);
+  const mouth = toWorld(city, VEINS_ORIGIN);
   let ground = measured;
   const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
@@ -582,6 +584,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
       gl.uniform4f(at('bar'), bar.x, bar.z, ...BAR.seaward);
       gl.uniform2f(at('barSize'), BAR.along, BAR.across);
+      gl.uniform2f(at('mouth'), mouth.x, mouth.z);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
       ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass'].forEach((name, i) => gl.uniform1i(at(name), i));
