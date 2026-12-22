@@ -7,7 +7,7 @@ import { budgetFor } from './budget.js';
 import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
-import { AT_SEA, LAID, goneYears, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, streetSwap, swapped, tooFar, treesOf, yardsOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
@@ -396,7 +396,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
   const gone = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, gone);
-  gl.bufferData(gl.ARRAY_BUFFER, goneYears(city3d.sorted, city, []), gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, new Uint16Array(city3d.sorted.length / 8), gl.DYNAMIC_DRAW);
+  const retake = goneTable(city3d.sorted.length / 8, streetBlocks(city3d.sorted, city, placed));
   const swap = streetSwap(placed);
   let modeled;
   [box, rich].forEach(({ array }) => {
@@ -595,9 +596,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     clearLots(moment.year);
     const streets = swap(eye, clearance);
     modeled = streets.shown;
-    if (streets.changed) {
+    const taken = streets.changed && retake(modeled);
+    if (taken) {
       gl.bindBuffer(gl.ARRAY_BUFFER, gone);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, goneYears(city3d.sorted, city, yardsOf([...modeled])));
+      gl.bufferSubData(gl.ARRAY_BUFFER, taken.first * 2, taken.years, taken.first, taken.length);
     }
     const peak = Math.max(peakOf(groundOf(moment.from)), peakOf(groundOf(moment.to)));
     gl.viewport(0, 0, w, h);

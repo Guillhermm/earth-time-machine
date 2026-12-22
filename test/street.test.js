@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneYears, reachOf, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
-import { readBeach } from '../src/city/beach.js';
+import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
+import { blocksOf } from '../src/city/cull.js';
 import { takenCells, withLots } from '../src/city/trees.js';
 import { BUILDING_VERTEX, LANDMARK_FRAGMENT, LEAFY_VERTEX } from '../src/city/shaders.js';
 
@@ -30,6 +31,12 @@ const away = ([x, z], [ax, az], [bx, bz]) => {
   return Math.hypot(x - ax - t * dx, z - az - t * dz);
 };
 const distance = (p, path) => Math.min(...path.slice(1).map((b, i) => away(p, path[i], b)));
+// What the table of going years has to hold for a set of yards, worked out the plain way, building by building.
+const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length: table.length / 8 }, (_, i) => {
+  const at = [(table[i * 8] / 65535) * width, (table[i * 8 + 1] / 65535) * depth];
+  const years = yards.filter((y) => Math.hypot(at[0] - y.x, at[1] - y.z) < y.r).map((y) => y.from);
+  return years.length ? Math.round(Math.min(...years) * 16) : 0;
+});
 
 test('a street item of a kind nobody draws or reads is a typo', () => {
   const drawn = (kind) => { const { body, floor } = streetscape({ items: items(kind) }); return body.length + floor.length > 0; };
@@ -158,11 +165,14 @@ test('seen from any distance and at any year, a street and its blocks are never 
   const ramp = modeled.find((s) => s.id === 'tabatingaRampa');
   const path = [2000, 900, 640, 560, 100, 0, 620, 700, 1500, 620, 500, 0, 3000];
   const own = new Map(modeled.map((s) => [s, new Set(hidden([s]))]));
+  const retake = goneTable(rows.length / 8, streetBlocks(rows, city, placed));
+  let gone = new Uint16Array(rows.length / 8);
   let changes = 0;
   path.forEach((d) => {
     const { shown, changed } = update([ramp.x, 0, ramp.z - d], 0);
     changes += changed;
-    const gone = goneYears(rows, city, yardsOf([...shown]));
+    gone = (changed && retake(shown)?.years) || gone;
+    assert.deepEqual(gone, goneYears(rows, city, yardsOf([...shown])), `the table at ${d} m`);
     modeled.forEach((s) => own.get(s).forEach((i) => [1975, 2000, 2020, 2022, 2026].forEach((year) => {
       const drawn = shown.has(s) && year >= s.from;
       const blockGone = gone[i] > 0 && year >= gone[i] / 16;
@@ -196,7 +206,9 @@ test('each hidden building carries its year, however many yards there are, and t
   const table = new Uint16Array(6 * 8);
   for (let i = 0; i < 6; i++) table.set([i * 100, 0], i * 8);
   const yards = Array.from({ length: 5 }, (_, i) => ({ x: i * 100, z: 0, r: 10, from: 2021 + i }));
-  assert.deepEqual([...goneYears(table, size, [...yards, { x: 0, z: 0, r: 10, from: 2030 }])], [...yards.map((y) => y.from * 16), 0]);
+  const street = { model: 'street', x: 0, z: 0, from: 2021, items: [{ kind: 'yard', path: yards.map((y) => [y.x, y.z, y.r]) }] };
+  const listed = streetBlocks(table, size, [street, { ...street, from: 2030, items: [{ kind: 'yard', path: [[0, 0, 10]] }] }]);
+  assert.deepEqual([...listed.values()], [yards.map((y, i) => [i, 2021 * 16]), [[0, 2030 * 16]]]);
   assert.match(BUILDING_VERTEX, /in float gone;/);
   assert.match(BUILDING_VERTEX, /moment\.x >= gone \/ 16\.0\) rise = 0\.0/);
 });
@@ -349,12 +361,6 @@ test('the scene reaches each model as far as its items go and skips it only past
   assert.match(scene, /if \(off \|\| !sees\(x, heightAt\(x, z\), z, \(model === 'street' \? 30 : 130\) \+ reach\)\) return;/);
 });
 
-test('each block of buildings reads its own years of going, from a table in the order the blocks were sorted', () => {
-  assert.match(scene, /const streets = swap\(eye, clearance\);\s*modeled = streets\.shown;\s*if \(streets\.changed\) \{[^}]*goneYears\(city3d\.sorted, city, yardsOf\(\[\.\.\.modeled\]\)\)/);
-  assert.ok(scene.indexOf('swap(eye, clearance)') < scene.indexOf('build3d(within.shadows)'), 'decided before the first pass that reads it');
-  assert.match(scene, /gl\.bindBuffer\(gl\.ARRAY_BUFFER, gone\);\s*gl\.vertexAttribPointer\(5, 1, gl\.UNSIGNED_SHORT, false, 2, first \* 2\);/);
-});
-
 // The pieces of the scene are cut from its source and run over a stand-in for the graphics card.
 const part = (from, to) => {
   const start = scene.indexOf(from);
@@ -364,6 +370,88 @@ const part = (from, to) => {
 };
 const run = (code, given) => new Function(...Object.keys(given), code)(...Object.values(given));
 const named = (calls) => new Proxy(calls, { get: (own, name) => own[name] ?? (/^[A-Z_0-9]+$/.test(name) ? name : () => {}) });
+
+// A card that keeps what each buffer holds and how each vertex array reads them, so that a draw can be asked what it saw.
+const holding = () => {
+  const draws = [];
+  let bound = null;
+  let array = null;
+  const gl = named({
+    createBuffer: () => ({ data: null }),
+    createVertexArray: () => ({ on: new Set(), reads: {}, every: {} }),
+    bindBuffer: (target, buffer) => { if (target === 'ARRAY_BUFFER') bound = buffer; },
+    bindVertexArray: (value) => { array = value; },
+    bufferData: (target, data) => { bound.data = data.slice(); },
+    bufferSubData: (target, at, data, first = 0, length = data.length - first) => { bound.data.set(data.subarray(first, first + length), at / data.BYTES_PER_ELEMENT); },
+    enableVertexAttribArray: (i) => { array.on.add(i); },
+    disableVertexAttribArray: (i) => { array.on.delete(i); },
+    vertexAttribPointer: (i, size, type, normalized, stride, offset) => { array.reads[i] = { buffer: bound, offset }; },
+    vertexAttribDivisor: (i, every) => { array.every[i] = every; },
+  });
+  const scatter = (count, instances) => draws.push({ instances, on: new Set(array.on), reads: { ...array.reads }, every: { ...array.every } });
+  return { gl, draws, scatter };
+};
+
+test('the buildings are drawn reading, from attribute 5, the years of the streets modeled from where the eye is', () => {
+  const { gl, draws, scatter } = holding();
+  const mesh = () => ({ array: gl.createVertexArray(), held: gl.createBuffer(), count: 36 });
+  const given = {
+    gl, mesh, scatter, blocksOf, streetBlocks, goneTable, streetSwap, placed, city, buildings: rows,
+    boxMesh: () => null, richMesh: () => null, programs: {}, use: () => () => {}, sees: () => true, heightAt: () => 0, within: { rich: 1000 },
+  };
+  const made = run(`${part('const city3d = blocksOf(', 'await breathe(0.22)')}
+    return {
+      sorted: city3d.sorted,
+      frame: (eye, clearance) => { ${part('const streets = swap(eye, clearance);', 'const peak =')} },
+      paint: (eye, clearance) => { ${part('const build3d = (cast) => {', 'const ahead =')} build3d(0); },
+    };`, given);
+  const ramp = modeled.find((s) => s.id === 'tabatingaRampa');
+  const answer = streetSwap(placed);
+  [0, 5000, 100, 640, 900].forEach((d) => {
+    const eye = [ramp.x, 0, ramp.z - d];
+    // In a frame something else was the last buffer bound.
+    gl.bindBuffer('ARRAY_BUFFER', Object.assign(gl.createBuffer(), { data: new Uint16Array(rows.length / 8) }));
+    made.frame(eye, 0);
+    const expected = goneYears(made.sorted, city, yardsOf([...answer(eye, 0).shown]));
+    draws.length = 0;
+    made.paint(eye, 0);
+    assert.ok(draws.length > 50);
+    draws.forEach(({ on, reads, every }) => {
+      assert.ok(on.has(5) && every[5] === 1, 'attribute 5 is on, once a building');
+      assert.equal(reads[5].offset, reads[1].offset / 8, 'from the same building as the rest');
+      assert.deepEqual(reads[5].buffer.data, expected, `at ${d} m`);
+    });
+  });
+});
+
+test('the years of the blocks are written only where a street came or left, and a block two streets take stays gone with either', () => {
+  const [a, b] = [{}, {}];
+  const retake = goneTable(10, new Map([[a, [[2, 50], [3, 50]]], [b, [[3, 40], [7, 40]]]]));
+  const read = (shown) => { const { years, first, length } = retake(new Set(shown)); return [first, length, ...years]; };
+  assert.deepEqual(read([a]), [2, 2, 0, 0, 50, 50, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(read([a, b]), [3, 5, 0, 0, 50, 40, 0, 0, 0, 40, 0, 0]);
+  assert.deepEqual(read([b]), [2, 2, 0, 0, 0, 40, 0, 0, 0, 40, 0, 0]);
+  assert.deepEqual(read([]), [3, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(retake(new Set()), null);
+});
+
+test('palms, people and boats are drawn only as many as stand in the year', () => {
+  const block = { first: 0, count: 10, x: 0, z: 0, leaves: [2021.15, 2021.15, 2030] };
+  const { gl, draws, scatter } = holding();
+  const shape = () => ({ array: gl.createVertexArray(), count: 3 });
+  const given = {
+    gl, scatter, standing, programs: {}, use: () => () => {}, sees: () => true, eye: [0, 0, 0], clearance: 0, within: { palms: 100 }, PALM_FAR: 1000,
+    planted: gl.createBuffer(), palm: shape(), nearPalm: shape(), shore: { blocks: [block], radius: 10 },
+    things: [{ blocks: [block], radius: 10, where: gl.createBuffer(), makes: [{ ...shape(), from: 0, within: 100 }] }], AFLOAT, PEOPLE_SINCE,
+  };
+  [['const line = (cast) => {', 'const pile = () => {', 'line', 2], ['const visit = (cast) => {', 'const line = (cast) => {', 'visit', 1]].forEach(([from, to, name, passes]) => {
+    [[2020, 10], [2026, 8], [2031, 7]].forEach(([year, count]) => {
+      draws.length = 0;
+      run(`let at; ${part(from, to)} ${name}(0);`, { ...given, moment: { year } });
+      assert.deepEqual(draws.map((d) => d.instances), Array(passes).fill(count), `${name} in ${year}`);
+    });
+  });
+});
 
 test('the scene takes the planted trees off the lots of the streets from their year on, and gives them back before it', () => {
   const uploads = [];
