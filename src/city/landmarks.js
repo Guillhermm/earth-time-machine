@@ -485,6 +485,16 @@ const martimPlaza = (one) => {
 // The items of one kind listed by the streets, with their places over the city.
 const listed = (placed, kind) => placed.flatMap(({ x, z, items }) => (items ?? []).filter((item) => item.kind === kind)
   .flatMap((item) => item.path.map(([a, b, ...rest]) => [x + a, z + b, ...rest])));
+// How far from its middle a landmark reaches, along its path or the items listed in it.
+export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...items.map((item) => item.path)].flat().map(([a, b]) => Math.hypot(a, b)));
+// Too far to draw: past the limit of its kind, or past its own near, both counted from its edge.
+export const tooFar = ({ x, z, reach, near = Infinity }, eye, clearance, limit) => Math.hypot(x - eye[0], z - eye[2], clearance) - reach > Math.min(near, limit);
+// For each building of the table, the year a modeled street takes its place, in sixteenths of a year, or 0 for never.
+export const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length: table.length / 8 }, (_, i) => {
+  const [x, z] = [(table[i * 8] / 65535) * width, (table[i * 8 + 1] / 65535) * depth];
+  const years = yards.filter((y) => Math.hypot(x - y.x, z - y.z) < y.r).map((y) => y.from);
+  return years.length ? Math.round(Math.min(...years) * 16) : 0;
+});
 // Where buildings of the estimate give way to the models of a street, as x, z and radius, from the year the street is shown.
 export const yardsOf = (placed) => placed.flatMap((one) => listed([one], 'yard').map(([x, z, r]) => ({ x, z, r, from: one.from })));
 export const palmsOf = (placed) => [

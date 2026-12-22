@@ -56,7 +56,12 @@ export const shareCorners = (points, each) => {
   const order = Uint16Array.from({ length: points.length / each }, (_, i) => {
     const corner = points.subarray(i * each, (i + 1) * each);
     const key = corner.reduce((text, v) => `${text}${Math.round(v * 1e4)},`, '');
-    if (!known.has(key)) { known.set(key, known.size); kept.push(...corner); }
+    if (!known.has(key)) {
+      // The corners are told apart by 16 bits, which would wrap around in silence.
+      if (known.size === 65536) throw new Error('A mesh of more than 65536 distinct corners: split it');
+      known.set(key, known.size);
+      kept.push(...corner);
+    }
     return known.get(key);
   });
   return { points: new Float32Array(kept), order };

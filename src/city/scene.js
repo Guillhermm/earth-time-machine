@@ -7,7 +7,7 @@ import { budgetFor } from './budget.js';
 import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
-import { AT_SEA, LAID, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf, yardsOf } from './landmarks.js';
+import { AT_SEA, LAID, goneYears, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, tooFar, treesOf, yardsOf } from './landmarks.js';
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
@@ -382,8 +382,16 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cut.faces, gl.STATIC_DRAW);
   await breathe(0.17);
   const city3d = blocksOf(buildings, city, 400);
-  const yards = yardsOf(placed);
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
+  const gone = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gone);
+  gl.bufferData(gl.ARRAY_BUFFER, goneYears(city3d.sorted, city, yardsOf(placed)), gl.STATIC_DRAW);
+  [box, rich].forEach(({ array }) => {
+    gl.bindVertexArray(array);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 1, gl.UNSIGNED_SHORT, false, 2, 0);
+    gl.vertexAttribDivisor(5, 1);
+  });
   await breathe(0.22);
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
   const road = mesh(flat, roads, [[4, 0], [2, 8]], 12);
@@ -488,7 +496,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     await breathe(0.6 + (0.34 * i) / placed.length);
     const parts = Object.fromEntries(Object.entries(await shaped[i]).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
-    const reach = Math.max(0, ...(one.path ?? []).map(([a, b]) => Math.hypot(a, b)));
+    const reach = reachOf(one);
     monuments.push({ ...one, ...parts, reach, lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
   }
   await breathe(0.95);
@@ -695,11 +703,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
 
     const honor = (part, cast) => {
       at = use(programs.landmark, cast);
-      monuments.forEach(({ model, x, z, turn, from, to, lies, reach, near = Infinity, [part]: shape }) => {
+      monuments.forEach((one) => {
+        const { model, x, z, turn, from, to, lies, reach, [part]: shape } = one;
         if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge'))) return;
-        // near: how far off a row of small furniture is still worth its triangles.
-        const away = Math.hypot(x - eye[0], z - eye[2], clearance) - reach;
-        if (away > Math.min(near, cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130 + reach)) return;
+        const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
+        if (tooFar(one, eye, clearance, limit) || !sees(x, heightAt(x, z), z, 130 + reach)) return;
         gl.uniform3f(at('place'), x, z, turn);
         gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
         gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
@@ -711,9 +719,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     lap('bridges and floors');
 
     const build3d = (cast) => {
-      const boxAt = use(programs.box, cast);
-      const gone = yards.filter(({ from }) => moment.year >= from);
-      gl.uniform3fv(boxAt('yard'), Float32Array.from({ length: 12 }, (_, k) => (gone[Math.floor(k / 3)] ? [gone[Math.floor(k / 3)].x, gone[Math.floor(k / 3)].z, gone[Math.floor(k / 3)].r][k % 3] : 0)));
+      use(programs.box, cast);
       let shape = null;
       city3d.blocks.forEach(({ first, count, x, z }) => {
         const away = Math.hypot(x - eye[0], z - eye[2], clearance) - city3d.radius;
@@ -723,9 +729,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (wanted !== shape) {
           shape = wanted;
           gl.bindVertexArray(shape.array);
-          gl.bindBuffer(gl.ARRAY_BUFFER, shape.held);
         }
+        gl.bindBuffer(gl.ARRAY_BUFFER, shape.held);
         for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i + 1, 2, gl.UNSIGNED_SHORT, true, 16, first * 16 + i * 4);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gone);
+        gl.vertexAttribPointer(5, 1, gl.UNSIGNED_SHORT, false, 2, first * 2);
         scatter(shape.count, count);
       });
     };

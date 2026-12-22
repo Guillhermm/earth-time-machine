@@ -49,3 +49,9 @@ test('every square of ground the eye looks at is drawn, on cells that are not sq
     assert.ok(tiles.some(([x, y, size]) => i >= x && i < x + size && j >= y && j < y + size), `the square under the gaze is drawn at yaw ${yaw}`);
   }
 });
+
+test('a mesh past what 16 bit indices tell apart is refused, not wrapped around', () => {
+  const corners = (count) => Float32Array.from({ length: count }, (_, i) => i);
+  assert.equal(shareCorners(corners(65536), 1).points.length, 65536);
+  assert.throws(() => shareCorners(corners(65537), 1), /65536/);
+});

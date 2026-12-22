@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf } from '../src/city/landmarks.js';
+import { OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneYears, reachOf, tooFar } from '../src/city/landmarks.js';
 import { SURFACE, streetscape } from '../src/city/street.js';
 import { readBeach } from '../src/city/beach.js';
 import { plantPalms } from '../src/city/palms.js';
@@ -65,10 +65,11 @@ test('the estimated blocks give way to the modeled sheds, from 2021 on, and noth
   const rows = numbers('buildings.bin');
   const spots = Array.from({ length: rows.length / 8 }, (_, i) => [(rows[i * 8] / 65535) * city.width, (rows[i * 8 + 1] / 65535) * city.depth]);
   const yards = yardsOf(placed);
-  assert.ok(yards.length > 0 && yards.length <= Number(BUILDING_VERTEX.match(/uniform vec3 yard\[(\d+)\]/)[1]));
+  assert.ok(yards.length > 0);
   yards.forEach(({ from }) => assert.ok(from > 2000 && from <= 2026));
   const sheds = items('shed').map((s) => s.path);
-  const gone = spots.filter(([x, z]) => yards.some((y) => Math.hypot(x - y.x, z - y.z) < y.r));
+  const years = goneYears(rows, city, yards);
+  const gone = spots.filter((_, i) => years[i]);
   assert.ok(gone.length >= 4);
   gone.forEach((p) => assert.ok(sheds.some((ring) => inside(p, ring) || distance(p, [...ring, ring[0]]) < 6), `${p}`));
   spots.filter((p) => sheds.some((ring) => inside(p, ring))).forEach((p) => assert.ok(gone.includes(p), `${p} stands inside a shed`));
@@ -136,4 +137,24 @@ test('the slate sign wall is a narrow panel beside the long yellow shed, and no 
   const front = Math.max(...yellow.flatMap((s) => s.path.flatMap((a) => s.path.map((b) => Math.hypot(a[0] - b[0], a[1] - b[1])))));
   assert.ok(Math.hypot(panel.path[0][0] - panel.path[1][0], panel.path[0][1] - panel.path[1][1]) < front / 5);
   assert.ok(panel.high <= Math.max(...yellow.map((s) => s.tall)));
+});
+
+test('each hidden building carries its year, however many yards there are, and the shader reads it', () => {
+  const size = { width: 65535, depth: 65535 };
+  const table = new Uint16Array(6 * 8);
+  for (let i = 0; i < 6; i++) table.set([i * 100, 0], i * 8);
+  const yards = Array.from({ length: 5 }, (_, i) => ({ x: i * 100, z: 0, r: 10, from: 2021 + i }));
+  assert.deepEqual([...goneYears(table, size, [...yards, { x: 0, z: 0, r: 10, from: 2030 }])], [...yards.map((y) => y.from * 16), 0]);
+  assert.match(BUILDING_VERTEX, /in float gone;/);
+  assert.match(BUILDING_VERTEX, /moment\.x >= gone \/ 16\.0\) rise = 0\.0/);
+});
+
+test('a street is drawn while any of it may be seen, and its near counts from its edge', () => {
+  const street = { x: 0, z: 0, items: [{ path: [[0, 0], [300, 0]] }, { path: [[-20, 5]] }] };
+  assert.equal(reachOf(street), 300);
+  const one = { ...street, reach: reachOf(street), near: 400 };
+  assert.equal(tooFar(one, [650, 0, 0], 0, 1500), false);
+  assert.equal(tooFar(one, [750, 0, 0], 0, 1500), true);
+  assert.equal(tooFar({ ...one, near: undefined }, [750, 0, 0], 0, 1500), false);
+  assert.equal(tooFar(one, [650, 0, 0], 0, 200), true);
 });

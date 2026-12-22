@@ -643,8 +643,8 @@ out vec3 local;
 out float level;
 flat out vec3 trait;
 flat out vec4 plan;
-// Circles, x, z and radius, where a modeled street takes the place of estimated buildings.
-uniform vec3 yard[4];
+// The year a modeled street takes the place of this estimated building, in sixteenths, or 0.
+layout(location = 5) in float gone;
 void main() {
   vec2 center = place * span;
   float tall = turnTall.y * 655.35, luck = bornLuck.y, born = bornLuck.x * 65535.0;
@@ -693,7 +693,7 @@ void main() {
   vec2 off = eye.xz - center;
   vec2 inside = abs(vec2(off.x * cos(a) + off.y * sin(a), -off.x * sin(a) + off.y * cos(a))) - s * 0.5;
   if (max(inside.x, inside.y) < 2.0 && eye.y < base + tall + 1.0) rise = 0.0;
-  for (int k = 0; k < 4; k++) if (distance(center, yard[k].xy) < yard[k].z) rise = 0.0;
+  if (gone > 0.0 && moment.x >= gone / 16.0) rise = 0.0;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = rise <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
