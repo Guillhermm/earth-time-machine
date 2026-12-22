@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
 import { STREAM_FRAGMENT, STREAM_VERTEX } from '../src/city/shaders.js';
-import { MOUTH, SHOALS, STRIDE } from '../src/city/streams.js';
+import { MOUTH, SHOALS, STRIDE, chained, nearby } from '../src/city/streams.js';
 import { compile } from './glsl.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -246,7 +246,7 @@ test('the ray is followed to where it meets the sloping water', () => {
 const scene = () => readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
 
 test('each attribute of a river stretch is read from its place in the data, the widths beside it too', () => {
-  const [, list] = scene().match(/const stream = mesh\(flat, chained\(streams\), (\[.*\]), STRIDE \* 2\);/);
+  const [, list] = scene().match(/const stretches = chained\(streams\), reaches = (\[.*\]);/);
   const layout = JSON.parse(list);
   const sizes = [...STREAM_VERTEX.matchAll(/layout\(location = [1-9]\) in vec(\d) \w+;/g)].map(([, size]) => Number(size));
   assert.deepEqual(layout.map(([size]) => size), sizes);
@@ -262,4 +262,51 @@ test('the finest grain is left out in the light modes only', () => {
   assert.equal(grain(0), 0.9);
   assert.equal(grain(1), 0.5);
   assert.equal(grain(2), 0.5);
+});
+
+test('the reflection of the wooded bank comes in by degrees, with no line where one bank starts to differ', () => {
+  const block = between('float lopsided =', '// Toward the sea the channel').replace('at.woods', 'woods').replace('to = sign(at.woods)', 'to = sign(woods)');
+  const reflection = between('if (woodsAt.z >= 0.0) {', 'float mirror =');
+  const sky = (woods) => {
+    const { woodsAt } = glsl(0.5).run(block, {
+      noise: () => 0.5, grit: () => 0.5, sign: Math.sign, woods, across: 0, side: [0, 1], reach: 6, p: [0, 0, 0],
+      deep: 3, edge: 0, depthm: 1, woodsAt: [0, 0, -1],
+    }, ['woodsAt']);
+    // A ray leaving the water low, toward the trees.
+    return glsl(0.5).run(reflection, { woodsAt, out2: [0, 1], up: [0, 0.1, 0.99], sky: [1, 1, 1] }, ['sky']).sky[0];
+  };
+  let last = sky(0);
+  assert.equal(last, 1);
+  for (let woods = 0.005; woods <= 1; woods += 0.005) {
+    const next = sky(woods);
+    assert.ok(Math.abs(next - last) < 0.05, `jumps from ${last} to ${next} at ${woods}`);
+    last = next;
+  }
+  assert.ok(last < 0.1, 'and in full it shows the trees');
+});
+
+test('neighbor stretches read the same banks whatever their widths, and narrow ones are left even', () => {
+  assert.doesNotMatch(STREAM_VERTEX, /broad = [^;]*wide/);
+  const block = between('float lopsided =', 'if (lopsided > 0.0)').replace('at.woods', 'woods').replace('to = sign(at.woods)', 'to = sign(woods)');
+  const lopsided = (reach) => glsl(0.5).run(block, { sign: Math.sign, woods: 1, reach }, ['lopsided']).lopsided;
+  assert.equal(lopsided(4), 0);
+  assert.equal(lopsided(6), 1);
+});
+
+test('shadows fall once on the river, and the water then gives light back only over itself', () => {
+  const code = scene();
+  assert.match(code, /stencilFunc\(gl\.LESS, 0x80, 0x7f\);\s*gl\.stencilOp\(gl\.KEEP, gl\.KEEP, gl\.REPLACE\);\s*pass\(2\);/);
+  assert.match(code, /stencilFunc\(gl\.EQUAL, 0, 0x7f\)/);
+  assert.match(code, /use\(programs\.stream, LIFT\);[\s\S]*?'step'\), 3\);\s*gl\.stencilFunc\(gl\.EQUAL, 0x81, 255\)/);
+  assert.match(STREAM_FRAGMENT, /if \(step > 2\.5 && deep <= 0\.0\) discard;/);
+});
+
+test('only the stretches close to the eye are drawn again over the shadows', () => {
+  const all = chained(rows);
+  const { x, z } = toWorld(city, MOUTH);
+  const near = nearby(all, x, z, 450, city.width, city.depth);
+  assert.ok(near.length > 0 && near.length < all.length / 20, `${near.length / STRIDE} of ${all.length / STRIDE}`);
+  assert.equal(near.length % STRIDE, 0);
+  assert.equal(nearby(all, x, z, 1e6, city.width, city.depth).length, all.length);
+  assert.equal(nearby(all, -1e6, 0, 450, city.width, city.depth).length, 0);
 });

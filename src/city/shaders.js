@@ -120,8 +120,9 @@ vec3 brook(vec3 p, vec2 flow, vec2 q, float speed, float depth, vec3 woodsAt) {
   sky = mix(sky, vec3(0.07, 0.10, 0.05), woods * smoothstep(0.75, 0.15, up.y));
   // A ray toward the wooded bank that has not climbed over the crowns by the time it gets there meets them.
   if (woodsAt.z >= 0.0) {
-    float toward = max(dot(out2, woodsAt.xy), 0.0), rise = up.y / max(length(up.xz), 1e-3) * (woodsAt.z + 2.0) / max(toward, 0.05);
-    sky = mix(sky, vec3(0.025, 0.040, 0.018), smoothstep(11.0, 6.0, rise) * smoothstep(0.0, 0.35, toward));
+    // The length of the direction is how much the two banks differ: the reflection comes in by it, evenly.
+    float weight = length(woodsAt.xy), toward = max(dot(out2, woodsAt.xy / max(weight, 1e-4)), 0.0), rise = up.y / max(length(up.xz), 1e-3) * (woodsAt.z + 2.0) / max(toward, 0.05);
+    sky = mix(sky, vec3(0.025, 0.040, 0.018), smoothstep(11.0, 6.0, rise) * smoothstep(0.0, 0.35, toward) * weight);
   }
   float mirror = 0.02 + 0.98 * pow(1.0 - max(dot(-look, n), 0.0), 5.0);
   // The bed, seen through the water a little off from where the eye meets the surface: sand in ripples across the current.
@@ -970,8 +971,8 @@ void main() {
   sized = vec2(wide * 0.5, mod(s, 32768.0));
   halves = beside * 655.35 * 0.5;
   float beyond = wide * 0.5 + 9.0;
-  // Only rivers broad enough to have a deep side and a shallow one.
-  bool broad = wide > 8.0 && surveyed > 0.0;
+  // Read for every stretch, whatever its width: neighbors must agree on the value of the stretch they share.
+  bool broad = surveyed > 0.0;
   lopBack = broad ? vec3(unlike(back.xy, back.zw, beyond), unlike(back.zw, a, beyond), unlike(a, b, beyond)) : vec3(0.0);
   lopAhead = broad ? vec2(unlike(b, ahead.xy, beyond), unlike(ahead.xy, ahead.zw, beyond)) : vec2(0.0);
   vec2 flow = (b - a) / size;
@@ -1089,12 +1090,16 @@ void main() {
   // It waves a little over some meters.
   if (sandy > 0.0) deep += sandy * 0.45 * (noise(vec2(along / 6.0, north * 5.0)) - 0.5);
   if (deep < -1.8 - 4.0 * spread - 2.4 * sandy) discard;
+  // Step 3 comes after the shadows, which were laid on the bed as on dry ground: water gives some light back over them,
+  // unevenly with its ripples.
+  if (step > 2.5 && deep <= 0.0) discard;
   if (step > 1.5) {
     // The water stands in depth only where it is drawn: past its edge a rock lower than the water's level would be hidden behind
     // water nobody sees.
     vec4 ground = camera * vec4(p.x, deep > 0.0 ? min(heightAt(p.xz), p.y) : heightAt(p.xz), p.z, 1.0);
     gl_FragDepth = clamp(ground.z / ground.w * 0.5 + 0.5, 0.0, 1.0);
     color = vec4(0.0);
+    if (step > 2.5) color = vec4(vec3(0.6 * noise(vec2(along * 0.5 - time * 0.4, across * 2.0)) * (1.0 - smoothstep(0.4, 1.0, distance(p, eye) / thrown))), 1.0);
     return;
   }
   // The ground is drawn in triangles 28 m wide, which bridge a narrow bed. The water is pulled halfway to the eye to stand above them,
@@ -1126,11 +1131,12 @@ void main() {
   float depthm = mix(0.35, 1.2, smoothstep(2.0, 12.0, reach)) * (1.0 - exp(-max(deep - edge, 0.0) / max(0.25 * reach, 0.4)));
   // Where one bank is wooded and the other open, the current runs deep and dark under the trees and shoals onto the sand.
   vec3 woodsAt = vec3(0.0, 0.0, -1.0);
-  float lopsided = smoothstep(0.15, 0.85, abs(at.woods)), to = sign(at.woods);
+  // Only rivers broad enough to have a deep side and a shallow one.
+  float lopsided = smoothstep(0.15, 0.85, abs(at.woods)) * smoothstep(8.0, 10.0, 2.0 * reach), to = sign(at.woods);
   if (lopsided > 0.0) {
     // The edge of the shade follows the crowns, not the course of the river.
     float into = across * to + 5.0 * (noise(p.xz * 0.2) - 0.5) + 2.0 * (grit(p.xz * 0.75 + 4.0) - 0.5);
-    woodsAt = vec3(side * to, mix(30.0, max(reach - into, 0.0), lopsided));
+    woodsAt = vec3(side * to * lopsided, mix(30.0, max(reach - into, 0.0), lopsided));
     float sunk = smoothstep(-0.6, 0.8, into / reach);
     depthm = mix(depthm, mix(0.04 + 0.5 * smoothstep(0.0, reach, deep - edge), 1.9, sunk), lopsided * smoothstep(0.0, 0.6, deep - edge));
   }
@@ -1153,7 +1159,7 @@ void main() {
   // Out of the water the bar is sand like that of the banks, damp at its edges and a little drier along its back.
   // The flat is lit as level ground is, so sand laid over the river takes the same light and meets it without a seam.
   vec3 lit = (0.62 + 0.55 * max(sun.y, 0.0)) * vec3(1.03, 1.0, 0.96);
-  c = mix(c, mix(SAND_SOAKED, SAND_DAMP, smoothstep(0.6, 1.0, bars[0])) * lit * (0.95 + 0.1 * grit(p.xz * 3.0)), smoothstep(0.3, 0.85, bars[0]) * water);
+  c = mix(c, mix(SAND_SOAKED, SAND_DAMP, smoothstep(0.6, 1.0, bars[0])) * lit * (0.95 + 0.1 * grit(p.xz * 3.0)), smoothstep(0.08, 0.75, bars[0]) * water);
   // The face of the step: wet sand standing up, lit or not by the sun.
   vec3 wall = SAND_SOAKED * (0.85 + 0.3 * grit(p.xz * vec2(3.0, 0.7))) * (0.45 + 0.5 * max(dot(normalize(vec3(-outward.x, 0.25, -outward.y)), sun), 0.0));
   float cut = smoothstep(-seen - pixel, -seen + pixel, deep) * (1.0 - water) * float(seen > 0.01);

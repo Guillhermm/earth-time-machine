@@ -20,6 +20,17 @@ export const chained = (streams) => {
   return out;
 };
 
+// The stretches with an end within reach of a spot, from chained data. width and depth are those of the city, in meters.
+export const nearby = (rows, x, z, reach, width, depth) => {
+  const close = (a, b) => Math.hypot((a / 65535) * width - x, (b / 65535) * depth - z) < reach;
+  const out = new Uint16Array(rows.length);
+  let count = 0;
+  for (let i = 0; i < rows.length; i += STRIDE) {
+    if (close(rows[i], rows[i + 1]) || close(rows[i + 2], rows[i + 3])) out.set(rows.subarray(i, i + STRIDE), count++ * STRIDE);
+  }
+  return out.subarray(0, count * STRIDE);
+};
+
 // Where the Rio Tabatinga meets the sea, and the way out from there as east and south parts of a unit step. The shore map
 // jumps within a pixel here, so the river cannot fade by it: the point is placed by hand.
 export const MOUTH = { lon: -45.27745, lat: -23.57879, seaward: [-0.96, -0.28] };

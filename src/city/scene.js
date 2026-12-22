@@ -11,7 +11,7 @@ import { AT_SEA, LAID, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmark
 import { palmMesh, plantPalms } from './palms.js';
 import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
-import { MOUTH, SHOALS, STRIDE, chained } from './streams.js';
+import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { BAR, unswept } from './swell.js';
 import { MOUTH_FLAT } from './sand.js';
 
@@ -37,6 +37,9 @@ const SPRAY = 450;
 const WAKES = 420;
 const DROPS = 54;
 const SHADOWS = 900;
+// How far off the water gives light back over the shadows on it, and how far the eye moves before the stretches are picked again.
+const LIFT = 400;
+const LIFT_STEP = 50;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
 const UMBRELLA_NEAR = 160;
@@ -384,7 +387,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   await breathe(0.22);
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
   const road = mesh(flat, roads, [[4, 0], [2, 8]], 12);
-  const stream = mesh(flat, chained(streams), [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]], STRIDE * 2);
+  const stretches = chained(streams), reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
+  const stream = mesh(flat, stretches, reaches, STRIDE * 2);
+  // Drawing every river again for the shadows would cost tens of thousands of triangles, so only those close by are kept here.
+  const lifted = mesh(flat, stretches, reaches, STRIDE * 2);
+  let liftedAt = [Infinity, Infinity], liftedCount = 0;
   const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
@@ -659,8 +666,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       blend(() => pass(1));
       gl.colorMask(false, false, false, false);
       gl.depthFunc(gl.ALWAYS);
-      gl.stencilFunc(gl.NOTEQUAL, 0, 255);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+      // What the river covers is left marked by the high bit, for the shadows that fall on it.
+      gl.stencilFunc(gl.LESS, 0x80, 0x7f);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
       pass(2);
       gl.colorMask(true, true, true, true);
       gl.depthFunc(gl.LESS);
@@ -881,7 +889,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (clearance < within.shadows && moment.sand + moment.ice + moment.lava < 0.05) {
       blend(() => {
         gl.enable(gl.STENCIL_TEST);
-        gl.stencilFunc(gl.EQUAL, 0, 255);
+        gl.stencilFunc(gl.EQUAL, 0, 0x7f);
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
         if (moment.year > 1900) build3d(within.shadows);
         grow(within.shadows / 4);
@@ -889,6 +897,24 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         // Armor stone runs under the water, and its shadow would be laid on the surface there.
         if (surveyed) honor('body', within.shadows);
         if (surveyed && moment.year > 1975) enclose(within.shadows / 2);
+        if (surveyed && moment.sea > -5) {
+          at = use(programs.stream, LIFT);
+          gl.bindVertexArray(lifted.array);
+          if (Math.hypot(eye[0] - liftedAt[0], eye[2] - liftedAt[1]) > LIFT_STEP) {
+            const close = nearby(stretches, eye[0], eye[2], LIFT + LIFT_STEP, city.width, city.depth);
+            liftedAt = [eye[0], eye[2]];
+            liftedCount = close.length / STRIDE;
+            gl.bindBuffer(gl.ARRAY_BUFFER, lifted.held);
+            gl.bufferData(gl.ARRAY_BUFFER, close, gl.DYNAMIC_DRAW);
+          }
+          gl.uniform1f(at('step'), 3);
+          gl.stencilFunc(gl.EQUAL, 0x81, 255);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+          gl.blendFunc(gl.DST_COLOR, gl.ONE);
+          gl.depthFunc(gl.LEQUAL);
+          if (liftedCount) scatter(lifted.count, liftedCount);
+          gl.depthFunc(gl.LESS);
+        }
         gl.disable(gl.STENCIL_TEST);
       });
     }
