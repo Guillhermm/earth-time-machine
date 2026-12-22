@@ -695,10 +695,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
 
     const honor = (part, cast) => {
       at = use(programs.landmark, cast);
-      monuments.forEach(({ model, x, z, turn, from, to, lies, reach, [part]: shape }) => {
+      monuments.forEach(({ model, x, z, turn, from, to, lies, reach, near = Infinity, [part]: shape }) => {
         if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge'))) return;
+        // near: how far off a row of small furniture is still worth its triangles.
         const away = Math.hypot(x - eye[0], z - eye[2], clearance) - reach;
-        if (away > (cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130 + reach)) return;
+        if (away > Math.min(near, cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS)) || !sees(x, heightAt(x, z), z, 130 + reach)) return;
         gl.uniform3f(at('place'), x, z, turn);
         gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
         gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);

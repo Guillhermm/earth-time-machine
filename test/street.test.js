@@ -121,3 +121,11 @@ test('the kiosk is an open frame: nothing fills it at chest height between its p
   };
   [0.8, 2.2, 3.7, 5.2].forEach((x) => assert.ok(!triangles.some((t) => covers(t, x, 1.8)), `open at ${x} m`));
 });
+
+test('the small things of a street stop being drawn far off, the buildings that replace blocks do not', () => {
+  streets.forEach((s) => {
+    const sheds = s.items.some((i) => i.kind === 'shed');
+    assert.equal(s.near === undefined, sheds, s.id);
+    if (!sheds) assert.ok(s.near >= 300 && s.near < 700, s.id);
+  });
+});
