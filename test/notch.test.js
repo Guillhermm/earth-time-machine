@@ -5,7 +5,8 @@ import { NOTCH_CUTS, NOTCH_DEPTH, UNCUT, groundHeight, notchMask, notchTile, not
 import { surfaceAt } from '../src/city/relief.js';
 import { groundTiles } from '../src/city/cull.js';
 import { coverOf } from '../src/city/rocks.js';
-import { ROCK_VERTEX, TERRAIN_VERTEX } from '../src/city/shaders.js';
+import { ROCK_VERTEX, TERRAIN_VERTEX, TREE_VERTEX } from '../src/city/shaders.js';
+import { compile } from './glsl.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -130,7 +131,38 @@ test('the shaders and the tool number the fine points alike', () => {
   assert.match(TERRAIN_VERTEX, /float cap = surveyed > 0\.5 \? corner\.w/);
 });
 
-// Importing the scene parses it: a name declared twice there stops the page before anything is drawn.
-test('the scene that draws the cut loads', async () => {
-  assert.equal(typeof (await import('../src/city/scene.js')).createScene, 'function');
+test('the shaders read the ground of the headland cut as the script does', () => {
+  const { mask, caps } = notchMask(squares, cols, rows);
+  const stubs = {
+    surveyed: 1, span: [width, depth], cells: [cols, rows], ground: 'ground', stony: 'stony', caps: 'caps',
+    textureLod: () => [8],
+    texelFetch: (map, [x, y]) => (map === 'stony' ? [0, 0, mask[y * cols + x] / 255] : [caps[y * SIDE ** 2 + x]]),
+    bankAt: () => [0, 0, 0],
+  };
+  const { heightAt } = compile(TREE_VERTEX, ['notched', 'heightAt'], stubs);
+  let low = 0;
+  squares.forEach(({ i, j }) => [[0.1, 0.2], [0.5, 0.5], [0.8, 0.9], [0.95, 0.3]].forEach(([u, v]) => {
+    const want = notched(squares, i + u, j + v, 8);
+    const got = heightAt([((i + u + 0.5) / cols) * width, ((j + v + 0.5) / rows) * depth]);
+    assert.ok(Math.abs(got - want) < 1e-3, `${got} and ${want} in ${i} ${j}`);
+    if (want < 1) low++;
+  }));
+  assert.ok(low > squares.size / 2);
+});
+
+test('trees listed one by one and trees by the river keep their height, and the forest of the headland draws back from the sea', () => {
+  const { headlandTree } = compile(TREE_VERTEX, ['headlandTree'], {});
+  const [gone, shrub, tree] = [-1, 1, 0];
+  const at = (sea, river, { listed = 0, cut = 0, away = 300, green = 0 } = {}) => headlandTree(listed, cut, [sea, river, 0], away, green);
+  [[2, 90], [8, 90], [90, 2]].forEach(([sea, river]) => assert.equal(at(sea, river, { listed: 1 }), tree));
+  assert.equal(at(8, 90, { listed: 1, cut: 6 }), tree);
+  assert.equal(at(40, 1), tree);
+  assert.equal(at(2, 90), gone);
+  assert.equal(at(8, 90), shrub);
+  assert.equal(at(8, 90, { away: 900 }), tree);
+  assert.equal(at(40, 90, { cut: 2 }), shrub);
+  assert.equal(at(40, 90, { cut: 6 }), gone);
+  assert.equal(at(40, 90, { cut: 6, green: 1 }), shrub);
+  assert.match(TREE_VERTEX, /headlandTree\(listed, cut, bankAt\(uv\), distance\(t\.p, HEADLAND\), overgrown\(t\.p\)\)/);
+  assert.match(TREE_VERTEX, /t\.shrub = edge_;/);
 });

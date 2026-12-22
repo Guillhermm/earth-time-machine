@@ -1315,6 +1315,17 @@ void main() {
 
 // Where a tree of the grid, or one of the list that shades the beach, stands and how it grows. ring: the distances this mesh is for.
 const ROOTED = `
+// What the headland of Tabatinga makes of a tree of the planting grid: -1 none, 1 a shrub, 0 as elsewhere. Its cut face is
+// bare of trees but for shrubs hanging from its top and coming down where it is overgrown, and along its rock the forest ends
+// some meters from the sea, in shrubs. The river does not count, and the trees listed one by one stand where they were put.
+float headlandTree(float listed, float cut, vec3 bank, float away, float green) {
+  if (listed > 0.5) return 0.0;
+  float shoreward = away < 750.0 ? bank.x : 99.0;
+  if (shoreward < 6.0) return -1.0;
+  if (cut > 4.0 && (green < 0.5 || bank.x < 7.0)) return -1.0;
+  if (cut > 0.3 || shoreward < 11.0) return 1.0;
+  return 0.0;
+}
 uniform vec4 grove;
 uniform vec3 part;
 uniform vec2 ring;
@@ -1337,13 +1348,10 @@ bool rooted(vec4 place, out Tree t) {
   vec2 uv = t.p / span;
   t.h = heightAt(t.p);
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
-  // The cut face of the headland is bare of trees. Shrubs hang from its top, and come down it where it is overgrown.
   float cut = surveyed > 0.0 ? textureLod(ground, uv, 0.0).r - t.h : 0.0;
-  // Along the rock of the headland the forest ends some meters from the water, in shrubs.
-  float shoreward = surveyed > 0.0 && distance(t.p, HEADLAND) < 750.0 ? ashore(t.p) : 99.0;
-  if (shoreward < 6.0) return false;
-  t.shrub = max(step(0.3, cut), step(shoreward, 11.0));
-  if (cut > 4.0 && (overgrown(t.p) < 0.5 || ashore(t.p) < 7.0)) return false;
+  float edge_ = surveyed > 0.0 ? headlandTree(listed, cut, bankAt(uv), distance(t.p, HEADLAND), overgrown(t.p)) : 0.0;
+  if (edge_ < 0.0) return false;
+  t.shrub = edge_;
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
   if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0 && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
   // The understory grid is finer than the cells of the planting grid.

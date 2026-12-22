@@ -23,7 +23,7 @@ const BUILTINS = {
   fract: each((v) => v - Math.floor(v)), min: each(Math.min), max: each(Math.max), clamp: each(clamp),
   mix: each((a, b, t) => a + (b - a) * t), step: each((edge, v) => (v < edge ? 0 : 1)),
   smoothstep: each((a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }),
-  float: (v) => Number(v), int: Math.trunc,
+  float: (v) => Number(v), int: Math.trunc, ivec2: (...args) => vec(2)(...args).map(Math.trunc),
   eq: scalars, ne: (a, b) => !scalars(a, b), dot, length, normalize: (a) => a.map((v) => v / length(a)), vec2: vec(2), vec3: vec(3),
   swizzle: (v, names) => {
     const picked = [...names].map((n) => {
@@ -37,7 +37,7 @@ const BUILTINS = {
 const BINARY = [['||'], ['&&'], ['==', '!='], ['<=', '>=', '<', '>'], ['+', '-'], ['*', '/']];
 const NAMED = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div' };
 const CALLED = { ...NAMED, '==': 'eq', '!=': 'ne' };
-const TYPES = ['float', 'vec2', 'vec3', 'int', 'bool'];
+const TYPES = ['float', 'vec2', 'vec3', 'ivec2', 'int', 'bool'];
 
 const tokens = (text) => text.replace(/\/\/.*$/gm, '').match(/\d+\.?\d*(e-?\d+)?|\w+|<=|>=|==|!=|&&|\|\||[-+*/]=|\S/g) ?? [];
 
