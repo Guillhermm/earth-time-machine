@@ -43,13 +43,17 @@ float footprints(vec2 w) {
   float slope = dot(q, normalize(sun.xz + 1e-4)) / 0.1;
   return (1.0 - smoothstep(0.7, 1.25, r)) * (clamp(slope, 0.0, 1.0) * -0.2 + clamp(-slope, 0.0, 1.0) * 0.14 - 0.09);
 }
+// How wet a reading of the shore map says the sand is, from the tide or from the sea a few steps off.
+float dampAt(vec3 bank) {
+  return max(smoothstep(0.80, 0.97, bank.z), 1.0 - smoothstep(4.0, 9.0, bank.x));
+}
 // The color of the sand before the light. wet is 1 where the tide comes and goes; gloss comes out as how much of a film of water
 // lies on it; pale as how far the color may stay above what the light is held to elsewhere.
 // raw is the height of the sand, and seaside 1 where the sea is within a few steps.
 vec3 beachSand(vec2 w, vec3 bank, float raw, float seaside, float wet, float grain, float far, out float gloss, out float pale) {
   // Meters of sand to a pixel, from the height of the eye: the derivatives jump from one triangle of the ground to the next.
   float footprint = far * 0.0012 / sqrt(clamp((eye.y - max(raw, moment.z)) / max(far, 1.0), 0.02, 1.0));
-  float edge = bank.x + 4.0 * (noise(w / 9.0) - 0.5);
+  float edge = bank.x + 2.0 * (noise(w / 23.0) - 0.5);
   // By the water a band of smooth wet sand, on every beach.
   float band = (1.0 - smoothstep(5.0, 10.0, edge)) * smoothstep(0.55, 0.75, bank.z) * seaside;
   float damp = max(wet, band);
@@ -67,7 +71,7 @@ vec3 beachSand(vec2 w, vec3 bank, float raw, float seaside, float wet, float gra
   float soaked = 0.0;
   float slow = noise(w / 31.0);
   vec3 sand = SAND_DAMP * (0.96 + 0.05 * grain + 0.06 * slow);
-  if (bank.z > 0.5) {
+  if (bank.z > 0.5 && band < 1.0) {
     // The tide map ends in straight runs of its pixels: what is drawn on the sand fades out over a wider and ragged margin.
     float firm = smoothstep(0.55, 0.95, bank.z + 0.25 * (noise(w / 7.0) - 0.5)) * (1.0 - band);
     float low = wet * (1.0 - band);

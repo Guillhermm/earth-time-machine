@@ -362,7 +362,7 @@ void main() {
   float gloss = 0.0, pale = 0.0;
   // Sand within a few steps: the map's sand fades out before the waterline, and the satellite's picture, a few meters off, then
   // rings the beach in the color of its sea. Rock has no sand near it.
-  float sandy = 0.0, beside = 0.0, seaside = 0.0;
+  float sandy = 0.0, beside = 0.0, seaside = 0.0, between = 0.0;
   if (surveyed > 0.0 && coarse < 4.0 && bank.x > -30.0 && bank.x < 14.0) {
     vec2 ring = vec2(18.0, 0.0);
     vec3 a = bankAt((spot.xz + ring.xy) / span), b = bankAt((spot.xz - ring.xy) / span), c = bankAt((spot.xz + ring.yx) / span), d = bankAt((spot.xz - ring.yx) / span);
@@ -370,13 +370,15 @@ void main() {
     // Away from the sea the map's shoreline may still run inside a flat, where it must not draw the band by the water.
     seaside = smoothstep(2.0, -4.0, min(min(a.x, b.x), min(c.x, d.x)));
     sandy = smoothstep(0.3, 0.7, beside);
+    // Wet on two opposite sides: the pixel is a gap, not the edge of the damp sand.
+    between = smoothstep(0.0, 0.5, max(min(dampAt(a), dampAt(b)), min(dampAt(c), dampAt(d))));
   }
   if (surveyed > 0.5 && bank.x < 63.0 && coarse < 4.0) {
     // The picture is a few meters off the map, so water color on dry sand gives way to sand.
     float blue = smoothstep(0.92, 1.12, land.b / max(land.r, 0.01));
     float shoreline = sandy * smoothstep(-22.0, -12.0, bank.x);
-    // Where wet sand lies within a few steps, it goes on to it from the shoreline, or a dry line would part the two.
-    float wet = surveyed * max(smoothstep(0.80, 0.97, bank.z), shoreline * max(1.0 - smoothstep(4.0, 9.0, bank.x), smoothstep(0.80, 0.97, beside) * (1.0 - smoothstep(12.0, 14.0, bank.x))));
+    // A gap between the shoreline and wet sand is wet too, or a dry line would part the two.
+    float wet = surveyed * max(smoothstep(0.80, 0.97, bank.z), shoreline * max(1.0 - smoothstep(4.0, 9.0, bank.x), between * (1.0 - smoothstep(12.0, 14.0, bank.x))));
     float cover = (1.0 - stone) * step(0.0, bank.x) * max(max(wet, blue * smoothstep(63.0, 55.0, bank.x)), trust * 0.75 * smoothstep(0.3, 0.8, bank.z) * smoothstep(50.0, 30.0, bank.x));
     cover = max(cover, (1.0 - stone) * shoreline * (1.0 - smoothstep(10.0, 14.0, bank.x)));
     if (cover > 0.0) {

@@ -13,7 +13,7 @@ const { x, z } = toWorld(city, MOUTH_FLAT);
 
 // The sand is drawn in GLSL; the shader text itself is run here, over a sea at 0, an eye 3 m up and the sun to the east.
 const sandAt = ({ year = 2026, lavish = 1, eyeHigh = 3, stubs = {} } = {}) => compile(TERRAIN_FRAGMENT,
-  ['hash', 'noise', 'streaks', 'ripples', 'footprints', 'beachSand'],
+  ['hash', 'noise', 'streaks', 'ripples', 'footprints', 'dampAt', 'beachSand'],
   { eye: [x, eyeHigh, z], sun: [0.52, 0.66, -0.54], moment: [year, 0, 0, 0], plain: [x, z], lavish, ...stubs });
 // Over the flat by default: far from the water, seen from too far for anything fine.
 const draw = (gpu, w, { bankX = 30, bankZ = 1, wet = 1, seaside = 1, far = 300 } = {}) => {
@@ -82,30 +82,55 @@ test('sand mirrors the sky by the water, never where it is dry nor in the light 
   assert.equal(draw(sandAt({ lavish: 0 }), away, { bankX: 0 }).gloss, 0);
 });
 
-// The block of the ground shader that lays the sand over the satellite picture. The ring of map readings around the pixel is
-// stubbed: wetness of the wettest of them, and meters to the sea of the lowest.
+test('only dry sand may stay brighter than the ground around', () => {
+  const at = (options) => draw(sandAt(), [x + 600, z], { bankZ: 0.78, wet: 0, ...options }).pale;
+  assert.equal(at({}), 1);
+  assert.equal(at({ bankX: 0 }), 0);
+  assert.equal(at({ wet: 1 }), 0);
+});
+
+// The block of the ground shader that lays the sand over the satellite picture. The four map readings around the pixel are
+// stubbed, each as meters to the sea and wetness: east, west, south and north of it.
 const block = TERRAIN_FRAGMENT.slice(TERRAIN_FRAGMENT.indexOf('float gloss = 0.0, pale = 0.0;'), TERRAIN_FRAGMENT.indexOf('float steep = 1.0 - n.y;'));
 const PICTURE = [0.2, 0.3, 0.4];
-const ground = ({ surveyed = 1, stone = 0, bankX = 30, bankZ = 1, ringZ = 1, ringX = -10 } = {}) => {
-  const gpu = sandAt({ stubs: { bankAt: () => [ringX, 99, ringZ], span: [1, 1] } });
-  return gpu.run(block, { surveyed, stone, coarse: 0.3, raw: 0.3, trust: 1, grain: 0.5, far: 300, land: PICTURE, bank: [bankX, 99, bankZ], spot: [x + 600, 0.3, z] }, ['land']).land;
+const ground = ({ surveyed = 1, stone = 0, bankX = 30, bankZ = 1, picture = PICTURE, around = [[-10, 1], [-10, 1], [-10, 1], [-10, 1]] } = {}) => {
+  const bankAt = ([u, v]) => {
+    const side = u > x + 601 ? 0 : u < x + 599 ? 1 : v > z ? 2 : 3;
+    return [around[side][0], 99, around[side][1]];
+  };
+  const gpu = sandAt({ stubs: { bankAt, span: [1, 1] } });
+  return gpu.run(block, { surveyed, stone, coarse: 0.3, raw: 0.3, trust: 1, grain: 0.5, far: 300, land: picture, bank: [bankX, 99, bankZ], spot: [x + 600, 0.3, z] }, ['land', 'sandy']);
 };
 
 test('sand is laid only on the measured ground with the sea where it is, and never on rock', () => {
-  assert.ok(!near(ground(), PICTURE));
-  for (const [name, options] of [['no survey', { surveyed: 0 }], ['sea far from its level', { surveyed: 0.3 }], ['rock', { stone: 1 }]]) {
-    assert.ok(near(ground(options), PICTURE, 1e-9), name);
+  assert.ok(!near(ground().land, PICTURE));
+  for (const [name, options] of [['no survey', { surveyed: 0 }], ['sea far from its level', { surveyed: 0.3 }], ['rock', { stone: 1 }], ['rock by the water', { stone: 1, bankX: 5 }]]) {
+    assert.ok(near(ground(options).land, PICTURE, 1e-9), name);
+  }
+  assert.equal(ground({ surveyed: 0, bankX: 5 }).sandy, 0, 'the sea asks for no sand without a survey');
+  // Ground the picture does not paint as water, or sand would be laid over it for that.
+  const grass = [0.3, 0.4, 0.2];
+  const bare = ground({ bankX: 5, bankZ: 0, picture: grass, around: Array(4).fill([-10, 0]) });
+  assert.equal(bare.sandy, 0);
+  assert.ok(near(bare.land, grass, 1e-9), 'no sand about');
+});
+
+test('a gap between the shoreline and wet sand is wet, and the edge of the wet sand is left dry', () => {
+  const { SAND_DRY, SAND_DAMP } = sandAt();
+  const dip = { bankX: 10, bankZ: 0.6 };
+  const flat = [30, 1], shore = [0, 0.6], street = [30, 0.6], sea = [-10, 0];
+  for (const [name, around] of [['along x', [flat, shore, street, street]], ['along z', [street, street, shore, flat]]]) {
+    assert.ok(ground({ ...dip, around }).land[0] < SAND_DAMP[0] + 0.03, name);
+  }
+  for (const [name, around] of [['beside one wet side', [sea, street, street, street]], ['two sides that meet', [sea, street, flat, street]], ['dry all about', Array(4).fill(street)]]) {
+    assert.ok(ground({ ...dip, around }).land[0] > SAND_DRY[0] - 0.06, name);
   }
 });
 
-test('no dry line parts the shoreline from the wet flat, and no band lies where the sea is not near', () => {
-  const { SAND_DRY, SAND_DAMP } = sandAt();
-  const dip = { bankX: 10, bankZ: 0.6 };
-  assert.ok(ground(dip)[0] < SAND_DAMP[0] + 0.03, 'damp beside wet sand');
-  assert.ok(ground({ ...dip, ringZ: 0.78 })[0] > SAND_DRY[0] - 0.06, 'dry beside dry sand');
+test('no band lies where the sea is not near', () => {
   // Past the reach of the shoreline's own wetness, what is left is the band by the water.
-  const old = { bankX: 8.8, bankZ: 0.78, ringZ: 0.78 };
-  assert.ok(ground({ ...old, ringX: 20 })[0] > ground({ ...old, ringX: -10 })[0] + 0.02, 'no band along the old shoreline inside a flat');
+  const at = (east) => ground({ bankX: 8.8, bankZ: 0.78, around: Array(4).fill([east, 0.78]) }).land[0];
+  assert.ok(at(20) > at(-10) + 0.02, 'no band along the old shoreline inside a flat');
 });
 
 test('only the shallowest water over a beach shows the wet sand', () => {
