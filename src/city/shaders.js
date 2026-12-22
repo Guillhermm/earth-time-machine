@@ -971,8 +971,8 @@ void main() {
   sized = vec2(wide * 0.5, mod(s, 32768.0));
   halves = beside * 655.35 * 0.5;
   float beyond = wide * 0.5 + 9.0;
-  // Read for every stretch, whatever its width: neighbors must agree on the value of the stretch they share.
-  bool broad = surveyed > 0.0;
+  // A stretch paints no wider than itself or the ones next to it, and a narrow river is left even: the rest skip the lookups.
+  bool broad = surveyed > 0.0 && max(wide, 2.0 * max(halves.x, halves.y)) > 8.0;
   lopBack = broad ? vec3(unlike(back.xy, back.zw, beyond), unlike(back.zw, a, beyond), unlike(a, b, beyond)) : vec3(0.0);
   lopAhead = broad ? vec2(unlike(b, ahead.xy, beyond), unlike(ahead.xy, ahead.zw, beyond)) : vec2(0.0);
   vec2 flow = (b - a) / size;
@@ -1099,7 +1099,11 @@ void main() {
     vec4 ground = camera * vec4(p.x, deep > 0.0 ? min(heightAt(p.xz), p.y) : heightAt(p.xz), p.z, 1.0);
     gl_FragDepth = clamp(ground.z / ground.w * 0.5 + 0.5, 0.0, 1.0);
     color = vec4(0.0);
-    if (step > 2.5) color = vec4(vec3(0.6 * noise(vec2(along * 0.5 - time * 0.4, across * 2.0)) * (1.0 - smoothstep(0.4, 1.0, distance(p, eye) / thrown))), 1.0);
+    if (step > 2.5) {
+      // Faded as the shadow it answers is, or water with a shadow too faint to see would come out brighter than the rest.
+      float back = 0.6 * noise(vec2(along * 0.5 - time * 0.4, across * 2.0)) * (1.0 - smoothstep(0.4, 1.0, distance(p, eye) / thrown));
+      color = vec4(vec3(back), 1.0);
+    }
     return;
   }
   // The ground is drawn in triangles 28 m wide, which bridge a narrow bed. The water is pulled halfway to the eye to stand above them,

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
-import { STREAM_FRAGMENT, STREAM_VERTEX } from '../src/city/shaders.js';
+import { STREAM_FRAGMENT, STREAM_VERTEX, TERRAIN_FRAGMENT } from '../src/city/shaders.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from '../src/city/streams.js';
+import { budgetFor } from '../src/city/budget.js';
 import { compile } from './glsl.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -286,19 +287,10 @@ test('the reflection of the wooded bank comes in by degrees, with no line where 
 });
 
 test('neighbor stretches read the same banks whatever their widths, and narrow ones are left even', () => {
-  assert.doesNotMatch(STREAM_VERTEX, /broad = [^;]*wide/);
   const block = between('float lopsided =', 'if (lopsided > 0.0)').replace('at.woods', 'woods').replace('to = sign(at.woods)', 'to = sign(woods)');
   const lopsided = (reach) => glsl(0.5).run(block, { sign: Math.sign, woods: 1, reach }, ['lopsided']).lopsided;
   assert.equal(lopsided(4), 0);
   assert.equal(lopsided(6), 1);
-});
-
-test('shadows fall once on the river, and the water then gives light back only over itself', () => {
-  const code = scene();
-  assert.match(code, /stencilFunc\(gl\.LESS, 0x80, 0x7f\);\s*gl\.stencilOp\(gl\.KEEP, gl\.KEEP, gl\.REPLACE\);\s*pass\(2\);/);
-  assert.match(code, /stencilFunc\(gl\.EQUAL, 0, 0x7f\)/);
-  assert.match(code, /use\(programs\.stream, LIFT\);[\s\S]*?'step'\), 3\);\s*gl\.stencilFunc\(gl\.EQUAL, 0x81, 255\)/);
-  assert.match(STREAM_FRAGMENT, /if \(step > 2\.5 && deep <= 0\.0\) discard;/);
 });
 
 test('only the stretches close to the eye are drawn again over the shadows', () => {
@@ -309,4 +301,140 @@ test('only the stretches close to the eye are drawn again over the shadows', () 
   assert.equal(near.length % STRIDE, 0);
   assert.equal(nearby(all, x, z, 1e6, city.width, city.depth).length, all.length);
   assert.equal(nearby(all, -1e6, 0, 450, city.width, city.depth).length, 0);
+});
+
+test('the banks are looked up for every stretch that can paint a broad river, and for no other', () => {
+  const broad = (wide, before, after, surveyed = 1) => glsl(0.5).run(between('bool broad =', 'lopBack =', STREAM_VERTEX), { surveyed, wide, halves: [before / 2, after / 2] }, ['broad']).broad;
+  assert.equal(broad(12, 12, 12), true);
+  assert.equal(broad(6, 12, 6), true, 'a narrow stretch next to a broad one');
+  assert.equal(broad(6, 6, 12), true);
+  assert.equal(broad(8, 8, 8), false);
+  assert.equal(broad(12, 12, 12, 0), false, 'another time');
+});
+
+// The passes of scene.js run over a stand-in for the graphics card that notes the state of every draw.
+const part = (from, to) => {
+  const code = scene(), start = code.indexOf(from), end = code.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, `${from} ... ${to}`);
+  return code.slice(start, end);
+};
+
+const card = () => {
+  const state = { test: false, func: null, op: null, blend: null, depth: 'LESS', uniforms: {} };
+  const draws = [], uploads = [];
+  const calls = {
+    enable: (flag) => { if (flag === 'STENCIL_TEST') state.test = true; },
+    disable: (flag) => { if (flag === 'STENCIL_TEST') state.test = false; },
+    stencilFunc: (...args) => { state.func = args; },
+    stencilOp: (...args) => { state.op = args; },
+    blendFunc: (...args) => { state.blend = args; },
+    depthFunc: (value) => { state.depth = value; },
+    uniform1f: (name, value) => { state.uniforms[name] = value; },
+    bufferData: (target, data) => uploads.push(data.length / STRIDE),
+  };
+  const gl = new Proxy(calls, { get: (made, name) => made[name] ?? (/^[A-Z_0-9]+$/.test(name) ? name : () => {}) });
+  const note = (what, more) => draws.push({ what, test: state.test, func: state.func, op: state.op, blend: state.blend, depth: state.depth, step: state.uniforms.step, ...more });
+  return { gl, state, draws, uploads, note };
+};
+
+const stretches = chained(rows);
+const shadowText = () => part('if (clearance < within.shadows', "lap('shadows');");
+const shadowPasses = ({ light = 0, sea = 0, ice = 0, year = 2026, frames = [[0, 0]] } = {}) => {
+  const { gl, state, draws, uploads, note } = card();
+  const { within } = budgetFor(light, { within: { shadows: 900, sprigs: 1, leaves: 1, understory: 1 }, woods: { step: 1, part: 1 }, thicket: { step: 1, part: 1 }, understory: { step: 1, part: 1 } });
+  const { x, z } = toWorld(city, MOUTH);
+  const casts = {};
+  const caster = (name) => (cast) => { casts[name] = cast; note(name); };
+  const given = {
+    within, moment: { year, sea, sand: 0, ice, lava: 0 }, blend: (paint) => paint(), gl, surveyed: !ice,
+    build3d: caster('buildings'), grow: caster('trees'), visit: caster('boats'), honor: (name, cast) => caster('landmarks')(cast), enclose: caster('walls'),
+    use: (program, cast) => { state.cast = cast; return (name) => name; }, programs: { stream: 'stream' }, lifted: { array: 'lifted', held: 'held', count: 6 },
+    nearby, stretches, city, STRIDE, LIFT_STEP: Number(scene().match(/const LIFT_STEP = (\d+);/)[1]),
+    scatter: (count, times) => note('lift', { times, cast: state.cast, data: uploads.at(-1) }),
+  };
+  const run = new Function(...Object.keys(given), 'eye', 'clearance', 'at', `let liftedAt = [Infinity, Infinity], liftedReach = 0, liftedCount = 0;
+    return (spot, level) => { eye = [spot[0], 2, spot[1]]; clearance = 2; if (level) within = level; ${shadowText()} };`)(...Object.values(given), null, 0, null);
+  frames.forEach(([dx, dz, level]) => run([x + dx, z + dz], level));
+  return { draws, uploads, casts, state, within };
+};
+
+test('after the shadows the river close by is drawn once more, adding light where a shadow lies on it', () => {
+  const { draws, state } = shadowPasses();
+  const lift = draws.at(-1);
+  assert.equal(lift.what, 'lift');
+  assert.equal(lift.step, 3);
+  assert.deepEqual(lift.func, ['EQUAL', 0x81, 255]);
+  assert.deepEqual(lift.op, ['KEEP', 'KEEP', 'ZERO'], 'once, though stretches overlap');
+  assert.deepEqual(lift.blend, ['DST_COLOR', 'ONE']);
+  assert.equal(lift.depth, 'LEQUAL');
+  assert.ok(lift.test);
+  assert.equal(state.depth, 'LESS', 'put back');
+  assert.equal(state.test, false);
+  draws.slice(0, -1).forEach((draw) => {
+    assert.deepEqual(draw.func, ['EQUAL', 0, 0x7f], draw.what);
+    assert.deepEqual(draw.op, ['KEEP', 'KEEP', 'INCR'], draw.what);
+  });
+});
+
+test('the light comes back only as far as the shadows of the trees reach, in each mode', () => {
+  [0, 1].forEach((light) => {
+    const { draws, casts, within } = shadowPasses({ light });
+    assert.equal(draws.at(-1).cast, casts.trees, `light mode ${light}`);
+    assert.equal(casts.trees, within.shadows / 4);
+  });
+  const fade = (text) => {
+    const [, expression] = text.match(/(1\.0 - smoothstep\(0\.4, 1\.0, distance\(p, eye\) \/ thrown\))/);
+    return (far) => glsl(0.5).run(`float f = ${expression};`, { p: [far, 0, 0], eye: [0, 0, 0], thrown: 225, distance: (a, b) => Math.abs(a[0] - b[0]) }, ['f']).f;
+  };
+  const shadow = fade(TERRAIN_FRAGMENT.match(/vec4 dusk\(vec3 p\) \{.*\}/)[0]);
+  const back = fade(between('float back =', 'color = vec4(vec3(back)'));
+  [0, 100, 150, 200, 225, 300].forEach((far) => assert.equal(back(far), shadow(far), `at ${far} m`));
+  const strength = (far) => glsl(0.9).run(between('float back =', 'color = vec4(vec3(back)'), { along: 0, across: 0, time: 0, p: [far, 0, 0], eye: [0, 0, 0], thrown: 225, noise: () => 0.9, distance: (a, b) => Math.abs(a[0] - b[0]) }, ['back']).back;
+  assert.ok(strength(0) > 0.4);
+  assert.equal(strength(225), 0, 'none where the shadow is gone');
+});
+
+test('the stretches drawn again are those within the reach of the shadows, picked anew as the eye or the reach moves', () => {
+  const still = shadowPasses({ frames: [[0, 0], [10, 0]] });
+  assert.equal(still.uploads.length, 1, 'not on every frame');
+  const near = still.draws.at(-1);
+  assert.ok(near.times > 0 && near.times < stretches.length / STRIDE / 40, `${near.times} stretches`);
+  assert.equal(near.times, near.data, 'as many as were sent');
+  const { x, z } = toWorld(city, MOUTH);
+  assert.equal(near.times, nearby(stretches, x, z, 225 + 50, city.width, city.depth).length / STRIDE);
+  assert.equal(shadowPasses({ frames: [[0, 0], [80, 0]] }).uploads.length, 2);
+  const lighter = shadowPasses({ frames: [[0, 0], [0, 0, { shadows: 630 }]] });
+  assert.equal(lighter.uploads.length, 2);
+  assert.ok(lighter.uploads[1] < lighter.uploads[0]);
+});
+
+test('no light is given back where no shadow falls: ice age, the lightest mode, a sea far from today', () => {
+  assert.equal(shadowPasses({ ice: 1 }).draws.length, 0);
+  assert.equal(shadowPasses({ light: 2 }).draws.length, 0);
+  assert.ok(shadowPasses({ sea: -120 }).draws.every((draw) => draw.what !== 'lift'));
+});
+
+test('the river leaves its water marked for the shadows, and land unmarked', () => {
+  const { gl, draws, note } = card();
+  const given = { surveyed: true, moment: { sea: 0 }, use: () => (name) => name, programs: {}, gl, stream: { array: 'stream', count: 6 }, city: { streams: 3 }, blend: (paint) => paint(), scatter: () => note('river') };
+  new Function(...Object.keys(given), 'at', part('if (surveyed && moment.sea > -5) {\n      at = use(programs.stream);', "lap('rivers');"))(...Object.values(given), null);
+  // One pixel's stencil through the passes, by the rules of the card.
+  const pass = { ALWAYS: () => true, EQUAL: (ref, value) => ref === value, NOTEQUAL: (ref, value) => ref !== value, LESS: (ref, value) => ref < value };
+  const apply = (value, { func: [test, ref, mask], op: [, , op] }) => {
+    if (!pass[test](ref & mask, value & mask)) return value;
+    return { KEEP: value, REPLACE: ref, INCR: Math.min(255, value + 1), ZERO: 0 }[op];
+  };
+  const [claim, paint, restore] = draws;
+  assert.equal(draws.length, 3);
+  // Two stretches cover the same spot of water.
+  const water = [claim, claim, paint, paint, restore, restore].reduce(apply, 0);
+  assert.equal(water, 0x80);
+  assert.equal([paint, restore].reduce(apply, 0), 0, 'land no stretch claimed');
+  const { draws: after } = shadowPasses();
+  const shadow = after[0], lift = after.at(-1);
+  const shaded = [shadow, shadow].reduce(apply, water);
+  assert.equal(shaded, 0x81, 'one shadow, however many casters');
+  assert.equal(apply(shaded, lift), 0, 'given light once');
+  assert.equal(apply(water, lift), water, 'none where no shadow fell');
+  assert.equal(apply([shadow].reduce(apply, 0), lift), 1, 'nor on a shadow on land');
 });

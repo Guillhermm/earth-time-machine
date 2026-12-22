@@ -37,8 +37,7 @@ const SPRAY = 450;
 const WAKES = 420;
 const DROPS = 54;
 const SHADOWS = 900;
-// How far off the water gives light back over the shadows on it, and how far the eye moves before the stretches are picked again.
-const LIFT = 400;
+// How far the eye moves before the stretches that give light back over their shadows are picked again.
 const LIFT_STEP = 50;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
@@ -391,7 +390,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
   // Drawing every river again for the shadows would cost tens of thousands of triangles, so only those close by are kept here.
   const lifted = mesh(flat, stretches, reaches, STRIDE * 2);
-  let liftedAt = [Infinity, Infinity], liftedCount = 0;
+  let liftedAt = [Infinity, Infinity], liftedReach = 0, liftedCount = 0;
   const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const tree = mesh(treeMesh());
   const empty = gl.createVertexArray();
@@ -898,11 +897,14 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (surveyed) honor('body', within.shadows);
         if (surveyed && moment.year > 1975) enclose(within.shadows / 2);
         if (surveyed && moment.sea > -5) {
-          at = use(programs.stream, LIFT);
+          // The trees are what shades the water, and their shadows are the shortest lived: the light comes back as far as they go.
+          const reach = within.shadows / 4;
+          at = use(programs.stream, reach);
           gl.bindVertexArray(lifted.array);
-          if (Math.hypot(eye[0] - liftedAt[0], eye[2] - liftedAt[1]) > LIFT_STEP) {
-            const close = nearby(stretches, eye[0], eye[2], LIFT + LIFT_STEP, city.width, city.depth);
+          if (reach !== liftedReach || Math.hypot(eye[0] - liftedAt[0], eye[2] - liftedAt[1]) > LIFT_STEP) {
+            const close = nearby(stretches, eye[0], eye[2], reach + LIFT_STEP, city.width, city.depth);
             liftedAt = [eye[0], eye[2]];
+            liftedReach = reach;
             liftedCount = close.length / STRIDE;
             gl.bindBuffer(gl.ARRAY_BUFFER, lifted.held);
             gl.bufferData(gl.ARRAY_BUFFER, close, gl.DYNAMIC_DRAW);
