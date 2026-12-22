@@ -1,6 +1,6 @@
 import * as source from './shaders.js';
 import { growthWeights } from './timeline.js';
-import { shapeGround, surfaceAt } from './relief.js';
+import { shapeGround } from './relief.js';
 import { createPace } from '../pace.js';
 import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
@@ -12,7 +12,7 @@ import { palmMesh, plantPalms, standing } from './palms.js';
 import { leafyMesh, sprigs, takenCells, withLots } from './trees.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
-import { UNCUT, notchMask, notchTile, notched, readNotch } from './notch.js';
+import { UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
 import { BAR, unswept } from './swell.js';
 import { MOUTH_FLAT } from './sand.js';
 
@@ -564,11 +564,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.FLOAT, ground);
   };
 
-  const heightAt = (x, z, sea = 0) => {
-    const [across, down] = [(x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5];
-    const h = surfaceAt(ground, cols, rows, across, down, sea);
-    return ground === measured ? notched(notches, across, down, h, sea) : h;
-  };
+  const heightAt = (x, z, sea = 0) => groundHeight(notches, ground, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, sea, ground === measured);
   // Whether a square has any ground above the sea, looked at every 23 m or so.
   const dry = (x, z, size, sea) => {
     const n = Math.ceil(size / 23);
@@ -671,10 +667,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.bindVertexArray(land.array);
     groundTiles({ cols, rows, cellX, cellZ, least: TILE, eye, clearance, peak, sees }).forEach(([x, y, size]) => {
       gl.uniform3f(at('tile'), x, y, size / TILE);
-      // Only the tiles at full detail are cut: farther off the foot of the headland is under a pixel.
-      const cut = size === TILE && cutTile(x, y);
-      gl.bindVertexArray(cut ? cut.array : land.array);
-      gl.drawElements(gl.TRIANGLES, cut ? cut.count : tile.faces.length, gl.UNSIGNED_SHORT, 0);
+      const drawn = tileFor(x, y, size, TILE, cutTile, land);
+      gl.bindVertexArray(drawn.array);
+      gl.drawElements(gl.TRIANGLES, drawn.count, gl.UNSIGNED_SHORT, 0);
     });
     lap('sea and ground');
     const blend = (paint) => {

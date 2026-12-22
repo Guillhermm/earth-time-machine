@@ -186,22 +186,49 @@ def notch(listed):
     for n in listed:
         i, j = (places[n] / cell - 0.5).astype(int)
         near.update((x, y) for y in range(j - 2, j + 3) for x in range(i - 2, i + 3))
+    def fine(i, j):
+        points = [(np.array([i + 0.5 + a / CUTS, j + 0.5 + b / CUTS]) * cell) for b in range(CUTS + 1) for a in range(CUTS + 1)]
+        if min(np.hypot(*(ledge - p).T).min() for p in points) < LEDGE_CLEAR:
+            return None, None
+        return points, [face(p, read(ashore, p)) for p in points]
+
     found = {}
     for i, j in sorted(near, key=lambda s: (s[1], s[0])):
-        points = [(np.array([i + 0.5 + a / CUTS, j + 0.5 + b / CUTS]) * cell) for b in range(CUTS + 1) for a in range(CUTS + 1)]
-        if min(np.hypot(*(places[listed] - p).T).min() for p in points) > 30:
+        points, caps = fine(i, j)
+        if points is None or min(np.hypot(*(places[listed] - p).T).min() for p in points) > 30:
             continue
-        if min(np.hypot(*(ledge - p).T).min() for p in points) < LEDGE_CLEAR:
-            continue
-        caps = [face(p, read(ashore, p)) for p in points]
         if any(cap < drawn(p) - 0.25 for p, cap in zip(points, caps)):
             found[i, j] = caps
-    # An edge shared with a square left whole stays on the grid, or the ground would open there.
+    # A square beside a cut one is cut too where the sea comes up to the side or corner they share, or water would be painted
+    # up the point of the grid left there.
+    grown = True
+    while grown:
+        grown = False
+        for i, j in list(found):
+            for x, y in ((i + a, j + b) for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                if (x, y) in found:
+                    continue
+                points, caps = fine(x, y)
+                if points is None:
+                    continue
+                shared = [n for n, p in enumerate(points) if np.all(p / cell - 0.5 >= np.array([i, j]) - 1e-6) and np.all(p / cell - 0.5 <= np.array([i + 1, j + 1]) + 1e-6)]
+                if any(read(ashore, points[n]) <= FLAT and caps[n] < drawn(points[n]) - 0.5 for n in shared):
+                    found[x, y] = caps
+                    grown = True
+    # A point that a square left whole also touches, at a side or only at a corner, stays on the grid, or the ground would open
+    # there. Every cut square around it sees the same neighbors, so they agree on it.
+    def around(i, n):
+        return (i - 1, i) if n == 0 else (i, i + 1) if n == CUTS else (i,)
+
     for (i, j), caps in found.items():
-        for k in range(CUTS + 1):
-            for side, n in (((i - 1, j), k * (CUTS + 1)), ((i + 1, j), k * (CUTS + 1) + CUTS), ((i, j - 1), k), ((i, j + 1), CUTS * (CUTS + 1) + k)):
-                if side not in found and caps[n] < drawn(np.array([i + 0.5 + n % (CUTS + 1) / CUTS, j + 0.5 + n // (CUTS + 1) / CUTS]) * cell) - 0.25:
-                    caps[n] = 1000
+        for n, cap in enumerate(caps):
+            b, a = divmod(n, CUTS + 1)
+            if all((x, y) in found for x in around(i, a) for y in around(j, b)):
+                continue
+            # The height itself, not one far above: the shaders and notch.js read caps between the points.
+            h = drawn(np.array([i + 0.5 + a / CUTS, j + 0.5 + b / CUTS]) * cell)
+            if cap < h:
+                caps[n] = np.ceil(10 * h) / 10
     if len(found) > 254:
         raise SystemExit(f'{len(found)} squares, and the mask of the shaders numbers at most 254')
     np.array([v for (i, j), caps in found.items() for v in [i, j, *(min(10000, round(10 * c)) for c in caps)]], '<u2').tofile(city / 'notch.bin')

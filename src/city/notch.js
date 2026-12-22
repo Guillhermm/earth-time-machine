@@ -1,5 +1,7 @@
 // The foot of the Tabatinga headland, cut where the 28 m grid would stand out of the mapped sea. notch.bin, from
 // tools/build_rocky.py, lists the squares of the grid that are drawn finer and the height each of their points may reach.
+import { surfaceAt } from './relief.js';
+
 export const NOTCH_CUTS = 8;
 export const NOTCH_DEPTH = 10;
 const SIDE = NOTCH_CUTS + 1;
@@ -25,6 +27,18 @@ export const notched = (squares, across, down, h, sea = 0) => {
     : at(1, 1) + (at(0, 1) - at(1, 1)) * (1 - f) + (at(1, 0) - at(1, 1)) * (1 - g);
   return Math.max(Math.min(h, cap), h - NOTCH_DEPTH, Math.min(h, sea));
 };
+
+// The cut follows today's coast, so it is made only while the sea stands near today's level, as in the shaders.
+export const cutsAt = (sea) => Math.abs(sea) < 0.5;
+
+// The ground as it is drawn at a place given in cells. measured is false for the invented grounds, which are never cut.
+export const groundHeight = (squares, ground, cols, rows, across, down, sea, measured) => {
+  const h = surfaceAt(ground, cols, rows, across, down, sea);
+  return measured && cutsAt(sea) ? notched(squares, across, down, h, sea) : h;
+};
+
+// What to draw a tile of ground with. Only those at full detail are cut: farther off the foot of the headland is small.
+export const tileFor = (x, y, size, full, cut, plain) => (size === full && cut(x, y)) || plain;
 
 // For the shaders: over the grid, the number of each cut square from 1 (none is 0), and a row of caps for each.
 export const notchMask = (squares, cols, rows) => {

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NOTCH_CUTS, NOTCH_DEPTH, UNCUT, notchMask, notchTile, notched, readNotch } from '../src/city/notch.js';
+import { NOTCH_CUTS, NOTCH_DEPTH, UNCUT, groundHeight, notchMask, notchTile, notched, readNotch, tileFor } from '../src/city/notch.js';
 import { surfaceAt } from '../src/city/relief.js';
+import { groundTiles } from '../src/city/cull.js';
 import { coverOf } from '../src/city/rocks.js';
-import { TERRAIN_VERTEX } from '../src/city/shaders.js';
+import { ROCK_VERTEX, TERRAIN_VERTEX } from '../src/city/shaders.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -39,7 +40,61 @@ test('the cut leaves the rest of the ground, what is under the sea, and never ta
   assert.equal(notched(low, 3.5, 4.5, -2), -2);
   assert.equal(notched(low, 3.5, 4.5, 7, 12), 7);
   assert.equal(notched(low, 5.5, 4.5, 6), 6);
-  assert.equal(notchMask(squares, cols, rows)[j * cols + i], 255);
+});
+
+const SIDE = NOTCH_CUTS + 1;
+const eastward = Float32Array.from({ length: SIDE ** 2 }, (_, k) => k % SIDE);
+const source = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
+
+test('the caps of a square run east along its rows, and the shaders get each square by number', () => {
+  const one = new Map([['3 4', { i: 3, j: 4, caps: eastward }]]);
+  assert.equal(notched(one, 3.25, 4.75, 9), 2);
+  const { mask, caps, wide } = notchMask(squares, cols, rows);
+  assert.equal(wide, SIDE ** 2);
+  [...squares.values()].forEach(({ i, j, caps: own }, n) => {
+    assert.equal(mask[j * cols + i], n + 1);
+    assert.deepEqual(caps.subarray(n * wide, (n + 1) * wide), own);
+  });
+  assert.equal(mask.filter(Boolean).length, squares.size);
+});
+
+test('the ground read by the camera is cut only while the shaders cut it', () => {
+  const flat = new Float32Array(16).fill(8);
+  const one = new Map([['1 1', { i: 1, j: 1, caps: new Float32Array(SIDE ** 2) }]]);
+  const read = (sea, measured = true) => groundHeight(one, flat, 4, 4, 1.5, 1.5, sea, measured);
+  assert.equal(read(0), 0);
+  assert.equal(read(0.4), 0.4);
+  assert.equal(read(3), 8);
+  assert.equal(read(-120), 8);
+  assert.equal(read(0, false), 8);
+  assert.match(source('../src/city/scene.js'), /const heightAt = [^\n]*groundHeight\(notches/);
+  assert.match(ROCK_VERTEX, /surveyed < 0\.5 && texelFetch\(stony/);
+});
+
+test('cut squares agree on every point they share, and stay on the grid beside a square left whole', () => {
+  const seen = new Map();
+  squares.forEach(({ i, j, caps }) => caps.forEach((cap, n) => {
+    const [a, b] = [n % SIDE, Math.floor(n / SIDE)];
+    const id = `${i * NOTCH_CUTS + a} ${j * NOTCH_CUTS + b}`;
+    if (seen.has(id)) assert.equal(cap, seen.get(id), `squares disagree at ${id}`);
+    seen.set(id, cap);
+    const around = (k, at) => (at === 0 ? [k - 1, k] : at === NOTCH_CUTS ? [k, k + 1] : [k]);
+    if (around(i, a).every((x) => around(j, b).every((y) => squares.has(`${x} ${y}`)))) return;
+    const h = surfaceAt(ground, cols, rows, i + a / NOTCH_CUTS, j + b / NOTCH_CUTS, 0);
+    assert.ok(cap >= h - 0.051, `a crack of ${h - cap} m at ${id}`);
+  }));
+});
+
+test('the full tiles near the headland are drawn cut, and the coarse ones plain', () => {
+  const [{ i, j }] = squares.values();
+  const [cellX, cellZ] = [width / cols, depth / rows];
+  const tiles = groundTiles({ cols, rows, cellX, cellZ, least: 64, eye: [i * cellX, 100, j * cellZ], clearance: 100, peak: 1600, sees: () => true });
+  const tile = tiles.find(([x, y, size]) => i >= x && i < x + size && j >= y && j < y + size);
+  assert.equal(tile[2], 64);
+  assert.equal(tileFor(...tile, 64, () => 'cut', 'plain'), 'cut');
+  assert.equal(tileFor(tile[0], tile[1], 128, 64, () => 'cut', 'plain'), 'plain');
+  assert.equal(tileFor(...tile, 64, () => null, 'plain'), 'plain');
+  assert.match(source('../src/city/scene.js'), /tileFor\(x, y, size, TILE, cutTile, land\)/);
 });
 
 // Two squares to a side, with the grid faces and then the four sides of the skirt, as tileMesh lays them.

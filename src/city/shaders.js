@@ -1586,6 +1586,8 @@ vec3 broken(vec3 d) {
 void main() {
   luck = body.w;
   if (abs(detail - step(distance(place.xyz, eye), close)) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  // Rocks on the cut ground are set to its height, so where the ground is not cut they would be buried or hang in the sea.
+  if (surveyed < 0.5 && texelFetch(stony, ivec2(floor(place.xz / span * cells - 0.5)), 0).b > 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 q = broken(corner);
   vec3 u = normalize(cross(corner, abs(corner.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), v = cross(corner, u);
   vec3 n = normalize(cross(broken(normalize(corner + u * 0.12)) - q, broken(normalize(corner + v * 0.12)) - q));
