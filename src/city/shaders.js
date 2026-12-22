@@ -1784,7 +1784,7 @@ void main() {
     vec2 bump = vec2(noise(bq + vec2(e, 0.0)) - noise(bq - vec2(e, 0.0)), noise(bq + vec2(0.0, e)) - noise(bq - vec2(0.0, e))) / (2.0 * e);
     n = normalize(n - vec3(bump.x, 0.0, bump.y) * 0.10);
     float grain = mix(noise(q * 4.0 + spot.y * 2.0), 0.5, smoothstep(10.0, 40.0, distance(spot, eye)));
-    vec3 c = mix(vec3(0.33, 0.32, 0.30), vec3(0.53, 0.48, 0.41), smoothstep(0.3, 0.7, noise(q * 0.22 + 4.0))) * (0.9 + 0.2 * grain);
+    vec3 c = mix(vec3(0.27, 0.26, 0.25), vec3(0.52, 0.45, 0.36), smoothstep(0.3, 0.7, noise(q * 0.22 + 4.0))) * (0.9 + 0.2 * grain);
     // Stains run down the face: across the bank they change fast, down it slowly. dye.yz is meters along and across.
     float run = noise(vec2(dye.y * 0.9, dye.z * 0.12 + noise(q * 0.2) * 0.6));
     c = mix(c, vec3(0.27, 0.26, 0.25), 0.75 * smoothstep(0.5, 0.75, run) * smoothstep(0.3, 1.2, above));

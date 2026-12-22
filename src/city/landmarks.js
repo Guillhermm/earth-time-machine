@@ -744,7 +744,8 @@ const poolTerrace = ({ shapes, deck, tents, top }) => {
 // the forest floor going down to the road. path follows the bank with the land on its right. Each corner keeps in its color
 // where it lies on the rock, meters along and across, so stains run down the face.
 const LEDGE = [[-1.6, -0.7], [-0.9, -0.25], [-0.6, 0.05], [-0.68, 0.3], [-0.55, 0.55], [-0.2, 0.8], [0.4, 1.2], [1.1, 1.7], [1.8, 2.2],
-  [2.5, 2.65], [3.2, 3.0], [3.9, 3.25], [4.6, 3.35], [5.2, 3.3], [5.8, 3.1], [6.6, 2.6], [7.4, 1.9], [8.1, 1.1], [8.7, 0.4], [9.3, 0.1], [10.5, 0.08]];
+  [2.5, 2.65], [3.2, 3.0], [3.9, 3.35], [3.9, 3.35], [4.6, 3.2], [5.4, 3.05], [6.0, 2.85], [6.6, 2.6], [7.4, 1.9], [8.1, 1.1], [8.7, 0.4], [9.3, 0.1], [10.5, 0.08]];
+// The crest is listed twice so the face and the forest floor behind it each keep their own normal and meet in an edge.
 // Past the crest the sheet is the forest floor, a hand above the ground.
 export const LEDGE_SOIL = 5.4;
 // Loose blocks in the water by the lip, with where they lie along the ledge, across it and their size. The photos show none on
@@ -771,39 +772,28 @@ const chunk = ([x, y, z], size, seed, paint) => {
 const ledge = ({ path, rock = [0, Infinity], beach = 0 }) => {
   const all = stations(path);
   const length = all.at(-1).far;
-  // The photos of the mouth show the rock in slabs, a few meters each, standing at their own height and tilt with a step between
-  // them, rather than one smooth band. Their lengths and offsets are drawn by lot, the same on every load.
-  const lot = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
-  const breaks = [0];
-  while (breaks.at(-1) < length) breaks.push(breaks.at(-1) + 2 + 4 * lot(breaks.length));
-  const slab = (far) => {
-    const k = breaks.findIndex((b) => b > far);
-    return { k, rise: 2.2 * (lot(k + 50) - 0.68), tilt: 0.35 * (lot(k + 90) - 0.5) };
-  };
-  const slabs = [];
   const rows = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]).map(({ x, z, nx, nz, far }) => {
     const ends = min(1, far / 8, (length - far) / 8);
     // Along the beach, the first beach meters, the rock comes and goes in humps; where the river scours it, it is smoother.
     const humps = 0.22 * sin(far * 0.09 + 0.5) + 0.12 * sin(far * 0.27 + 2) + 0.06 * sin(far * 0.83);
     const swell = 0.95 + 0.08 * sin(far * 0.23) + 0.04 * sin(far * 0.71 + 1) + 0.015 * sin(far * 2.9) + humps * min(1, max(0, (beach - far) / 15));
-    const { k: which, rise, tilt } = slab(far);
-    slabs.push(which);
     return LEDGE.map(([across, up]) => {
       if (across > 9.0) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
       // The lip stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
       const rough = min(1, max(0, across / 2));
       const lumps = 0.03 * sin(across * 2.3 + far * 1.7) + 0.03 * sin(across * 5.1 - far * 3.3);
-      const step = ends * min(1, max(0, (8.6 - across) / 1.5)) * (rise + tilt * (across - 3));
-      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps + step) - 0.8 * (1 - ends) * (1 - rough);
+      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps) - 0.8 * (1 - ends) * (1 - rough);
       return [x + nx * across, y, z + nz * across, across];
     });
   });
-  // Neighbors along the ledge come from the same slab only, so the edge between two slabs shades as a crease.
+  // Across the face a neighbor that lies on the point itself is skipped, which leaves the crest an edge.
   const normal = (i, k) => {
-    const [h, j] = [max(0, i - 1), min(rows.length - 1, i + 1)];
-    const [a, b] = [rows[slabs[h] === slabs[i] ? h : i][k], rows[slabs[j] === slabs[i] ? j : i][k]];
-    const [c, d] = [rows[i][max(0, k - 1)], rows[i][min(LEDGE.length - 1, k + 1)]];
-    const along = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], over = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
+    const [a, b] = [rows[max(0, i - 1)][k], rows[min(rows.length - 1, i + 1)][k]];
+    const row = rows[i], last = LEDGE.length - 1;
+    const twin = (j) => row[j][3] === row[k][3];
+    const c = row[max(0, k - 1)], d = row[min(last, k + 1)];
+    const [from, to] = twin(min(last, k + 1)) ? [c, row[k]] : twin(max(0, k - 1)) ? [row[k], d] : [c, d];
+    const along = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], over = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     const n = [along[1] * over[2] - along[2] * over[1], along[2] * over[0] - along[0] * over[2], along[0] * over[1] - along[1] * over[0]];
     const l = Math.hypot(...n) || 1;
     return n.map((v) => (v / l) * Math.sign(n[1] || 1));
