@@ -10,8 +10,10 @@ It first grades the ground at the water. The elevation model puts a flat seabed 
 ground crossed sea level in steps of its 28 m grid, up to 20 m off the mapped coast. The points of the grid on both sides of the
 coast of these stretches, all but sand, are cut only as far as that needs: inland, to no more than STEEPEST times their distance
 to the mapped waterline, and never a point more than one step inland; in the water, to a bed that falls from the line at BED
-times the slope of the land beside it. No other point of ground.bin changes, and a second run changes nothing.
-Writes ground.bin and rocky.json. Run it again after shore.bin, ground.bin or water.webp change.
+times the slope of the land beside it, and no deeper than the bed the model had there, or 2 m, which would show as dark patches
+under a higher sea. No other point of ground.bin changes, and a second run changes nothing.
+Writes ground.bin and rocky.json. Run it again after shore.bin, ground.bin or water.webp change. To change the constants,
+shore.bin or water.webp, first restore ground.bin from before the grading.
 """
 import json, sys
 from pathlib import Path
@@ -119,7 +121,7 @@ def grade(listed):
             stored[y, x] = round(10 * min(max(stored[y, x] / 10, LOWEST * here), STEEPEST * here))
     for x, y, here, others in water:
         rise = [min(max(stored[j, i] / 10 / other, LOWEST), STEEPEST) for i, j, other in others if other > 0]
-        stored[y, x] = round(10 * BED * np.mean(rise) * here)
+        stored[y, x] = round(10 * max(BED * np.mean(rise) * here, min(-2.0, stored[y, x] / 10)))
     stored.tofile(city / 'ground.bin')
     return stored / 10
 

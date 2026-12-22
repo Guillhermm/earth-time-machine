@@ -203,7 +203,7 @@ export const EVIDENCE = {
       breeze,
     ],
     today: [
-      claim('evidence', 'O relevo, a cor do chão, as ruas e a planta dos prédios.', 'The relief, the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
+      claim('evidence', 'O relevo (ajustado à beira d\'água no morro da Tabatinga), a cor do chão, as ruas e a planta dos prédios.', 'The relief (adjusted at the waterline of the Tabatinga headland), the color of the ground, the streets and the building footprints.', ['satellite'], ['Copernicus DEM', 'https://registry.opendata.aws/copernicus-dem/']),
       claim('reconstruction', 'A altura dos prédios.', 'The height of the buildings.', ['satellite'], ['Open Buildings', 'https://sites.research.google/gr/open-buildings/temporal']),
       claim('evidence', 'O contorno da costa e o caminho dos rios. A areia nas fozes é a de julho de 2026, na maré baixa, e muda a cada cheia.', 'The shoreline and the course of the rivers. The sand at river mouths is that of July 2026, at low tide, and shifts with every flood.', [], ['OpenStreetMap', 'https://www.openstreetmap.org/copyright']),
       claim('evidence', 'Onde a costa é de pedra: pontas e ilhas fora das praias mapeadas.', 'Where the shore is rock: headlands and islands away from the mapped beaches.', [], ['OpenStreetMap', 'https://www.openstreetmap.org/copyright']),

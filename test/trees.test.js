@@ -45,8 +45,10 @@ test('a mapped forest marks its cells, holes left open, under any road through i
     else if (x > 210 && x < 690 && z > 110 && z < 340 && Math.abs(z - 200) > 8 && !(x > 390 && x < 510 && z > 250)) assert.equal(held, WOODS);
     else if (Math.abs(z - 200) > 8 && (x < 190 || z < 90 || (x > 410 && x < 490 && z > 270 && z < 330))) assert.equal(held, 0);
   });
-  const { LEAFY_VERTEX } = await import('../src/city/shaders.js');
+  const { LEAFY_VERTEX, TERRAIN_FRAGMENT } = await import('../src/city/shaders.js');
   assert.ok(LEAFY_VERTEX.includes(`held * 255.0 - ${WOODS}.0`), 'the trees read the mark');
+  // A step at each cell's side drew the forest floor in straight tiles.
+  assert.ok(TERRAIN_FRAGMENT.includes('mapped = mix(mix(wood.x, wood.y, f.x), mix(wood.z, wood.w, f.x), f.y);'), 'the floor is blended between cells');
 });
 
 test('forest lit by the sun still reads as forest, while pasture and lawns do not', async () => {

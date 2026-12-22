@@ -305,7 +305,12 @@ void main() {
   float mapped = 0.0;
   if (surveyed > 0.5 && !sunk) {
     vec2 jitter = 6.0 * vec2(noise(spot.xz * 0.11), noise(spot.xz * 0.11 + 9.0)) - 3.0;
-    mapped = step(abs(texelFetch(taken, ivec2(floor((spot.xz + jitter) / 8.0)), 0).r * 255.0 - ${WOODS}.0), 0.5);
+    // Blended between the 8 m cells, or the forest floor ends in straight tiles.
+    vec2 at = (spot.xz + jitter) / 8.0 - 0.5, f = fract(at);
+    ivec2 c = ivec2(floor(at));
+    vec4 four = vec4(texelFetch(taken, c, 0).r, texelFetch(taken, c + ivec2(1, 0), 0).r, texelFetch(taken, c + ivec2(0, 1), 0).r, texelFetch(taken, c + ivec2(1, 1), 0).r);
+    vec4 wood = step(abs(four * 255.0 - ${WOODS}.0), vec4(0.5));
+    mapped = mix(mix(wood.x, wood.y, f.x), mix(wood.z, wood.w, f.x), f.y);
     land = mix(land, mix(vec3(0.12, 0.19, 0.08), vec3(0.20, 0.27, 0.11), noise(spot.xz / 14.0)), 0.8 * mapped);
   }
   // Over forest the satellite sees crowns, so up close their dark green gives way to fallen leaves.

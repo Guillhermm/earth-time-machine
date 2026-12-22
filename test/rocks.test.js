@@ -218,7 +218,7 @@ test('rocky.json is in step with what tools/build_rocky.py copies and reads', ()
     bankAt: 'a7366cae7f548a9e',
     mask: '3990548c61a90579',
     'shore.bin': 'b040c8759cd35b7e',
-    'ground.bin': '08e48abe10129947',
+    'ground.bin': '806802df2e3ef15e',
     'water.webp': 'a7ca7af61153982d',
   }, 'run tools/build_rocky.py (change it first if the shader or the mask did), then update this pin');
   const edges = stretches.flatMap((s) => s.edge);
