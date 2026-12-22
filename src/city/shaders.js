@@ -1979,8 +1979,8 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
   float seam = smoothstep(0.025 + fine, 0.008, abs(fract(t / 0.19) - 0.5) * 0.19);
   // Old boards: each its own shade, some gone gray, darker where the rain splashes.
   float board = floor(t / 0.19 - 0.5);
-  vec3 wood = mix(base, vec3(dot(base, vec3(0.33))) * 1.1, 0.7 * smoothstep(0.55, 0.85, hash(vec2(board, 3.0))));
-  return wood * (0.78 + 0.34 * hash(vec2(board, 1.0)) + 0.18 * noise(vec2(board * 7.3, p.y * 2.5)) - 0.4 * seam * smoothstep(0.08, 0.02, fine) - 0.3 * foot);
+  vec3 wood = mix(base, vec3(dot(base, vec3(0.33))) * 1.1, 0.5 * smoothstep(0.55, 0.85, hash(vec2(board, 3.0))));
+  return wood * (0.84 + 0.22 * hash(vec2(board, 1.0)) + 0.18 * noise(vec2(board * 7.3, p.y * 2.5)) - 0.4 * seam * smoothstep(0.08, 0.02, fine) - 0.3 * foot);
 }
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
 vec3 parking(vec2 q) {
