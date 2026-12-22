@@ -176,10 +176,13 @@ test('no greenery is painted on the rock by the water, while it hangs from the t
 });
 
 test('the low shore is rock on the headland and not on the beach of the river mouth', () => {
-  const { ledgeReach, HEADLAND } = compile(TERRAIN_FRAGMENT, ['ledgeReach'], { distance: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) });
+  const { ledgeReach, HEADLAND } = compile(TERRAIN_FRAGMENT, ['offMouth', 'ledgeReach'], { distance: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) });
   const at = (lat) => ledgeReach([HEADLAND[0] - 100, ((north - lat) / (north - south)) * depth]);
   assert.equal(at(-23.5797), 0);
   assert.equal(at(-23.5801), 0);
   assert.equal(at(-23.585), 1);
   assert.match(TERRAIN_FRAGMENT, /ledge = ledgeReach\(spot\.xz\) \*/);
+  // The boulders of that beach keep the gray of the rest of the coast, and no shrub of the headland grows there.
+  assert.match(TERRAIN_FRAGMENT, /distance\(p\.xz, HEADLAND\)\) \* offMouth\(p\.xz\)/);
+  assert.match(TREE_VERTEX, /offMouth\(t\.p\) > 0\.5 \? headlandTree\(/);
 });

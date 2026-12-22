@@ -193,9 +193,13 @@ float grain3(vec3 p) { return 0.5 * (noise(p.xz) + noise(vec2(p.y, p.x - p.z) + 
 float faceGreen(float cliff, float patchy, float above) {
   return max(1.0 - smoothstep(1.0, 4.5, cliff), patchy) * smoothstep(2.0, 4.5, above);
 }
-// Where the low shore beside the cut is rock: on the headland, and not on the beach of the river mouth north of it.
+// 0 on the beach of the river mouth, north of the headland, which the circle around HEADLAND also takes in.
+float offMouth(vec2 p) {
+  return smoothstep(3345.0, 3370.0, p.y);
+}
+// Where the low shore beside the cut is rock.
 float ledgeReach(vec2 p) {
-  return distance(p, HEADLAND) < 750.0 ? smoothstep(3345.0, 3370.0, p.y) : 0.0;
+  return distance(p, HEADLAND) < 750.0 ? offMouth(p) : 0.0;
 }
 vec3 gneiss(vec3 p) {
   float band = noise(vec2(dot(p, vec3(0.5, 1.6, 0.3)) * 2.2 + noise(p.xz * 0.5) * 2.0, dot(p.xz, vec2(0.2, -0.4))));
@@ -204,7 +208,7 @@ vec3 gneiss(vec3 p) {
   c = mix(c, vec3(0.52, 0.45, 0.39), 0.35 * smoothstep(0.70, 0.88, noise(p.xz * 0.45 + 9.0)));
   c = mix(c, vec3(0.66, 0.64, 0.58), 0.22 * smoothstep(0.62, 0.8, noise(p.xz * 1.6 + p.y)));
   // Around the headland of Tabatinga the rock is a warmer, pinkish granite gneiss, as in an ungraded photo of its boulders.
-  return c * mix(vec3(1.0), vec3(1.09, 0.98, 0.9), smoothstep(750.0, 650.0, distance(p.xz, HEADLAND)));
+  return c * mix(vec3(1.0), vec3(1.09, 0.98, 0.9), smoothstep(750.0, 650.0, distance(p.xz, HEADLAND)) * offMouth(p.xz));
 }
 // One wind moves the clouds, their shadows, the trees and the ripples. It comes from the east-northeast, as it does here on average.
 const vec2 WIND = vec2(-0.87, 0.49);
@@ -1362,7 +1366,7 @@ bool rooted(vec4 place, out Tree t) {
   t.h = heightAt(t.p);
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
   float cut = surveyed > 0.0 ? textureLod(ground, uv, 0.0).r - t.h : 0.0;
-  float edge_ = surveyed > 0.0 ? headlandTree(listed, cut, bankAt(uv), distance(t.p, HEADLAND), overgrown(t.p)) : 0.0;
+  float edge_ = surveyed > 0.0 && offMouth(t.p) > 0.5 ? headlandTree(listed, cut, bankAt(uv), distance(t.p, HEADLAND), overgrown(t.p)) : 0.0;
   if (edge_ < 0.0) return false;
   t.shrub = edge_;
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
