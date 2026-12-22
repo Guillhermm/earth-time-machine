@@ -181,7 +181,7 @@ float groupAt(vec2 w) { return 0.45 + 0.8 * noise(w / 210.0 - WIND * time * 0.02
 // What is left of the swell inside each bay.
 float shelterAt(vec2 uv) {
   ivec2 i = ivec2(uv * cells);
-  return 0.16 + 0.84 * texelFetch(arrival, clamp(i, ivec2(0), ivec2(cells) - 1), 0).g;
+  return texelFetch(arrival, clamp(i, ivec2(0), ivec2(cells) - 1), 0).g;
 }
 // Half the height of the swell. Waves grow as they slow down, until the depth no longer holds them, and then they break.
 float tallAt(float depth, float force) { float d = max(depth, 0.05); return min(0.4 * pow(12.0 / max(d, 0.4), 0.25) * force, 0.39 * d); }
@@ -492,6 +492,13 @@ void main() {
   float rim = pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
   vec3 shallow = mix(vec3(0.42, 0.50, 0.40), vec3(0.12, 0.36, 0.42), smoothstep(0.0, 9.0, depth));
   vec3 water = mix(shallow, now * 0.9 + vec3(0.02, 0.06, 0.07), (1.0 - moment.y) * smoothstep(0.0, 1.0, -raw) * smoothstep(0.95, 1.15, now.b / max(now.r, 0.01)));
+  // A closed bay is dark, greenish and opaque, not the bright turquoise the satellite sees over the open sea: in the photos and
+  // drone videos of Tabatinga the water is a deep teal, with a golden brown band over the sand. The shelter is that of today's
+  // coast, so the color is left out on invented ground and when the sea stood far from where it is.
+  float closed = surveyed * smoothstep(8.0, 4.0, abs(moment.z)) * (1.0 - smoothstep(0.12, 0.45, shelterAt(uv)));
+  water = mix(water, vec3(0.13, 0.32, 0.29) * (0.9 + 0.2 * noise(w / 60.0)), closed * 0.92);
+  float silt = closed * max(smoothstep(1.8, 0.2, depth) * 0.6, smoothstep(64.0, 6.0, bank.y) * smoothstep(8.0, 1.0, depth) * 0.85);
+  water = mix(water, vec3(0.40, 0.33, 0.18), silt);
   // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough. In a sheltered bay the
   // swell is a few centimeters high and the water looks still, as in the drone videos of Tabatinga.
   water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * smoothstep(0.04, 0.3, tall) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);

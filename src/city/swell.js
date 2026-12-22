@@ -157,3 +157,10 @@ export const opennessOf = (ground, { cols, rows, width, depth }) => {
     return (open[j * w + i] * (1 - u + i) + open[j * w + i1] * (u - i)) * (1 - v + j) + (open[j1 * w + i] * (1 - u + i) + open[j1 * w + i1] * (u - i)) * (v - j);
   });
 };
+
+// What a bay keeps of the swell, from 0 to 1. Where the swell has to turn in behind headlands, as in the bay of Tabatinga, the
+// photos and drone videos show water with no crests and only a thin lace at the sand, so below about a third of openness the
+// share falls away quickly to a small floor: even a closed bay is not quite still. Open beaches keep what they had.
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const STILLEST = 0.05;
+export const shelterOf = (open) => STILLEST + (0.16 + 0.84 * open - STILLEST) * smooth(0.05, 0.3, open);
