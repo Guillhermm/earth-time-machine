@@ -21,15 +21,20 @@ export const notched = (squares, across, down, h, sea = 0) => {
   const [a, b] = [Math.min(NOTCH_CUTS - 1, Math.floor(u)), Math.min(NOTCH_CUTS - 1, Math.floor(v))];
   const at = (x, y) => square.caps[(b + y) * SIDE + a + x];
   const [f, g] = [u - a, v - b];
-  const cap = (at(0, 0) * (1 - f) + at(1, 0) * f) * (1 - g) + (at(0, 1) * (1 - f) + at(1, 1) * f) * g;
+  const cap = f + g < 1 ? at(0, 0) + (at(1, 0) - at(0, 0)) * f + (at(0, 1) - at(0, 0)) * g
+    : at(1, 1) + (at(0, 1) - at(1, 1)) * (1 - f) + (at(1, 0) - at(1, 1)) * (1 - g);
   return Math.max(Math.min(h, cap), h - NOTCH_DEPTH, Math.min(h, sea));
 };
 
-// A mask over the grid of the squares that are cut, for the shaders.
+// For the shaders: over the grid, the number of each cut square from 1 (none is 0), and a row of caps for each.
 export const notchMask = (squares, cols, rows) => {
   const mask = new Uint8Array(cols * rows);
-  squares.forEach(({ i, j }) => { mask[j * cols + i] = 255; });
-  return mask;
+  const caps = new Float32Array(SIDE * SIDE * Math.max(1, squares.size));
+  [...squares.values()].forEach((square, n) => {
+    mask[square.j * cols + square.i] = n + 1;
+    caps.set(square.caps, n * SIDE * SIDE);
+  });
+  return { mask, caps, wide: SIDE * SIDE };
 };
 
 // A tile of ground with the listed squares drawn finer, from the plain tile of n squares to a side. Points are x, y in cells

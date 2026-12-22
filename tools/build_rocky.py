@@ -33,6 +33,7 @@ LEDGE_CLEAR = 45
 # change the hill. There the squares of the grid are drawn in CUTS by CUTS, level with the sea up to FLAT meters behind the
 # line, more than the diagonal of a fine square, and rising from there STEEP meters for each meter, never cut more than DEPTH.
 CUTS, FLAT, STEEP, DEPTH = 8, 5.0, 1.5, 10.0
+BLOCK, RELIEF = 7.0, 4.0
 
 STRETCHES = [
     ('sand', (-45.277398, -23.579147), (-45.277291, -23.579583)),
@@ -158,6 +159,24 @@ def drawn(p):
     return a + (b - a) * f + (c - a) * g if f + g < 1 else d + (c - d) * (1 - f) + (b - d) * (1 - g)
 
 
+def luck(i, j, k):
+    return (np.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453) % 1
+
+
+def block(p):
+    """How far the rounded block of rock at p stands out from the face, from -0.5 to 0.5. Blocks are about BLOCK meters."""
+    q = np.array([p[0] + 0.5 * p[1], p[1] - 0.3 * p[0]]) / BLOCK
+    i, j = np.floor(q).astype(int)
+    near = min((np.hypot(*(q - [x + luck(x, y, 1), y + luck(x, y, 2)])), x, y) for x in range(i - 1, i + 2) for y in range(j - 1, j + 2))
+    return 0.5 * luck(near[1], near[2], 3) + 0.5 * max(0, 1 - (near[0] / 0.8) ** 2) - 0.5
+
+
+def face(p, bank):
+    """The height the cut face may reach at p: nothing up to FLAT meters behind the line, then rounded slabs and ledges."""
+    d = bank - FLAT
+    return 0.0 if d <= 0 else max(0.0, STEEP * d + RELIEF * min(d / 2, 1) * block(p))
+
+
 def notch(listed):
     """The squares of the grid near the listed shore points that are cut, each with the height its fine points may reach."""
     cell = size / [cols, rows]
@@ -174,7 +193,7 @@ def notch(listed):
             continue
         if min(np.hypot(*(ledge - p).T).min() for p in points) < LEDGE_CLEAR:
             continue
-        caps = [STEEP * max(read(ashore, p) - FLAT, 0) for p in points]
+        caps = [face(p, read(ashore, p)) for p in points]
         if any(cap < drawn(p) - 0.25 for p, cap in zip(points, caps)):
             found[i, j] = caps
     # An edge shared with a square left whole stays on the grid, or the ground would open there.
@@ -183,6 +202,8 @@ def notch(listed):
             for side, n in (((i - 1, j), k * (CUTS + 1)), ((i + 1, j), k * (CUTS + 1) + CUTS), ((i, j - 1), k), ((i, j + 1), CUTS * (CUTS + 1) + k)):
                 if side not in found and caps[n] < drawn(np.array([i + 0.5 + n % (CUTS + 1) / CUTS, j + 0.5 + n // (CUTS + 1) / CUTS]) * cell) - 0.25:
                     caps[n] = 1000
+    if len(found) > 254:
+        raise SystemExit(f'{len(found)} squares, and the mask of the shaders numbers at most 254')
     np.array([v for (i, j), caps in found.items() for v in [i, j, *(min(10000, round(10 * c)) for c in caps)]], '<u2').tofile(city / 'notch.bin')
     return found
 

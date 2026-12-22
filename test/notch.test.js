@@ -69,8 +69,8 @@ test('a cut square is drawn finer, and no part of its plain self is left, its sk
   assert.equal(notchTile(plain, corner, 30, 20, 2), null);
 });
 
-test('the shaders, the tool and the script cut by the same rule', () => {
+test('the shaders and the tool number the fine points alike', () => {
   const tool = readFileSync(new URL('../tools/build_rocky.py', import.meta.url), 'utf8');
   assert.match(tool, new RegExp(`CUTS, FLAT, STEEP, DEPTH = ${NOTCH_CUTS}, 5\\.0, 1\\.5, ${NOTCH_DEPTH}\\.0`));
-  assert.match(TERRAIN_VERTEX, /1\.5 \* max\(bankAt\(p \/ span\)\.x - 5\.0, 0\.0\)\), h - 10\.0\)/);
+  assert.match(TERRAIN_VERTEX, /float cap = surveyed > 0\.5 \? corner\.w/);
 });

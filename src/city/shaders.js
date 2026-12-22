@@ -16,7 +16,7 @@ uniform float shares[5];
 uniform float time, swell, thrown, surveyed;
 uniform vec4 bar;
 uniform vec2 barSize;
-uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken, echo, grass;
+uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken, echo, grass, caps;
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -37,9 +37,21 @@ vec3 bankAt(vec2 uv) { return (textureLod(banks, uv, 0.0).rgb * 255.0 - vec3(128
 // The foot of the headland of Tabatinga, cut where the grid would stand out of the mapped sea, as notched in notch.js does.
 float notched(vec2 p, float h) {
   if (surveyed < 0.5) return h;
-  if (texelFetch(stony, ivec2(floor(p / span * cells - 0.5)), 0).b < 0.5) return h;
-  return max(min(h, 1.5 * max(bankAt(p / span).x - 5.0, 0.0)), h - 10.0);
+  vec2 q = p / span * cells - 0.5;
+  int row = int(texelFetch(stony, ivec2(floor(q)), 0).b * 255.0 + 0.5) - 1;
+  if (row < 0) return h;
+  vec2 u = fract(q) * 8.0;
+  ivec2 c = min(ivec2(u), 7);
+  vec2 f = u - vec2(c);
+  int k = c.y * 9 + c.x;
+  bool low = f.x + f.y < 1.0;
+  float a = texelFetch(caps, ivec2(low ? k : k + 10, row), 0).r;
+  float b = texelFetch(caps, ivec2(k + 1, row), 0).r, d = texelFetch(caps, ivec2(k + 9, row), 0).r;
+  float cap = low ? a + (b - a) * f.x + (d - a) * f.y : a + (d - a) * (1.0 - f.x) + (b - a) * (1.0 - f.y);
+  return max(min(h, cap), h - 10.0);
 }
+// Where greenery comes down the cut face to the rocks: about a third of its length.
+float overgrown(vec2 p) { return smoothstep(0.52, 0.62, noise(p / 31.0) * 0.75 + noise(p / 9.0) * 0.25); }
 float heightAt(vec2 p) {
   float h = textureLod(ground, p / span, 0.0).r;
   return max(notched(p, h), min(h, 0.0));
@@ -157,6 +169,21 @@ vec3 brook(vec3 p, vec2 flow, vec2 q, float speed, float depth, vec3 woodsAt) {
 // Gneiss: pale pink and gray in bands, with rust where water runs, and lichen.
 // The shore rock is gray: in the drone video of the Cocanha, once its warm grade is taken out, the dry rock above the tide is a plain
 // mid gray, and rust shows only as faint stains.
+// Joints break the rock into slabs, longer along the ledge than tall. Cells in three dimensions, so that nothing is drawn out
+// on a steep face. Returns a number of the slab's own, and how close p is to a joint.
+float slab(vec3 p, out float joint) {
+  vec3 q = vec3(p.x + 0.35 * p.y, p.y * 2.2, p.z) / 3.4;
+  vec3 i = floor(q - 0.5);
+  float first = 9.0, second = 9.0, own = 0.0;
+  for (int k = 0; k < 8; k++) {
+    vec3 c = i + vec3(k & 1, (k >> 1) & 1, k >> 2);
+    float h = hash(c.xz + c.y * 17.31);
+    float d = distance(q, c + 0.2 + 0.6 * fract(h * vec3(7.1, 13.7, 29.3)));
+    if (d < first) { second = first; first = d; own = h; } else second = min(second, d);
+  }
+  joint = 1.0 - smoothstep(0.0, 0.35, second - first);
+  return own;
+}
 vec3 gneiss(vec3 p) {
   float band = noise(vec2(dot(p, vec3(0.5, 1.6, 0.3)) * 2.2 + noise(p.xz * 0.5) * 2.0, dot(p.xz, vec2(0.2, -0.4))));
   vec3 c = mix(vec3(0.47, 0.46, 0.44), vec3(0.60, 0.58, 0.55), noise(p.xz * 0.16 + p.y * 0.2));
@@ -407,8 +434,25 @@ void main() {
   // The shoreline of the satellite and that of the terrain differ by a few meters, which leaves sea color on land.
   if (stone > 0.0) land = mix(land, jungle(spot.xz) * (0.75 + 0.5 * grain), smoothstep(36.0, 26.0, raw) * smoothstep(0.0, 0.3, stone) * smoothstep(0.95, 1.25, land.b / max(land.r, 0.01)) * smoothstep(0.0, 0.5, raw));
   if (stone > 0.0) land = mix(land, gneiss(vec3(spot.x, raw, spot.z)) * 0.92, smoothstep(0.25, 0.7, stone) * smoothstep(7.0, 2.5, raw + 4.0 * (noise(spot.xz * 0.11) - 0.5)));
-  // Where the foot of the headland was cut, the face it leaves is bare rock.
-  if (cliff > 0.0) land = mix(land, gneiss(spot) * (0.55 + 0.5 * noise(spot.xz * 0.3 + spot.y * 0.55)), smoothstep(0.8, 2.5, cliff + 2.0 * (noise(spot.xz * 0.2) - 0.5)));
+  // Where the foot of the headland was cut, the face it leaves is slabs and ledges of rock, wet and dark by the water,
+  // with greenery hanging from its top and, in places, down to the rocks.
+  float cutBare = smoothstep(0.05, 0.6, cliff);
+  if (surveyed > 0.5 && cliff > 0.0) {
+    vec3 n3 = normalize(cross(dFdx(spot), dFdy(spot)));
+    n3 *= sign(n3.y + 0.0001);
+    float joint, own = slab(spot, joint);
+    // Pinkish tan granite gneiss with a rust stain here and there, as a photo of 2005 shows it, and dark with lichen and
+    // cyanobacteria where the spray reaches.
+    vec3 rock = vec3(0.55, 0.48, 0.435) * (0.84 + 0.3 * own) * (1.0 - 0.28 * joint);
+    rock = mix(rock, vec3(0.50, 0.33, 0.22), 0.6 * smoothstep(0.66, 0.8, noise(spot.xz * 0.23 + spot.y * 0.31)));
+    rock *= 0.9 + 0.2 * noise(spot.xz * 1.9 + spot.y * 2.3);
+    rock *= mix(0.4, 1.0, smoothstep(0.9, 2.8, spot.y - sea + 1.6 * (noise(spot.xz * 0.3 + spot.y * 0.2) - 0.5)));
+    rock *= (0.55 + 0.65 * max(dot(n3, sun), 0.0)) / light;
+    float hang = 1.0 - smoothstep(1.0, 4.5, cliff + 4.0 * (noise(spot.xz * 0.23) - 0.5));
+    float green = max(hang, overgrown(spot.xz) * smoothstep(1.0, 2.5, spot.y - sea));
+    rock = mix(rock, jungle(spot.xz) * (0.5 + 0.7 * noise(spot.xz * 0.9 + spot.y * 1.3)), green * smoothstep(0.6, 1.4, spot.y - sea));
+    land = mix(land, rock, cutBare);
+  }
   float gloss = 0.0, pale = 0.0;
   // Sand within a few steps: the map's sand fades out before the waterline, and the satellite's picture, a few meters off, then
   // rings the beach in the color of its sea. Rock has no sand near it.
@@ -1279,7 +1323,7 @@ float grain(vec2 cell, uint c) {
   h = (h ^ (h >> 12)) * 0x297a2d39u;
   return float((h ^ (h >> 15)) >> 8) / 16777216.0;
 }
-struct Tree { vec2 p, cell, luck; float h, grow; vec3 c; };
+struct Tree { vec2 p, cell, luck; float h, grow, shrub; vec3 c; };
 bool rooted(vec4 place, out Tree t) {
   float side = grove.w;
   t.cell = floor(grove.xy / grove.z) + part.xy + vec2(mod(float(gl_InstanceID), part.z), floor(float(gl_InstanceID) / part.z)) - side * 0.5;
@@ -1289,6 +1333,10 @@ bool rooted(vec4 place, out Tree t) {
   vec2 uv = t.p / span;
   t.h = heightAt(t.p);
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
+  // The cut face of the headland is bare of trees. Shrubs hang from its top, and come down it where it is overgrown.
+  float cut = surveyed > 0.0 ? textureLod(ground, uv, 0.0).r - t.h : 0.0;
+  t.shrub = step(0.3, cut);
+  if (cut > 4.0 && (overgrown(t.p) < 0.5 || ashore(t.p) < 7.0)) return false;
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
   if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0 && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
   // The understory grid is finer than the cells of the planting grid.
@@ -1306,6 +1354,7 @@ bool rooted(vec4 place, out Tree t) {
   // Young plants shrink away towards the edge of their ring rather than pop.
   if (under > 0.5) t.grow *= smoothstep(ring.y, ring.y * 0.7, far);
   if (pine > 0.5) t.grow *= step(0.5, moment.w);
+  t.grow = mix(t.grow, max(t.grow, 0.8), t.shrub * step(0.001, t.grow));
   return t.grow >= 0.25;
 }`;
 
@@ -1323,6 +1372,7 @@ void main() {
   float size = (3.6 + 3.2 * t.luck.y + pine * 1.6) * t.grow;
   float tall = (9.0 + 7.0 * t.luck.x + pine * 16.0) * t.grow;
   if (surveyed > 0.0 && pine < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
+  tall *= 1.0 - 0.65 * t.shrub;
   up = corner.y;
   float lump = mix(0.78 + 0.5 * hash(t.cell + corner.xz * 7.0 + corner.y), 1.0, pine);
   facing = pine > 0.5 ? normal : normalize(vec3(corner.x, (corner.y - 0.45) * 0.9, corner.z));
@@ -1384,6 +1434,7 @@ void main() {
     size = (0.6 + 0.8 * t.luck.y + 0.5 * young) * t.grow;
   }
   if (surveyed > 0.0 && listed < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
+  tall *= 1.0 - 0.65 * t.shrub;
   // On a forest edge the trees lean out over the open side with wide crowns, held high on trunks that reach for the light,
   // as over the Tabatinga.
   float edge = listed * step(place.w, ${(LEANING + 0.5).toFixed(1)});
