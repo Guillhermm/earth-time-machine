@@ -60,9 +60,9 @@ const firstPictures = light ? picturesFor(momentAt(opensAt)) : ['before', 'y1975
 const past = (name) => (firstPictures.includes(name) ? picture(name) : null);
 
 const start = async () => {
-  const [city, views, landmarks, ground, growth, buildings, roads, shore, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
+  const [city, views, landmarks, ground, growth, buildings, roads, shore, rocky, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
     json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].map(json)).then((lists) => lists.flat()),
-    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp', true), picture('today'), past('before'), past('y1975'), past('y2000'), image('lawn.webp'),
+    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), json('rocky.json'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp', true), picture('today'), past('before'), past('y1975'), past('y2000'), image('lawn.webp'),
   ]);
   // Watched from before the scene is built: a phone that runs out of graphics memory loses the context while textures load.
   watchContext($('scene'), {
@@ -72,7 +72,7 @@ const start = async () => {
     },
   });
   const scene = await createScene($('scene'), {
-    city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), walls: new Uint16Array(walls), garden: new Uint16Array(garden), landmarks, banks, today, before, y1975, y2000, lawn,
+    city, growth: new Uint8Array(growth), buildings: new Uint16Array(buildings), roads: new Uint16Array(roads), shore: new Uint16Array(shore), rocky, streams: new Uint16Array(streams), bridges: new Uint16Array(bridges), beach: new Uint16Array(beach), walls: new Uint16Array(walls), garden: new Uint16Array(garden), landmarks, banks, today, before, y1975, y2000, lawn,
     ground: Float32Array.from(new Int16Array(ground), (v) => v / 10), light,
   }, building);
   // The pictures are on the GPU now; their decoded copies would only take memory.

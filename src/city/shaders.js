@@ -148,7 +148,9 @@ vec3 gneiss(vec3 p) {
   vec3 c = mix(vec3(0.47, 0.46, 0.44), vec3(0.60, 0.58, 0.55), noise(p.xz * 0.16 + p.y * 0.2));
   c *= 0.82 + 0.34 * band;
   c = mix(c, vec3(0.52, 0.45, 0.39), 0.35 * smoothstep(0.70, 0.88, noise(p.xz * 0.45 + 9.0)));
-  return mix(c, vec3(0.66, 0.64, 0.58), 0.22 * smoothstep(0.62, 0.8, noise(p.xz * 1.6 + p.y)));
+  c = mix(c, vec3(0.66, 0.64, 0.58), 0.22 * smoothstep(0.62, 0.8, noise(p.xz * 1.6 + p.y)));
+  // Around the headland of Tabatinga the rock is a warmer, pinkish granite, as in an ungraded photo of its boulders.
+  return c * mix(vec3(1.0), vec3(1.09, 0.98, 0.9), smoothstep(750.0, 650.0, distance(p.xz, vec2(28704.0, 3843.0))));
 }
 // One wind moves the clouds, their shadows, the trees and the ripples. It comes from the east-northeast, as it does here on average.
 const vec2 WIND = vec2(-0.87, 0.49);
