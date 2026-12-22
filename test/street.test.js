@@ -510,12 +510,15 @@ test('the scene takes the planted trees off the lots of the streets from their y
   assert.equal(cross(1975), 0);
   const sent = cross(2026);
   assert.ok(sent > 0 && sent < grid.length / 100, `${sent} cells sent`);
-  assert.deepEqual(texels, rebuilt({ cells: grid }, city, lots, 2026));
+  // Compared as bytes: a list of the differences among millions of cells would take minutes to print.
+  assert.equal(Buffer.compare(texels, rebuilt({ cells: grid }, city, lots, 2026)), 0);
   assert.ok(texels.reduce((n, v, i) => n + (v !== grid[i]), 0) > 50);
   assert.equal(cross(2026), 0, 'only a year that crosses a street sends cells again');
   cross(1975);
-  assert.deepEqual(texels, grid);
+  assert.equal(Buffer.compare(texels, grid), 0);
   assert.match(part('const draw = (view, moment', "lap('start');"), /\n    clearLots\(moment\.year\);/);
+  // Rows are not always a multiple of four bytes, as WebGL takes them to be unless told.
+  assert.deepEqual([...scene.matchAll(/UNPACK_ALIGNMENT, (\d)/g)].map(([, bytes]) => bytes), ['1']);
 });
 
 test('the trees listed one by one are drawn only as many as stand in the year', () => {
