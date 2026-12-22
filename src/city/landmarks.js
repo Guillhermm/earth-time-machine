@@ -423,7 +423,8 @@ const canalMedian = (one) => {
 
 // A lawn the city keeps between the avenue and the beach. Each corner of path gives the half width there.
 // It is laid in bands across, so that the ground's own bulges between the edges stay under it.
-const GRASS = [0, 0, 0, 7];
+// Role 8; the ledge already takes 6 to 6.98.
+const GRASS = [0, 0, 0, 8];
 const lawn = ({ path, gaps = [] }) => ({ floor: Array.from({ length: 12 }, (_, k) => strip(path, -1 + k / 6, -1 + (k + 1) / 6, () => GRASS, { gaps, y: 0.12, width: (q) => q.rest[0] })).flat(), body: [] });
 
 // The square of Martim de Sá: the walk widens toward the sand into a paved square with round lawns behind blue curbs, a tiled
@@ -752,22 +753,37 @@ const chunk = ([x, y, z], size, seed, paint) => {
 const ledge = ({ path, rock = [0, Infinity], beach = 0 }) => {
   const all = stations(path);
   const length = all.at(-1).far;
+  // The photos of the mouth show the rock in slabs, a few meters each, standing at their own height and tilt with a step between
+  // them, rather than one smooth band. Their lengths and offsets are drawn by lot, the same on every load.
+  const lot = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  const breaks = [0];
+  while (breaks.at(-1) < length) breaks.push(breaks.at(-1) + 2 + 4 * lot(breaks.length));
+  const slab = (far) => {
+    const k = breaks.findIndex((b) => b > far);
+    return { k, rise: 2.2 * (lot(k + 50) - 0.68), tilt: 0.35 * (lot(k + 90) - 0.5) };
+  };
+  const slabs = [];
   const rows = every(path, 1, 0).concat([{ ...all.at(-1), far: length }]).map(({ x, z, nx, nz, far }) => {
     const ends = min(1, far / 8, (length - far) / 8);
     // Along the beach, the first beach meters, the rock comes and goes in humps; where the river scours it, it is smoother.
     const humps = 0.22 * sin(far * 0.09 + 0.5) + 0.12 * sin(far * 0.27 + 2) + 0.06 * sin(far * 0.83);
     const swell = 0.95 + 0.08 * sin(far * 0.23) + 0.04 * sin(far * 0.71 + 1) + 0.015 * sin(far * 2.9) + humps * min(1, max(0, (beach - far) / 15));
+    const { k: which, rise, tilt } = slab(far);
+    slabs.push(which);
     return LEDGE.map(([across, up]) => {
       if (across > 9.0) return [x + nx * across, 0.1 * ends - 0.3 * (1 - ends), z + nz * across, across];
       // The lip stays smooth: a wobble there would make the waterline saw-toothed seen from low over the river.
       const rough = min(1, max(0, across / 2));
-      const lumps = 0.07 * sin(across * 2.3 + far * 1.7) + 0.04 * sin(across * 5.1 - far * 3.3);
-      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps) - 0.8 * (1 - ends) * (1 - rough);
+      const lumps = 0.03 * sin(across * 2.3 + far * 1.7) + 0.03 * sin(across * 5.1 - far * 3.3);
+      const step = ends * min(1, max(0, (8.6 - across) / 1.5)) * (rise + tilt * (across - 3));
+      const y = up + rough * (up * (swell * ends - 1) - 0.6 * (1 - ends) + lumps + step) - 0.8 * (1 - ends) * (1 - rough);
       return [x + nx * across, y, z + nz * across, across];
     });
   });
+  // Neighbors along the ledge come from the same slab only, so the edge between two slabs shades as a crease.
   const normal = (i, k) => {
-    const [a, b] = [rows[max(0, i - 1)][k], rows[min(rows.length - 1, i + 1)][k]];
+    const [h, j] = [max(0, i - 1), min(rows.length - 1, i + 1)];
+    const [a, b] = [rows[slabs[h] === slabs[i] ? h : i][k], rows[slabs[j] === slabs[i] ? j : i][k]];
     const [c, d] = [rows[i][max(0, k - 1)], rows[i][min(LEDGE.length - 1, k + 1)]];
     const along = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], over = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
     const n = [along[1] * over[2] - along[2] * over[1], along[2] * over[0] - along[0] * over[2], along[0] * over[1] - along[1] * over[0]];

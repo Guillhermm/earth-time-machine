@@ -363,7 +363,7 @@ test('in Porto Novo the royal palms stand on the sea side of the channel, and th
     assert.ok(x > mx);
   });
   const { floor } = landmarkMesh(median);
-  const grass = corners(floor).filter((c) => c[9] === 7).map(([x, , z]) => nearest(middle, x + median.x, z + median.z));
+  const grass = corners(floor).filter((c) => c[9] === 8).map(([x, , z]) => nearest(middle, x + median.x, z + median.z));
   // The channel is 1.3 m to each side of the middle, or less where the median is narrow; the lawn starts at its wall.
   assert.ok(grass.length > 0 && Math.min(...grass) > 0.5, `${Math.min(...grass)}`);
   });

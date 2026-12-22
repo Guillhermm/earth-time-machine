@@ -1695,7 +1695,7 @@ void main() {
   if (thrown > 0.0 || floored > 0.5) gl_Position.z -= (floored > 0.5 ? 0.0003 : 0.0010) * gl_Position.w;
   // Bank rock: the ground's 28 m triangles stand above heightAt by the river and would bite straight notches out of its foot,
   // so its depth is taken half a meter nearer the eye.
-  if (paint.a > 5.5 && paint.a < 6.5) {
+  if (paint.a > 5.5 && paint.a < 7.5) {
     vec4 nearer = camera * vec4(spot + normalize(eye - spot) * min(0.5, 0.05 * distance(eye, spot)), 1.0);
     gl_Position.z = nearer.z / nearer.w * gl_Position.w;
   }
@@ -1750,7 +1750,7 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
-  if (dye.a > 6.5) {
+  if (dye.a > 7.5) {
     // A lawn kept by the city, as those of Tabatinga are drawn on the ground: green in patches, yellower where it dries.
     float far = distance(spot, eye), grain = noise(spot.xz * 1.9);
     vec3 green = mix(vec3(0.27, 0.38, 0.13), vec3(0.40, 0.49, 0.20), 0.6 * noise(spot.xz / 19.0) + 0.4 * grain);
