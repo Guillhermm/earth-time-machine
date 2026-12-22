@@ -1028,8 +1028,10 @@ export const landmarkMesh = (one) => Object.fromEntries(Object.entries(MODELS[on
 const COMMON = -10;
 // A tree that leans out over open ground carries its heading in degrees below this.
 export const LEANING = -100;
+// A heading past this marks a tall, open sea almond in full green, as those that shade the huts of Tabatinga.
+export const OPEN_ALMOND = 7;
 export const treesOf = (placed) => [
-  ...listed(placed, 'almonds').map(([x, z], i) => [x, z, (i * 0.37 + 0.55) % 1, 0]),
+  ...listed(placed, 'almonds').map(([x, z], i) => [x, z, (i * 0.37 + 0.55) % 1, OPEN_ALMOND]),
   ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
     .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
   ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b, lean], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, lean === undefined ? COMMON : LEANING - lean])),

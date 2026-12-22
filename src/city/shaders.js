@@ -1,5 +1,5 @@
 import { PERIOD } from './swell.js';
-import { LEANING, LEDGE_DROWNED, LEDGE_SOIL } from './landmarks.js';
+import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js';
 import { WOODS } from './trees.js';
 import { SAND } from './sand.js';
 
@@ -1329,6 +1329,7 @@ out vec3 tint;
 out vec3 facing;
 out vec4 leaf;
 flat out vec2 trait;
+flat out float open_;
 void main() {
   Tree t;
   if (!rooted(place, t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -1350,6 +1351,9 @@ void main() {
   vec2 out_ = vec2(cos(heading), sin(heading));
   size *= 1.0 + 0.2 * edge;
   tall *= 1.0 + 0.15 * edge;
+  open_ = listed * step(${(OPEN_ALMOND - 0.5).toFixed(1)}, place.w);
+  // Taller than the others, on a long bare trunk, with its floors of leaves apart.
+  tall *= 1.0 + 0.55 * open_;
   float turn = t.luck.x * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   leaf = vec4(corner.xy, card.yz);
@@ -1374,6 +1378,7 @@ void main() {
       // Almonds hold their branches out flat, in floors.
       float level = floor(card.y * 4.0), reach = (1.08 - 0.20 * level) * sqrt(card.z), b = id * 2.39996;
       at = vec3(cos(b) * reach, 0.50 + 0.135 * level - 0.05 * reach, sin(b) * reach);
+      wide *= 1.0 - 0.32 * open_;
       d = normalize(vec3(d.x * 0.35, 1.0, d.z * 0.35));
       shade = 0.58 + 0.10 * level + 0.2 * reach;
     } else {
@@ -1417,6 +1422,7 @@ in vec3 tint;
 in vec3 facing;
 in vec4 leaf;
 flat in vec2 trait;
+flat in float open_;
 uniform mediump sampler2DArray sprigs;
 out vec4 color;
 void main() {
@@ -1445,9 +1451,11 @@ void main() {
     own *= sign(dot(own, n) + 0.0001);
     vec3 lit = normalize(n * 1.2 + own * 0.8);
     float day = dot(lit, sun);
+    // With the red leaves gone, their drawing keeps the green of its neighbors.
+    drawn.g = mix(drawn.g, max(drawn.g, drawn.r * 0.8), open_);
     vec3 green = tint * (0.85 + 0.35 * fract(leaf.w * 17.0)) * drawn.g * 1.35;
     // Leaves drawn red are old almond leaves about to fall.
-    green = mix(green, vec3(0.62, 0.20, 0.06), clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0));
+    green = mix(green, vec3(0.62, 0.20, 0.06), clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0) * (1.0 - open_));
     c = green * shade * (0.60 + 0.72 * max(day, 0.0));
     c += green * vec3(1.0, 0.95, 0.35) * 0.45 * shade * pow(max(dot(-look, sun), 0.0), 3.0);
     c += 0.07 * shade * pow(max(dot(reflect(-sun, lit), look), 0.0), 12.0);
@@ -1944,7 +1952,7 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
   }
   if (kind < 10.5) {
     float crack = smoothstep(0.025, 0.0, abs(noise(q * 0.4 + 11.0) - 0.5)) * smoothstep(0.10, 0.03, pixel);
-    return base * (0.82 + 0.24 * noise(q * 0.9) + 0.12 * noise(q * 0.17) - 0.16 * crack);
+    return base * (0.82 + 0.24 * noise(q * 0.9) + 0.12 * noise(q * 0.17) - 0.16 * crack * smoothstep(0.55, 0.75, noise(q * 0.7 + 3.0)));
   }
   if (kind < 11.5) {
     float grain = noise(q * 17.0) - 0.5, near = smoothstep(0.09, 0.02, pixel);
