@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { COVERS, ballMesh, coverOf, drops, layRocks, stain, stainMap, strikes } from '../src/city/rocks.js';
 import { plantPalms } from '../src/city/palms.js';
@@ -136,7 +137,7 @@ test('the paint of the rock varies by stretch and the sea is held off as before,
   assert.ok(plain[cell(points[3350])] > 200 && hold[cell(points[3350])] <= 0.25 * 255 + 1);
   // Under the forest the paint is faint and the hold is whole.
   assert.equal(covers[3452].kind, 'hidden');
-  assert.ok(varied[cell(points[3452])] < 0.5 * 255 && hold[cell(points[3452])] === plain[cell(points[3452])], `${varied[cell(points[3452])]}`);
+  assert.ok(varied[cell(points[3452])] <= 0.5 * 255 && hold[cell(points[3452])] === plain[cell(points[3452])], `${varied[cell(points[3452])]}`);
 });
 
 test('no rock of the headland stands up the hill', () => {
@@ -168,6 +169,28 @@ test('where the ground climbs from the water a rock walks down to its foot, or i
   assert.ok(walked.length > 100);
   walked.forEach(([x]) => assert.ok(x > 133, `${x}`));
   assert.equal(coast(60, slope, { kind: 'ledge', ...COVERS.ledge, waterline: 0 }).length, 0);
+});
+
+// tools/build_rocky.py repeats in Python what these decide, so `edge` in rocky.json is only as good as they are unchanged.
+test('rocky.json is in step with what tools/build_rocky.py copies and reads', () => {
+  const sha = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+  const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
+  const pieces = {
+    shoreGround: shaders.match(/^float shoreGround\([\s\S]*?^}/m)[0],
+    bankAt: shaders.match(/^vec3 bankAt\(.*$/m)[0],
+    mask: [stain, stainMap, COVERS.sand.stain, COVERS.sand.reach].join('\n'),
+    ...Object.fromEntries(['shore.bin', 'ground.bin', 'water.webp'].map((name) => [name, readFileSync(new URL(name, folder))])),
+  };
+  assert.deepEqual(Object.fromEntries(Object.entries(pieces).map(([name, piece]) => [name, sha(piece)])), {
+    shoreGround: 'd3b28c6e4ed921af',
+    bankAt: 'a7366cae7f548a9e',
+    mask: '3990548c61a90579',
+    'shore.bin': 'b040c8759cd35b7e',
+    'ground.bin': 'b13dc9db57f8e64e',
+    'water.webp': 'a7ca7af61153982d',
+  }, 'run tools/build_rocky.py (change it first if the shader or the mask did), then update this pin');
+  const edges = stretches.flatMap((s) => s.edge);
+  assert.ok(new Set(edges).size > 8 && edges.filter(Boolean).length > edges.length / 2, 'edge is nearly all one value: run tools/build_rocky.py');
 });
 
 test('palms keep off the rocks', () => {

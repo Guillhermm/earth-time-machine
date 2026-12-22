@@ -14,9 +14,9 @@ export const COVERS = {
   boulders: { slab: 0, big: 0.5, loose: 9, inland: 5, out: 4, size: [0.25, 1.8], stain: 0.45, reach: 22 },
   cobbles: { slab: 0, big: 0, loose: 4, inland: 0, out: 10, size: [0.25, 0.8], stain: 0.55, reach: 20 },
   thin: { slab: 0, big: 0.08, loose: 3, inland: 4, out: 2, size: [0.15, 1.2], stain: 0.6, reach: 18 },
-  // Forest down to the water. A faint stain stays, under the 0.25 where the ground shader starts to paint stone, so that the
-  // satellite's sea color on land is still turned to forest.
-  hidden: { slab: 0, big: 0.03, loose: 0.8, inland: 2, out: 2, size: [0.2, 1.2], stain: 0.25, reach: 20 },
+  // Forest down to the water. Half the paint stays: with less, the steps of the ground's 28 m grid show from above along the
+  // shore. Any paint also turns the satellite's sea color on land into forest.
+  hidden: { slab: 0, big: 0.03, loose: 0.8, inland: 2, out: 2, size: [0.2, 1.2], stain: 0.5, reach: 20 },
   sand: { slab: 0, big: 0, loose: 0, inland: 0, out: 0, size: [0.15, 0.15], stain: 0.25, reach: 20 },
 };
 
