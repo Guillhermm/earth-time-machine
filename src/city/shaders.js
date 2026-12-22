@@ -209,7 +209,8 @@ vec2 barAt(vec2 w, float depth) {
   float onBar = surveyed * (1.0 - smoothstep(0.6, 1.0, length(vec2(aside / barSize.x, out2sea / barSize.y)))) * smoothstep(0.1, 0.5, depth);
   if (onBar <= 0.0) return vec2(0.0);
   float roll = out2sea / 19.0 + time / float(${PERIOD}) + 0.3 * noise(w / 23.0) + 0.05 * noise(w / 2.5);
-  float line = floor(roll);
+  // Just ahead of a front, the face and the rise belong to the line that is coming, so both change hands where they are nothing.
+  float line = floor(roll + 0.14);
   // Each line has its own strength and its own gaps, and thins out toward its ends.
   float broken = smoothstep(0.34, 0.68, noise(w * 0.07 + vec2(0.0, line * 3.7)));
   return vec2(onBar * broken * (0.55 + 0.45 * noise(vec2(line * 0.73, 3.1))), fract(roll));
@@ -226,7 +227,7 @@ float seaLift(vec2 p) {
   float turns = crestsBy(arrivalAt(uv), p, depth), force = groupAt(p) * shelterAt(uv), tall = tallAt(depth, force);
   vec3 small = chop(turns, p);
   vec2 line = barAt(p, depth);
-  float crest = 0.22 * line.x * smoothstep(0.86, 1.0, 1.0 - line.y) + 0.22 * line.x * (1.0 - smoothstep(0.0, 0.2, line.y));
+  float crest = 0.22 * line.x * smoothstep(0.86, 1.0, line.y) + 0.22 * line.x * (1.0 - smoothstep(0.0, 0.2, line.y));
   return near * (2.0 * tall * profile(fract(turns), breakingAt(depth, tall)) + (small.x + small.y + 0.048) * smoothstep(0.1, 1.2, depth) + crest);
 }
 `;
@@ -557,7 +558,8 @@ void main() {
     float q = line.y, torn = smoothstep(0.1, 0.9, lace + 0.45);
     float front = smoothstep(0.0, 0.012, q) * (1.0 - smoothstep(0.025, 0.08, q));
     float wake = smoothstep(0.02, 0.07, q) * exp(-q * 7.0) * smoothstep(0.4, 0.95, lace + 0.2);
-    water *= 1.0 - 0.3 * line.x * smoothstep(0.86, 0.99, q);
+    float dark = smoothstep(0.86, 0.99, q) + 1.0 - smoothstep(0.0, 0.025, q);
+    water *= 1.0 - 0.3 * line.x * dark;
     foam = max(foam, line.x * max(front * (0.7 + 0.3 * torn), 0.85 * wake));
   }
   if (shore > 0.0 && film > 0.0) {

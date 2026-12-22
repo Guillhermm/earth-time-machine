@@ -129,6 +129,36 @@ test('the sea near the viewer rises with the same lines the paint draws', () => 
   [SEA_VERTEX, SEA_FRAGMENT].forEach((shader) => assert.match(shader, /vec2 line = barAt\([pw], depth\);/));
 });
 
+test('the height and the dark face do not break at a front', () => {
+  const at = (shader, name, x, y) => new Function('smoothstep', 'line', 'q', `return ${shader.match(new RegExp(`float ${name} = ([^;]+);`))[1]};`)(smoothstep, { x, y }, y);
+  const [behind, ahead] = [1e-6, 1 - 1e-6];
+  [[SEA_VERTEX, 'crest'], [SEA_FRAGMENT, 'dark']].forEach(([shader, name]) => {
+    assert.ok(Math.abs(at(shader, name, 1, ahead) - at(shader, name, 1, behind)) < 1e-4, `${name} meets at the front`);
+    assert.ok(at(shader, name, 1, behind) > 0.2, `${name} is there at the front`);
+    assert.ok(at(shader, name, 1, 0.5) < 1e-9, `${name} is gone between lines`);
+    for (let q = 0; q < 1; q += 0.001) assert.ok(Math.abs(at(shader, name, 1, q + 0.001) - at(shader, name, 1, q)) < 0.1, `${name} at ${q}`);
+  });
+  assert.match(SEA_VERTEX, /return near \* \([^;]*\+ crest\);/, 'the sea near the viewer rises with it');
+  assert.match(SEA_FRAGMENT, /water \*= 1\.0 - [\d.]+ \* line\.x \* dark;/);
+});
+
+test('the face ahead of a front has the strength of that front', () => {
+  const lineOf = new Function('roll', 'floor', `return ${SEA_FRAGMENT.match(/float line = (floor[^;]+);/)[1]};`);
+  const line = (roll) => lineOf(roll, Math.floor);
+  assert.equal(line(2.9), line(3.0));
+  assert.equal(line(2.5), 2);
+});
+
+test('a narrow hole in the seabed does not fade the bay color', () => {
+  const body = SEA_FRAGMENT.match(/deep = min\(depth, ([^;]+)\);/);
+  assert.ok(body, 'the depth around is read');
+  const around = new Function('moment', 'heightAt', 'spot', 'ring', 'max', `return ${body[1].replace(/spot\.xz ([+-]) ring\.(xy|yx)/g, "'$1$2'")};`);
+  const deepAt = (depth, floor) => Math.min(depth, around({ z: 0 }, () => -floor, null, null, Math.max));
+  assert.equal(closedOf(1, shelterOf(0.1), deepAt(20, 4)), 1, 'a hole among shallows');
+  assert.equal(closedOf(1, shelterOf(0.1), deepAt(20, 20)), 0, 'deep all around');
+  assert.match(SEA_FRAGMENT, /if \(depth > 6\.0 && sheltered < 0\.45\) \{/);
+});
+
 test('the shelter is blended between the four cells around', () => {
   const body = SEA_FRAGMENT.match(/float shelterAt\(vec2 uv\) \{\s*vec2 g = uv \* cells - 0\.5, f = fract\(g\);\s*ivec2 i = ivec2\(floor\(g\)\);\s*return ([^;]+);/);
   assert.ok(body, 'read from the cell centers around the point');
