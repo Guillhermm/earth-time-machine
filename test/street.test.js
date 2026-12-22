@@ -302,6 +302,19 @@ test('no tree, palm or pole of any street stands on the asphalt of a road of the
   assert.deepEqual(on, []);
 });
 
+test('the trees of the seafront south are born with their street, as no source shows them before; those of the ramp are not', () => {
+  const south = streets.filter((s) => s.id.startsWith('tabatingaSul'));
+  const spots = [...treesOf(south), ...palmsOf(south)];
+  assert.ok(spots.length > 20 && spots.every((p) => p.born === south[0].from));
+  assert.ok([...treesOf(placed), ...palmsOf(placed)].filter((p) => !p.born).length > 0);
+  const lot = { ground: new Float32Array(16), cols: 4, rows: 4, width: 65535, depth: 65535, buildings: [], roads: [] };
+  const tree = (x, born) => Object.assign([x, 100, 0.5, 7], born && { born });
+  const { shade, palms, blocks } = plantPalms({ ...lot, shading: [tree(10, 2021.15), tree(20), tree(30, 2021.15)], lined: [tree(40, 2021.15), tree(50)] });
+  const drawn = (set, list, year) => set.flatMap((b) => Array.from({ length: standing(b, year) }, (_, k) => list[(b.first + k) * 4])).sort((a, b) => a - b);
+  assert.deepEqual([1975, 2000, 2026].map((year) => drawn(shade.blocks, shade.list, year)), [[20], [20], [10, 20, 30]]);
+  assert.deepEqual([2000, 2026].map((year) => drawn(blocks, palms, year)), [[50], [40, 50]]);
+});
+
 // A color handed over with its role already on it shifts every number after it, and the shapes come out twisted across the street.
 test('every part of a street is made of corners of ten numbers that stay beside its own path', () => {
   streets.forEach((s) => s.items.forEach((item) => {

@@ -483,8 +483,9 @@ const martimPlaza = (one) => {
 };
 
 // The items of one kind listed by the streets, with their places over the city.
-const listed = (placed, kind) => placed.flatMap(({ x, z, items }) => (items ?? []).filter((item) => item.kind === kind)
-  .flatMap((item) => item.path.map(([a, b, ...rest]) => [x + a, z + b, ...rest])));
+// A dated item is born with its street: before that year there is nothing of it, not even as illustration.
+const listed = (placed, kind) => placed.flatMap(({ x, z, from, items }) => (items ?? []).filter((item) => item.kind === kind)
+  .flatMap((item) => item.path.map(([a, b, ...rest]) => Object.assign([x + a, z + b, ...rest], item.dated && { born: from }))));
 // How far from its middle a landmark reaches, along its path or the items listed in it.
 export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...items.map((item) => item.path)].flat().map(([a, b]) => Math.hypot(a, b)));
 // Too far to draw: past the limit of its kind, or past its own near, both counted from its edge.
@@ -1087,7 +1088,7 @@ export const LEANING = -100;
 // A heading past this marks a tall, open sea almond in full green, as those that shade the huts of Tabatinga.
 export const OPEN_ALMOND = 7;
 export const treesOf = (placed) => [
-  ...listed(placed, 'almonds').map(([x, z], i) => [x, z, (i * 0.37 + 0.55) % 1, OPEN_ALMOND]),
+  ...listed(placed, 'almonds').map(({ 0: x, 1: z, born }, i) => Object.assign([x, z, (i * 0.37 + 0.55) % 1, OPEN_ALMOND], born && { born })),
   ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
     .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
   ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b, lean], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, lean === undefined ? COMMON : LEANING - lean])),
