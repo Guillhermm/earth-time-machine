@@ -5,7 +5,7 @@ import { NOTCH_CUTS, NOTCH_DEPTH, UNCUT, groundHeight, notchMask, notchTile, not
 import { surfaceAt } from '../src/city/relief.js';
 import { groundTiles } from '../src/city/cull.js';
 import { coverOf } from '../src/city/rocks.js';
-import { ROCK_VERTEX, TERRAIN_VERTEX, TREE_VERTEX } from '../src/city/shaders.js';
+import { ROCK_VERTEX, TERRAIN_FRAGMENT, TERRAIN_VERTEX, TREE_VERTEX } from '../src/city/shaders.js';
 import { compile } from './glsl.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -165,4 +165,12 @@ test('trees listed one by one and trees by the river keep their height, and the 
   assert.equal(at(40, 90, { cut: 6, green: 1 }), shrub);
   assert.match(TREE_VERTEX, /headlandTree\(listed, cut, bankAt\(uv\), distance\(t\.p, HEADLAND\), overgrown\(t\.p\)\)/);
   assert.match(TREE_VERTEX, /t\.shrub = edge_;/);
+});
+
+test('no greenery is painted on the rock by the water, while it hangs from the top of the face and grows in patches', () => {
+  const { faceGreen } = compile(TERRAIN_FRAGMENT, ['faceGreen'], {});
+  [0, 0.5, 6].forEach((cliff) => [0, 1].forEach((patchy) => [0.3, 2].forEach((above) => assert.equal(faceGreen(cliff, patchy, above), 0))));
+  assert.equal(faceGreen(0.5, 0, 8), 1);
+  assert.equal(faceGreen(7, 1, 8), 1);
+  assert.equal(faceGreen(7, 0, 8), 0);
 });

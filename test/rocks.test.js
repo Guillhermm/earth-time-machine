@@ -58,7 +58,7 @@ const inBoxes = (rocks) => Array.from({ length: rocks.length / 8 }, (_, i) => ro
 
 test('the Tabatinga headland is listed stretch by stretch, from the river mouth round to the Galhetas', () => {
   const listed = covers.flatMap((c, i) => (c ? [i] : []));
-  assert.equal(listed.length, stretches.reduce((sum, s) => sum + s.edge.length, 0), 'no point is in two stretches');
+  assert.equal(listed.length, stretches.reduce((sum, s) => sum + (s.kind === 'belt' ? 0 : s.edge.length), 0), 'no point is in two stretches');
   listed.forEach((i) => assert.ok(Math.hypot(points[i][0] - ((-45.2785 - west) / (east - west)) * width, points[i][1] - ((north + 23.5845) / (north - south)) * depth) < 700));
   assert.deepEqual(new Set(stretches.map((s) => s.kind)), new Set(Object.keys(COVERS)));
 });
@@ -122,7 +122,7 @@ test('the swell breaks on the headland only at the waterline where a rock stands
     struck += 1;
     assert.ok(stood.some((r) => Math.hypot(r[0] - px, r[2] - pz) - Math.max(r[4], r[6]) <= 2.01), `point ${n}`);
   });
-  assert.ok(struck > 60, `${struck}`);
+  assert.ok(struck > 50, `${struck}`);
   // With no rock anywhere, none is left on the listed shore and the rest is as before.
   const listed = covers.filter((c, n) => c && n % 2 === 0).length;
   assert.equal(strikes({ shore, width, depth, covers }).list.length, strikes({ shore, width, depth }).list.length - listed * 4);
@@ -279,4 +279,16 @@ test('the warm tone of the rock covers the whole listed headland and nothing of 
   const [, x, z] = shaders.match(/const vec2 HEADLAND = vec2\(([\d.]+), ([\d.]+)\);/).map(Number);
   covers.forEach((c, i) => c && assert.ok(Math.hypot(points[i][0] - x, points[i][1] - z) <= full, `point ${i}`));
   assert.ok(Math.hypot(((-45.2932 - west) / (east - west)) * width - x, ((north + 23.5744) / (north - south)) * depth - z) > 750);
+});
+
+test('the south beach of the river mouth keeps the rocks of the even belt, big boulders included', () => {
+  const city = JSON.parse(readFileSync(new URL('city.json', folder)));
+  const bytes = readFileSync(new URL('shore.bin', folder));
+  const shore = new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const covers = coverOf(stretches, shore, city);
+  const [x, z] = [((-45.2773 - city.west) / (city.east - city.west)) * city.width, ((city.north + 23.58) / (city.north - city.south)) * city.depth];
+  const near = [];
+  for (let n = 0; n < shore.length / 3; n++) if (Math.hypot((shore[n * 3] / 65535) * city.width - x, (shore[n * 3 + 1] / 65535) * city.depth - z) < 20) near.push(n);
+  assert.ok(near.length > 4);
+  near.forEach((n) => assert.equal(covers[n], undefined, `point ${n}`));
 });

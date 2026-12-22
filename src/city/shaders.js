@@ -173,6 +173,8 @@ vec3 brook(vec3 p, vec2 flow, vec2 q, float speed, float depth, vec3 woodsAt) {
 // on a steep face. Returns a number of the slab's own, and how close p is to a joint.
 float slab(vec3 p, out float joint) {
   vec3 q = vec3(p.x + 0.35 * p.y, p.y * 1.8, p.z) / 6.0;
+  // Bent, so that the slabs are not all of one size.
+  q += 1.4 * (vec3(noise(p.xz * 0.09), noise(p.xz * 0.11 + 5.0), noise(p.xz * 0.07 + 11.0)) - 0.5);
   vec3 i = floor(q - 0.5);
   float first = 9.0, second = 9.0, own = 0.0;
   for (int k = 0; k < 8; k++) {
@@ -183,6 +185,13 @@ float slab(vec3 p, out float joint) {
   }
   joint = 1.0 - smoothstep(0.0, 0.2, second - first);
   return own;
+}
+// Noise for a face of any slope: a single layer read at p.xz + p.y draws parallel stripes on some of them.
+float grain3(vec3 p) { return 0.5 * (noise(p.xz) + noise(vec2(p.y, p.x - p.z) + 31.0)); }
+// How much greenery covers the cut face: it hangs from the top, where the cut is shallow, and grows in patches, but none
+// within some meters above the sea, where a low face has its top.
+float faceGreen(float cliff, float patchy, float above) {
+  return max(1.0 - smoothstep(1.0, 4.5, cliff), patchy) * smoothstep(2.0, 4.5, above);
 }
 vec3 gneiss(vec3 p) {
   float band = noise(vec2(dot(p, vec3(0.5, 1.6, 0.3)) * 2.2 + noise(p.xz * 0.5) * 2.0, dot(p.xz, vec2(0.2, -0.4))));
@@ -447,14 +456,14 @@ void main() {
     float joint, own = slab(spot, joint);
     // Pinkish tan granite gneiss with a rust stain here and there, as a photo of 2005 shows it, and dark with lichen and
     // cyanobacteria where the spray reaches.
-    vec3 rock = vec3(0.62, 0.54, 0.485) * (0.88 + 0.24 * own) * (1.0 - 0.22 * joint);
-    rock = mix(rock, vec3(0.50, 0.33, 0.22), 0.6 * smoothstep(0.66, 0.8, noise(spot.xz * 0.23 + spot.y * 0.31)));
-    rock *= 0.9 + 0.2 * noise(spot.xz * 1.9 + spot.y * 2.3);
+    vec3 rock = vec3(0.62, 0.54, 0.485) * (0.88 + 0.24 * own) * (1.0 - 0.2 * joint * smoothstep(0.58, 0.75, noise(spot.xz * 0.13 + 3.0)));
+    rock = mix(rock, vec3(0.50, 0.33, 0.22), 0.6 * smoothstep(0.66, 0.8, grain3(spot * 0.3)));
+    rock *= 0.9 + 0.2 * grain3(spot * 2.0);
     rock *= mix(0.45, 1.0, smoothstep(0.2, 1.6, spot.y - sea + 1.2 * (noise(spot.xz * 0.3 + spot.y * 0.2) - 0.5)));
     rock *= (0.78 + 0.45 * max(dot(n3, sun), 0.0)) / light;
-    float hang = 1.0 - smoothstep(1.0, 4.5, cliff + 4.0 * (noise(spot.xz * 0.23) - 0.5));
-    float green = max(hang, overgrown(spot.xz) * smoothstep(1.0, 2.5, spot.y - sea));
-    rock = mix(rock, jungle(spot.xz) * (0.5 + 0.7 * noise(spot.xz * 0.9 + spot.y * 1.3)), green * smoothstep(0.6, 1.4, spot.y - sea));
+    float patchy = max(overgrown(spot.xz), smoothstep(0.42, 0.56, grain3(spot * 0.1)));
+    float green = faceGreen(cliff + 4.0 * (noise(spot.xz * 0.23) - 0.5), patchy, spot.y - sea + 2.0 * (noise(spot.xz * 0.21) - 0.5));
+    rock = mix(rock, jungle(spot.xz) * (0.5 + 0.7 * grain3(spot * 0.9)), green);
     land = mix(land, rock, cutBare);
   }
   float gloss = 0.0, pale = 0.0;

@@ -1,7 +1,8 @@
 """How the rock stands along the Tabatinga headland. Usage: python tools/build_rocky.py <city folder>
 
 STRETCHES was taken by eye from Esri World Imagery at zoom 18, seen in December 2026: what rock shows between the crowns and the
-water. Each runs along the points of shore.bin from one end to the other, from the river mouth round the point,
+water. A stretch named belt is graded like the others and keeps the rocks of the
+unlisted shore. Each runs along the points of shore.bin from one end to the other, from the river mouth round the point,
 then from the point to the Galhetas. How wide each kind is drawn is a preset of src/city/rocks.js. For every point it writes
 where the waterline is drawn today, in meters from the point toward the open water: the shader keeps the coarse ground where the
 rock mask of the shore is strong, and follows water.webp elsewhere. On this headland it follows water.webp whatever the mask.
@@ -37,7 +38,7 @@ BLOCK, RELIEF = 7.0, 4.0
 
 STRETCHES = [
     ('sand', (-45.277398, -23.579147), (-45.277291, -23.579583)),
-    ('thin', (-45.27732, -23.579628), (-45.277374, -23.580189)),
+    ('belt', (-45.27732, -23.579628), (-45.277374, -23.580189)),
     ('boulders', (-45.277369, -23.580243), (-45.277344, -23.580733)),
     ('sand', (-45.277335, -23.580788), (-45.277252, -23.581893)),
     ('boulders', (-45.277271, -23.581945), (-45.277554, -23.582483)),

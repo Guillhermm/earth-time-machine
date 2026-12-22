@@ -19,6 +19,8 @@ export const COVERS = {
   // shore. Any paint also turns the satellite's sea color on land into forest.
   hidden: { slab: 0, big: 0.03, loose: 0.8, inland: 2, out: 2, size: [0.2, 1.2], stain: 0.5, reach: 20 },
   sand: { slab: 0, big: 0, loose: 0, inland: 0, out: 0, size: [0.15, 0.15], stain: 0.25, reach: 20 },
+  // The south beach of the river mouth keeps the even belt and its boulders; it is listed for the grading of the ground.
+  belt: null,
 };
 
 // The cover of each shore point with where its waterline is drawn, or undefined where no stretch is listed. A stretch names its two ends by place, so that it
@@ -38,13 +40,13 @@ export const coverOf = (stretches, shore, { west, east, north, south, width, dep
   };
   const covers = new Array(shore.length / 3);
   stretches.forEach(({ kind, from, to, edge }) => {
-    if (!COVERS[kind]) throw new Error(`rocky.json names an unknown cover: ${kind}`);
+    if (COVERS[kind] === undefined) throw new Error(`rocky.json names an unknown cover: ${kind}`);
     const a = nearest(from, 0, Infinity);
     // The far end is looked for only ahead of the near one: an islet's coast may pass by the same place.
     const b = a < 0 ? -1 : nearest(to, a, a + 80);
     if (b < 0) throw new Error(`rocky.json: the ${kind} stretch from ${from} no longer follows the shore`);
     if (edge.length !== b - a + 1) throw new Error(`rocky.json: the ${kind} stretch from ${from} is out of date, run tools/build_rocky.py`);
-    edge.forEach((waterline, i) => { covers[a + i] = { kind, waterline, ...COVERS[kind] }; });
+    if (COVERS[kind]) edge.forEach((waterline, i) => { covers[a + i] = { kind, waterline, ...COVERS[kind] }; });
   });
   return covers;
 };
