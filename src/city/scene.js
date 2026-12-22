@@ -13,7 +13,7 @@ import { leafyMesh, sprigs, takenCells } from './trees.js';
 import { ballMesh, drops, layRocks, stain, strikes } from './rocks.js';
 import { STRIDE, chained } from './streams.js';
 import { BAR, unswept } from './swell.js';
-import { VEINS_ORIGIN } from './sand.js';
+import { MOUTH_FLAT } from './sand.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -215,7 +215,7 @@ const beastMesh = () => new Float32Array([
 
 export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
   const bar = toWorld(city, BAR);
-  const mouth = toWorld(city, VEINS_ORIGIN);
+  const mouth = toWorld(city, MOUTH_FLAT);
   let ground = measured;
   const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });

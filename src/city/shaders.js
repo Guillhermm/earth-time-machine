@@ -360,11 +360,20 @@ void main() {
   if (stone > 0.0) land = mix(land, jungle(spot.xz) * (0.75 + 0.5 * grain), smoothstep(36.0, 26.0, raw) * smoothstep(0.0, 0.3, stone) * smoothstep(0.95, 1.25, land.b / max(land.r, 0.01)) * smoothstep(0.0, 0.5, raw));
   if (stone > 0.0) land = mix(land, gneiss(vec3(spot.x, raw, spot.z)) * 0.92, smoothstep(0.25, 0.7, stone) * smoothstep(7.0, 2.5, raw + 4.0 * (noise(spot.xz * 0.11) - 0.5)));
   float gloss = 0.0, pale = 0.0;
+  // Sand within a few steps: the map's sand fades out before the waterline, and the satellite's picture, a few meters off, then
+  // rings the beach in the color of its sea. Rock has no sand near it.
+  float sandy = 0.0;
+  if (surveyed > 0.0 && coarse < 4.0 && bank.x > -30.0 && bank.x < 14.0) {
+    vec2 ring = vec2(18.0, 0.0);
+    sandy = smoothstep(0.3, 0.7, max(max(bankAt((spot.xz + ring.xy) / span).z, bankAt((spot.xz - ring.xy) / span).z), max(bankAt((spot.xz + ring.yx) / span).z, bankAt((spot.xz - ring.yx) / span).z)));
+  }
   if (surveyed > 0.5 && bank.x < 63.0 && coarse < 4.0) {
     // The picture is a few meters off the map, so water color on dry sand gives way to sand.
     float blue = smoothstep(0.92, 1.12, land.b / max(land.r, 0.01));
-    float wet = surveyed * smoothstep(0.80, 0.97, bank.z);
+    float shoreline = sandy * smoothstep(-22.0, -12.0, bank.x);
+    float wet = surveyed * max(smoothstep(0.80, 0.97, bank.z), shoreline * (1.0 - smoothstep(4.0, 9.0, bank.x)));
     float cover = (1.0 - stone) * step(0.0, bank.x) * max(max(wet, blue * smoothstep(63.0, 55.0, bank.x)), trust * 0.75 * smoothstep(0.3, 0.8, bank.z) * smoothstep(50.0, 30.0, bank.x));
+    cover = max(cover, (1.0 - stone) * shoreline * (1.0 - smoothstep(10.0, 14.0, bank.x)));
     if (cover > 0.0) {
       vec3 sand = beachSand(spot.xz, bank, wet, grain, far, gloss, pale);
       land = mix(land, sand, cover);
@@ -401,7 +410,7 @@ void main() {
   if (gloss > 0.0) {
     vec3 gaze = normalize(spot - eye);
     float mirror = 0.03 + 0.97 * pow(1.0 - max(-gaze.y, 0.0), 4.0);
-    land = mix(land, mirrored(spot, gaze), min(0.85, gloss * mirror * 1.15));
+    land = mix(land, mirrored(spot, gaze, gloss), min(0.85, gloss * mirror * 1.15));
   }
 
   if (cover.w > 0.0) {
@@ -543,6 +552,8 @@ void main() {
   // The swell shows as broad bands: lighter where the crest lifts the water, darker in the trough. In a sheltered bay the
   // swell is a few centimeters high and the water looks still, as in the drone videos of Tabatinga.
   water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * smoothstep(0.04, 0.3, tall) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
+  // At the edge of a beach the water is a few centimeters deep and shows the wet sand, not the gold of the shallows.
+  water = mix(water, SAND_SOAKED * light * vec3(1.03, 1.0, 0.96), 0.8 * sandy * (1.0 - smoothstep(0.2, 1.0, depth)));
   water = mix(water, haze * 0.96, rim * 0.65);
   vec3 spark = normalize(vec3(tilt.x + 0.30 * fine * dust.x, 1.0, tilt.y + 0.30 * fine * dust.y));
   water += pow(max(dot(reflect(look, spark), sun), 0.0), 220.0) * mix(0.10, 0.75, smoothstep(0.1, 0.6, fine));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
-import { SAND, VEINS, VEINS_ORIGIN, VEINS_REACH } from '../src/city/sand.js';
+import { SAND, MOUTH_FLAT } from '../src/city/sand.js';
 import { TERRAIN_FRAGMENT, SEA_FRAGMENT } from '../src/city/shaders.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
@@ -25,21 +25,20 @@ test('dry sand is paler than damp and damp than soaked, all beige and none orang
   for (const [r, g, b] of [dry, damp, soaked]) assert.ok(r > g && g > b && r / b < 1.3, `${[r, g, b]}`);
 });
 
-test('the veins cross the flat without running into the river, all inside the box the shader reads', () => {
-  const origin = toWorld(city, VEINS_ORIGIN);
-  const bytes = readFileSync(new URL('streams.bin', folder));
-  const streams = new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-  const river = Array.from({ length: streams.length / 6 }, (_, i) => [(streams[i * 6] / 65535) * city.width, (streams[i * 6 + 1] / 65535) * city.depth]);
-  for (const { path, width, shade } of VEINS) {
-    assert.ok(shade > 0 && shade <= 1 && width < 3);
-    for (const [east, south] of path) {
-      assert.ok(east > 10 && east < VEINS_REACH.east - 10 && south > 10 && south < VEINS_REACH.south - 10, `${[east, south]}`);
-      const near = Math.min(...river.map(([x, z]) => Math.hypot(origin.x + east - x, origin.z + south - z)));
-      assert.ok(near > 4, `${[east, south]} is ${near.toFixed(1)} m from the middle of a river`);
-    }
-  }
-  const drawn = SAND.match(/v = max\(v, vein\(/g).length;
-  assert.equal(drawn, VEINS.reduce((n, v) => n + v.path.length - 1, 0));
+test('the streaks run down the head of the flat and turn west along the river, side by side', () => {
+  const unit = (name) => grab(new RegExp(`${name} = dot\\(q, vec2\\(([^)]+)\\)\\)`)).split(',').map(Number);
+  const [d, n] = [unit('float along'), unit('float across')];
+  const bend = Number(grab(/\+ ([\d.]+) \* along \* along/));
+  // The way a streak heads at a given distance along it, east and south.
+  const heading = (along) => [d[0] - 2 * bend * along * n[0], d[1] - 2 * bend * along * n[1]];
+  const [head, foot] = [heading(-40), heading(60)];
+  assert.ok(Math.abs(head[0]) < 0.3 && head[1] > 0.8, `south at the head: ${head}`);
+  assert.ok(foot[0] < -Math.abs(foot[1]), `west by the river: ${foot}`);
+  // Stretched along the way they drain, and broad: several meters across.
+  const [across, long] = SAND.match(/noise\(vec2\(across \/ ([\d.]+), along \/ ([\d.]+)\)\)/).slice(1).map(Number);
+  assert.ok(across > 5 && long > 5 * across);
+  const flat = toWorld(city, MOUTH_FLAT);
+  assert.ok(flat.x > 0 && flat.x < city.width && flat.z > 0 && flat.z < city.depth);
 });
 
 test('sand mirrors the sky by the water and in soaked hollows, never where it is dry', () => {
@@ -67,7 +66,10 @@ test('a footprint is a hollow, shaded toward the sun and lit on the far side', (
 test('the beach and the sea both draw the sand, with no cloud shaped film on it', () => {
   for (const shader of [TERRAIN_FRAGMENT, SEA_FRAGMENT]) {
     assert.match(shader, /beachSand\(spot\.xz, bank, wet/);
-    assert.match(shader, /mirrored\(spot, gaze\)/);
+    assert.match(shader, /mirrored\(spot, gaze, gloss\)/);
+    assert.match(shader, /water = mix\(water, SAND_SOAKED \*/);
+    assert.match(shader, /cover = max\(cover, \(1\.0 - stone\) \* shoreline/);
+    assert.doesNotMatch(shader, /vein\(/);
     assert.doesNotMatch(shader, /float film = smoothstep\(0\.42/);
   }
   assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /uniform2f\(at\('mouth'\), mouth\.x, mouth\.z\)/);
