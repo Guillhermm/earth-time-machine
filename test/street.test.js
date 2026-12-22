@@ -14,6 +14,10 @@ const city = json('city.json');
 const placed = placeLandmarks(json('landmarks.json'), city);
 const streets = placed.filter((l) => l.model === 'street');
 const items = (kind) => streets.flatMap((s) => s.items.filter((i) => i.kind === kind).map((i) => ({ ...i, path: i.path.map(([x, z, ...rest]) => [s.x + x, s.z + z, ...rest]) })));
+const of = (id, kind) => {
+  const { x, z, items: own } = streets.find((s) => s.id === id);
+  return own.filter((i) => i.kind === kind).map((i) => ({ ...i, path: i.path.map(([a, b]) => [x + a, z + b]) }));
+};
 const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));
 const inside = ([x, z], ring) => ring.reduce((odd, [ax, az], i) => {
   const [bx, bz] = ring[(i + 1) % ring.length];
@@ -36,7 +40,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
   streets.forEach((s) => {
     const { floor, body } = landmarkMesh(s);
     corners([...floor]).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || Object.values(SURFACE).includes(c[9]), `${s.id} ${c[9]}`));
+    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || Object.values(SURFACE).includes(Math.floor(c[9])), `${s.id} ${c[9]}`));
   });
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -132,8 +136,8 @@ test('the small things of a street stop being drawn far off, the buildings that 
 });
 
 test('the slate sign wall is a narrow panel beside the long yellow shed, and no taller than it', () => {
-  const [panel] = items('panel');
-  const yellow = items('shed').filter((s) => s.surface === 'painted' && s.color[0] > s.color[2] + 0.2);
+  const [panel] = of('tabatingaRampa', 'panel');
+  const yellow = of('tabatingaRampa', 'shed').filter((s) => s.surface === 'painted' && s.color[0] > s.color[2] + 0.2);
   const front = Math.max(...yellow.flatMap((s) => s.path.flatMap((a) => s.path.map((b) => Math.hypot(a[0] - b[0], a[1] - b[1])))));
   assert.ok(Math.hypot(panel.path[0][0] - panel.path[1][0], panel.path[0][1] - panel.path[1][1]) < front / 5);
   assert.ok(panel.high <= Math.max(...yellow.map((s) => s.tall)));
@@ -157,4 +161,38 @@ test('a street is drawn while any of it may be seen, and its near counts from it
   assert.equal(tooFar(one, [750, 0, 0], 0, 1500), true);
   assert.equal(tooFar({ ...one, near: undefined }, [750, 0, 0], 0, 1500), false);
   assert.equal(tooFar(one, [650, 0, 0], 0, 200), true);
+});
+
+const area = ([a, b, c]) => Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2;
+const triangles = (points) => Array.from({ length: points.length / 30 }, (_, i) => corners(points.slice(i * 30, i * 30 + 30)));
+
+test('every shed is closed on top by a roof as large as its footprint', () => {
+  items('shed').forEach((shed) => {
+    const roof = triangles(streetscape({ items: [shed] }).body).filter((t) => t.every((c) => c[4] === 1 && Math.abs(c[1] - shed.tall) < 1e-6));
+    const footprint = Math.abs(shed.path.reduce((sum, [x, z], i) => { const [u, v] = shed.path[(i + 1) % shed.path.length]; return sum + x * v - u * z; }, 0)) / 2;
+    assert.ok(Math.abs(roof.reduce((sum, t) => sum + area(t), 0) - footprint) < footprint * 0.01, `${shed.path[0]}`);
+  });
+});
+
+test('a wall tells the shader how high it goes, so low ones are stained under their eaves too', () => {
+  [3, 7].forEach((tall) => {
+    const { body } = streetscape({ items: [{ kind: 'shed', path: [[0, 0], [10, 0], [10, 10]], tall, color: [1, 1, 0], roof: [1, 1, 1] }] });
+    const walls = corners(body).filter((c) => c[4] === 0);
+    assert.ok(walls.length && walls.every((c) => Math.floor(c[9]) === SURFACE.corrugated && (c[9] % 1) * 64 === tall));
+  });
+});
+
+test('a surface nobody draws is refused, not drawn flat', () => {
+  const panel = (surface) => streetscape({ items: [{ kind: 'panel', path: [[0, 0], [1, 0]], high: 2, color: [1, 1, 1], surface }] });
+  assert.throws(() => panel('corugated'), /corugated/);
+  [undefined, 'flat', 'painted'].forEach((surface) => assert.ok(panel(surface).body.length));
+});
+
+test('the data colors the parts of a lean-to, board, curb, row of posts and kiosk', () => {
+  const color = [0.11, 0.22, 0.33];
+  const path = [[0, 0], [6, 0]];
+  [{ kind: 'lean', deep: 3, tall: 3, roof: color }, { kind: 'board' }, { kind: 'curb' }, { kind: 'posts' }, { kind: 'hut', look: 'kiosk', deep: 4, tall: 3 }].forEach((item) => {
+    const { body } = streetscape({ items: [{ path, color, ...item }] });
+    assert.ok(corners(body).some((c) => color.every((v, i) => Math.abs(c[6 + i] - v) < 1e-9)), item.kind);
+  });
 });

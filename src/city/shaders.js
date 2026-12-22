@@ -1970,7 +1970,9 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
   // Height over the ground, for the weather a wall gathers: splashed dark at the foot, streaked from the top.
   float h = p.y - heightAt(q);
   float foot = smoothstep(1.7, 0.2, h + 1.1 * noise(vec2(q.x + q.y, h) * 1.7) - 0.55);
-  float eaves = smoothstep(4.4, 6.7, h) * smoothstep(0.3, 0.75, noise(vec2((q.x + q.y) * 1.8, h * 0.25)));
+  // The fraction of the role is how high this wall goes, in 64ths; 0 where there are no eaves.
+  float top = fract(kind) * 64.0;
+  float eaves = step(0.5, top) * smoothstep(top - 2.3, top - 0.1, h) * smoothstep(0.3, 0.75, noise(vec2((q.x + q.y) * 1.8, h * 0.25)));
   vec3 grime = vec3(0.17, 0.15, 0.11);
   if (kind > 13.5) {
     float blot = smoothstep(0.55, 0.85, noise(vec2((q.x + q.y) * 0.45, h * 0.6)));

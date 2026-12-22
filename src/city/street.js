@@ -1,10 +1,16 @@
 // Parts of one stretch of street, listed item by item in landmarks.json and drawn as one mesh: x east, z south, y above the ground
-// under each corner. A role in the fourth number of a paint asks the landmark shader for a surface.
+// under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
+// how high the wall goes, so that the shader can stain it under its eaves.
 import { FLEET } from './boats.js';
 import { blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14 };
-const paint = (color, surface) => [...color, SURFACE[surface] ?? 0];
+// flat is the plain color, with no surface.
+const paint = (color, surface = 'flat', top = 0) => {
+  if (surface === 'flat') return [...color, 0];
+  if (!Object.hasOwn(SURFACE, surface)) throw new Error(`No surface called ${surface}`);
+  return [...color, SURFACE[surface] + Math.min(top, 16) / 64];
+};
 
 const WHITE = plain([0.88, 0.88, 0.85]);
 const WOOD = plain([0.33, 0.22, 0.14]);
@@ -77,20 +83,20 @@ const slice = (a, b, s0, s1, out, deep, low, high, coat) => {
 
 const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [] }) => {
   const ring = wound(path);
-  const coat = paint(color, surface);
+  const coat = paint(color, surface, tall);
   const walls = ring.flatMap((a, i) => face(a, ring[(i + 1) % ring.length], -1, tall, coat));
   const cap = ears(ring).flatMap(([a, b, c]) => up([a[0], tall, a[1]], [b[0], tall, b[1]], [c[0], tall, c[1]], paint(roof, 'corrugated')));
   // Doors, bands and ribbed panels stand just proud of a wall, given along the side from path[from] to path[from + 1].
   // The inside of a ring wound this way is to the right of the walk.
   const [out, deep] = ring === path ? [0.08, -0.01] : [-0.01, 0.08];
-  const extra = details.flatMap(({ from, at, wide, low, high, color: own, surface: kind }) => slice(path[from], path[from + 1], at, at + wide, out, deep, low, high, paint(own, kind)));
+  const extra = details.flatMap(({ from, at, wide, low, high, color: own, surface: kind }) => slice(path[from], path[from + 1], at, at + wide, out, deep, low, high, paint(own, kind, tall)));
   return [...walls, ...cap, ...extra];
 };
 
 // The two slopes of a roof over the flat top of a shed, from one end of the ridge to the other, with its gable ends.
 const gable = ({ path: [a, b], half, tall, rise, color }) => {
   const { dir } = along(a, b);
-  const coat = paint(color, 'corrugated');
+  const coat = paint(color, 'corrugated', tall + rise);
   const at = ([x, z], side, y) => [x - dir[1] * half * side, y, z + dir[0] * half * side];
   return [-1, 1].flatMap((side) => [
     ...quad(at(a, side, tall), at(b, side, tall), at(b, 0, tall + rise), at(a, 0, tall + rise), coat),
@@ -98,40 +104,42 @@ const gable = ({ path: [a, b], half, tall, rise, color }) => {
   ]).concat(rod([[a[0], tall + rise, a[1], 0.16], [b[0], tall + rise, b[1], 0.16]], 4, plain([0.72, 0.72, 0.70])));
 };
 
-const panel = ({ path: [a, b], low = 0, high, thick = 0.36, color, surface }) => slice(a, b, 0, along(a, b).long, thick / 2, thick / 2, low, high, paint(color, surface));
+const panel = ({ path: [a, b], low = 0, high, thick = 0.36, color, surface }) => slice(a, b, 0, along(a, b).long, thick / 2, thick / 2, low, high, paint(color, surface, high));
 
 // An open shed: a roof on posts before a back wall.
-const lean = ({ path: [a, b], deep, tall, color, out = 0.5 }) => {
+const lean = ({ path: [a, b], deep, tall, color, roof = [0.50, 0.50, 0.48], out = 0.5 }) => {
   const { long } = along(a, b);
   return [
-    ...slice(a, b, 0, long, out, deep, tall, tall + 0.2, paint([0.50, 0.50, 0.48], 'corrugated')),
-    ...slice(a, b, 0, long, -(deep - 0.1), deep + 0.1, -1, tall, paint(color, 'corrugated')),
+    ...slice(a, b, 0, long, out, deep, tall, tall + 0.2, paint(roof, 'corrugated')),
+    ...slice(a, b, 0, long, -(deep - 0.1), deep + 0.1, -1, tall, paint(color, 'corrugated', tall)),
     ...[0.15, long / 2, long - 0.15].flatMap((s) => slice(a, b, s - 0.07, s + 0.07, out - 0.3, 0.45 - out, -0.5, tall, STEEL)),
   ];
 };
 
-const POST_WOOD = plain([0.66, 0.50, 0.30]);
 // An open timber frame: posts left as they grew, two plank rails, a plank floor and a low counter at the back. The sea shows through.
-const kiosk = ({ a, b, long, deep, tall }) => {
-  const rail = (s0, s1, out, back, y) => slice(a, b, s0, s1, out, back, y, y + 0.14, paint([0.60, 0.44, 0.24], 'planks'));
+const kiosk = ({ a, b, long, deep, tall, color }) => {
+  // The rails, the floor and the counter are the same timber, each a shade darker.
+  const shade = (k) => paint(color.map((v) => v * k), 'planks');
+  const rail = (s0, s1, out, back, y) => slice(a, b, s0, s1, out, back, y, y + 0.14, shade(0.9));
   const posts_ = Array.from({ length: 5 }, (_, i) => (i * (long - 0.14)) / 4);
   return [
-    ...posts_.flatMap((s) => [...slice(a, b, s, s + 0.14, 0, 0.14, -0.2, tall, POST_WOOD), ...slice(a, b, s, s + 0.14, -(deep - 0.14), deep, -0.2, tall, POST_WOOD)]),
+    ...posts_.flatMap((s) => [...slice(a, b, s, s + 0.14, 0, 0.14, -0.2, tall, plain(color)), ...slice(a, b, s, s + 0.14, -(deep - 0.14), deep, -0.2, tall, plain(color))]),
     ...[0.45, 1.0].flatMap((y) => [...rail(0, long, 0.04, 0.03, y), ...rail(0, long, -(deep - 0.03), deep + 0.04, y)]),
     ...[0.02, long - 0.1].flatMap((s) => rail(s, s + 0.08, 0, deep, 1.0)),
-    ...slice(a, b, 0, long, 0, deep, -0.3, 0.16, paint([0.52, 0.39, 0.22], 'planks')),
-    ...slice(a, b, 0.5, long * 0.6, -(deep - 0.8), deep - 0.25, 0.16, 1.05, paint([0.46, 0.32, 0.18], 'planks')),
+    ...slice(a, b, 0, long, 0, deep, -0.3, 0.16, shade(0.78)),
+    ...slice(a, b, 0.5, long * 0.6, -(deep - 0.8), deep - 0.25, 0.16, 1.05, shade(0.68)),
   ];
 };
 
+const POST_WOOD = plain([0.66, 0.50, 0.30]);
 // A hut with its front from a to b, the back to the right of that walk. plank and white are closed, kiosk is open.
 const hut = ({ path: [a, b], deep, tall, color, look, sign }) => {
   const { long } = along(a, b);
   const roof = paint(look === 'kiosk' ? [0.45, 0.43, 0.40] : [0.52, 0.50, 0.47], 'corrugated');
   const top = slice(a, b, -0.25, long + 0.25, 0.55, deep + 0.3, tall, tall + 0.14, roof);
   const gable = slice(a, b, 0.1, long - 0.1, -0.5, deep - 0.5, tall + 0.14, tall + 0.34, roof);
-  if (look === 'kiosk') return [...kiosk({ a, b, long, deep, tall }), ...top, ...gable];
-  const body = slice(a, b, 0, long, 0, deep, -1, tall, paint(color, look === 'white' ? 'painted' : 'planks'));
+  if (look === 'kiosk') return [...kiosk({ a, b, long, deep, tall, color }), ...top, ...gable];
+  const body = slice(a, b, 0, long, 0, deep, -1, tall, paint(color, look === 'white' ? 'painted' : 'planks', tall));
   const front = [
     ...slice(a, b, long * 0.1, long * 0.1 + 0.9, 0.04, 0, 0, 2.05, look === 'white' ? GLASS : paint([0.45, 0.31, 0.17], 'planks')),
     ...[0.02, long - 0.14].flatMap((s) => slice(a, b, s, s + 0.12, 0.06, 0, -0.2, tall, look === 'white' ? WHITE : POST_WOOD)),
@@ -141,8 +149,8 @@ const hut = ({ path: [a, b], deep, tall, color, look, sign }) => {
   return [...body, ...top, ...gable, ...front, ...board];
 };
 
-const curb = ({ path, wide = 0.25, high = 0.22 }) => path.slice(1).flatMap((b, i) => slice(path[i], b, 0, along(path[i], b).long, wide / 2, wide / 2, -0.3, high, plain([0.70, 0.69, 0.64])));
-const posts = ({ path, every = 1.4 }) => spots(path, every).flatMap(({ x, z }) => [...box([x - 0.09, -0.2, z - 0.09], [x + 0.09, 0.85, z + 0.09], WHITE)]);
+const curb = ({ path, wide = 0.25, high = 0.22, color = [0.70, 0.69, 0.64] }) => path.slice(1).flatMap((b, i) => slice(path[i], b, 0, along(path[i], b).long, wide / 2, wide / 2, -0.3, high, plain(color)));
+const posts = ({ path, every = 1.4, color }) => spots(path, every).flatMap(({ x, z }) => [...box([x - 0.09, -0.2, z - 0.09], [x + 0.09, 0.85, z + 0.09], color ? plain(color) : WHITE)]);
 const bollards = ({ path, every = 1.3 }) => spots(path, every).flatMap(({ x, z }) => rod([[x, -0.1, z, 0.07], [x, 0.8, z, 0.06]], 6, DARK));
 const hedge = ({ path, wide = 1.6, tall = 1.9 }) => spots(path, wide * 0.55).flatMap(({ x, z }, i) => blob([x, tall * 0.45, z], [wide * 0.55, tall * (0.5 + 0.1 * (i % 3)), wide * 0.55], plain(LEAF.slice(0, 3).map((c) => c * (0.85 + 0.12 * ((i * 7) % 4)))), 7, 4));
 
@@ -175,9 +183,9 @@ const facing = (parts, turn, [x, z]) => {
   return turned(parts, Math.sin(a), -Math.cos(a), x, z);
 };
 // Boards look along x before they are turned to their heading.
-const board = ({ path: [p], turn = 0, wide = 2.4, tall = 1.7, low = 1.0 }) => facing([
-  ...box([-0.05, low, -wide / 2], [0.05, low + tall, wide / 2], plain([0.10, 0.27, 0.62])),
-  ...box([0.05, low + 0.12, -wide / 2 + 0.12], [0.07, low + tall - 0.45, wide / 2 - 0.12], WHITE),
+const board = ({ path: [p], turn = 0, wide = 2.4, tall = 1.7, low = 1.0, color = [0.10, 0.27, 0.62], face: front = [0.88, 0.88, 0.85] }) => facing([
+  ...box([-0.05, low, -wide / 2], [0.05, low + tall, wide / 2], plain(color)),
+  ...box([0.05, low + 0.12, -wide / 2 + 0.12], [0.07, low + tall - 0.45, wide / 2 - 0.12], plain(front)),
   ...[-1, 1].flatMap((s) => box([-0.06, -0.2, s * (wide / 2 - 0.15) - 0.05], [0.04, low, s * (wide / 2 - 0.15) + 0.05], STEEL)),
 ], turn, p);
 
