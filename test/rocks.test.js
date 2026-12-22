@@ -171,16 +171,28 @@ test('where the ground climbs from the water a rock walks down to its foot, or i
   assert.equal(coast(60, slope, { kind: 'ledge', ...COVERS.ledge, waterline: 0 }).length, 0);
 });
 
-// Before the ground was graded, the grid crossed sea level in steps, with cliffs of up to 40 m beside them.
-test('the ground meets the sea gently at the drawn waterline of the headland', () => {
+// Before the ground was graded, the grid crossed sea level in steps, up to 20 m off the mapped coast.
+test('the ground crosses sea level by the drawn waterline of the headland', () => {
   const unclamped = (x, z) => surfaceAt(ground, cols, rows, (x / width) * cols - 0.5, (z / depth) * rows - 0.5, -100);
   const rocky = covers.flatMap((c, n) => (c && c.kind !== 'sand' && n > 3321 - 200 * (n < 3311) ? [[n, c.waterline]] : []));
-  const gentle = rocky.filter(([n, waterline]) => {
+  const near = rocky.filter(([n, waterline]) => {
     const [x, z, a] = points[n];
     const at = (out) => unclamped(x + Math.cos(a) * (waterline + out), z + Math.sin(a) * (waterline + out));
-    return Math.abs(at(0)) < 0.6 && at(-10) > at(10) && at(-10) - at(10) < 6;
+    return at(-8) > 0 && at(8) < 0;
   });
-  assert.ok(rocky.length > 150 && gentle.length > 0.85 * rocky.length, `${gentle.length} of ${rocky.length}`);
+  assert.ok(rocky.length > 150 && near.length > 0.95 * rocky.length, `${near.length} of ${rocky.length}`);
+});
+
+test('the grading leaves the hill standing down to the shore of the headland', () => {
+  const [cw, cd] = [width / cols, depth / rows];
+  const beside = covers.flatMap((c, n) => {
+    if (!c || c.kind === 'sand') return [];
+    const [x, z, a] = points[n];
+    const at = (out) => surfaceAt(ground, cols, rows, (x + Math.cos(a) * (c.waterline + out)) / cw - 0.5, (z + Math.sin(a) * (c.waterline + out)) / cd - 0.5, -100);
+    return [at(-30)];
+  });
+  const tall = beside.filter((h) => h > 12).length;
+  assert.ok(tall > 0.25 * beside.length, `${tall} of ${beside.length}`);
 });
 
 test('no palm of the beach stands on the rock of the headland', () => {
@@ -206,7 +218,7 @@ test('rocky.json is in step with what tools/build_rocky.py copies and reads', ()
     bankAt: 'a7366cae7f548a9e',
     mask: '3990548c61a90579',
     'shore.bin': 'b040c8759cd35b7e',
-    'ground.bin': '89a2ae0dcda30787',
+    'ground.bin': '08e48abe10129947',
     'water.webp': 'a7ca7af61153982d',
   }, 'run tools/build_rocky.py (change it first if the shader or the mask did), then update this pin');
   const edges = stretches.flatMap((s) => s.edge);

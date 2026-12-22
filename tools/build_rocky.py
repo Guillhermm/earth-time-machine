@@ -8,8 +8,9 @@ rock mask of the shore is strong, and follows water.webp elsewhere.
 
 It first grades the ground at the water. The elevation model puts a flat seabed beside land of anything from 0.1 to 40 m, so the
 ground crossed sea level in steps of its 28 m grid, up to 20 m off the mapped coast. The points of the grid on both sides of the
-coast of these stretches, all but sand, take SLOPE times their distance to the mapped waterline, which the grid then crosses
-along that line. No other point of ground.bin changes, and a second run changes nothing.
+coast of these stretches, all but sand, are cut only as far as that needs: inland, to no more than STEEPEST times their distance
+to the mapped waterline, and never a point more than one step inland; in the water, to a bed that falls from the line at BED
+times the slope of the land beside it. No other point of ground.bin changes, and a second run changes nothing.
 Writes ground.bin and rocky.json. Run it again after shore.bin, ground.bin or water.webp change.
 """
 import json, sys
@@ -18,8 +19,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# Meters of height for each meter from the waterline: low enough that the sea painted up to the line does not seem to climb.
-SLOPE = 0.1
+# Meters of height for each meter from the waterline. 45 degrees is about the slope of the untouched hill behind; a point of the
+# land side at or under the sea is raised just enough to stand out of it. A bed as steep as the land draws the line exactly, but
+# the mesh then rises from the point in the water and the sea is painted meters up the slope; a flat one brings the steps back.
+STEEPEST, LOWEST, BED = 1.0, 0.1, 0.3
 # The granite ledge at the mouth is built to the measured ground, which stays as it is this close to it.
 LEDGE_CLEAR = 45
 
@@ -101,15 +104,22 @@ def grade(listed):
     for n in listed:
         i, j = (places[n] // cell).astype(int)
         near.update((x, y) for y in range(j - 2, j + 3) for x in range(i - 2, i + 3))
+    beside = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+    land, water = [], []
     for x, y in sorted(near):
         at = (np.array([x, y]) + 0.5) * cell
         if np.hypot(*(places[listed] - at).T).min() > 45 or np.hypot(*(ledge - at).T).min() < LEDGE_CLEAR:
             continue
         here = read(ashore, at)
-        beside = [read(ashore, at + cell * [a, b]) for a in (-1, 0, 1) for b in (-1, 0, 1)]
-        if all((other > 0) == (here > 0) for other in beside):
-            continue
-        stored[y, x] = round(SLOPE * here * 10)
+        others = [(x + a, y + b, read(ashore, at + cell * [a, b])) for a, b in beside]
+        if any((other > 0) != (here > 0) for _, _, other in others):
+            (land if here > 0 else water).append((x, y, here, others))
+    for x, y, here, _ in land:
+        if here <= cell[0]:
+            stored[y, x] = round(10 * min(max(stored[y, x] / 10, LOWEST * here), STEEPEST * here))
+    for x, y, here, others in water:
+        rise = [min(max(stored[j, i] / 10 / other, LOWEST), STEEPEST) for i, j, other in others if other > 0]
+        stored[y, x] = round(10 * BED * np.mean(rise) * here)
     stored.tofile(city / 'ground.bin')
     return stored / 10
 
