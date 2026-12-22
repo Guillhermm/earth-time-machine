@@ -590,6 +590,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('lavish'), light ? 0 : 1);
       gl.uniform4f(at('mouth'), mouth.x, mouth.z, ...MOUTH.seaward);
       gl.uniform4fv(at('shoals'), shoals);
+      gl.uniform1f(at('sparing'), light ? 1 : 0);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
       ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass'].forEach((name, i) => gl.uniform1i(at(name), i));

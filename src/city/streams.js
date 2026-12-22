@@ -27,6 +27,6 @@ export const MOUTH = { lon: -45.27745, lat: -23.57879, seaward: [-0.96, -0.28] }
 // The sand bars in its channel, from two photos, placed by hand: the pale tongue that stands out of the water and, nearer the
 // sea, a patch just under it. Half their length along the current and half their width across it, in meters.
 export const SHOALS = [
-  { lon: -45.27712, lat: -23.578818, along: 22, across: 2.7 },
+  { lon: -45.27690, lat: -23.578794, along: 15, across: 2.9 },
   { lon: -45.27742, lat: -23.578775, along: 9, across: 3.2 },
 ];
