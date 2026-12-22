@@ -376,6 +376,10 @@ test('after the shadows the river close by is drawn once more, adding light wher
   });
 });
 
+test('no light is given back past the edge of the water', () => {
+  assert.match(STREAM_FRAGMENT, /if \(step > 2\.5 && deep <= 0\.0\) discard;/);
+});
+
 test('the light comes back only as far as the shadows of the trees reach, in each mode', () => {
   [0, 1].forEach((light) => {
     const { draws, casts, within } = shadowPasses({ light });
