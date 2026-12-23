@@ -56,6 +56,8 @@ const laid = (a, b, c, y, coat) => {
 const frayed = (ring, ragged) => ring.flatMap((a, i) => {
   const b = ring[(i + 1) % ring.length];
   const { long, dir } = along(a, b);
+  // Two corners in one place give the edge no direction, and the next one starts there anyway.
+  if (!long) return [];
   const n = Math.max(1, Math.round(long / 2));
   return Array.from({ length: n }, (_, k) => {
     const off = k ? ragged * Math.sin(k * 12.9 + i * 78.2) : 0;
@@ -351,7 +353,19 @@ const stones = ({ path: [a, b], high, color }) => {
 
 const LIGHTENS = new Set([...CLOSE, 'hut', 'boat', 'tractor']);
 const BODY = { ...DETAIL, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+// Dry leaves lying flat where they fell: count of them within radius of each point, each its own size, turn and brown.
+const litter = ({ path, radius = 1.2, count = 30, y = 0.12 }) => path.flatMap(([x, z]) => Array.from({ length: count }, (_, i) => {
+  const luck = (k) => (Math.abs(Math.sin((x + z * 3.1) * 12.9898 + (i * 8 + k) * 78.233)) * 43758.5453) % 1;
+  const [a, out, turn, size] = [luck(1) * Math.PI * 2, Math.sqrt(luck(2)) * radius, luck(3) * Math.PI * 2, 0.05 + 0.05 * luck(4)];
+  const [u, v] = [x + Math.cos(a) * out, z + Math.sin(a) * out];
+  const tone = luck(5);
+  const coat = paint([0.34 + 0.3 * tone, 0.24 + 0.24 * tone, 0.08 + 0.05 * luck(6)], 'soil');
+  const [dx, dz] = [Math.cos(turn) * size, Math.sin(turn) * size];
+  return up([u + dx, y, v + dz], [u - dz * 0.5, y, v + dx * 0.5], [u - dx, y, v - dz], coat);
+}).flat());
+
 const FLOOR = {
+  litter,
   ground: ({ path, color, surface, y, ragged }) => patch(ragged ? frayed(path, ragged) : path, y, paint(color, surface)),
   paving: ({ path, width, color, surface = 'pavers', y }) => (surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))),
 };

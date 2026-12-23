@@ -280,14 +280,14 @@ export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: 
 };
 
 // Tufts of grass: thin bent blades in clumps along a strip between two distances out from the front.
-export const tufts = (F, o0, o1, per = 9, seed = 7) => Array.from({ length: Math.round(F.long * per) }, (_, i) => {
+export const tufts = (F, o0, o1, per = 9, seed = 7, y = 0.09, tall = 1) => Array.from({ length: Math.round(F.long * per) }, (_, i) => {
   const [s, out] = [luck(i, seed) * F.long, o0 + luck(i, seed + 1) * (o1 - o0)];
   return Array.from({ length: 6 }, (__, k) => {
     const n = i * 7 + k;
-    const [a, high] = [luck(n, seed + 2) * Math.PI * 2, 0.05 + 0.13 * luck(i, seed + 3) * (0.5 + luck(n, seed + 4))];
+    const [a, high] = [luck(n, seed + 2) * Math.PI * 2, (0.05 + 0.13 * luck(i, seed + 3) * (0.5 + luck(n, seed + 4))) * tall];
     const [ds, dout] = [Math.cos(a) * 0.05, Math.sin(a) * 0.05];
     const color = [0.27 + 0.2 * luck(n, seed + 5), 0.4 + 0.12 * luck(n, seed + 6), 0.13];
-    return tri(F.at(s + dout * 0.15, out - ds * 0.15, 0.09), F.at(s - dout * 0.15, out + ds * 0.15, 0.09), F.at(s + ds * 1.6, out + dout * 1.6, 0.1 + high), plain(color));
+    return tri(F.at(s + dout * 0.15, out - ds * 0.15, y), F.at(s - dout * 0.15, out + ds * 0.15, y), F.at(s + ds * 1.6, out + dout * 1.6, y + 0.01 + high), plain(color));
   }).flat();
 }).flat();
 
@@ -829,7 +829,7 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
 });
 
 // Tufts along a path, between two distances to the left of it.
-const grass = ({ path: [a, b], from = 0, to = 0.6, per = 9, light }) => (light ? [] : tufts(front(a, b), from, to, per));
+const grass = ({ path: [a, b], from = 0, to = 0.6, per = 9, seed, y, tall, light }) => (light ? [] : tufts(front(a, b), from, to, per, seed, y, tall));
 // Curb stones laid one by one, none quite level with the next.
 const kerb = ({ path: [a, b], color = [0.68, 0.66, 0.6] }) => {
   const F = front(a, b);

@@ -1274,3 +1274,19 @@ test('a clump of areca palms has canes of unequal height leaning out from one fo
   assert.ok(new Set(all.filter((c) => c[1] > 2).map((c) => Math.round(c[1]))).size > 3);
   assert.ok(DETAIL.areca({ path: [[0, 0]], light: true }).length < all.length * 10 / 2);
 });
+
+test('grass can stand on raised ground and grow tall, and fallen leaves lie flat within their radius', () => {
+  const blades = (more) => corners(streetscape({ items: [{ kind: 'grass', path: [[0, 0], [2, 0]], per: 10, ...more }] }).body).map((c) => c[1]);
+  const [low, raised] = [blades({}), blades({ y: 0.29, tall: 2 })];
+  assert.ok(Math.abs(Math.min(...raised) - Math.min(...low) - 0.2) < 0.01);
+  assert.ok(Math.max(...raised) - Math.min(...raised) > (Math.max(...low) - Math.min(...low)) * 1.7);
+  const leaves = corners(streetscape({ items: [{ kind: 'litter', path: [[10, 10]], radius: 1, count: 40, y: 0.3 }] }).floor);
+  assert.equal(leaves.length, 120);
+  assert.ok(leaves.every((c) => c[1] === Math.fround(0.3) || c[1] === 0.3));
+  assert.ok(leaves.every((c) => Math.hypot(c[0] - 10, c[2] - 10) < 1.11));
+});
+
+test('a ragged patch with two corners in one place is still laid', () => {
+  const { floor } = streetscape({ items: [{ kind: 'ground', path: [[0, 0], [1, 0], [1, 0], [1, 1], [0, 1]], color: [0.4, 0.3, 0.2], surface: 'soil', y: 0.12, ragged: 0.1 }] });
+  assert.ok(floor.length > 0 && floor.every(Number.isFinite));
+});
