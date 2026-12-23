@@ -1136,3 +1136,19 @@ test('the lanes under the plants are found again when detail reaches farther, no
   assert.equal(lanesAt(10, 10, 36).ends, 40);
   assert.deepEqual(asked, [22, 40]);
 });
+
+test('a fence the GPU never signals is given up after a second, and deleted', () => {
+  let [now, status, deleted] = [5000, 'unsignaled', []];
+  const gl = { UNSIGNALED: 'unsignaled', getSyncParameter: () => status, deleteSync: (fence) => deleted.push(fence) };
+  const card = run(`${part('  let fence = null;', '  // While a frame is profiled')}return { ready, give: (f) => { fence = f; fencedAt = performance.now(); } };`, { gl, performance: { now: () => now } });
+  card.give('one');
+  now += 999;
+  assert.equal(card.ready(), false);
+  now += 1;
+  assert.equal(card.ready(), true);
+  assert.equal(card.ready(), true);
+  assert.deepEqual(deleted, ['one']);
+  card.give('two');
+  status = 'signaled';
+  assert.equal(card.ready(), true);
+});

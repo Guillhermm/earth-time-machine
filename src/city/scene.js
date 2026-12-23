@@ -598,7 +598,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   let part = [0, 0];
   // Marks the end of the last frame given to the GPU, while frames are taken one at a time.
   let fence = null;
-  const ready = () => !fence || gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.UNSIGNALED;
+  let fencedAt = 0;
+  // A fence some driver never signals must not freeze the picture, so it is given up after a second.
+  const ready = () => {
+    if (!fence || gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.UNSIGNALED) return true;
+    if (performance.now() - fencedAt < 1000) return false;
+    gl.deleteSync(fence);
+    fence = null;
+    return true;
+  };
   // While a frame is profiled, where each step of draw() ended, with the draws counted so far.
   let laps = null;
   const lapPixel = new Uint8Array(4);
@@ -1072,7 +1080,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     lap('wakes and spray');
     if (fence) gl.deleteSync(fence);
     fence = pace.slow() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
-    if (fence) gl.flush();
+    if (fence) {
+      fencedAt = performance.now();
+      gl.flush();
+    }
     return { camera, eye };
   };
 
