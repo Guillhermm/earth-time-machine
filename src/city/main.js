@@ -249,6 +249,9 @@ const start = async () => {
   let last = performance.now();
   let [drawnView, drawnPosition] = [view, position];
   const frame = (now) => {
+    // A slow picture at rest goes to the GPU one frame at a time, so that a movement does not wait behind a queue of them.
+    const idle = trip === null && view === drawnView && position === drawnPosition && position === goal;
+    if (idle && !scene.ready()) return requestAnimationFrame(frame);
     const gap = now - last;
     const step = Math.min(0.1, gap / 1000);
     last = now;

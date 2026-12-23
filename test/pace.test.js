@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPace, fit } from '../src/pace.js';
 
 globalThis.devicePixelRatio = 2;
@@ -192,4 +193,63 @@ test('the canvas keeps its full size and a part of it is stretched over it', () 
   assert.equal(made, 1, 'a change of resolution makes no new buffer');
   assert.deepEqual([canvas.width, canvas.height], [1500, 750]);
   assert.equal(canvas.style.transform, `scale(${1500 / 899}, ${750 / 449})`);
+});
+
+test('only a slow picture at rest is taken one frame at a time', () => {
+  const pace = city();
+  run(pace, 5, false, () => 90);
+  assert.equal(pace.slow(), true);
+  pace.watch(90, true);
+  assert.equal(pace.slow(), false, 'a moving camera queues as it always did');
+  run(pace, 5, false, () => 30);
+  assert.equal(pace.slow(), false);
+});
+
+test('the three frames after a change are left out of the averages', () => {
+  const pace = createPace({ most: 1.5, least: 0.9, late: 25 });
+  for (let i = 0; i < 400 && pace.ratio() === 1.5; i++) pace.watch(60, true);
+  const after = pace.ratio();
+  assert.ok(after < 1.5);
+  for (let i = 0; i < 3; i++) pace.watch(199, true);
+  // Counted, those three would carry the average past late within a few quick frames.
+  for (let i = 0; i < 3; i++) pace.watch(24, true);
+  assert.equal(pace.ratio(), after);
+});
+
+test('the stretched part is anchored where the drawing starts, at the bottom left', () => {
+  const css = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
+  assert.match(css.match(/^#scene \{[^}]*\}/m)[0], /transform-origin: 0 100%;/);
+});
+
+// The head of the frame loop of the city, run over names the test can change between frames.
+const main = readFileSync(new URL('../src/city/main.js', import.meta.url), 'utf8');
+const loop = (state) => {
+  const [from, to] = [main.indexOf('  let [drawnView, drawnPosition]'), main.indexOf('    const moment = momentAt(position);\n    ({ camera }')];
+  assert.ok(from > 0 && to > from);
+  return new Function('state', `with (state) { ${main.slice(from, to)} }; return frame; }`)(state);
+};
+
+test('a drag, a flight and a turn of the time slider count as movement, and a camera left alone does not', () => {
+  const seen = [];
+  let ready = true;
+  const state = {
+    view: {}, position: 3, goal: 3, trip: null, last: 0, city: {}, shell: { follow: () => {} }, mark: () => {}, settle: (v) => v,
+    want: () => true, picturesAlong: () => [], approach: (from, to) => to, requestAnimationFrame: () => {},
+    scene: { ready: () => ready, watchSpeed: (ms, moving) => seen.push(moving) },
+  };
+  const frame = loop(state);
+  const next = (change = {}) => { Object.assign(state, change); frame(state.last + 16); return seen.at(-1); };
+  assert.equal(next(), false);
+  assert.equal(next({ view: {} }), true);
+  assert.equal(next(), false);
+  assert.equal(next({ goal: 5 }), true, 'the slider sends the time on its way');
+  assert.equal(next(), false);
+  assert.equal(next({ position: 4, goal: 4 }), true, 'a scrub sets the time at once');
+  assert.equal(next({ trip: { began: 0, seconds: 1e9, at: () => state.view } }), true);
+  next({ trip: null });
+  ready = false;
+  const count = seen.length;
+  next();
+  assert.equal(seen.length, count, 'no frame while the GPU still holds the last still one');
+  assert.equal(next({ view: {} }), true, 'a movement does not wait for it');
 });

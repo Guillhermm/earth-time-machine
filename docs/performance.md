@@ -33,13 +33,17 @@ In the normal mode, on the city and the planet alike:
   a second (low power mode) gets back detail but not moving resolution.
 - **At the opening**, the resolution drops a step only when three timed frames in a row are all late.
 
-The light modes keep their fixed resolution, moving or not, and take back nothing: they are the phones, which would heat.
+iPhones, iPads, Android phones with 4 GB or more and computers all run the normal mode, so all of the above applies to them.
+The light modes, for devices short of memory or after a lost context, keep their fixed resolution, moving or not, and take back
+nothing.
 
 A change of resolution draws into a part of the canvas, from its bottom left corner, that a CSS transform stretches over the
 screen (`fit` in `src/pace.js`). The canvas is only made again when the window changes: doing it on every stop and start
 stalled for 0.1 to 0.2 s while the GPU drained its queue. On the MacBook Air M1, timed to the last pixel at the ramp and in
 Rua Raimundo Muniz, the first frame after a change takes within 2 ms of a steady one. The frames already queued still cost
-what they did, so the first 0.3 s of a movement runs at the pace of the still picture.
+what they did, so while a frame at rest takes over 50 ms the city gives the GPU one at a time (a fence after each), and a
+movement waits for one still frame at most. Below that they queue as usual, and the first 0.3 s of a movement or less runs at
+the pace of the still picture.
 
 The light mode is kept in `sessionStorage`, so it lasts until the tab closes.
 GPU memory is worked out from the picture sizes (RGB stored as four bytes a pixel, a third more for mipmaps), not measured.

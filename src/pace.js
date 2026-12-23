@@ -12,6 +12,8 @@ const PAUSE = 200;
 const REST_PAUSE = 1000;
 const EARLY = 22;
 const REST_LATE = 120;
+// Past this a frame at rest is not queued behind another: a movement would wait for them all.
+const QUEUE_LATE = 50;
 // A step more pixels is about half as much drawing again, which still fits under REST_LATE from here.
 const REST_EARLY = 70;
 const PATIENCE = 4000;
@@ -42,6 +44,7 @@ export const createPace = ({ most = 1.5, least = 0.5, late = 30, bare = 45, star
   let calm = 0;
   let rested = 0;
   let skip = 0;
+  let restMs = 0;
   let patience = PATIENCE;
   const usual = { moving: 16, resting: 16 };
   // Time watched in each state since something it draws with was last raised.
@@ -100,6 +103,7 @@ export const createPace = ({ most = 1.5, least = 0.5, late = 30, bare = 45, star
     detail,
     // The pixels the canvas needs room for.
     full: () => (rise ? top : ratio),
+    slow: () => resting() && restMs > QUEUE_LATE,
     // A long pause is a hidden tab or a page still loading, not a slow drawing.
     watch: (ms, moving = true) => {
       const before = `${pixels()} ${detail()}`;
@@ -107,7 +111,10 @@ export const createPace = ({ most = 1.5, least = 0.5, late = 30, bare = 45, star
       // A slow picture at rest is still a picture being drawn; only a far longer gap is a hidden tab.
       const counts = ms < (rest ? REST_PAUSE : PAUSE);
       if (skip > 0) skip -= 1;
-      else if (counts) measure(rest ? 'resting' : 'moving', Math.min(ms, PAUSE));
+      else if (counts) {
+        if (rest) restMs = ms;
+        measure(rest ? 'resting' : 'moving', Math.min(ms, PAUSE));
+      }
       quiet = moving ? 0 : quiet + (counts ? ms : 0);
       if (`${pixels()} ${detail()}` !== before) skip = CHANGED;
     },

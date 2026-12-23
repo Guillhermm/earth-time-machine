@@ -1125,3 +1125,14 @@ test('a span of wires has as many strands as it is asked for', () => {
   const of = (strands) => detail({ kind: 'wiring', path: [[0, 0, 0, 0], [20, 0]], strands }).length;
   assert.ok(of(1) > 0 && of(3) === 3 * of(1) && of(5) === 5 * of(1) && of(undefined) > of(5));
 });
+
+test('the lanes under the plants are found again when detail reaches farther, not only when the camera moves', () => {
+  const asked = [];
+  const lanesAt = run(`${part("  let lanes = { key: '' };", '  const lots = lotPatches')}return lanesAt;`, {
+    lanesNear: (roads, city, at, reach) => { asked.push(reach); return { ends: reach, halves: reach }; }, roads: [], city: {},
+  });
+  assert.equal(lanesAt(10, 10, 18).ends, 22);
+  lanesAt(10, 10, 18);
+  assert.equal(lanesAt(10, 10, 36).ends, 40);
+  assert.deepEqual(asked, [22, 40]);
+});

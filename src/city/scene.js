@@ -291,7 +291,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // Found again only when the viewer has gone a few meters.
   let lanes = { key: '' };
   const lanesAt = (x, z, reach) => {
-    const key = `${Math.round(x / 4)},${Math.round(z / 4)}`;
+    // The reach is part of it: detail comes and goes with the camera's rest, and a shorter list would leave plants on a road.
+    const key = `${Math.round(x / 4)},${Math.round(z / 4)},${Math.round(reach)}`;
     if (key !== lanes.key) lanes = { key, ...lanesNear(roads, city, [x, z], reach + 4) };
     return lanes;
   };
@@ -595,6 +596,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
   let part = [0, 0];
+  // Marks the end of the last frame given to the GPU, while frames are taken one at a time.
+  let fence = null;
+  const ready = () => !fence || gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.UNSIGNALED;
   // While a frame is profiled, where each step of draw() ended, with the draws counted so far.
   let laps = null;
   const lapPixel = new Uint8Array(4);
@@ -1066,6 +1070,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT && KINDS[kind] !== 'buoy') splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
     if (breaking) splash(programs.spray, spray, struck, hits, SPRAY, [1]);
     lap('wakes and spray');
+    if (fence) gl.deleteSync(fence);
+    fence = pace.slow() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+    if (fence) gl.flush();
     return { camera, eye };
   };
 
@@ -1135,5 +1142,5 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
     for (let tries = 0; tries < 4 && pace.judge(time); tries++);
   };
-  return { draw, heightAt, prepare, calibrate, watchSpeed: pace.watch, picture, profile };
+  return { draw, heightAt, prepare, calibrate, ready, watchSpeed: pace.watch, picture, profile };
 };
