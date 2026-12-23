@@ -2,7 +2,7 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, SHADE, front, luck, litter, tufts } from './detail.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, front, luck, litter, tufts } from './detail.js';
 import { blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export const LAWN_ROLE = 8;
@@ -352,7 +352,6 @@ const stones = ({ path: [a, b], high, color }) => {
   return [...quad(at(0, 0, 0.002), at(long, 0, 0.002), at(long, rows * 0.26, 0.002), at(0, rows * 0.26, 0.002), joint), ...laid.flat()];
 };
 
-// Dry leaves lying flat where they fell: count of them within radius of each point, each its own size, turn and brown.
 // Loose earth or growth: full inside, and a rim of about 20 cm where the shader breaks it up. The number after the color
 // is how much of the ground is covered there, in the fraction of the role.
 const FADE = 0.1;
@@ -512,12 +511,7 @@ const FLOOR = {
 export const streetscape = ({ items }) => {
   const body = (list) => list.flatMap((item) => BODY[item.kind]?.(item) ?? []);
   const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
-  const shaded = items.some((item) => SHADE[item.kind]) && [
-    ...body(items.filter((item) => !SHADE[item.kind]).map((item) => ({ ...item, light: true }))),
-    ...items.flatMap((item) => SHADE[item.kind]?.(item) ?? []),
-  ];
   return {
-    ...(shaded && { caster: shaded }),
     floor: items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []),
     body: fine,
     // What stands for the close pieces once the eye has moved off, where that is any lighter.

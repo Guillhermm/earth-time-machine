@@ -835,38 +835,6 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
   ];
 });
 
-// The shadow of a street's plants: a few large cards of leaves for each clump, as much leaf as its plants carry, in place
-// of the cards of every plant. Plants within CLUMP of the first of a clump belong to it.
-const CLUMP = 2.4;
-const SHADE_CARDS = 8;
-const cluster = ([x, z], radius, low, high, area, kind, seed) => {
-  const size = Math.min(2 * radius, Math.sqrt(area / SHADE_CARDS));
-  return Array.from({ length: SHADE_CARDS }, (_, i) => {
-    const [a, out] = [i * 2.4 + seed, Math.max(0, radius - size / 2) * Math.sqrt((i + 0.5) / SHADE_CARDS)];
-    return card([x + Math.cos(a) * out, low + (high - low) * ((i * 0.618) % 1), z + Math.sin(a) * out], size, kind, GREENS[0], seed * 31 + i);
-  }).flat();
-};
-const shadeOfShrubs = (item) => {
-  const { wide = 1.2, tall = 1.4, cards = 60, leaf = 0.34, kinds = [0], skip } = item;
-  const clumps = [];
-  placesOf(item).forEach((p, i) => {
-    if (skip?.includes(i)) return;
-    const last = clumps.at(-1);
-    if (last && Math.hypot(p[0] - last[0][0], p[1] - last[0][1]) < CLUMP) last.push(p);
-    else clumps.push([p]);
-  });
-  return clumps.flatMap((plants, i) => {
-    const middle = [0, 1].map((k) => plants.reduce((sum, p) => sum + p[k], 0) / plants.length);
-    const radius = Math.max(...plants.map((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1]))) + wide / 2;
-    return cluster(middle, radius, tall * 0.3, tall * 0.9, plants.length * cards * leaf ** 2, kinds[0], i);
-  });
-};
-const shadeOfCrowns = ({ path, up = 5, round = 1.6, cards = 90, leaf = 0.8, skip }) => path.flatMap(([x, z], k) => (skip?.includes(k) ? [] : [
-  ...rod([[x, -0.2, z, 0.12], [x, up, z, 0.05]], 4, coat([0.36, 0.28, 0.2], 'timber')),
-  ...cluster([x, z], round, up - 0.3 * round, up + 0.6 * round, cards * leaf ** 2, 0, k),
-]));
-export const SHADE = { shrubs: shadeOfShrubs, crowns: shadeOfCrowns };
-
 // Tufts along a path, between two distances to the left of it.
 const grass = ({ path: [a, b], from = 0, to = 0.6, per = 9, seed, y, tall, light }) => (light ? [] : tufts(front(a, b), from, to, per, seed, y, tall));
 // Curb stones laid one by one, none quite level with the next.
