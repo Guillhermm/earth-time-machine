@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
+import { compile } from './glsl.js';
 import { BALUSTER, DETAIL_ROLE, LEAF_CARD, isLeafCard, shrub, stem, tiles } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
@@ -1191,6 +1192,27 @@ test('no stem, fork or bough ends in the air with a sawn face: each runs out to 
   assert.ok(ends(stem(path, 9, { fork: true })) > ends(stem(path, 9)));
   const crown = streetscape({ items: [{ kind: 'crowns', path: [[0, 0]], up: 6, round: 3, cards: 10, leaf: 0.6 }] }).body;
   assert.ok(ends(crown) >= 4, `${ends(crown)} ends`);
+});
+
+test('the role a stem carries is painted as bark by the shader of the street, cracks and all', () => {
+  const main = LANDMARK_FRAGMENT.slice(LANDMARK_FRAGMENT.indexOf('vec3 n = normalize(facing);'));
+  const plain = main.indexOf('if (dye.a > 15.5)');
+  // The branches by role, down to the end of the one that paints every other worked surface.
+  const branches = main.slice(main.indexOf('\n  if (dye.a'), main.indexOf('\n  }\n', plain) + 4).replaceAll('return;', '');
+  const paint = (role, noise3) => {
+    const painted = [];
+    // A patch of bark seen from above, so the slopes the shader takes from the screen are those of level ground.
+    const slope = (along) => (v) => (Array.isArray(v) ? along : 0);
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    compile(LANDMARK_FRAGMENT, [], {
+      noise3: () => noise3, noise: () => 0.5, hash: () => 0, fwidth: () => 0.001, dFdx: slope([1, 0, 0]), dFdy: slope([0, 0, -1]), sign: Math.sign,
+      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], shaded: (c) => c, hazed: (c) => c, vec4: (c) => painted.push(c),
+    }).run(branches, { color: null, dye: [1, 0.5, 0.02, role], n: [0, 1, 0], sun: [0, 1, 0], spot: [0, 0, 0], ray: [0, 0, 0], local: [0, 1, 0] }, []);
+    return painted[0];
+  };
+  const [cracked, whole] = [paint(DETAIL_ROLE.bark, 0.5), paint(DETAIL_ROLE.bark, 0.9)];
+  assert.ok(whole[0] < 1 && whole[0] > whole[2] && cracked[0] < 0.8 * whole[0], `${cracked} in a crack, ${whole} beside it`);
+  assert.ok(paint(DETAIL_ROLE.cobbles, 0.5)[0] > 1, 'cobbles are not bark');
 });
 
 test('the bark of a stem is told its angle round it, its height and its girth, and twigs with leaves stand out from it', () => {
