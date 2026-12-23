@@ -351,7 +351,8 @@ export const sprigs = (size) => {
       pen.lineTo(x1, y1);
       pen.stroke();
     };
-    fill((x, y, turn, long, wide, [r, g, b], full = 0.5) => {
+    // One blade from its stalk at (x, y). An obovate one is narrow there and widest near the tip.
+    fill((x, y, turn, long, wide, [r, g, b], full = 0.5, obovate = false) => {
       const tone = (k) => `rgb(${[r, g, b].map((c) => Math.min(255, Math.round(c * k))).join()})`;
       pen.save();
       pen.translate(x, y);
@@ -359,7 +360,8 @@ export const sprigs = (size) => {
       const side = (s) => {
         pen.beginPath();
         pen.moveTo(0, 0);
-        pen.bezierCurveTo(long * full * 0.5, s * wide * 0.75, long * full * 1.2, s * wide * 0.75, long, 0);
+        if (obovate) pen.bezierCurveTo(long * 0.36, s * wide * 0.08, long * 1.08, s * wide * 0.95, long, 0);
+        else pen.bezierCurveTo(long * full * 0.5, s * wide * 0.75, long * full * 1.2, s * wide * 0.75, long, 0);
         pen.closePath();
         pen.fill();
       };
@@ -393,20 +395,26 @@ export const sprigs = (size) => {
       }
     }),
     draw((leaf, stroke) => {
-      // Three rosettes at the ends of their twigs, seven or eight leaves in each, broad toward the tip, with sky between.
-      [[-0.42, -0.3], [0.47, -0.12], [-0.06, 0.48]].forEach(([x, y], k) => {
-        stroke(0, 0, x, y, 0.03, gray(62));
-        const count = 7 + (k % 2);
+      // Sea almond: rosettes of five to nine long blades at the ends of their twigs, with sky between, a few of them old
+      // and turned yellow, then red.
+      const old = (n, v) => (n === 22 ? [200, 85, 55] : n === 61 ? [165, 150, 45] : gray(v));
+      // Each rosette is seen at a slant of its own, or its blades would make a wheel.
+      [[-0.45, -0.34, 6], [0.43, -0.32, 5], [-0.02, 0.02, 7], [-0.4, 0.4, 5], [0.42, 0.38, 6]].forEach(([x, y, count], k) => {
+        stroke(0, 0, x, y, 0.024, gray(62));
         for (let i = 0; i < count; i++) {
           const n = k * 20 + i;
-          const turn = (i / count) * Math.PI * 2 + k + 0.35 * (luck(n, 4) - 0.5);
-          const out = 0.06;
-          leaf(x + Math.cos(turn) * out, y + Math.sin(turn) * out, turn, 0.36 + 0.14 * luck(n, 1), 0.2 + 0.04 * luck(n, 5),
-            luck(n, 2) < 0.06 ? [235, 85, 50] : gray(105 + 135 * luck(n, 3)), 0.95);
+          const turn = (i / count) * Math.PI * 2 + k + 0.9 * (luck(n, 4) - 0.5);
+          const tilt = k * 2.3;
+          const [cos_, sin_] = [Math.cos(turn - tilt), Math.sin(turn - tilt) * 0.55];
+          const seen = tilt + Math.atan2(sin_, cos_);
+          const long = (0.34 + 0.2 * luck(n, 1)) * (0.45 + 0.55 * Math.hypot(cos_, sin_));
+          const [ex, ey] = [x + Math.cos(seen) * 0.04, y + Math.sin(seen) * 0.04];
+          stroke(x, y, ex, ey, 0.014, gray(80));
+          leaf(ex, ey, seen, long, long * (0.56 + 0.14 * luck(n, 5)), old(n, 100 + 145 * luck(n, 3)), 0.95, true);
         }
       });
       // And single leaves along the twigs.
-      for (let i = 0; i < 6; i++) leaf((luck(i, 6) - 0.5) * 0.7, (luck(i, 7) - 0.5) * 0.7, i * TURN, 0.26, 0.14, gray(95 + 90 * luck(i, 8)), 0.95);
+      for (let i = 0; i < 5; i++) leaf((luck(i, 6) - 0.5) * 0.9, (luck(i, 7) - 0.5) * 0.9, i * TURN, 0.3, 0.17, gray(95 + 90 * luck(i, 8)), 0.95, true);
     }),
     draw((leaf) => {
       for (let i = 0; i < 10; i++) leaf(0, 0, (i / 10) * Math.PI * 2 + 0.2 * luck(i, 1), 0.82 + 0.15 * luck(i, 2), 0.36, gray(160 + 60 * luck(i, 3)), 0.85);

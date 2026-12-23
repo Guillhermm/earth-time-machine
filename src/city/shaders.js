@@ -1616,14 +1616,17 @@ void main() {
     vec3 lit = normalize(n * 1.6 + own * 0.35);
     float day = dot(lit, sun);
     float vary = fract(leaf.z * 17.0);
-    // With the red leaves gone from the open almonds, their drawing keeps the green of its neighbors.
-    float bare = species > 4.5 && species < 5.5 ? 1.0 : 0.0;
-    drawn.g = mix(drawn.g, max(drawn.g, drawn.r * 0.8), bare);
     vec3 green = tint * (0.9 + 0.22 * vary) * drawn.g * 1.35;
     // Some sprays are of young leaves, lighter and yellower.
     green *= mix(vec3(1.0), vec3(1.16, 1.1, 0.82), step(0.9, vary));
-    // Leaves drawn red are old almond leaves about to fall; drawn pink or white, flowers.
-    float warm = clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0) * (1.0 - bare);
+    // Leaves drawn yellow or red are old almond leaves about to fall; drawn pink or white, flowers. Only one spray in four
+    // carries an old one, or every card would repeat it and the crown would read as speckled.
+    float aged = layer > 3.5 ? 1.0 : step(0.75, fract(leaf.z * 31.0));
+    if (layer < 3.5) green = mix(green, vec3(0.50, 0.40, 0.05), aged * clamp((drawn.g - drawn.b) * 2.5 - 0.4, 0.0, 1.0));
+    float warm = clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0);
+    // The other sprays have a green leaf in that place.
+    green = mix(green, tint * 1.1, warm * (1.0 - aged));
+    warm *= aged;
     green = mix(green, layer > 3.5 ? mix(drawn.rgb * 0.82, drawn.rgb.rrg * vec3(0.95, 0.85, 0.3), bark.y) : vec3(0.55, 0.20, 0.07), warm);
     c = green * (0.3 + 0.7 * shade) * (0.56 + 0.7 * max(day, 0.0));
     // Seen from the side the sun does not reach, a leaf glows with what comes through it, brightest toward the sun.
