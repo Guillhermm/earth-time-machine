@@ -9,7 +9,7 @@ import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { LEAF_CARD } from './detail.js';
-import { AT_SEA, LAID, goneTable, keptClear, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, lodOf, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, SPRIG_LAYERS, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
 import { treeMeshes } from './tree-meshes.js';
@@ -519,6 +519,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   });
   await breathe(0.6);
   const monuments = [];
+  const lodAt = lodKeeper();
   for (const [i, one] of placed.entries()) {
     await breathe(0.6 + (0.34 * i) / placed.length);
     const meshes = Object.entries(await shaped[i]);
@@ -749,23 +750,26 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       scatter(bridge.count, city.bridges);
     }
 
-    // The bands of a mesh that stays, of the close one that gives way and of the lighter one that takes its place.
+    // The bands of a mesh that stays, of the one that gives way and of the one that takes its place when a change of shape
+    // has gone as far as kept, from 0 to 1. A band this wide is the same at every distance.
     const stays = [-2, -1, 1e8, 2e8];
-    const gives = [-2, -1, LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND];
-    const takes = [LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND, 1e8, 2e8];
+    const gives = (kept) => [-2, -1, -kept * 1e7, (1 - kept) * 1e7];
+    const takes = (kept) => [-kept * 1e7, (1 - kept) * 1e7, 1e8, 2e8];
+    const now = performance.now() / 1000;
     const honor = (part, cast) => {
       let cutting = null;
       drawOrder(monuments, eye).forEach((one) => {
         const { model, x, z, turn, from, to, lies, reach } = one;
-        const lod = part === 'body' && one.far ? lodOf(one.box, eye, clearance) : 'body';
-        const shape = cast ? shadowOf(one, part) : lod === 'far' ? one.far : one[part];
+        const lod = part === 'body' && one.far && !cast ? lodAt(one, eye, clearance, now) : { shape: 'body', kept: 1 };
+        const shape = cast ? shadowOf(one, part) : lod.shape === 'far' ? one.far : one[part];
         if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge' || one.place.shade === false))) return;
         const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
         const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
         // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
         if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
-        const fading = lod === 'both' && !cast;
-        (fading ? [[one[part], gives], [one.far, takes]] : [[shape, stays]]).forEach(([chunks, band]) => {
+        const fading = lod.kept < 1;
+        const other = lod.shape === 'far' ? one[part] : one.far;
+        (fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]]).forEach(([chunks, band]) => {
           const cut = one.leafy || fading;
           if (cutting !== cut) {
             cutting = cut;

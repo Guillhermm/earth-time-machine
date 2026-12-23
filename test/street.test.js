@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { BALUSTER, DETAIL_ROLE, LEAF_CARD, tiles } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
@@ -777,10 +777,14 @@ test('the lighter shapes are taken from past the ground the pieces cover, and th
   const box = boxOf({ x: 100, z: 50, items: [{ path: [[-10, 0], [10, 5]] }] });
   assert.deepEqual(box, [90, 110, 50, 55]);
   assert.equal(lodOf(box, [100, 0, 52], 1.7), 'body');
-  assert.equal(lodOf(box, [90, 0, 52], 1.7), 'both', 'its far end is in the band');
-  assert.equal(lodOf(box, [110 + LIGHT_BEYOND, 0, 52], 1.7), 'both');
-  assert.equal(lodOf(box, [110 + 8 + LIGHT_BEYOND + LIGHT_BAND + 1, 0, 52], 1.7), 'far');
-  assert.equal(lodOf(box, [100, 0, 52], 8 + LIGHT_BEYOND + LIGHT_BAND + 1), 'far', 'from above too');
+  const at_ = (away, was, beyond) => lodOf(box, [110 + 8 + away, 0, 52], 1.7, was, beyond);
+  assert.deepEqual([at_(LIGHT_BEYOND - 1), at_(LIGHT_BEYOND + 1)], ['body', 'far']);
+  assert.deepEqual([at_(LIGHT_BEYOND + 1, 'body'), at_(LIGHT_BEYOND - 1, 'far')], ['body', 'far'], 'it does not flip back and forth at the limit');
+  assert.deepEqual([at_(LIGHT_BEYOND + LIGHT_SLACK + 1, 'body'), at_(LIGHT_BEYOND - LIGHT_SLACK - 1, 'far')], ['far', 'body']);
+  assert.equal(at_(LIGHT_BEYOND_LARGE - 5, undefined, LIGHT_BEYOND_LARGE), 'body');
+  assert.equal(lodOf(box, [100, 0, 52], 8 + LIGHT_BEYOND + 1), 'far', 'from above too');
+  assert.equal(beyondOf({ items: [{ kind: 'wall' }, { kind: 'boat' }] }), LIGHT_BEYOND_LARGE);
+  assert.equal(beyondOf({ items: [{ kind: 'wall' }] }), LIGHT_BEYOND);
   const at = (name, x, leafy = false) => ({ name, box: [x, x + 1, 0, 1], leafy });
   const order = drawOrder([{ name: 'church' }, at('leaves', 1, true), at('far', 40), at('close', 2), { name: 'pier' }], [0, 0, 0]).map((one) => one.name);
   assert.deepEqual(order, ['church', 'pier', 'close', 'far', 'leaves']);
@@ -849,31 +853,38 @@ test('every wire of a span hangs below the straight line between its ends', () =
 });
 
 // The pass that draws the landmarks, run over a card that notes what each draw was given.
-const honored = (eye, leafy = false, cast = 0) => {
-  const draws = [];
-  let program = null;
-  let band = null;
+const honored = (eyes, leafy = false, cast = 0) => {
+  let [draws, program, band, clock] = [[], null, null, 0];
   const one = { model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, leafy, box: [-15, 15, -1, 1], place: {}, body: [{ array: 'fine', count: 3 }, { array: 'fine2', count: 3 }], far: [{ array: 'light', count: 3 }], caster: cast ? [{ array: 'masses', count: 3 }] : undefined };
   const gl = { uniform4f: (_, ...v) => { band = v; }, uniform3f: () => {}, uniform1f: () => {}, bindVertexArray: (array) => draws.push({ array, program, band }), drawElements: () => {} };
   const code = `${part('// The bands of a mesh that stays', "if (surveyed) honor('floor', 0);")}honor('body', ${cast});`;
-  run(code, {
-    shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodOf, LIGHT_BAND, LIGHT_BEYOND, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(),
-    use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1,
+  const lodAt = lodKeeper();
+  // Each frame a tenth of a second after the one before.
+  return eyes.map((eye) => {
+    draws = [];
+    program = null;
+    run(code, {
+      shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(),
+      use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1,
+    });
+    return draws;
   });
-  return draws;
 };
 
-test('a street between its two shapes draws both, each keeping the pixels the other drops, and every piece of each', () => {
-  const near = honored([0, 0, 0]);
-  assert.deepEqual(near.map((d) => [d.array, d.program]), [['fine', 'cutout'], ['fine2', 'cutout'], ['light', 'cutout']]);
-  const [gives, takes] = [near[0].band, near[2].band];
-  assert.deepEqual([gives[2], gives[3]], [takes[0], takes[1]], 'the same band out and in');
-  assert.ok(gives[1] < 0 && takes[2] > 1e7);
-  const far = honored([200, 0, 0]);
-  assert.deepEqual(far.map((d) => [d.array, d.program]), [['light', 'solid']]);
-  assert.ok(far[0].band[1] < 0 && far[0].band[2] > 1e7);
-  assert.equal(honored([200, 0, 0], true)[0].program, 'cutout');
-  assert.deepEqual(honored([0, 0, 0], false, 1).map((d) => d.array), ['masses'], 'the shadow is cast by the lighter shape');
+test('a street changes shape over time, never by where its pixels are, and then draws one shape only', () => {
+  const [close, away] = [[0, 0, 0], [200, 0, 0]];
+  const frames = honored([close, away, away, away, away, away]);
+  const names = frames.map((draws) => draws.map((d) => d.array));
+  assert.deepEqual(names[0], ['fine', 'fine2'], 'seen for the first time, at once');
+  assert.deepEqual([names[1], names[2]], [['fine', 'fine2', 'light'], ['fine', 'fine2', 'light']], 'both while it changes');
+  const [gives, takes] = [frames[2][0].band, frames[2][2].band];
+  assert.deepEqual([gives[2], gives[3]], [takes[0], takes[1]], 'one keeps the pixels the other drops');
+  assert.ok(gives[3] - gives[2] > 1e6 && frames[2].every((d) => d.program === 'cutout'));
+  assert.ok(Math.round(LIGHT_FADE * 10) + 2 <= frames.length);
+  assert.deepEqual([names.at(-1), frames.at(-1)[0].program], [['light'], 'solid']);
+  assert.ok(frames.at(-1)[0].band[1] < 0 && frames.at(-1)[0].band[2] > 1e7);
+  assert.equal(honored([away], true)[0][0].program, 'cutout');
+  assert.deepEqual(honored([close], false, 1)[0].map((d) => d.array), ['masses'], 'the shadow is cast by the lighter shape');
   assert.match(LANDMARK_FRAGMENT, /if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;/);
   assert.match(scene, /\.replace\('if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;', ''\)/);
 });
