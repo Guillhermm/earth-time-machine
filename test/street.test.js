@@ -886,6 +886,16 @@ test('before the ground the walls lay their depth alone: no color, nothing that 
   assert.deepEqual(laid(false), [[], []]);
 });
 
+test('the walls are painted at the very depth they laid, which a strict test would reject', () => {
+  let test_ = 'LESS';
+  const painted = [];
+  run(part('// What laid its depth first', "lap('landmarks');"), {
+    gl: { LESS: 'LESS', LEQUAL: 'LEQUAL', depthFunc: (value) => { test_ = value; } }, surveyed: true, honor: (name) => painted.push([name, test_]),
+  });
+  assert.deepEqual(painted, [['body', 'LEQUAL'], ['rocks', 'LEQUAL']]);
+  assert.equal(test_, 'LESS');
+});
+
 test('a street changes shape over time, never by where its pixels are, and then draws one shape only', () => {
   const [close, away] = [[0, 0, 0], [200, 0, 0]];
   const frames = honored([close, away, away, away, away, away]);
