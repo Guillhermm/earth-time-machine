@@ -198,6 +198,13 @@ const wooden = (path, sides) => {
   const c = limb(path, sides);
   return Array.from({ length: c.length / 9 }, (_, i) => [...c.slice(i * 9, i * 9 + 6), c[i * 9 + 6] * 5 * Math.PI, c[i * 9 + 8], c[i * 9 + 7], DETAIL_ROLE.bark]).flat();
 };
+// Wood that ends in the air runs out to a twig: cut off square, it shows a flat sawn end.
+const pointed = (path) => {
+  const [a, b] = path.slice(-2);
+  const run = [0, 1, 2].map((k) => b[k] - a[k]);
+  const reach = Math.min(0.3, b[3] * 12) / (Math.hypot(...run) || 1);
+  return [...path, [...run.map((v, k) => b[k] + v * reach), 0.001]];
+};
 // A stem near the eye: it splays into the soil, wanders off the straight, swells at its knots and thins, may fork, and throws
 // out thin twigs, each with a leaf at its end.
 export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color } = {}) => {
@@ -212,12 +219,12 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
   const run = (next[1] - y) || 1;
   const above = (up) => [x + ((next[0] - x) * (up - y)) / run, up, z + ((next[2] - z) * (up - y)) / run];
   const whole = [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
-  const out = wooden(whole, sides);
+  const out = wooden(pointed(whole), sides);
   if (fork) {
     const [px, py, pz, pr] = whole[3];
     const turn = luck(seed, 64) * Math.PI * 2;
     const [cx, cz] = [Math.cos(turn), Math.sin(turn)];
-    out.push(...wooden([[px, py, pz, pr * 0.65], [px + cx * 0.11, py + 0.17, pz + cz * 0.11, pr * 0.42], [px + cx * 0.17, py + 0.42, pz + cz * 0.17, pr * 0.15]], 4));
+    out.push(...wooden(pointed([[px, py, pz, pr * 0.65], [px + cx * 0.11, py + 0.17, pz + cz * 0.11, pr * 0.42], [px + cx * 0.17, py + 0.42, pz + cz * 0.17, pr * 0.15]]), 4));
   }
   for (let t = 0; t < twigs; t++) {
     const along = 2 + (t + luck(seed, t + 80)) * ((whole.length - 3) / twigs);
@@ -777,7 +784,7 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
   const bough = (tip) => [[...fork, 0.05], [...tip.map((q, i) => (q + fork[i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
   return [
   ...(light ? rod(trunk, 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7 }), ...litter([x, z], 0.6, 16, k + 5)]),
-  ...boughs.flatMap((tip) => (light ? rod(bough(tip), 3, wood) : wooden(bough(tip), 4))),
+  ...boughs.flatMap((tip) => (light ? rod(bough(tip), 3, wood) : wooden(pointed(bough(tip)), 4))),
   ...Array.from({ length: cards }, (_, i) => {
     const n = k * 401 + i;
     const tip = boughs[i % boughs.length];

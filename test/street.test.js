@@ -1180,6 +1180,19 @@ test('a stem near the eye is bark that splays at the foot, bends and thins over 
   assert.ok(dead.length >= 9 * 6 && dead.every((c) => c[1] > 0 && c[1] < 0.06 && Math.hypot(c[0], c[2]) < 0.55));
 });
 
+test('no stem, fork or bough ends in the air with a sawn face: each runs out to a twig', () => {
+  const ends = (mesh) => {
+    const wood = Array.from({ length: mesh.length / 10 }, (_, i) => mesh.slice(i * 10, i * 10 + 10)).filter((c) => c[9] === DETAIL_ROLE.bark);
+    // The corners of one end stand within its own girth of each other.
+    return new Set(wood.filter((c) => c[8] <= 0.0016).map((c) => [0, 1, 2].map((k) => c[k].toFixed(1)).join())).size;
+  };
+  const path = [[0, -0.1, 0, 0.022], [0.2, 0.9, 0.1, 0.015], [0.4, 1.6, 0.2, 0.006]];
+  assert.ok(ends(stem(path, 9)) >= 1);
+  assert.ok(ends(stem(path, 9, { fork: true })) > ends(stem(path, 9)));
+  const crown = streetscape({ items: [{ kind: 'crowns', path: [[0, 0]], up: 6, round: 3, cards: 10, leaf: 0.6 }] }).body;
+  assert.ok(ends(crown) >= 4, `${ends(crown)} ends`);
+});
+
 test('the bark of a stem is told its angle round it, its height and its girth, and twigs with leaves stand out from it', () => {
   const corners = stem([[0, -0.1, 0, 0.03], [0, 1.5, 0, 0.01]], 3, { sides: 6, twigs: 3 });
   const all = Array.from({ length: corners.length / 10 }, (_, i) => corners.slice(i * 10, i * 10 + 10));
