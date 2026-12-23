@@ -5,6 +5,7 @@ import { plain, quad, rod, tri } from './shapes.js';
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
 export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21 };
 export const LEAF_CARD = 22;
+export const isLeafCard = (points, at) => points[at + 9] >= LEAF_CARD;
 // The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades and paddles.
 export const LAYER = [0, 4, 2, 3, 6, 7];
 

@@ -6,9 +6,9 @@ import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
-import { blocksOf, groundTiles, lens, shareCorners, weaver } from './cull.js';
+import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
-import { LEAF_CARD } from './detail.js';
+import { isLeafCard } from './detail.js';
 import { AT_SEA, LAID, goneTable, keptClear, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, lodOf, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, SPRIG_LAYERS, lotPatches, sprigs, takenCells } from './trees.js';
@@ -515,8 +515,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   for (const [i, one] of placed.entries()) {
     await breathe(0.6 + (0.34 * i) / placed.length);
     const meshes = Object.entries(await shaped[i]);
-    const leafy = meshes.some(([, list]) => list.some(({ points }) => points.some((v, k) => k % 10 === 9 && v >= LEAF_CARD)));
-    const parts = Object.fromEntries(meshes.map(([name, list]) => [name, list.map((points) => woven(points, [3, 3, 4]))]));
+    const parts = Object.fromEntries(meshes.map(([name, list]) => [name, list.map((mesh) => {
+      const sorted = cardsLast(mesh.order ? mesh : shareCorners(mesh, 10), 10, isLeafCard);
+      return { ...woven(sorted, [3, 3, 4]), cards: sorted.cards };
+    })]));
+    const leafy = Object.values(parts).some((list) => list.some(({ cards }) => cards));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
     monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
@@ -658,6 +661,55 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.enable(gl.DEPTH_TEST);
     lap('sky');
 
+    // The bands of a mesh that stays, of the close one that gives way and of the lighter one that takes its place.
+    const stays = [-2, -1, 1e8, 2e8];
+    const gives = [-2, -1, LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND];
+    const takes = [LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND, 1e8, 2e8];
+    const honor = (part, cast, solidOnly) => {
+      let cutting = null;
+      drawOrder(monuments, eye).forEach((one) => {
+        const { model, x, z, turn, from, to, lies, reach } = one;
+        const lod = part === 'body' && one.far ? lodOf(one.box, eye, clearance) : 'body';
+        const shape = cast ? shadowOf(one, part) : lod === 'far' ? one.far : one[part];
+        if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge' || one.place.shade === false))) return;
+        const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
+        const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
+        // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
+        if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
+        const fading = lod === 'both' && !cast;
+        (fading ? [[one[part], gives], [one.far, takes]] : [[shape, stays]]).forEach(([chunks, band]) => {
+          // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
+          (solidOnly ? [false] : [false, true]).forEach((discards) => {
+            const runs = chunks.map(({ array, count, cards }) => {
+              const solid = fading ? 0 : count - cards;
+              return discards ? [array, count - solid, solid] : [array, solid, 0];
+            }).filter(([, length]) => length);
+            if (!runs.length) return;
+            if (cutting !== discards) {
+              cutting = discards;
+              at = use(cutting ? programs.cutout : programs.landmark, cast);
+            }
+            gl.uniform4f(at('band'), ...band);
+            gl.uniform3f(at('place'), x, z, turn);
+            gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
+            gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
+            runs.forEach(([array, length, first]) => {
+              gl.bindVertexArray(array);
+              gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, first * 2);
+            });
+          });
+        });
+      });
+    };
+    // The walls lay their depth first: ground, shadows and trees behind them are then never shaded, which on a street of
+    // walls is most of the ground. They are painted later in their turn.
+    if (surveyed) {
+      gl.colorMask(false, false, false, false);
+      honor('body', 0, true);
+      gl.colorMask(true, true, true, true);
+    }
+    lap('wall depth');
+
     const clearing = placed.find((l) => l.model === 'summit' && moment.year >= l.from);
     const useGround = (program) => {
       at = use(program);
@@ -742,39 +794,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       scatter(bridge.count, city.bridges);
     }
 
-    // The bands of a mesh that stays, of the close one that gives way and of the lighter one that takes its place.
-    const stays = [-2, -1, 1e8, 2e8];
-    const gives = [-2, -1, LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND];
-    const takes = [LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND, 1e8, 2e8];
-    const honor = (part, cast) => {
-      let cutting = null;
-      drawOrder(monuments, eye).forEach((one) => {
-        const { model, x, z, turn, from, to, lies, reach } = one;
-        const lod = part === 'body' && one.far ? lodOf(one.box, eye, clearance) : 'body';
-        const shape = cast ? shadowOf(one, part) : lod === 'far' ? one.far : one[part];
-        if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge' || one.place.shade === false))) return;
-        const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
-        const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
-        // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
-        if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
-        const fading = lod === 'both' && !cast;
-        (fading ? [[one[part], gives], [one.far, takes]] : [[shape, stays]]).forEach(([chunks, band]) => {
-          const cut = one.leafy || fading;
-          if (cutting !== cut) {
-            cutting = cut;
-            at = use(cutting ? programs.cutout : programs.landmark, cast);
-          }
-          gl.uniform4f(at('band'), ...band);
-          gl.uniform3f(at('place'), x, z, turn);
-          gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
-          gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
-          chunks.forEach(({ array, count }) => {
-            gl.bindVertexArray(array);
-            gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
-          });
-        });
-      });
-    };
     if (surveyed) honor('floor', 0);
     lap('bridges and floors');
 
@@ -1027,7 +1046,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     lap('trees and palms');
     if (surveyed) visit(0);
     lap('boats and things');
+    // What laid its depth first has to pass at that same depth.
+    gl.depthFunc(gl.LEQUAL);
     if (surveyed) ['body', 'rocks'].forEach((part) => honor(part, 0));
+    gl.depthFunc(gl.LESS);
     lap('landmarks');
     if (surveyed && moment.year > 1975) enclose(0);
     lap('walls');

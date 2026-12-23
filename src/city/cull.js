@@ -99,6 +99,20 @@ export const shareCorners = (points, each) => {
   return mesh;
 };
 
+// The same mesh with the triangles isCard picks, by their first corner, after all the others, and how many indices those are.
+export const cardsLast = ({ points, order }, each, isCard) => {
+  const sorted = new Uint16Array(order.length);
+  let cards = 0;
+  for (let t = 0; t < order.length; t += 3) if (isCard(points, order[t] * each)) cards += 3;
+  let [solid, card] = [0, order.length - cards];
+  for (let t = 0; t < order.length; t += 3) {
+    const triangle = order.subarray(t, t + 3);
+    if (isCard(points, order[t] * each)) [sorted[card], sorted[card + 1], sorted[card + 2], card] = [...triangle, card + 3];
+    else [sorted[solid], sorted[solid + 1], sorted[solid + 2], solid] = [...triangle, solid + 3];
+  }
+  return { points, order: sorted, cards };
+};
+
 // Puts meshes on the card, their corners shared: parts are the sizes of the attributes of a corner.
 export const weaver = (gl) => {
   const buffered = ({ points: corners, order }) => {

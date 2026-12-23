@@ -136,8 +136,8 @@ test('the highest box called hidden keeps the margins of the eye, along the grou
 
 test('a wall narrower than the coarse triangles far off can draw hides nothing there', () => {
   const box = behind(2600, 5);
-  assert.ok(!horizonAt(walls([[525, 12, 100]]), POST).hides(...box));
-  assert.ok(horizonAt(walls([[525, 40, 100]]), POST).hides(...box));
+  assert.ok(!horizonAt(walls([[520, 17, 100]]), POST).hides(...box));
+  assert.ok(horizonAt(walls([[520, 40, 100]]), POST).hides(...box));
 });
 
 test('under a high eye the ground near by is coarse too', () => {

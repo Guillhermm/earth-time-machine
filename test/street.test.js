@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
+import { isLeafCard, BALUSTER, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
-import { blocksOf, shareCorners, weaver } from '../src/city/cull.js';
+import { cardsLast, blocksOf, shareCorners, weaver } from '../src/city/cull.js';
 import { SPRIG_LAYERS, lotPatches, sprigs, takenCells } from '../src/city/trees.js';
 import { BUILDING_VERTEX, LANDMARK_FRAGMENT, LEAFY_FRAGMENT, LEAFY_VERTEX } from '../src/city/shaders.js';
 import { listedSpecies, speciesOf } from '../src/city/grove.js';
@@ -718,7 +718,7 @@ test('only meshes with leaf cards pay for a shader that discards, and the close 
   const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
   assert.match(scene, /LANDMARK_FRAGMENT\.replace\('if \(drawn\.a < 0\.45\) discard;', ''\)/);
   assert.ok(LANDMARK_FRAGMENT.includes('if (drawn.a < 0.45) discard;'), 'the text the solid program takes out');
-  assert.match(scene, /v >= LEAF_CARD/);
+  assert.deepEqual([21.9, 22, 23].map((role) => isLeafCard([0, 0, 0, 0, 0, 0, 0, 0, 0, role], 0)), [false, true, true]);
   assert.match(scene, /one\.place\.shade === false/);
   const bend = streets.filter((s) => s.id.startsWith('tabatingaMunizPiloto'));
   assert.ok(bend.some((s) => s.shade === false) && bend.find((s) => s.id.endsWith('Shell')).shade !== false);
@@ -849,19 +849,31 @@ test('every wire of a span hangs below the straight line between its ends', () =
 });
 
 // The pass that draws the landmarks, run over a card that notes what each draw was given.
-const honored = (eye, leafy = false, cast = 0) => {
+const honored = (eye, leafy = false, cast = 0, then = `honor('body', ${cast});`, more = {}) => {
   const draws = [];
   let program = null;
   let band = null;
-  const one = { model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, leafy, box: [-15, 15, -1, 1], place: {}, body: [{ array: 'fine', count: 3 }, { array: 'fine2', count: 3 }], far: [{ array: 'light', count: 3 }], caster: cast ? [{ array: 'masses', count: 3 }] : undefined };
-  const gl = { uniform4f: (_, ...v) => { band = v; }, uniform3f: () => {}, uniform1f: () => {}, bindVertexArray: (array) => draws.push({ array, program, band }), drawElements: () => {} };
-  const code = `${part('// The bands of a mesh that stays', "if (surveyed) honor('floor', 0);")}honor('body', ${cast});`;
+  const one = { model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, leafy, box: [-15, 15, -1, 1], place: {}, body: [{ array: 'fine', count: 9, cards: leafy ? 3 : 0 }, { array: 'fine2', count: 3, cards: 0 }], far: [{ array: 'light', count: 6, cards: leafy ? 3 : 0 }], caster: cast ? [{ array: 'masses', count: 3, cards: 0 }] : undefined };
+  const gl = { colorMask: (...v) => more.mask?.colorMask(...v), uniform4f: (_, ...v) => { band = v; }, uniform3f: () => {}, uniform1f: () => {}, bindVertexArray: (array) => draws.push({ array, program, band }), drawElements: (_, count, type, offset) => Object.assign(draws.at(-1), { count, offset }) };
+  const code = `${part('// The bands of a mesh that stays', "// The walls lay their depth first")}${then}`;
   run(code, {
     shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodOf, LIGHT_BAND, LIGHT_BEYOND, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(),
-    use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1,
+    use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, ...more,
   });
   return draws;
 };
+
+test('before the ground the walls lay their depth alone: no color, nothing that discards, and only on surveyed ground', () => {
+  const laid = (surveyed, eye = [200, 0, 0]) => {
+    const masks = [];
+    const gl = { colorMask: (red) => masks.push(red) };
+    const draws = honored(eye, true, 0, part('// The walls lay their depth first', "lap('wall depth');"), { surveyed, mask: gl });
+    return [draws.map((d) => [d.array, d.program, d.count]), masks];
+  };
+  assert.deepEqual(laid(true), [[['light', 'solid', 3]], [false, true]]);
+  assert.deepEqual(laid(true, [0, 0, 0])[0], [], 'a fade discards, so it waits for its turn');
+  assert.deepEqual(laid(false), [[], []]);
+});
 
 test('a street between its two shapes draws both, each keeping the pixels the other drops, and every piece of each', () => {
   const near = honored([0, 0, 0]);
@@ -872,7 +884,10 @@ test('a street between its two shapes draws both, each keeping the pixels the ot
   const far = honored([200, 0, 0]);
   assert.deepEqual(far.map((d) => [d.array, d.program]), [['light', 'solid']]);
   assert.ok(far[0].band[1] < 0 && far[0].band[2] > 1e7);
-  assert.equal(honored([200, 0, 0], true)[0].program, 'cutout');
+  const runs = (draws) => draws.map((d) => [d.array, d.program, d.count, d.offset]);
+  // Offsets are in bytes, two to an index.
+  assert.deepEqual(runs(honored([200, 0, 0], true)), [['light', 'solid', 3, 0], ['light', 'cutout', 3, 6]]);
+  assert.deepEqual(runs(honored([0, 0, 0], true)), [['fine', 'cutout', 9, 0], ['fine2', 'cutout', 3, 0], ['light', 'cutout', 6, 0]], 'a fade discards everywhere');
   assert.deepEqual(honored([0, 0, 0], false, 1).map((d) => d.array), ['masses'], 'the shadow is cast by the lighter shape');
   assert.match(LANDMARK_FRAGMENT, /if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;/);
   assert.match(scene, /\.replace\('if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;', ''\)/);
@@ -885,7 +900,15 @@ test('the page does not share again the corners the worker already shared', () =
   const mesh = { points: new Float32Array(30), order: new Uint16Array(6) };
   assert.equal(weaver(gl).woven(mesh, [3, 3, 4]).count, 6);
   assert.deepEqual(held, [mesh.points, mesh.order]);
-  assert.match(scene, /list\.map\(\(points\) => woven\(points, \[3, 3, 4\]\)\)/);
+  assert.equal(cardsLast(mesh, 10, () => false).points, mesh.points);
+});
+
+test('leaf cards go to the end of a mesh, every triangle whole and in its turn', () => {
+  const points = new Float32Array(60);
+  [3, 4, 5].forEach((corner) => { points[corner * 10 + 9] = 23; });
+  const sorted = cardsLast({ points, order: Uint16Array.from([3, 4, 5, 0, 1, 2, 5, 4, 3, 2, 1, 0]) }, 10, (all, at) => all[at + 9] >= 22);
+  assert.deepEqual([...sorted.order], [0, 1, 2, 2, 1, 0, 3, 4, 5, 5, 4, 3]);
+  assert.equal(sorted.cards, 6);
 });
 
 test('a row of eight houses is cut into meshes that each hold their corners, whole or part by part', () => {

@@ -95,6 +95,7 @@ The shadows draw the buildings, trees and things a second time.
 | 2026-12-21 | Understory of saplings and shrubs within 36 m under a forest (25 m in light 1, 18 m in light 2), not in the shadows | The forest stops looking like a park: litter floor, young trees between the trunks | Tabatinga 14 m: 3.25 M → 3.35 M, 16 more calls; forest 14 m: 2.74 M → 2.84 M; light 2 forest 1.67 M → 1.70 M |
 | 2026-12-21, tried and undone | Smaller grid parts for the near trees, so whole parts fall outside the ring | Identical | 0.18 M fewer triangles for 153 more draw calls; not worth it on phones, where each call costs the driver |
 | 2026-12-21, tried and undone | The coarser crown for the shadows of the near trees | Visibly different shadows under the trees | Forest 14 m: 0.13 M fewer triangles |
+| 2026-12-23 | The walls of the modeled streets lay their depth before the ground, and only their leaf card triangles are drawn by the program that discards | Identical | Rua Raimundo Muniz at 1400 × 800, density 2: about 28.9 → 24.4 ms, for 0.2 M more triangles |
 
 ## Planned: pictures in tiles of space and time
 
