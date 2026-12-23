@@ -310,7 +310,8 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
     if (BUILDINGS.includes(item.kind) || item.kind === 'gable') return;
     const at = { ...item, path: item.path.map(([a, b, ...rest]) => [s.x + a, s.z + b, ...rest]) };
     const { body, floor } = streetscape({ items: [at] });
-    low(body, 2.5).forEach((p) => assert.ok(!onto(p, -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
+    // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
+    low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
     const raised = triangles(floor).filter((t) => t[0][1] > 0.15);
     raised.forEach((t) => {
       const ring = t.map((c) => [c[0], c[2]]);
