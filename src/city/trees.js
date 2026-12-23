@@ -32,6 +32,9 @@ export const limb = (path, sides, knot) => {
 // Every individual is built in metres for a tree of `radius` and `tall`, then written in shares of those, so that the
 // shader can stand it at any size. Layers are those of sprigs(): 0 a tuft, 1 an almond rosette, 2 a cecropia hand,
 // 3 a twig of small glossy leaves, 4 flowers.
+// The drawing of sprigs() that the far meshes carry.
+export const FAR_SPRIGS = 5;
+
 export const SPECIES = [
   { name: 'forest', radius: 4.8, tall: 12, trunk: 0.25, fork: 0.3, boughs: 5, clumps: 21, from: 0.5, leaf: 0.36, cards: 46, layer: 3 },
   { name: 'upright', radius: 4.6, tall: 13, trunk: 0.22, fork: 0.42, boughs: 4, clumps: 19, from: 0.55, leaf: 0.38, cards: 48, layer: 0 },
@@ -178,7 +181,7 @@ const soilOf = (kind, draw) => {
 
 // One leaf card: a square about `middle`, lying mostly flat and facing out and up. The first of its three last numbers is
 // 1 or 2 by the drawing it carries, plus a number of its own; the length of its normal is how much of the sky reaches it.
-const card = (middle, facing, half, layer, open, draw) => {
+const card = (middle, facing, half, layer, open, draw, uneven = false) => {
   const lie = unit(add(facing, [draw() - 0.5, draw() - 0.5, draw() - 0.5], 1.5));
   const spin = draw() * TAU;
   const u0 = unit(cross(lie, Math.abs(lie[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
@@ -188,8 +191,10 @@ const card = (middle, facing, half, layer, open, draw) => {
   const size = half * (0.75 + 0.5 * draw());
   const own = layer + draw() * 0.98;
   const normal = facing.map((c) => c * open);
+  // Long and narrow or short and wide, each card its own.
+  const long = uneven ? 0.65 + 0.7 * ((own * 7.31) % 1) : 1;
   return [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]
-    .flatMap(([a, b]) => [...add(add(middle, u, a * size), v, b * size), ...normal, own, a, b]);
+    .flatMap(([a, b]) => [...add(add(middle, u, a * size * long), v, (b * size) / long), ...normal, own, a, b]);
 };
 
 const leavesOf = (kind, clumps, draw, fine) => {
@@ -211,7 +216,7 @@ const leavesOf = (kind, clumps, draw, fine) => {
       const sky = Math.min(1, 0.42 + 0.3 * deep + 0.24 * Math.max(0, out[1]) + 0.1 * Math.max(0, d[1]));
       // The far mesh stands fewer, larger cards where the near one has many, and covers as much.
       const size = fine ? kind.leaf * (inner ? 0.9 : 1) : Math.max(half[0], kind.leaf) * (kind.layer === 2 ? 1.3 : kind.stems ? 1.15 : 0.95);
-      return card(p, facing, size, flowers && d[1] > -0.2 && deep > 0.7 ? 2 : 1, sky, draw);
+      return card(p, facing, size, flowers && d[1] > -0.2 && deep > 0.7 ? 2 : 1, sky, draw, kind.layer === 0 || kind.layer === 3);
     }).flat();
   });
 };
@@ -392,10 +397,17 @@ export const sprigs = (size) => {
   };
   const gray = (v) => [v, v, v];
   return [
-    draw((leaf) => {
-      for (let i = 0; i < 170; i++) {
-        const [turn, away] = [i * TURN, 0.8 * Math.sqrt(1 - (i + 0.5) / 170)];
-        leaf(Math.cos(turn) * away, Math.sin(turn) * away, turn + (luck(i, 1) - 0.5) * 2.4, 0.15 + 0.07 * luck(i, 2), 0.07 + 0.03 * luck(i, 3), gray(125 + 95 * luck(i, 4)));
+    // Uneven bunches off center, or every card of a crown would draw the same round pompom.
+    draw((leaf, stroke) => {
+      for (let k = 0; k < 9; k++) {
+        const [bx, by] = [(luck(k, 41) - 0.5) * 1.3, (luck(k, 42) - 0.5) * 1.1];
+        const reach = 0.14 + 0.2 * luck(k, 43);
+        stroke(0, 0, bx, by, 0.018, gray(68));
+        for (let i = 0; i < 19; i++) {
+          const n = k * 20 + i;
+          const [turn, away] = [i * TURN + k, reach * Math.sqrt((i + 0.5) / 19)];
+          leaf(bx + Math.cos(turn) * away, by + Math.sin(turn) * away, turn + (luck(n, 1) - 0.5) * 2.4, 0.13 + 0.07 * luck(n, 2), 0.06 + 0.03 * luck(n, 3), gray(125 + 95 * luck(n, 4)));
+        }
       }
     }),
     draw((leaf, stroke) => {
@@ -424,16 +436,19 @@ export const sprigs = (size) => {
       for (let i = 0; i < 10; i++) leaf(0, 0, (i / 10) * Math.PI * 2 + 0.2 * luck(i, 1), 0.82 + 0.15 * luck(i, 2), 0.36, gray(160 + 60 * luck(i, 3)), 0.85);
     }),
     draw((leaf, stroke) => {
-      // Five forking stems from the middle, with leaves set along them and open sky between.
-      for (let k = 0; k < 7; k++) {
-        const a = k * TURN;
-        const [ex, ey] = [Math.cos(a) * (0.55 + 0.25 * luck(k, 21)), Math.sin(a) * (0.55 + 0.25 * luck(k, 21))];
-        stroke(0, 0, ex, ey, 0.028, gray(70));
-        for (let i = 0; i < 13; i++) {
+      // Twigs of uneven length from uneven places, with leaves along them and open sky between.
+      for (let k = 0; k < 11; k++) {
+        const a = k * TURN + 1.6 * (luck(k, 20) - 0.5);
+        const [bx, by] = [(luck(k, 26) - 0.5) * 0.7, (luck(k, 27) - 0.5) * 0.5];
+        const long = 0.2 + 0.6 * luck(k, 21);
+        const [ex, ey] = [bx + Math.cos(a) * long, (by + Math.sin(a) * long) * 0.85];
+        stroke(bx * 0.4, by * 0.4, ex, ey, 0.022, gray(70));
+        const count = 4 + Math.round(long * 11);
+        for (let i = 0; i < count; i++) {
           const n = k * 16 + i;
-          const t = 0.16 + (0.86 * i) / 13;
+          const t = (i + 0.8 * luck(n, 28)) / count;
           const side = i % 2 ? 1 : -1;
-          leaf(ex * t, ey * t, a + side * (0.6 + 0.6 * luck(n, 22)) * (i === 12 ? 0 : 1), 0.17 + 0.08 * luck(n, 23), 0.1 + 0.035 * luck(n, 24), gray(118 + 110 * luck(n, 25)), 0.75);
+          leaf(bx + (ex - bx) * t, by + (ey - by) * t, a + side * (0.5 + 0.9 * luck(n, 22)), 0.14 + 0.1 * luck(n, 23), 0.085 + 0.04 * luck(n, 24), gray(118 + 110 * luck(n, 25)), 0.75);
         }
       }
     }),
@@ -448,6 +463,20 @@ export const sprigs = (size) => {
         const tone = luck(k, 33) < 0.72 ? [226, 80, 168] : [240, 196, 225];
         for (let i = 0; i < 5; i++) leaf(x, y, (i / 5) * Math.PI * 2 + luck(k, 34) * 3, 0.13 + 0.03 * luck(k, 35), 0.11, tone, 0.95);
         stroke(x - 0.012, y, x + 0.012, y, 0.026, [250, 220, 90]);
+      }
+    }),
+    // A crown seen from far off: fine grain, in lumps lighter and darker, with a ragged edge.
+    draw((leaf) => {
+      for (let k = 0; k < 24; k++) {
+        const [turn, away] = [k * TURN, 0.72 * Math.sqrt((k + 0.5) / 24)];
+        const [bx, by] = [Math.cos(turn) * away + (luck(k, 51) - 0.5) * 0.2, Math.sin(turn) * away + (luck(k, 52) - 0.5) * 0.2];
+        const reach = 0.13 + 0.14 * luck(k, 53);
+        const tone = 110 + 120 * luck(k, 54);
+        for (let i = 0; i < 28; i++) {
+          const n = k * 32 + i;
+          const [spin, out] = [i * TURN + k, reach * Math.sqrt((i + 0.5) / 28)];
+          leaf(bx + Math.cos(spin) * out, by + Math.sin(spin) * out, spin + luck(n, 55) * 2, 0.085 + 0.04 * luck(n, 56), 0.055, gray(tone - 22 + 44 * luck(n, 57)));
+        }
       }
     }),
   ];

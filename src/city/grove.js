@@ -27,6 +27,15 @@ const common = (luck) => (luck < 0.4 ? DENSE : luck < 0.7 ? FOREST : UPRIGHT);
 
 // A planted cell is left out where a house or a way stands on it, and where a lot of a street does, from 1950 on.
 export const heldBack = (held, year) => held > 191 || (held > 63 && year > 1950);
+// What the sorter takes of the moment: the year says whether sea almonds stand, the natural state and the cold what grows.
+export const sightOf = ({ year, natural, cool }) => ({ year, natural, cool });
+// Whether a cell of the planting grid is built over, from the bytes of takenCells as they stand in the year.
+export const takenBy = ({ cols, rows }, lots, surveyed, year) => (i, j) => Boolean(surveyed) && i >= 0 && j >= 0 && i < cols && j < rows && heldBack(lots[j * cols + i], year);
+// The mesh of a draw, and whether it is the near one: a tree close by wears the far mesh until the near one is ready.
+export const drawnWith = (draw, close, distant) => {
+  const fine = draw.near ? close(draw.species) : undefined;
+  return { shape: fine ?? distant(draw.species), fine: Boolean(fine) };
+};
 // The `band` of the dither for a draw: where the near meshes give way to the far ones, and where the far ones of the
 // planting grid give way to the plain trees.
 export const bandOf = (isNear, close, far) => (isNear ? [-2, -1, close - HANDOVER, close + HANDOVER]

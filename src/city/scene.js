@@ -9,8 +9,8 @@ import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
-import { SPECIES, lotPatches, sprigs, takenCells, treeShape } from './trees.js';
-import { HANDOVER, LAST, bandOf, heldBack, nearOf, sorter } from './grove.js';
+import { FAR_SPRIGS, SPECIES, lotPatches, sprigs, takenCells, treeShape } from './trees.js';
+import { HANDOVER, LAST, bandOf, drawnWith, nearOf, sightOf, sorter, takenBy } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
@@ -109,6 +109,24 @@ const shapeLandmarks = (placed) => {
   } catch (error) {
     console.warn('Landmark worker could not start, shaping here:', error.message);
     byHand();
+  }
+  return shaped;
+};
+
+// The near meshes of the species, each filled in as the worker sends it. Without a worker the trees keep their far meshes.
+const shapeTrees = () => {
+  const shaped = [];
+  try {
+    const shaping = new Worker(new URL('./tree-worker.js', import.meta.url), { type: 'module' });
+    let left = SPECIES.length;
+    shaping.onmessage = ({ data: { species, points, order } }) => {
+      shaped[species] = { points, order };
+      if (!--left) shaping.terminate();
+    };
+    shaping.onerror = (error) => { console.warn('Tree worker failed:', error.message); shaping.terminate(); };
+    shaping.postMessage(null);
+  } catch (error) {
+    console.warn('Tree worker could not start:', error.message);
   }
   return shaped;
 };
@@ -321,7 +339,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   };
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 5);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 6);
   await breathe(0.11);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   sprigs(512).forEach((image, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, 512, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, image));
@@ -353,8 +371,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   };
   crests.postMessage({ ground: measured, shore: coast, size: { cols, rows, width: city.width, depth: city.depth } });
 
-  const share = (points, each) => {
-    const { points: corners, order } = shareCorners(points, each);
+  const share = (points, each) => buffered(shareCorners(points, each));
+  const buffered = ({ points: corners, order }) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -449,11 +467,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   await breathe(0.26);
 
 
-  const woven = (points, parts) => {
+  const woven = (points, parts) => wovenFrom(shareCorners(points, parts.reduce((a, b) => a + b)), parts);
+  const wovenFrom = (shared, parts) => {
     const array = gl.createVertexArray();
     gl.bindVertexArray(array);
     const each = parts.reduce((a, b) => a + b);
-    const count = share(points, each);
+    const count = buffered(shared);
     parts.forEach((size, i) => {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, size, gl.FLOAT, false, each * 4, parts.slice(0, i).reduce((a, b) => a + b, 0) * 4);
@@ -508,14 +527,16 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bindBuffer(gl.ARRAY_BUFFER, struck);
   gl.bufferData(gl.ARRAY_BUFFER, hits.list, gl.STATIC_DRAW);
   await breathe(0.44);
-  // Two meshes of each species, near and far; which trees take which is picked every frame. Each is shaped when the first
-  // tree comes to take it: all of them at once held the opening for a good part of a second.
-  const made = SPECIES.map(() => []);
-  const meshOf = (species, lod) => made[species][lod] ??= (() => {
-    const shape = woven(treeShape(species, lod === 0), [3, 3, 3]);
+  // Two meshes of each species; which trees take which is picked every frame. The far ones are light and shaped here. The
+  // near ones come from a worker, and a tree close by wears its far mesh until its own has come.
+  const rooted = (shape) => {
     gl.vertexAttribDivisor(3, 1);
     return shape;
-  })();
+  };
+  const distant = SPECIES.map((_, i) => rooted(woven(treeShape(i, false), [3, 3, 3])));
+  const welded = shapeTrees();
+  const close = [];
+  const closeMesh = (species) => close[species] ??= welded[species] && rooted(wovenFrom(welded[species], [3, 3, 3]));
   const picks = sorter();
   const chosen = gl.createBuffer();
   await breathe(0.48);
@@ -926,12 +947,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // The trees near enough to show their leaves, each with the mesh of its species.
     const leaves = (cast, near, far) => {
       const { list, draws } = picks({
-        eye, sees, cast, near, far, year: moment.year, natural: moment.natural, cool: moment.cool,
+        eye, sees, cast, near, far, ...sightOf(moment),
         height: (x, z) => heightAt(x, z, moment.sea),
-        taken: (i, j) => {
-          if (!surveyed || i < 0 || j < 0 || i >= held.cols || j >= held.rows) return false;
-          return heldBack(lotsHeld[j * held.cols + i], moment.year);
-        },
+        taken: takenBy(held, lotsHeld, surveyed, moment.year),
         listed: moment.natural < 1 && shore.shade,
       });
       if (!draws.length) return;
@@ -945,11 +963,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.bufferData(gl.ARRAY_BUFFER, list, gl.STREAM_DRAW);
       draws.forEach((draw) => {
         const kind = SPECIES[draw.species];
-        const shape = meshOf(draw.species, draw.near ? 0 : 1);
+        const { shape, fine } = drawnWith(draw, closeMesh, (species) => distant[species]);
         gl.uniform1f(at('species'), draw.species);
-        // The cards of a far mesh are several times larger, so they carry the finer drawing, or their leaves would be as large
-        // as their sprays and throw shadows like flowers.
-        const layer = draw.near || kind.layer === 2 ? kind.layer : 3;
+        // The cards of a far mesh are several times larger, so they carry a drawing of their own, of fine grain.
+        const layer = fine || kind.layer === 2 ? kind.layer : FAR_SPRIGS;
         gl.uniform2f(at('layers'), layer, kind.second ?? layer);
         const close = nearOf(draw.species, near);
         gl.uniform4f(at('band'), ...bandOf(draw.near, close, far));
@@ -967,7 +984,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         // The nearest first, so that the forest they hide is not shaded.
         if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         leaves(cast, near, far);
-        if (!cast && clearance < within.understory) plant(0, programs.leafy, meshOf(0, 1), understory, [eye[0], eye[2]], [0, within.understory]);
+        if (!cast && clearance < within.understory) plant(0, programs.leafy, distant[0], understory, [eye[0], eye[2]], [0, within.understory]);
         gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         plant(cast, programs.tree, tree, GROVE, undefined, [far ? far - LAST : 0, 1e5]);
         if (moment.cool > 0.5) plant(cast, programs.tree, pine, PINES);
