@@ -8,6 +8,7 @@ export const hash = (a, b, c) => {
 };
 
 const REACH = 75;
+export const SLIM = 200;
 const COMPASS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 const BLOCK = 200;
 
@@ -100,10 +101,11 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
     if (cleared.every((c) => c.palmsOnly || taken(p, c.x, c.z, c.clear, c.from))) palms.push(p);
   }
   // Those planted in rows, as in the middle of the avenue, stand where they were put.
-  // A royal palm is told apart by a lean past 50, which the shader reads.
-  lined.forEach(({ 0: x, 1: z, 2: kind, born }) => {
+  // A royal palm is told apart by a lean past 50, which the shader reads, and a slim one of a garden by a lean past 150,
+  // which holds its height.
+  lined.forEach(({ 0: x, 1: z, 2: kind, 3: tall, born }) => {
     const luck = hash(Math.floor(x * 10), Math.floor(z * 10), 9);
-    palms.push(Object.assign([x, z, luck, (kind === 'royal' ? 100 : 0) + luck * 40], born && { born }));
+    palms.push(Object.assign([x, z, luck, kind === 'slim' ? SLIM + tall : (kind === 'royal' ? 100 : 0) + luck * 40], born && { born }));
   });
   const shade = inBlocks([...almonds, ...shading]);
   const { list, blocks } = inBlocks(palms);

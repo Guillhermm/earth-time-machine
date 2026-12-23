@@ -229,30 +229,6 @@ export const shrubbery = (items) => items.flatMap(({ kind, path, wide = 1.6, tal
   });
 });
 
-// The slim palm of the gardens: a ringed trunk, a green shaft and arched fronds combed into leaflets.
-const BLADE = plain([0.50, 0.66, 0.24]);
-const slim = ({ path, tall = 5 }) => path.flatMap(([x, z], k) => {
-  const h = tall * (0.85 + 0.1 * (k % 4));
-  const fronds = Array.from({ length: 9 }, (_, i) => {
-    const a = i * 2.4 + k;
-    const [c, s] = [Math.cos(a), Math.sin(a)];
-    const lift = 1.5 - 0.12 * (i % 4);
-    const spine = (t) => [x + c * 1.9 * t, h + 0.55 + lift * t - 1.9 * t * t, z + s * 1.9 * t];
-    const leaflets = Array.from({ length: 12 }, (_, j) => {
-      const t = 0.08 + (j / 12) * 0.9;
-      const reach = 0.55 * Math.sin(Math.PI * (0.12 + 0.82 * t));
-      const [px, py, pz] = spine(t);
-      return [-1, 1].flatMap((side) => tri(spine(t - 0.035), spine(t + 0.035), [px + (c * 0.3 - s * side) * reach, py - 0.45 * reach, pz + (s * 0.3 + c * side) * reach], BLADE));
-    }).flat();
-    return [...rod(Array.from({ length: 6 }, (_, j) => [...spine(j / 5), 0.018]), 3, BLADE), ...leaflets];
-  }).flat();
-  return [
-    ...rod([[x, -0.3, z, 0.11], [x, h * 0.5, z, 0.08], [x, h, z, 0.075]], 6, plain([0.55, 0.52, 0.44])),
-    ...rod([[x, h, z, 0.1], [x, h + 0.6, z, 0.05]], 6, plain([0.42, 0.60, 0.24])),
-    ...fronds,
-  ];
-});
-
 const facing = (parts, turn, [x, z]) => {
   const a = (turn * Math.PI) / 180;
   return turned(parts, Math.sin(a), -Math.cos(a), x, z);
@@ -344,7 +320,7 @@ const tables = ({ path }) => path.flatMap(([x, z]) => [
   ...[-0.75, 0.75].flatMap((s) => [...box([x + s - 0.15, 0.42, z - 0.7], [x + s + 0.15, 0.48, z + 0.7], WOOD), ...box([x + s - 0.04, -0.1, z - 0.04], [x + s + 0.04, 0.42, z + 0.04], STEEL)]),
 ]);
 
-const BODY = { tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim, board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+const BODY = { tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
   ground: ({ path, color, surface, y, ragged }) => patch(ragged ? frayed(path, ragged) : path, y, paint(color, surface)),
   paving: ({ path, width, color, surface = 'pavers', y }) => ribbon(path, width, y, paint(color, surface)),

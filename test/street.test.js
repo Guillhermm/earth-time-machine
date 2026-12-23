@@ -42,7 +42,7 @@ const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length:
 test('a street item of a kind nobody draws or reads is a typo', () => {
   const drawn = (kind) => { const { body, floor } = streetscape({ items: items(kind) }); return body.length + floor.length > 0; };
   const kinds = new Set(streets.flatMap((s) => s.items.map((i) => i.kind)));
-  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'hedge'].includes(kind) || drawn(kind), kind));
+  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'hedge', 'slim'].includes(kind) || drawn(kind), kind));
 });
 
 test('the ground of a street lies flat just over the terrain, and every surface is one the shader draws', () => {

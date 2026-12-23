@@ -563,6 +563,9 @@ export const shrubsOf = (placed) => placed.flatMap(({ model, x, z, turn = 0, fro
 });
 export const palmsOf = (placed) => [
   ...listed(placed, 'coconut'),
+  // The slim palms of the gardens come with their street, each with its height.
+  ...placed.flatMap(({ x, z, from, items = [] }) => items.filter(({ kind }) => kind === 'slim')
+    .flatMap(({ path, tall = 5 }) => path.map(([a, b], k) => Object.assign([x + a, z + b, 'slim', tall * (0.85 + 0.1 * (k % 4))], from > -Infinity && { born: from })))),
   ...placed.filter(({ model }) => model === 'median').flatMap(({ x, z, path, gaps }) => every(path, 15, 7.5, (gaps ?? []).map(([a, b]) => [a - 3, b + 3]))
     .filter(({ wide }) => wide > 0.6).map((p) => [x + p.x, z + p.z])),
   ...placed.filter(({ model }) => model === 'palmRows').flatMap(({ x, z, path, kind }) => path.map(([a, b]) => [x + a, z + b, kind])),

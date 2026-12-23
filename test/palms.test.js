@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { palmMesh, plantPalms } from '../src/city/palms.js';
+import { readFileSync } from 'node:fs';
+import { SLIM, palmMesh, plantPalms } from '../src/city/palms.js';
 
 const size = { cols: 100, rows: 60, width: 2800, depth: 1800 };
 const ground = Float32Array.from({ length: 6000 }, (_, i) => (Math.floor(i / 100) < 40 ? 3 : -2));
@@ -66,4 +67,16 @@ test('royal palms are marked apart, and a lawn drops the beach palms but keeps i
   each(kept.palms).forEach(([x, z]) => assert.ok(Math.hypot(x - 1400, z - 1140) >= 600));
   assert.ok(kept.palms.length < open.palms.length);
   assert.deepEqual(kept.shade.list, open.shade.list);
+});
+
+test('a slim palm of a garden carries its height past the marks of the other palms, and comes with its street', async () => {
+  const { palmsOf } = await import('../src/city/landmarks.js');
+  const street = { model: 'street', x: 90, z: 100, from: 2021.15, items: [{ kind: 'slim', tall: 5, path: [[10, 0], [20, 0]] }] };
+  const lined = palmsOf([street]);
+  assert.deepEqual(lined.map((p) => [...p, p.born]), [[100, 100, 'slim', 4.25, 2021.15], [110, 100, 'slim', 4.75, 2021.15]]);
+  const { palms } = plantPalms({ ground, ...size, buildings: none, roads: none, lined });
+  const planted = each(palms).filter(([, z]) => z === 100).map(([x, , , lean]) => [x, lean - SLIM]).sort((a, b) => a[0] - b[0]);
+  assert.deepEqual(planted, [[100, 4.25], [110, 4.75]]);
+  const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
+  assert.ok(shaders.includes(`slim = palm.w > 150.0 ? palm.w - ${SLIM}.0 : 0.0;`));
 });

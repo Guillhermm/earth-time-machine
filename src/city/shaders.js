@@ -1740,22 +1740,30 @@ out vec3 facing;
 out vec4 leaf;
 out float luck;
 out float royal;
+flat out float slim;
 flat out float remote;
 void main() {
   vec2 p = palm.xy;
   luck = palm.z;
   // Royal palms, planted in rows along avenues, come with their lean past 50: a smooth gray column, straight, with a green
   // crownshaft under a crown that keeps no dead fronds and bears no coconuts.
-  royal = step(50.0, palm.w);
+  // Past 150 it is the slim palm of the gardens, and the rest of the number is its height: a thin gray ringed trunk, a green
+  // shaft and a few short arched fronds.
+  slim = palm.w > 150.0 ? palm.w - 200.0 : 0.0;
+  royal = step(50.0, palm.w) * (1.0 - step(150.0, palm.w));
+  float upright = step(150.0, palm.w);
   float h = heightAt(p), part = blade.z;
   remote = distance(vec3(p.x, h, p.y), eye);
   vec4 lucky = fract(luck * vec4(7.13, 31.7, 97.3, 211.9));
-  bool gone = part > 1.5 && part < 2.5 && (lucky.w > 0.25 || royal > 0.5) || part > 2.5 && (lucky.z < 0.35 || royal > 0.5) || part == 1.0 && blade.w > 0.72 + 0.4 * lucky.y - 0.2 * royal;
+  bool gone = part > 1.5 && part < 2.5 && (lucky.w > 0.25 || royal + upright > 0.5) || part > 2.5 && (lucky.z < 0.35 || royal + upright > 0.5) || part == 1.0 && blade.w > 0.72 + 0.4 * lucky.y - 0.2 * royal;
+  // Every other frond of the younger ones leaves a slim crown of about a dozen, spread all around.
+  if (upright > 0.5 && part == 1.0) gone = mod(floor(blade.w * 25.0 + 0.5), 2.0) > 0.5 || blade.w > 0.85;
   if (gone || h < moment.z + 0.6 || surveyed > 0.0 && ashore(p) < 1.5 || cityAt(p / span) < 0.5 || (thrown > 0.0 ? abs(detail - step(remote, close)) > 0.5 : detail > 0.5 ? remote > close + ${HANDOVER.toFixed(1)} : remote < close - ${HANDOVER.toFixed(1)}) || wooded(groundAt(p / span, vec2(0.0), vec2(0.0))) > 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float tall = mix(4.5 + 8.5 * lucky.x, 10.0 + 4.0 * lucky.x, royal), big = mix(0.82 + 0.3 * lucky.y, 1.05 + 0.15 * lucky.y, royal), turn = luck * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+  if (upright > 0.5) { tall = slim; big = 0.46 + 0.08 * lucky.y; }
   // Trunks set out leaning, mostly to the open side over the sea, then straighten up.
-  float lean = palm.w + (lucky.z - 0.5) * 2.4, reach = tall * mix(0.04 + 0.30 * lucky.w * lucky.w, 0.0, royal);
+  float lean = palm.w + (lucky.z - 0.5) * 2.4, reach = tall * mix(0.04 + 0.30 * lucky.w * lucky.w, 0.01, max(royal, upright));
   float y = part < 0.5 ? corner.y : 1.0;
   float blow = gust(p);
   vec2 sway = WIND * y * y * tall * 0.012 * (3.0 * blow * blow + sin(time * 1.1 + luck * 40.0));
@@ -1764,6 +1772,7 @@ void main() {
   if (part < 0.5) {
     float up = y * tall;
     float r = mix(0.125 + 0.035 * (1.0 - y) + 0.15 * exp(-up * 2.2), 0.19 + 0.05 * sin(3.1416 * min(y * 1.4, 1.0)) + 0.12 * exp(-up * 1.5) - 0.03 * step(tall - 1.9, up), royal) * (0.9 + 0.25 * lucky.y);
+    if (upright > 0.5) r = y > 0.79 ? mix(0.11, 0.06, (y - 0.8) * 5.0) : 0.07 + 0.05 * exp(-up * 3.0);
     spot = vec3(axis.x + corner.x * r, h - 0.3 + up, axis.y + corner.z * r);
     facing = normal;
     leaf.x = up;
@@ -1774,6 +1783,8 @@ void main() {
     float loose = part < 2.5 ? blade.x * blade.x : 0.0, phase = luck * 60.0 + blade.w * 37.0;
     c.xz += WIND * loose * (1.5 * blow * blow + 0.10 * sin(time * 1.7 + phase));
     c.y += loose * (0.12 + 0.30 * blow) * sin(time * 2.3 + phase) + 0.07 * abs(blade.y) * blow * sin(time * 6.1 + phase + blade.x * 14.0);
+    // The leaflets of a slim palm hang from the stalk, more the farther out on the frond.
+    if (upright > 0.5 && part < 2.5) c.y -= (0.45 * abs(blade.y) + 0.25 * loose) * blade.x * big;
     spot = vec3(axis.x, h - 0.35 + tall, axis.y) + c;
   }
   if (thrown > 0.0) spot = fallen(spot);
@@ -1787,6 +1798,7 @@ in vec3 facing;
 in vec4 leaf;
 in float luck;
 in float royal;
+flat in float slim;
 flat in float remote;
 ${DITHER}
 out vec4 color;
@@ -1819,6 +1831,12 @@ void main() {
       c = mix(vec3(0.70, 0.69, 0.66), vec3(0.56, 0.55, 0.52), stain) * (1.0 - 0.08 * smoothstep(0.7, 1.0, ring) * (1.0 - smoothstep(0.3, 1.0, fine)));
       c = mix(c, mix(vec3(0.30, 0.43, 0.16), vec3(0.40, 0.52, 0.22), stain), step(top - 1.9, t));
     }
+    if (slim > 0.0) {
+      // Rings a hand apart on smooth gray, under a shaft of green sheaths.
+      float band = abs(fract(t * 6.5 + 0.08 * stain) - 0.5) * 2.0, blur = fwidth(t * 6.5);
+      c = mix(vec3(0.55, 0.54, 0.49), vec3(0.43, 0.41, 0.37), stain) * (1.0 - 0.34 * smoothstep(0.55, 0.9, band) * (1.0 - smoothstep(0.3, 1.0, blur)));
+      c = mix(c, mix(vec3(0.27, 0.41, 0.13), vec3(0.45, 0.55, 0.21), stain), smoothstep(0.79, 0.81, t / slim));
+    }
     c *= 0.62 + 0.5 * max(dot(n, sun), 0.0);
   } else if (part < 2.5) {
     float side = dot(n, look) < 0.0 ? -1.0 : 1.0, lit = dot(n, sun) * side;
@@ -1826,6 +1844,7 @@ void main() {
     // The oldest fronds turn yellow from the tip, then brown.
     green = mix(green, vec3(0.50, 0.44, 0.17), smoothstep(0.75, 1.0, leaf.w) * smoothstep(0.2, 1.0, t) * 0.7);
     if (part > 1.5) green = mix(vec3(0.42, 0.31, 0.19), vec3(0.54, 0.43, 0.28), one);
+    if (slim > 0.0) green *= vec3(1.12, 1.18, 0.95);
     green = mix(vec3(0.46, 0.45, 0.22), green, smoothstep(0.02, 0.06, s));
     float inner = 0.6 + 0.4 * smoothstep(0.0, 0.5, t);
     c = green * inner * (0.62 + 0.62 * max(lit, 0.0));
