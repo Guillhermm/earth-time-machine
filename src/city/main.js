@@ -262,7 +262,7 @@ const start = async () => {
     scene.watchSpeed(gap, trip !== null || view !== drawnView || position !== drawnPosition);
     [drawnView, drawnPosition] = [view, position];
     const moment = momentAt(position);
-    ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000, trip !== null));
+    ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000));
     labels.forEach(({ spot, node }) => {
       const p = view.distance > 2500 && project(camera, [spot.x, scene.heightAt(spot.x, spot.z, moment.sea) + 60, spot.z]);
       const seen = p && Math.abs(p.y) < 1 && p.x > -1 && ((p.x + 1) / 2) * canvas.clientWidth < canvas.clientWidth;

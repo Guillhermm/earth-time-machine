@@ -15,7 +15,7 @@ and detail steps) and `src/city/budget.js` (how far near detail reaches).
 | 1975 and 2000 | Full size, 1632 × 1164 | Full size, ETC2 or WebP | As Light 1 |
 | Water map | Full size | Half size | Half size |
 | Near detail (`src/city/budget.js`) | Detailed trees to 64 m, leafy trees to 165 m, fine rocks to 130 m, rich buildings to 500 m, shadows from 900 m down | Every distance at 70% | At 50%, and no shadows |
-| Giving up detail while running | Down to the Light 2 detail, a step at a time, once the resolution is at 0.9 and moving frames still average over 45 ms; comes back | Down to the Light 2 detail, the same way; does not come back | None left to give up |
+| Giving up detail while the camera moves | Three steps, once the resolution is at 0.9 and frames still average over 45 ms: distances at 70%, then at 50%, then no shadows. All back at rest | One step, to the Light 2 detail, and it does not come back | None left to give up |
 | Past grounds load | All while the city opens | When the timeline heads for them; it waits until they are on the GPU | As Light 1 |
 | Ground pictures on the GPU | About 100 MB | About 5 MB opening on today with ETC2, 13 MB with every time; 10 to 40 MB with WebP | As Light 1 |
 | Data downloaded to open on today | 6.2 MB | 9.2 MB with ETC2 (today.ktx alone is 5.1 MB), 5.1 MB with WebP | As Light 1 |
@@ -23,22 +23,23 @@ and detail steps) and `src/city/budget.js` (how far near detail reaches).
 Frames between 25 and 45 ms lower only the resolution, so a large screen that merely misses 60 frames a second keeps its detail.
 In the normal mode, on the city and the planet alike:
 
-- **At rest.** After 400 ms with no movement of the camera, no flight and no change of time, the picture is drawn at full
-  resolution, as long as that keeps 20 frames a second (50 ms); otherwise a step of 20% below it. The first frame of a
-  movement goes back to the resolution that keeps it smooth, and during a flight the size does not change again.
-- **Recovery.** After 4 s of comfortable frames one step comes back: detail first, at an average under 34 ms (it is lost past
-  45), then resolution, under 22 ms. The sharpness of the picture at rest comes back on its own, at resting
-  frames under 32 ms. If it is lost
-  again within 15 s of use, the next wait doubles, up to 4 minutes, so a machine on the edge settles. A screen capped at 30
-  frames a second (low power mode) is never under 22 ms and so gets back detail but not moving resolution.
+- **At rest.** After 400 ms with no movement of the camera, no flight and no change of time, the picture is drawn with all the
+  resolution and detail, whatever moving frames lost, as long as a frame stays under 120 ms (about 8 a second). Past that the
+  resolution drops first, down to 0.9, and only then detail.
+- **Moving.** The first moving frame goes back to the resolution and detail that keep the movement smooth.
+- **Recovery.** What moving frames lost comes back after 4 s of comfortable frames, one step at a time: detail at an average
+  under 34 ms (it is lost past 45), then resolution under 22 ms. What a picture at rest lost comes back under 70 ms. A step
+  lost again within 15 s doubles the next wait, up to 4 minutes, so a machine on the edge settles. A screen capped at 30 frames
+  a second (low power mode) gets back detail but not moving resolution.
 - **At the opening**, the resolution drops a step only when three timed frames in a row are all late.
 
 The light modes keep their fixed resolution, moving or not, and take back nothing: they are the phones, which would heat.
 
-The canvas is resized to change resolution, which clears it and draws it again in the same task, so nothing flashes. On the
-MacBook Air M1, timed to the last pixel, the first frame after a resize took 15 to 20 ms longer than a steady one; in the gaps
-between frames of headless Chrome, with the GPU saturated, one gap of 0.1 to 0.15 s shows up. Drawing into part of a full-size
-buffer instead would cost an extra resolve and copy on every frame. The frames around a resize are left out of the averages.
+A change of resolution draws into a part of the canvas, from its bottom left corner, that a CSS transform stretches over the
+screen (`fit` in `src/pace.js`). The canvas is only made again when the window changes: doing it on every stop and start
+stalled for 0.1 to 0.2 s while the GPU drained its queue. On the MacBook Air M1, timed to the last pixel at the ramp and in
+Rua Raimundo Muniz, the first frame after a change takes within 2 ms of a steady one. The frames already queued still cost
+what they did, so the first 0.3 s of a movement runs at the pace of the still picture.
 
 The light mode is kept in `sessionStorage`, so it lasts until the tab closes.
 GPU memory is worked out from the picture sizes (RGB stored as four bytes a pixel, a third more for mipmaps), not measured.

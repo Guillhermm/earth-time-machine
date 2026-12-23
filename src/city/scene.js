@@ -1,7 +1,7 @@
 import * as source from './shaders.js';
 import { growthWeights } from './timeline.js';
 import { shapeGround } from './relief.js';
-import { createPace } from '../pace.js';
+import { createPace, fit } from '../pace.js';
 import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
@@ -589,32 +589,23 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const [cellX, cellZ] = [city.width / cols, city.depth / rows];
   // A light mode starts at its lowest resolution: a first frame too heavy for an old GPU can hang it before it is ever timed.
   const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR, understory: UNDER }, understory: UNDERSTORY };
-  let level = light;
-  let { within, understory } = budgetFor(level, FULL);
-  const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light, rise: false }) : createPace({ least: 0.9, late: 25, steps: 2 });
+  let given = 0;
+  let { within, understory } = budgetFor(light, FULL);
+  const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light, rise: false }) : createPace({ least: 0.9, late: 25, steps: 3 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
-  let sizedFor = '';
-  let flying = false;
+  let part = [0, 0];
   // While a frame is profiled, where each step of draw() ended, with the draws counted so far.
   let laps = null;
   const lapPixel = new Uint8Array(4);
   const lap = (name) => {
     if (laps) laps.push({ name, at: performance.now(), ...laps.counted });
   };
-  // hold: a flight is under way. It may resize the canvas as it starts, leaving the sharp picture of a camera at rest; after that a new
-  // pixel ratio waits for it to end, since resizing stalls a frame. A new window size does not wait.
-  const draw = (view, moment, time, hold = false) => {
+  const draw = (view, moment, time) => {
     morph(moment);
     upload();
-    const ratio = pace.ratio();
-    if (light + pace.detail() !== level) ({ within, understory } = budgetFor((level = light + pace.detail()), FULL));
-    const css = `${canvas.clientWidth}x${canvas.clientHeight}`;
-    const [wanted, high] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
-    if ((canvas.width !== wanted || canvas.height !== high) && (!hold || !flying || css !== sizedFor)) { [canvas.width, canvas.height] = [wanted, high]; sizedFor = css; }
-    flying = hold;
-    // Everything below draws at the canvas's real size, which during a flight may not be the one just asked for.
-    const [w, h] = [canvas.width, canvas.height];
+    if (pace.detail() !== given) ({ within, understory } = budgetFor(light, FULL, (given = pace.detail())));
+    const [w, h] = (part = fit(canvas, pace.ratio(), pace.full()));
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
@@ -1125,7 +1116,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         calls: step.calls - marks[0][k].calls,
         triangles: step.triangles - marks[0][k].triangles,
       }));
-      return { width: canvas.width, height: canvas.height, ms: middle(bursts.map((b) => b.ms)), steps };
+      return { width: part[0], height: part[1], ms: middle(bursts.map((b) => b.ms)), steps };
     } finally {
       names.forEach((name, k) => { gl[name] = kept[k]; });
       laps = null;

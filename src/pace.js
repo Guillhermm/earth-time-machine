@@ -3,26 +3,41 @@
 // still well slower than late, past bare, moving frames give up detail instead, a step at a time, up to steps: a frame near
 // the ground is bound by its triangles, which fewer pixels do not help. bare is set apart so that a large screen merely short
 // of 60 frames a second keeps its detail.
-// With rise, a camera at rest is drawn at the most pixels while that keeps about 20 frames a second, and what was lowered
-// comes back after the frames have been comfortably fast for a while. A rise that does not hold doubles the next wait. Detail
-// is lost only past bare, so it comes back at three quarters of it; pixels, lost past late, wait for EARLY.
+// With rise, a camera at rest is drawn with all the pixels and detail while a frame takes under REST_LATE, about 8 a second,
+// since a soft or shadowless picture is what one looks at longest; past that it gives up pixels first, then detail. What
+// moving frames lost comes back after they have been comfortably fast for a while, and a rise that does not hold doubles the
+// next wait. Detail is lost only past bare, so it comes back at three quarters of it; pixels, lost past late, wait for EARLY.
 const SETTLE = 400;
 const PAUSE = 200;
+const REST_PAUSE = 1000;
 const EARLY = 22;
-const REST_LATE = 50;
+const REST_LATE = 120;
 // A step more pixels is about half as much drawing again, which still fits under REST_LATE from here.
-const REST_EARLY = 32;
+const REST_EARLY = 70;
 const PATIENCE = 4000;
 const LONGEST = 240000;
 const PROBATION = 15000;
-// The frames around a change of resolution carry the stall of the resize, and say nothing of the drawing.
-const RESIZED = 3;
+// The frames around a change of what is drawn carry the queued ones of before, and say nothing of the drawing.
+const CHANGED = 3;
+
+// Sizes the canvas for full pixels per CSS pixel and returns the part of it to draw for ratio, from its bottom left corner,
+// stretched over the whole by the compositor. The buffer is only made again when the window changes, since that stalls.
+export const fit = (canvas, ratio, full) => {
+  const [width, height] = [canvas.clientWidth, canvas.clientHeight].map((side) => Math.round(side * full));
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  const part = [canvas.clientWidth, canvas.clientHeight].map((side) => Math.round(side * ratio));
+  // One pixel less than drawn, so that the stretch never samples past the edge of the part.
+  const whole = part[0] === width && part[1] === height;
+  canvas.style.transform = whole ? '' : `scale(${width / (part[0] - 1)}, ${height / (part[1] - 1)})`;
+  return part;
+};
 
 export const createPace = ({ most = 1.5, least = 0.5, late = 30, bare = 45, start = Infinity, steps = 0, rise = true } = {}) => {
   const top = Math.max(least, Math.min(globalThis.devicePixelRatio || 1, most));
   let ratio = Math.max(least, Math.min(top, start));
   let still = top;
   let given = 0;
+  let stillGiven = 0;
   let quiet = 0;
   let calm = 0;
   let rested = 0;
@@ -51,8 +66,9 @@ export const createPace = ({ most = 1.5, least = 0.5, late = 30, bare = 45, star
     usual[state] += (ms - usual[state]) * 0.03;
     calm = usual[state] < (given > 0 ? bare * 0.75 : EARLY) ? calm + ms : 0;
     if (state === 'resting') {
-      if (usual.resting > REST_LATE && Math.max(ratio, still) > ratio) {
-        still = Math.max(ratio, still * 0.8);
+      if (usual.resting > REST_LATE && (still > least || stillGiven < steps)) {
+        if (still > least) still = Math.max(least, still * 0.8);
+        else stillGiven += 1;
         lowered(state);
       }
     } else if (usual.moving > late && ratio > least) {
@@ -66,27 +82,34 @@ export const createPace = ({ most = 1.5, least = 0.5, late = 30, bare = 45, star
       calm = 0;
       raise();
     }
-    if (state === 'resting' && still < top) {
+    if (state === 'resting' && (still < top || stillGiven > 0)) {
       rested = usual.resting < REST_EARLY ? rested + ms : 0;
       if (rested < patience) return;
-      still = Math.min(top, still / 0.8);
+      if (stillGiven > 0) stillGiven -= 1;
+      else still = Math.min(top, still / 0.8);
       since.resting = rested = 0;
       usual.resting = 16;
     }
   };
 
-  const drawn = () => (resting() ? Math.max(ratio, still) : ratio);
+  const pixels = () => (resting() ? still : ratio);
+  const detail = () => (resting() ? stillGiven : given);
 
   return {
-    ratio: drawn,
-    detail: () => given,
+    ratio: pixels,
+    detail,
+    // The pixels the canvas needs room for.
+    full: () => (rise ? top : ratio),
     // A long pause is a hidden tab or a page still loading, not a slow drawing.
     watch: (ms, moving = true) => {
-      const before = drawn();
+      const before = `${pixels()} ${detail()}`;
+      const rest = resting();
+      // A slow picture at rest is still a picture being drawn; only a far longer gap is a hidden tab.
+      const counts = ms < (rest ? REST_PAUSE : PAUSE);
       if (skip > 0) skip -= 1;
-      else if (ms < PAUSE) measure(resting() ? 'resting' : 'moving', ms);
-      quiet = moving ? 0 : quiet + (ms < PAUSE ? ms : 0);
-      if (drawn() !== before) skip = RESIZED;
+      else if (counts) measure(rest ? 'resting' : 'moving', Math.min(ms, PAUSE));
+      quiet = moving ? 0 : quiet + (counts ? ms : 0);
+      if (`${pixels()} ${detail()}` !== before) skip = CHANGED;
     },
     // Frames timed on purpose, before anything moves: the resolution drops at once only if none of three fits. Says whether
     // it did.

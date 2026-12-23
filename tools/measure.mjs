@@ -50,7 +50,7 @@ const serve = () => new Promise((done) => {
       // The detail a slow machine gives up while it runs would make one measurement differ from the next.
       if (path === '/src/city/scene.js') {
         const text = body.toString();
-        const pinned = text.replace(/steps: 2 - light/g, 'steps: 0').replace(/steps: 2 \}/g, 'steps: 0 }');
+        const pinned = text.replace(/steps: 2 - light/g, 'steps: 0').replace(/steps: 3 \}/g, 'steps: 0 }');
         if (pinned === text) throw new Error('src/city/scene.js no longer offers the pace its detail steps as the tool expects');
         body = Buffer.from(pinned);
       }

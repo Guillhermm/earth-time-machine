@@ -26,3 +26,11 @@ test('a tree grid still covers its whole ring, in whole parts', () => {
     });
   });
 });
+
+test('a slow machine in the normal mode brings distances in first and gives up its shadows last', () => {
+  const [one, two, three] = [1, 2, 3].map((given) => budgetFor(0, full, given).within);
+  assert.deepEqual([one.shadows, two.shadows, three.shadows], [630, 450, 0]);
+  assert.equal(two.rocks, 65);
+  assert.equal(three.rocks, 65);
+  assert.equal(budgetFor(1, full, 1).within.shadows, 0);
+});

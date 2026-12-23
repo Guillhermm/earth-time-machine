@@ -29,7 +29,7 @@ test('the baseline holds every view the tool measures, and the hook still has it
   Object.values(baseline.modes).forEach(({ views }) => assert.deepEqual(Object.keys(views), Object.keys(VIEWS)));
   assert.ok(readFileSync(new URL('../src/city/main.js', import.meta.url), 'utf8').includes('  const fly = (to) => {'));
   const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
-  assert.ok(scene.includes('steps: 2 - light') && scene.includes('steps: 2 }'), 'the tool pins these to 0');
+  assert.ok(scene.includes('steps: 2 - light') && scene.includes('steps: 3 }'), 'the tool pins these to 0');
 });
 
 test('a run cut by a time limit leaves no Chrome and no profile behind', async () => {

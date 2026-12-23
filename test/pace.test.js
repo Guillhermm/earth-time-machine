@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPace } from '../src/pace.js';
+import { createPace, fit } from '../src/pace.js';
 
 globalThis.devicePixelRatio = 2;
 
@@ -81,12 +81,12 @@ const run = (pace, seconds, moving, cost) => {
   return seen;
 };
 const changes = (seen) => seen.filter((v, i) => i && v !== seen[i - 1]).length;
-const city = () => createPace({ least: 0.9, late: 25, steps: 2 });
+const city = () => createPace({ least: 0.9, late: 25, steps: 3 });
 
 test('a slow minute followed by fast ones gets the resolution and the detail back', () => {
   const pace = city();
   run(pace, 60, true, () => 70);
-  assert.deepEqual([pace.ratio(), pace.detail()], [0.9, 2]);
+  assert.deepEqual([pace.ratio(), pace.detail()], [0.9, 3]);
   run(pace, 40, true, () => 16);
   assert.deepEqual([pace.ratio(), pace.detail()], [1.5, 0]);
 });
@@ -94,11 +94,11 @@ test('a slow minute followed by fast ones gets the resolution and the detail bac
 test('a machine too slow for full detail settles instead of swinging', () => {
   const pace = city();
   // Comfortable with everything lowered, late as soon as anything is raised.
-  const cost = (ratio, given) => (ratio <= 0.9 && given === 2 ? 16 : 60);
+  const cost = (ratio, given) => (ratio <= 0.9 && given === 3 ? 16 : 60);
   run(pace, 120, true, cost);
   const later = run(pace, 600, true, cost);
   assert.ok(changes(later) <= 8, `${changes(later)} changes in ten minutes`);
-  assert.equal(later.filter((v) => v === '0.9 2').length / later.length > 0.98, true);
+  assert.equal(later.filter((v) => v === '0.9 3').length / later.length > 0.98, true);
 });
 
 test('a machine that is never comfortable is left as it was lowered', () => {
@@ -142,24 +142,29 @@ test('a still camera is drawn sharp and a moving one lets go at once', () => {
   assert.equal(pace.ratio(), smooth);
 });
 
-test('a still picture under 20 frames a second gives up some of its sharpness, and keeps that', () => {
+test('a still camera gets everything back while a frame stays under 120 ms', () => {
   const pace = city();
-  run(pace, 30, true, (ratio) => ratio * 30);
-  const smooth = pace.ratio();
-  run(pace, 20, false, (ratio) => ratio * 40);
-  const rested = pace.ratio();
-  assert.ok(rested < 1.5 && rested >= smooth && rested * 40 <= 50);
-  assert.equal(changes(run(pace, 60, false, (ratio) => ratio * 40)), 0);
+  run(pace, 60, true, () => 90);
+  assert.deepEqual([pace.ratio(), pace.detail()], [0.9, 3]);
+  run(pace, 30, false, () => 110);
+  assert.deepEqual([pace.ratio(), pace.detail()], [1.5, 0]);
+  pace.watch(110, true);
+  assert.deepEqual([pace.ratio(), pace.detail()], [0.9, 3], 'and lets go of it as the camera moves');
 });
 
-test('a still picture softened by a slow spell is sharp again once resting frames are quick', () => {
+test('past 120 ms a frame, a still picture gives up pixels before detail', () => {
   const pace = city();
-  run(pace, 30, true, (ratio) => ratio * 30);
-  run(pace, 20, false, () => 80);
-  const soft = pace.ratio();
-  assert.ok(soft < 1.5);
-  run(pace, 30, false, () => 28);
-  assert.equal(pace.ratio(), 1.5);
+  const seen = run(pace, 120, false, () => 180);
+  const first = seen.findIndex((v) => !v.endsWith(' 0'));
+  assert.ok(seen[first - 1].startsWith('0.9 '), seen[first - 1]);
+  assert.deepEqual([pace.ratio(), pace.detail()], [0.9, 3]);
+});
+
+test('a still picture softened by very slow frames is sharp again once they are quicker', () => {
+  const pace = city();
+  run(pace, 30, false, () => 180);
+  run(pace, 60, false, () => 60);
+  assert.deepEqual([pace.ratio(), pace.detail()], [1.5, 0]);
 });
 
 test('pauses of a hidden tab count for nothing', () => {
@@ -168,7 +173,7 @@ test('pauses of a hidden tab count for nothing', () => {
   assert.deepEqual([pace.ratio(), pace.detail()], [1.5, 0]);
   run(pace, 60, true, () => 70);
   for (let i = 0; i < 500; i++) pace.watch(5000, false);
-  assert.deepEqual([pace.ratio(), pace.detail()], [0.9, 2]);
+  assert.deepEqual([pace.ratio(), pace.detail()], [0.9, 3]);
 });
 
 test('a light mode neither sharpens at rest nor takes back what it gave up', () => {
@@ -176,4 +181,15 @@ test('a light mode neither sharpens at rest nor takes back what it gave up', () 
   run(pace, 60, true, () => 70);
   run(pace, 120, false, () => 16);
   assert.deepEqual([pace.ratio(), pace.detail()], [0.6, 1]);
+});
+
+test('the canvas keeps its full size and a part of it is stretched over it', () => {
+  let made = 0;
+  const canvas = { clientWidth: 1000, clientHeight: 500, style: {}, set width(v) { made += 1; this.w = v; }, get width() { return this.w; }, height: 0 };
+  assert.deepEqual(fit(canvas, 1.5, 1.5), [1500, 750]);
+  assert.equal(canvas.style.transform, '');
+  assert.deepEqual(fit(canvas, 0.9, 1.5), [900, 450]);
+  assert.equal(made, 1, 'a change of resolution makes no new buffer');
+  assert.deepEqual([canvas.width, canvas.height], [1500, 750]);
+  assert.equal(canvas.style.transform, `scale(${1500 / 899}, ${750 / 449})`);
 });

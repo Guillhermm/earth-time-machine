@@ -1,5 +1,5 @@
 import { program, viewAxes } from '../globe.js';
-import { createPace } from '../pace.js';
+import { createPace, fit } from '../pace.js';
 import { FOCAL } from './camera.js';
 import { PLANET } from './shaders.js';
 
@@ -61,8 +61,7 @@ export const createPlanet = (canvas, { world, region, ice, wind, bounds }) => {
 
   const pace = createPace();
   const draw = (view, moment, { middle, impactAt, time, veil }) => {
-    const [width, height] = [Math.round(canvas.clientWidth * pace.ratio()), Math.round(canvas.clientHeight * pace.ratio())];
-    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    const [width, height] = fit(canvas, pace.ratio(), pace.full());
     gl.viewport(0, 0, width, height);
     const { older, newer, mixed } = mapsAround(moment.age);
     [older, newer].forEach((age, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, closest(age)); });
