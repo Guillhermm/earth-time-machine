@@ -1478,6 +1478,7 @@ uniform float species;
 uniform vec2 nominal;
 ${ROOTED}
 out vec3 spot;
+out vec3 ray;
 out vec3 tint;
 out vec3 facing;
 out vec3 leaf;
@@ -1551,6 +1552,8 @@ void main() {
   if (!shrub && under < 0.5 && tall > 4.5 && above < 3.6) spot.y = mix(spot.y, t.h + 2.7 + 0.25 * above, pliant);
   // Those listed one by one never give way to the plain trees of far off.
   remote = place.w > ${(PICKED - 0.5).toFixed(1)} || under > 0.5 ? away : min(away, 100.0);
+  // From the eye, in numbers small enough that the difference between two pixels is not lost, as it is city-wide.
+  ray = spot - eye;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
@@ -1559,6 +1562,7 @@ void main() {
 
 export const LEAFY_FRAGMENT = `${COMMON}
 in vec3 spot;
+in vec3 ray;
 in vec3 tint;
 in vec3 facing;
 in vec3 leaf;
@@ -1572,21 +1576,24 @@ out vec4 color;
 void main() {
   if (thrown <= 0.0 && dithered(remote)) discard;
   float solid = 1.0, layer = layers.x;
-  vec3 look = normalize(eye - spot), own = normalize(cross(dFdx(spot), dFdy(spot)));
+  vec3 look = normalize(eye - spot), own = normalize(cross(dFdx(ray), dFdy(ray)));
   vec4 drawn = vec4(1.0);
   bool card = leaf.z > 0.5;
   // Both are taken for every pixel, as the derivatives of a texture must be.
   vec2 g = leaf.xy * 0.5 + 0.5, pixel = fwidth(g) * float(textureSize(sprigs, 0).x);
   if (leaf.z > 1.5) layer = layers.y;
-  drawn = texture(sprigs, vec3(g, layer));
+  // Flat cards give themselves away when seen from the side. Far off they thin out; close by, where a thinned leaf is a
+  // stipple, they shrink. A leaf coming up to the eye shrinks too, about the middle of its card, where its twig is.
+  float facet = card && thrown <= 0.0 ? smoothstep(0.08, 0.34, abs(dot(own, look))) : 1.0;
+  float afar = smoothstep(6.0, 12.0, distance(eye, spot));
+  float kept = card && thrown <= 0.0 ? smoothstep(0.8, 2.5, distance(eye, spot)) * mix(facet, 1.0, afar) : 1.0;
+  vec2 held = 0.5 + (g - 0.5) / max(kept, 0.001);
+  drawn = textureGrad(sprigs, vec3(held, layer), dFdx(g), dFdy(g));
   if (card) {
-    // What still comes right up to the eye goes whole: a half faded leaf as large as the screen is a stippled fan.
-    if (thrown <= 0.0 && distance(eye, spot) < 1.2) discard;
+    if (held != clamp(held, 0.0, 1.0)) discard;
     // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
     solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
-    // Flat cards give themselves away when seen from the side.
-    // Leaves in the face of the viewer give way, so that nobody walks through them.
-    if (thrown <= 0.0) solid *= smoothstep(0.08, 0.34, abs(dot(own, look)));
+    solid *= mix(1.0, facet, afar);
     if (solid < (thrown > 0.0 ? 0.5 : 0.18)) discard;
     drawn.rgb /= max(drawn.a, 0.01);
   }

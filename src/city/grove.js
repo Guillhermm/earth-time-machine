@@ -9,9 +9,9 @@ export const SHRUB = 2000;
 export const PICKED = 3000;
 
 // Over this many metres on each side of the near range, the near mesh gives way to the far one.
-export const HANDOVER = 5;
+export const HANDOVER = 1.5;
 // Over this many metres before their reach, the trees of the planting grid give way to the plain ones.
-export const LAST = 14;
+export const LAST = 3;
 export const LISTED_REACH = 600;
 export const SHRUB_REACH = 160;
 const CELL = 8;

@@ -110,10 +110,40 @@ test('a near mesh ends where its far one begins, and the far trees of the grid g
   assert.deepEqual(bandOf(false, 0, 0), [-2, -1, 1e8, 2e8]);
 });
 
-test('leaves give way only right at the eye, low ones are drawn up, and no shadow dithers', () => {
-  const gone = LEAFY_FRAGMENT.match(/if \((thrown <= 0\.0 && distance\(eye, spot\) < [\d.]+)\) discard;/)?.[1];
-  const given = (thrown, far) => compile(LEAFY_FRAGMENT, [], { distance: (a, b) => Math.hypot(...a.map((v, i) => v - b[i])) }).run(`float out_ = ${gone} ? 1.0 : 0.0;`, { thrown, eye: [0, 0, 0], spot: [far, 0, 0] }, ['out_']).out_;
-  assert.deepEqual([given(0, 1), given(0, 1.3), given(200, 1)], [1, 0, 0]);
+test('a leaf coming up to the eye shrinks about its twig, and nothing near is left half there', () => {
+  const code = LEAFY_FRAGMENT.slice(LEAFY_FRAGMENT.indexOf('  float facet ='), LEAFY_FRAGMENT.indexOf('  vec2 held ='));
+  const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const at = new Function('card', 'thrown', 'seen', 'far', 'smoothstep', 'mix', 'abs', 'dot', 'distance', 'own', 'look', 'eye', 'spot',
+    `${code.replaceAll(/^ *float /gm, 'let ')} return [kept, mix(1.0, facet, afar)];`);
+  const leaf = (far, seen = 1, thrown = 0, card = true) => at(card, thrown, seen, far, smoothstep, (a, b, t) => a + (b - a) * t, Math.abs, () => seen, () => far);
+  assert.deepEqual([leaf(0.8), leaf(2.5), leaf(5)].map(([kept]) => kept), [0, 1, 1]);
+  assert.ok(leaf(1.6)[0] > 0.3 && leaf(1.6)[0] < 0.7);
+  // Seen edge on: close by the card shrinks and stays solid, far off it keeps its size and thins.
+  assert.deepEqual([leaf(5, 0), leaf(20, 0)], [[0, 1], [1, 0]]);
+  assert.deepEqual([leaf(0.5, 0, 100), leaf(0.5, 0, 0, false)], [[1, 1], [1, 1]], 'shadows and wood keep their shape');
+  assert.ok(!/distance\(eye, spot\) < [\d.]+\) discard/.test(LEAFY_FRAGMENT));
+});
+
+test('the normal of a near card comes out true at city distances, where a float steps by two millimetres', () => {
+  const given = (vertex) => /\n  ray = ([^;]+);/.exec(vertex)[1];
+  assert.equal(given(LEAFY_VERTEX), 'spot - eye');
+  const eye = [20000.3, 30.2, 11000.7];
+  // Three neighboring pixels, 1.5 mm apart, on a card tilted 45 degrees two meters from the eye.
+  const pixels = [[0, 0, 0], [0.0015, 0, 0], [0, 0.0011, 0.0011]].map((p) => p.map((v, k) => eye[k] + v + [0.4, -0.3, -2][k]));
+  const varying = (values) => values.map((v) => v.map(Math.fround));
+  // Each varying is interpolated from its corners in its own size, so it is rounded at that size.
+  const [spot, ray] = [varying(pixels), varying(pixels.map((p) => p.map((v, k) => v - eye[k])))];
+  const sub = (a, b) => a.map((v, k) => v - b[k]);
+  const statement = /own = (normalize\(cross\([^;]+)\);/.exec(LEAFY_FRAGMENT)[0];
+  const own = new Function('spot', 'ray', 'dFdx', 'dFdy', 'cross', 'normalize', `const ${statement} return own;`)(
+    spot, ray, (v) => sub(v[1], v[0]), (v) => sub(v[2], v[0]),
+    (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    (a) => a.map((v) => v / Math.hypot(...a)));
+  const off = Math.acos(Math.min(1, Math.abs(own[2] - own[1]) / Math.SQRT2)) * 180 / Math.PI;
+  assert.ok(off < 1, `${off.toFixed(1)} degrees off`);
+});
+
+test('low leaves are drawn up, and no shadow dithers', () => {
   const lift = LEAFY_VERTEX.match(/if \((!shrub && under[^)]*)\) spot\.y = (mix\(spot\.y[^;]*);/);
   const high = (above, shrub) => compile(LEAFY_VERTEX, [], {}).run(`float y = ${lift[1]} ? ${lift[2].replaceAll('spot.y', 'was')} : was;`.replaceAll('t.h', 'ground'),
     { was: above, above, ground: 0, pliant: 1, shrub, under: 0, tall: 9 }, ['y']).y;
