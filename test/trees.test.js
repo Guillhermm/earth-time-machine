@@ -19,7 +19,7 @@ test('every species is whole triangles, its near mesh short enough for one buffe
     });
     assert.ok(new Set(corners(near).map(String)).size < 65536, kind.name);
     assert.ok(far.length * 5 < near.length, `${kind.name}: ${far.length} against ${near.length}`);
-    assert.ok(far.length / 27 <= 280, kind.name);
+    assert.ok(far.length / 27 <= 300, kind.name);
   });
 });
 
@@ -38,7 +38,7 @@ test('a near trunk flares into roots at the ground and tapers on the way up', ()
     const wood = corners(treeShape(SPECIES.indexOf(kind), true)).filter((c) => c[6] <= 0.4);
     const reach = (low, high) => Math.max(...wood.filter((c) => c[1] * kind.tall > low && c[1] * kind.tall < high && Math.hypot(c[0], c[2]) * kind.radius < 2.5).map((c) => Math.hypot(c[0], c[2]) * kind.radius));
     assert.ok(reach(-0.3, 0.05) > kind.trunk * 2.4, `${kind.name} at the ground`);
-    assert.ok(wood.some((c) => c[1] < 0 && c[7] <= kind.trunk * 0.1), `${kind.name}: roots go into the ground`);
+    assert.ok(wood.some((c) => c[1] < -0.01 && c[7] > 0 && c[7] <= kind.trunk * 0.25), `${kind.name}: roots go into the ground`);
   });
 });
 

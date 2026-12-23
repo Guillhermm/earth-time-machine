@@ -1491,7 +1491,7 @@ void main() {
     float high = mod(place.z, 8.0);
     lift = floor(place.z / 8.0) * 0.1;
     tall = high * (0.8 + 0.4 * t.luck.x);
-    size = high * (0.42 + 0.2 * t.luck.y);
+    size = high * (0.36 + 0.16 * t.luck.y);
   }
   // On a forest edge the trees lean out over the open side with wide crowns, held high on trunks that reach for the light,
   // as over the Tabatinga.
@@ -1520,14 +1520,15 @@ void main() {
   spot.xz += WIND * give * (1.3 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
   spot += isCard * (shrub ? 0.015 : 0.07) * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + card.x * 31.0 + card.y * 1.3 + card.z);
   tint = species < 0.5 ? vec3(0.23, 0.37, 0.13) : species < 1.5 ? vec3(0.28, 0.41, 0.15) : species < 2.5 ? vec3(0.17, 0.30, 0.14)
-    : almond ? vec3(0.23, 0.35, 0.11) : species < 6.5 ? vec3(0.22, 0.33, 0.14) : cecropia ? vec3(0.37, 0.43, 0.27) : vec3(0.19, 0.32, 0.11);
+    : almond ? vec3(0.17, 0.28, 0.095) : species < 6.5 ? vec3(0.22, 0.33, 0.14) : cecropia ? vec3(0.37, 0.43, 0.27) : vec3(0.19, 0.32, 0.11);
   if (species < 2.5) tint = mix(t.c, tint, 0.7);
+  if (shrub) tint *= 0.75 + 0.6 * fract(dot(place.xy, vec2(1.7, 2.3)));
   tint *= (0.82 + 0.36 * fract(t.luck.x * 7.3 + t.luck.y * 3.1)) * (0.9 + 0.22 * smoothstep(0.25, 0.8, blow)) * (1.0 - 0.2 * under);
   // Flowers are pink but for one tree in four of the forest's, which bloom yellow as the ipes do.
   float yellow = species > 5.5 && species < 6.5 && place.w > ${(PICKED - 0.5).toFixed(1)} && fract(t.luck.y * 19.0) < 0.25 ? 1.0 : 0.0;
   leaf = vec3(card.yz, isCard > 0.5 ? card.x : 0.0);
   // Depth inside the crown, and whether the flowers of this tree turn yellow.
-  bark = isCard > 0.5 ? vec3(open, yellow, 0.0) : vec3(card.x * 15.708 * card.y, card.z, card.y);
+  bark = isCard > 0.5 ? vec3(open, yellow, 0.0) : card.y < 0.0 ? vec3(0.0, card.z, -1.0) : vec3(card.x * 15.708 * card.y, card.z, card.y);
   // Those listed one by one never give way to the plain trees of far off.
   remote = place.w > ${(PICKED - 0.5).toFixed(1)} || under > 0.5 ? away : min(away, 100.0);
   if (thrown > 0.0) spot = fallen(spot);
@@ -1568,7 +1569,13 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot) * vec4(1.0, 1.0, 1.0, 0.8); return; }
   vec3 n = normalize(facing);
   vec3 c;
-  if (!card) {
+  if (!card && bark.z < 0.0) {
+    float grain = noise(spot.xz * 23.0), clod = noise(spot.xz * 7.0 + 5.0);
+    c = mix(vec3(0.27, 0.23, 0.18), vec3(0.44, 0.39, 0.31), clod) * (0.8 + 0.4 * grain);
+    // Darker against the trunk, strewn with dry leaves toward the edge.
+    c = mix(c, vec3(0.38, 0.29, 0.16), step(0.8, noise(spot.xz * 11.0 + 9.0)) * smoothstep(0.2, 0.7, bark.y));
+    c *= (0.55 + 0.6 * max(sun.y, 0.0)) * mix(0.65, 1.0, smoothstep(0.15, 0.6, bark.y));
+  } else if (!card) {
     // Furrows run up the trunk, broken here and there, deeper on the thick wood; far off they average out.
     vec2 at_ = vec2(bark.x, bark.y);
     float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(at_.x) + fwidth(at_.y));
@@ -1592,22 +1599,24 @@ void main() {
   } else {
     own *= sign(dot(own, look) + 0.0001);
     float shade = bark.x;
-    vec3 lit = normalize(n * 1.3 + own * 0.55);
+    vec3 lit = normalize(n * 1.6 + own * 0.35);
     float day = dot(lit, sun);
     float vary = fract(leaf.z * 17.0);
     // With the red leaves gone from the open almonds, their drawing keeps the green of its neighbors.
     float bare = species > 4.5 && species < 5.5 ? 1.0 : 0.0;
     drawn.g = mix(drawn.g, max(drawn.g, drawn.r * 0.8), bare);
-    vec3 green = tint * (0.8 + 0.45 * vary) * drawn.g * 1.35;
-    // Some clumps are of young leaves, lighter and yellower.
-    green *= mix(vec3(1.0), vec3(1.16, 1.1, 0.82), step(0.88, vary));
+    vec3 green = tint * (0.9 + 0.22 * vary) * drawn.g * 1.35;
+    // Some sprays are of young leaves, lighter and yellower.
+    green *= mix(vec3(1.0), vec3(1.16, 1.1, 0.82), step(0.9, vary));
     // Leaves drawn red are old almond leaves about to fall; drawn pink or white, flowers.
     float warm = clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0) * (1.0 - bare);
     green = mix(green, layer > 3.5 ? mix(drawn.rgb * 0.82, drawn.rgb.rrg * vec3(0.95, 0.85, 0.3), bark.y) : vec3(0.55, 0.20, 0.07), warm);
-    c = green * (0.28 + 0.72 * shade) * (0.62 + 0.72 * max(day, 0.0));
-    // Light through a leaf turns it yellow-green, seen from under the crown against the sky.
-    c += green * vec3(0.9, 1.0, 0.4) * shade * (0.45 * max(-dot(own, sun) * sign(dot(own, sun) + 0.0001), 0.0) * step(look.y, 0.0) + 0.45 * pow(max(dot(-look, sun), 0.0), 3.0));
-    c += 0.08 * shade * pow(max(dot(reflect(-sun, lit), look), 0.0), 14.0);
+    c = green * (0.3 + 0.7 * shade) * (0.56 + 0.7 * max(day, 0.0));
+    // Seen from the side the sun does not reach, a leaf glows with what comes through it, brightest toward the sun.
+    float behind = step(dot(own, sun), 0.0);
+    c += green * vec3(1.15, 1.25, 0.4) * shade * (behind * (0.35 + 0.9 * pow(max(dot(-look, sun), 0.0), 2.0)));
+    // The top of a sea almond leaf is glossy.
+    c += vec3(0.9, 0.95, 1.0) * shade * (1.0 - behind) * (0.16 * pow(max(dot(reflect(-sun, own), look), 0.0), 16.0) + 0.035 * pow(1.0 - abs(dot(own, look)), 3.0));
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;

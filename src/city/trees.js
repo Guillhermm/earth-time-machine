@@ -35,13 +35,14 @@ export const limb = (path, sides, knot) => {
 export const SPECIES = [
   { name: 'forest', radius: 4.8, tall: 12, trunk: 0.25, fork: 0.3, boughs: 5, clumps: 21, from: 0.5, leaf: 0.36, cards: 46, layer: 3 },
   { name: 'upright', radius: 4.6, tall: 13, trunk: 0.22, fork: 0.42, boughs: 4, clumps: 19, from: 0.55, leaf: 0.38, cards: 48, layer: 0 },
-  { name: 'dense', radius: 5, tall: 11, trunk: 0.29, fork: 0.22, boughs: 6, clumps: 27, from: 0.4, leaf: 0.34, cards: 44, layer: 3 },
-  { name: 'almond', radius: 4.7, tall: 7.5, trunk: 0.23, tiers: 4, leaf: 0.46, cards: 22, layer: 1 },
-  { name: 'broadAlmond', radius: 4.7, tall: 7.5, trunk: 0.26, tiers: 3, leaf: 0.48, cards: 26, layer: 1 },
-  { name: 'openAlmond', radius: 4.7, tall: 11.5, trunk: 0.22, fork: 0.34, boughs: 5, clumps: 15, from: 0.5, flat: 0.62, leaf: 0.46, cards: 48, layer: 1 },
+  { name: 'dense', radius: 5, tall: 11, trunk: 0.29, fork: 0.2, boughs: 6, clumps: 29, from: 0.32, leaf: 0.34, cards: 44, layer: 3 },
+  { name: 'almond', radius: 4.7, tall: 7.5, trunk: 0.23, tiers: 4, low: 0.34, leaf: 0.42, cards: 22, layer: 1 },
+  { name: 'broadAlmond', radius: 4.7, tall: 7.5, trunk: 0.26, tiers: 3, low: 0.36, leaf: 0.44, cards: 28, layer: 1 },
+  // The almonds along the seafront: a deep dome that comes down to some two or three meters and meets its neighbors.
+  { name: 'openAlmond', radius: 4.9, tall: 11.5, trunk: 0.24, fork: 0.2, boughs: 6, clumps: 34, from: 0.27, flat: 0.95, leaf: 0.42, cards: 28, layer: 1 },
   { name: 'flowering', radius: 4, tall: 9, trunk: 0.18, fork: 0.28, boughs: 5, clumps: 17, from: 0.48, leaf: 0.3, cards: 44, layer: 3, second: 4, share: 0.45 },
   { name: 'cecropia', radius: 3.3, tall: 15, trunk: 0.17, fork: 0.62, boughs: 5, clumps: 8, from: 0.8, leaf: 0.62, cards: 7, layer: 2, pale: true },
-  { name: 'shrub', radius: 0.95, tall: 1.75, trunk: 0.028, stems: 8, clumps: 20, leaf: 0.17, cards: 24, layer: 3 },
+  { name: 'shrub', radius: 0.95, tall: 1.75, trunk: 0.028, stems: 8, clumps: 24, leaf: 0.17, cards: 22, layer: 3 },
 ];
 
 const drawsFrom = (seed) => {
@@ -64,13 +65,13 @@ const crown = (kind, draw) => {
   if (kind.tiers) {
     return Array.from({ length: kind.tiers }, (_, level) => {
       const reach = R * (1 - 0.17 * level) * (kind.tiers < 4 ? 1.02 : 1);
-      const y = T * (0.46 + (0.5 * level) / (kind.tiers - 0.6));
+      const y = T * (kind.low + ((0.96 - kind.low) * level) / (kind.tiers - 0.7));
       const arms = 6 - (level > 1 ? 1 : 0);
       return Array.from({ length: arms }, (_, i) => {
         const a = (i / arms) * TAU + level * 1.1 + (draw() - 0.5) * 0.7;
         return [0.74, 0.4].map((out, k) => ({
           at: [Math.cos(a + k * 0.5) * reach * out * (0.85 + 0.3 * draw()), y - 0.03 * T * out + (draw() - 0.5) * 0.4, Math.sin(a + k * 0.5) * reach * out * (0.85 + 0.3 * draw())],
-          half: [reach * 0.27, T * 0.03, reach * 0.27], from: y - T * 0.08, inner: k,
+          half: [reach * 0.29, T * 0.055, reach * 0.29], from: y - T * 0.08, inner: k,
         }));
       }).flat();
     }).flat();
@@ -79,7 +80,8 @@ const crown = (kind, draw) => {
     return Array.from({ length: kind.clumps }, (_, i) => {
       const a = i * TURN;
       const away = R * 0.72 * Math.sqrt((i + 0.5) / kind.clumps);
-      const y = T * (0.28 + 0.56 * draw() * (1 - 0.35 * (away / R)));
+      // Every third clump sits on the ground, so that no stem shows under the leaves.
+      const y = T * (i % 3 ? 0.28 + 0.6 * draw() * (1 - 0.35 * (away / R)) : 0.08 + 0.1 * draw());
       return { at: [Math.cos(a) * away, y, Math.sin(a) * away], half: [R * 0.3, T * 0.14, R * 0.3], from: 0, inner: 0 };
     });
   }
@@ -109,7 +111,7 @@ const trunkOf = (kind, draw, sides, fine) => {
   // Ridges where the roots come in, dying out as the trunk rises.
   const lobes = 4 + Math.floor(draw() * 3);
   const phase = draw() * TAU;
-  const knot = (t, i) => 1 + (fine ? 0.34 * Math.exp(-Math.max(0, heights[i]) / (r * 2.2)) * Math.cos(t * lobes + phase) + 0.07 * Math.sin(t * 3 + heights[i] * 2.3 + phase) : 0);
+  const knot = (t, i) => 1 + (fine ? 0.2 * Math.exp(-Math.max(0, heights[i]) / (r * 2.2)) * Math.cos(t * lobes + phase) + 0.07 * Math.sin(t * 3 + heights[i] * 2.3 + phase) : 0);
   const at = (y) => {
     const h = Math.max(0, y) / top;
     return [bend[0] * Math.sin(h * 3.1), y, bend[1] * Math.sin(h * 4.4)];
@@ -121,12 +123,28 @@ const rootsOf = (kind, draw, { lobes, phase }) => Array.from({ length: lobes }, 
   // The mesh turns the ring the other way round from the angle in the ground.
   const a = -((k * TAU - phase) / lobes) + Math.PI;
   const [c, s, r] = [Math.cos(a), Math.sin(a), kind.trunk];
-  const long = r * (2 + 1.4 * draw());
+  const long = r * (1.8 + 1 * draw());
   const sway = (draw() - 0.5) * long * 0.45;
   // Half sunk, so only the backs of the roots show.
-  return limb([[c * r * 0.4, r * 1.4, s * r * 0.4, r * 0.62], [c * r * 1.3, r * 0.2, s * r * 1.3, r * 0.45],
-    [c * long * 0.8 - s * sway, -0.04, s * long * 0.8 + c * sway, r * 0.26], [c * long - s * sway, -0.2, s * long + c * sway, r * 0.09]], 7);
+  return limb([[c * r * 0.35, r * 1.5, s * r * 0.35, r * 0.66], [c * r * 1.1, r * 0.35, s * r * 1.1, r * 0.55],
+    [c * long * 0.85 - s * sway, -0.02, s * long * 0.85 + c * sway, r * 0.4], [c * long - s * sway, -0.3, s * long + c * sway, r * 0.22]], 9);
 }).flat();
+
+// Bare earth round the foot of a tree of the street, broken at the edge, where the paving was lifted off the roots. Its
+// radius in the corners is -1, which tells it from bark.
+const soilOf = (kind, draw) => {
+  const n = 18;
+  const rim = Array.from({ length: n }, () => kind.trunk * (3.4 + 1.8 * draw()));
+  const corner = (k, share, y) => {
+    const a = ((k % n) / n) * TAU;
+    const away = share * rim[k % n];
+    return [Math.cos(a) * away, y, Math.sin(a) * away, 0, 1, 0, 0, -1, away];
+  };
+  return Array.from({ length: n }, (_, k) => [
+    [0, 0.2, 0, 0, 1, 0, 0, -1, 0], corner(k, 0.75, 0.18), corner(k + 1, 0.75, 0.18),
+    corner(k, 0.75, 0.18), corner(k, 1, -0.04), corner(k + 1, 0.75, 0.18), corner(k + 1, 0.75, 0.18), corner(k, 1, -0.04), corner(k + 1, 1, -0.04),
+  ].flat()).flat();
+};
 
 // One leaf card: a square about `middle`, lying mostly flat and facing out and up. The first of its three last numbers is
 // 1 or 2 by the drawing it carries, plus a number of its own; the length of its normal is how much of the sky reaches it.
@@ -146,7 +164,7 @@ const card = (middle, facing, half, layer, open, draw) => {
 
 const leavesOf = (kind, clumps, draw, fine) => {
   const middle = [0, kind.stems ? kind.tall * 0.3 : kind.tiers ? kind.tall * 0.6 : kind.tall * (kind.from + 0.08), 0];
-  const count = fine ? kind.cards : Math.max(kind.tiers ? 1 : 2, Math.round(kind.cards / (kind.layer === 2 ? 2 : 16)));
+  const count = fine ? kind.cards : Math.max(kind.tiers ? 1 : 2, Math.round(kind.cards / (kind.layer === 2 ? 2 : 15)));
   return clumps.flatMap(({ at, half, inner }, c) => {
     const flowers = kind.second !== undefined && hash(c, kind.clumps, 5) < kind.share;
     return Array.from({ length: inner ? Math.ceil(count * 0.6) : count }, (_, i) => {
@@ -154,11 +172,12 @@ const leavesOf = (kind, clumps, draw, fine) => {
       const y = 1 - (2 * (i + 0.5)) / count;
       const ring = Math.sqrt(1 - y * y);
       const d = [Math.cos(i * TURN + c) * ring, y, Math.sin(i * TURN + c) * ring];
-      const deep = fine ? 0.45 + 0.65 * Math.sqrt(draw()) : 0.6;
+      // A few sprays stand well out of their clump, and keep its outline from reading as a cut edge.
+      const deep = fine ? 0.35 + 0.75 * Math.sqrt(draw()) + (draw() < 0.08 ? 0.45 : 0) : 0.6;
       const p = [at[0] + d[0] * half[0] * deep, at[1] + d[1] * half[1] * deep, at[2] + d[2] * half[2] * deep];
       const out = unit(add(unit(add(p, middle, -1)), d, 0.8));
       const facing = kind.tiers || kind.flat || kind.layer === 2 ? unit([out[0] * 0.35, 1, out[2] * 0.35]) : unit([out[0], out[1] + 0.5, out[2]]);
-      const sky = Math.min(1, 0.34 + 0.34 * deep + 0.3 * Math.max(0, out[1]) + 0.12 * Math.max(0, d[1]));
+      const sky = Math.min(1, 0.42 + 0.3 * deep + 0.24 * Math.max(0, out[1]) + 0.1 * Math.max(0, d[1]));
       // The far mesh stands fewer, larger cards where the near one has many, and covers as much.
       const size = fine ? kind.leaf * (inner ? 0.9 : 1) : Math.max(half[0], kind.leaf) * (kind.layer === 2 ? 1.3 : 0.95);
       return card(p, facing, size, flowers && d[1] > -0.2 && deep > 0.7 ? 2 : 1, sky, draw);
@@ -180,31 +199,34 @@ export const treeShape = (variant, fine) => {
     const top = trunk.at(kind.tall * (kind.fork + 0.2));
     clumps.push({ at: top, half: [kind.radius * 0.28, kind.tall * 0.06, kind.radius * 0.28], from: kind.tall * kind.fork, inner: 0 });
   }
+  // A few boughs leave the trunk, each at its own height and toward its own clump.
+  const boughs = trunk && !kind.tiers ? clumps.slice(0, kind.boughs).map(({ at, from }) => {
+    const r = trunk.girth(from) * 0.52;
+    return { at, r, path: bough(trunk.at(from), at, r, r * 0.12, fine ? 6 : 2, draw, 0.65) };
+  }) : [];
   const wood = kind.stems
     ? Array.from({ length: fine ? kind.stems : 4 }, (_, k) => {
       const tip = clumps[(k * 5) % clumps.length].at;
       return limb(bough([tip[0] * 0.15, -0.1, tip[2] * 0.15], tip, kind.trunk, kind.trunk * 0.4, 3, draw), fine ? 5 : 3);
     }).flat()
-    : clumps.flatMap(({ at, from }, c) => {
-      // Near limbs share boughs: a few leave the trunk at their own heights, and each forks toward its clumps.
-      const boughs = kind.tiers ? clumps.length : kind.boughs;
-      const own = c < boughs;
-      if (own) {
-        const r = trunk.girth(from) * (kind.tiers ? 0.3 : 0.52);
-        if (!fine && kind.tiers && c % 6) return [];
-        return limb(bough(trunk.at(from), at, r, r * 0.12, fine ? 5 : 2, draw, kind.tiers ? 0.1 : 0.65), fine ? 7 : 3);
-      }
-      const parent = clumps[c % boughs];
-      const fork = 0.35 + 0.35 * draw();
-      const start = trunk.at(parent.from);
-      const elbow = [start[0] + (parent.at[0] - start[0]) * fork, parent.from + (parent.at[1] - parent.from) * (fork + 0.65 * fork * (1 - fork)), start[2] + (parent.at[2] - start[2]) * fork];
-      return fine ? limb(bough(elbow, at, trunk.girth(parent.from) * 0.26, 0.02, 4, draw, 0.4), 5) : [];
-    });
+    : kind.tiers ? clumps.flatMap(({ at, from }, c) => {
+      if (!fine && c % 6) return [];
+      const r = trunk.girth(from) * 0.3;
+      return limb(bough(trunk.at(from), at, r, r * 0.12, fine ? 5 : 2, draw, 0.1), fine ? 7 : 3);
+    })
+      : [...boughs.flatMap(({ path }) => limb(path, fine ? 7 : 3)), ...clumps.slice(fine ? kind.boughs : clumps.length).flatMap(({ at }) => {
+        // The other clumps hang on short forks of the nearest bough, or their limbs would cross each other like a lattice.
+        const far = (p) => Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]);
+        const forks = boughs.flatMap((b) => b.path.slice(1, -1).map((p, k) => ({ p, k, r: b.r })));
+        const near = forks.reduce((best, f) => (far(f.p) < far(best.p) ? f : best));
+        return limb(bough(near.p.slice(0, 3), at, near.p[3] * 0.6, 0.015, 3, draw, 0.4), 5);
+      })];
   const twigs = fine && !kind.stems ? clumps.flatMap(({ at, half }) => Array.from({ length: kind.tiers ? 2 : 4 }, (_, i) => {
     const a = i * TURN + at[0];
     return limb(bough(add(at, [0, -half[1] * 0.3, 0]), add(at, [Math.cos(a) * half[0] * 0.85, (draw() - 0.3) * half[1], Math.sin(a) * half[2] * 0.85]), 0.035, 0.008, 2, draw), 3);
   }).flat()) : [];
-  const points = [...(trunk?.wood ?? []), ...roots, ...wood, ...twigs, ...leavesOf(kind, clumps, draw, fine)];
+  const soil = fine && kind.layer === 1 ? soilOf(kind, draw) : [];
+  const points = [...soil, ...(trunk?.wood ?? []), ...roots, ...wood, ...twigs, ...leavesOf(kind, clumps, draw, fine)];
   const made = Float32Array.from(points);
   for (let i = 0; i < made.length; i += 9) {
     made[i] /= kind.radius;
@@ -340,13 +362,21 @@ export const sprigs = (size) => {
         leaf(Math.cos(turn) * away, Math.sin(turn) * away, turn + (luck(i, 1) - 0.5) * 2.4, 0.15 + 0.07 * luck(i, 2), 0.07 + 0.03 * luck(i, 3), gray(125 + 95 * luck(i, 4)));
       }
     }),
-    draw((leaf) => {
-      [[-0.42, -0.38], [0.46, -0.3], [-0.3, 0.46], [0.44, 0.42], [0.02, 0.02]].forEach(([x, y], k) => {
-        for (let i = 0; i < 11; i++) {
+    draw((leaf, stroke) => {
+      // Three rosettes at the ends of their twigs, seven or eight leaves in each, broad toward the tip, with sky between.
+      [[-0.42, -0.3], [0.47, -0.12], [-0.06, 0.48]].forEach(([x, y], k) => {
+        stroke(0, 0, x, y, 0.03, gray(62));
+        const count = 7 + (k % 2);
+        for (let i = 0; i < count; i++) {
           const n = k * 20 + i;
-          leaf(x, y, i * TURN + k, (0.5 - 0.02 * i) * (0.85 + 0.2 * luck(n, 1)), 0.23, luck(n, 2) < 0.07 ? [235, 85, 50] : gray(130 + 80 * luck(n, 3) + 3 * i), 0.8);
+          const turn = (i / count) * Math.PI * 2 + k + 0.35 * (luck(n, 4) - 0.5);
+          const out = 0.06;
+          leaf(x + Math.cos(turn) * out, y + Math.sin(turn) * out, turn, 0.36 + 0.14 * luck(n, 1), 0.2 + 0.04 * luck(n, 5),
+            luck(n, 2) < 0.06 ? [235, 85, 50] : gray(105 + 135 * luck(n, 3)), 0.95);
         }
       });
+      // And single leaves along the twigs.
+      for (let i = 0; i < 6; i++) leaf((luck(i, 6) - 0.5) * 0.7, (luck(i, 7) - 0.5) * 0.7, i * TURN, 0.26, 0.14, gray(95 + 90 * luck(i, 8)), 0.95);
     }),
     draw((leaf) => {
       for (let i = 0; i < 10; i++) leaf(0, 0, (i / 10) * Math.PI * 2 + 0.2 * luck(i, 1), 0.82 + 0.15 * luck(i, 2), 0.36, gray(160 + 60 * luck(i, 3)), 0.85);

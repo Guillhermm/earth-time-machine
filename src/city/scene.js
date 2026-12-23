@@ -10,7 +10,7 @@ import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js'
 import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, lotPatches, sprigs, takenCells, treeShape } from './trees.js';
-import { HANDOVER, LAST, sorter } from './grove.js';
+import { HANDOVER, LAST, nearOf, sorter } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
@@ -950,9 +950,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const kind = SPECIES[draw.species];
         const shape = meshes[draw.species][draw.near ? 0 : 1];
         gl.uniform1f(at('species'), draw.species);
-        gl.uniform2f(at('layers'), kind.layer, kind.second ?? kind.layer);
-        if (draw.near) gl.uniform4f(at('band'), -2, -1, near - HANDOVER, near + HANDOVER);
-        else gl.uniform4f(at('band'), near ? near - HANDOVER : -2, near ? near + HANDOVER : -1, far ? far - LAST : 1e8, far || 2e8);
+        // The cards of a far mesh are several times larger, so they carry the finer drawing, or their leaves would be as large
+        // as their sprays and throw shadows like flowers.
+        const layer = draw.near || kind.layer === 2 ? kind.layer : 3;
+        gl.uniform2f(at('layers'), layer, kind.second ?? layer);
+        const close = nearOf(draw.species, near);
+        if (draw.near) gl.uniform4f(at('band'), -2, -1, close - HANDOVER, close + HANDOVER);
+        else gl.uniform4f(at('band'), close ? close - HANDOVER : -2, close ? close + HANDOVER : -1, far ? far - LAST : 1e8, far || 2e8);
         gl.bindVertexArray(shape.array);
         gl.bindBuffer(gl.ARRAY_BUFFER, chosen);
         gl.enableVertexAttribArray(3);

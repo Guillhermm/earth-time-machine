@@ -20,6 +20,9 @@ const ROOM = 16384;
 export const speciesOf = (name) => SPECIES.findIndex((kind) => kind.name === name);
 const [FOREST, UPRIGHT, DENSE, ALMOND, BROAD, OPEN, BLOSSOM, CECROPIA, BUSH] = ['forest', 'upright', 'dense', 'almond', 'broadAlmond', 'openAlmond', 'flowering', 'cecropia', 'shrub'].map(speciesOf);
 
+// Shrubs are low and many: their near mesh is for those a few steps away.
+export const SHRUB_NEAR = 18;
+export const nearOf = (species, near) => (species === BUSH ? Math.min(near, SHRUB_NEAR) : near);
 const common = (luck) => (luck < 0.4 ? DENSE : luck < 0.7 ? FOREST : UPRIGHT);
 
 // The codes are those the trees were listed with: almonds from -9 up, the open ones from 7, and the rest below.
@@ -48,8 +51,9 @@ export const sorter = () => {
     const put = (species, x, y, z, a, b, c, d) => {
       const away = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
       if (cast) { groups[1][species].push(a, b, c, d); return; }
-      if (away < near + HANDOVER + 1) groups[0][species].push(a, b, c, d);
-      if (away > near - HANDOVER - 1 || !near) groups[1][species].push(a, b, c, d);
+      const close = nearOf(species, near);
+      if (away < close + HANDOVER + 1) groups[0][species].push(a, b, c, d);
+      if (away > close - HANDOVER - 1 || !close) groups[1][species].push(a, b, c, d);
     };
     const reach = cast || far;
     if (reach) {
