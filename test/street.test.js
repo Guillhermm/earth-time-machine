@@ -476,7 +476,7 @@ test('palms, people and boats are drawn only as many as stand in the year', () =
   const { gl, draws, scatter } = holding();
   const shape = () => ({ array: gl.createVertexArray(), count: 3 });
   const given = {
-    gl, scatter, standing, programs: {}, use: () => () => {}, sees: () => true, eye: [0, 0, 0], clearance: 0, within: { palms: 100 }, PALM_FAR: 1000,
+    gl, scatter, standing, programs: {}, use: () => () => {}, sees: () => true, eye: [0, 0, 0], clearance: 0, within: { palms: 100 }, PALM_FAR: 1000, HANDOVER: 5,
     planted: gl.createBuffer(), palm: shape(), nearPalm: shape(), shore: { blocks: [block], radius: 10 },
     things: [{ blocks: [block], radius: 10, where: gl.createBuffer(), makes: [{ ...shape(), from: 0, within: 100 }] }], AFLOAT, PEOPLE_SINCE,
   };

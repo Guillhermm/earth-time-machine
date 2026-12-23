@@ -38,7 +38,7 @@ export const SPECIES = [
   { name: 'dense', radius: 5, tall: 11, trunk: 0.29, fork: 0.22, boughs: 6, clumps: 27, from: 0.4, leaf: 0.34, cards: 44, layer: 3 },
   { name: 'almond', radius: 4.7, tall: 7.5, trunk: 0.23, tiers: 4, leaf: 0.46, cards: 22, layer: 1 },
   { name: 'broadAlmond', radius: 4.7, tall: 7.5, trunk: 0.26, tiers: 3, leaf: 0.48, cards: 26, layer: 1 },
-  { name: 'openAlmond', radius: 4.7, tall: 11.5, trunk: 0.22, fork: 0.5, boughs: 5, clumps: 13, from: 0.6, flat: 0.6, leaf: 0.46, cards: 48, layer: 1 },
+  { name: 'openAlmond', radius: 4.7, tall: 11.5, trunk: 0.22, fork: 0.34, boughs: 5, clumps: 15, from: 0.5, flat: 0.62, leaf: 0.46, cards: 48, layer: 1 },
   { name: 'flowering', radius: 4, tall: 9, trunk: 0.18, fork: 0.28, boughs: 5, clumps: 17, from: 0.48, leaf: 0.3, cards: 44, layer: 3, second: 4, share: 0.45 },
   { name: 'cecropia', radius: 3.3, tall: 15, trunk: 0.17, fork: 0.62, boughs: 5, clumps: 8, from: 0.8, leaf: 0.62, cards: 7, layer: 2, pale: true },
   { name: 'shrub', radius: 0.95, tall: 1.75, trunk: 0.028, stems: 8, clumps: 20, leaf: 0.17, cards: 24, layer: 3 },
@@ -121,10 +121,11 @@ const rootsOf = (kind, draw, { lobes, phase }) => Array.from({ length: lobes }, 
   // The mesh turns the ring the other way round from the angle in the ground.
   const a = -((k * TAU - phase) / lobes) + Math.PI;
   const [c, s, r] = [Math.cos(a), Math.sin(a), kind.trunk];
-  const long = r * (2.6 + 2 * draw());
+  const long = r * (2 + 1.4 * draw());
   const sway = (draw() - 0.5) * long * 0.45;
-  return limb([[c * r * 0.5, r * 2, s * r * 0.5, r * 0.6], [c * r * 1.6, r * 0.55, s * r * 1.6, r * 0.5],
-    [c * long * 0.75 - s * sway, 0.03, s * long * 0.75 + c * sway, r * 0.3], [c * long - s * sway, -0.2, s * long + c * sway, r * 0.09]], 7);
+  // Half sunk, so only the backs of the roots show.
+  return limb([[c * r * 0.4, r * 1.4, s * r * 0.4, r * 0.62], [c * r * 1.3, r * 0.2, s * r * 1.3, r * 0.45],
+    [c * long * 0.8 - s * sway, -0.04, s * long * 0.8 + c * sway, r * 0.26], [c * long - s * sway, -0.2, s * long + c * sway, r * 0.09]], 7);
 }).flat();
 
 // One leaf card: a square about `middle`, lying mostly flat and facing out and up. The first of its three last numbers is

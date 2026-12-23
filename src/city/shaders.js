@@ -1,6 +1,6 @@
 import { PERIOD } from './swell.js';
 import { LEANING, LEDGE_DROWNED, LEDGE_SOIL } from './landmarks.js';
-import { PICKED, SHRUB } from './grove.js';
+import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { WOODS } from './trees.js';
 import { SAND } from './sand.js';
 
@@ -1587,7 +1587,8 @@ void main() {
     c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
     c = mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, at_.y)));
     if (species > 6.5 && species < 7.5) c = vec3(0.64, 0.63, 0.58) * (0.8 + 0.25 * flake) * (1.0 - 0.35 * smoothstep(0.8, 1.0, fract(at_.y * 2.6)) * fine);
-    c *= (0.40 + 0.72 * max(dot(lit, sun), 0.0) + 0.12 * lit.y) * mix(0.62, 1.0, smoothstep(-0.05, 0.5, at_.y));
+    // The sky and the ground light the undersides too.
+    c *= (0.54 + 0.68 * max(dot(lit, sun), 0.0) + 0.08 * lit.y) * mix(0.62, 1.0, smoothstep(-0.05, 0.5, at_.y));
   } else {
     own *= sign(dot(own, look) + 0.0001);
     float shade = bark.x;
@@ -1700,6 +1701,7 @@ out vec3 facing;
 out vec4 leaf;
 out float luck;
 out float royal;
+flat out float remote;
 void main() {
   vec2 p = palm.xy;
   luck = palm.z;
@@ -1707,9 +1709,10 @@ void main() {
   // crownshaft under a crown that keeps no dead fronds and bears no coconuts.
   royal = step(50.0, palm.w);
   float h = heightAt(p), part = blade.z;
+  remote = distance(vec3(p.x, h, p.y), eye);
   vec4 lucky = fract(luck * vec4(7.13, 31.7, 97.3, 211.9));
   bool gone = part > 1.5 && part < 2.5 && (lucky.w > 0.25 || royal > 0.5) || part > 2.5 && (lucky.z < 0.35 || royal > 0.5) || part == 1.0 && blade.w > 0.72 + 0.4 * lucky.y - 0.2 * royal;
-  if (gone || h < moment.z + 0.6 || surveyed > 0.0 && ashore(p) < 1.5 || cityAt(p / span) < 0.5 || abs(detail - step(distance(vec3(p.x, h, p.y), eye), close)) > 0.5 || wooded(groundAt(p / span, vec2(0.0), vec2(0.0))) > 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (gone || h < moment.z + 0.6 || surveyed > 0.0 && ashore(p) < 1.5 || cityAt(p / span) < 0.5 || (thrown > 0.0 ? abs(detail - step(remote, close)) > 0.5 : detail > 0.5 ? remote > close + ${HANDOVER.toFixed(1)} : remote < close - ${HANDOVER.toFixed(1)}) || wooded(groundAt(p / span, vec2(0.0), vec2(0.0))) > 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float tall = mix(4.5 + 8.5 * lucky.x, 10.0 + 4.0 * lucky.x, royal), big = mix(0.82 + 0.3 * lucky.y, 1.05 + 0.15 * lucky.y, royal), turn = luck * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   // Trunks set out leaning, mostly to the open side over the sea, then straighten up.
@@ -1745,8 +1748,11 @@ in vec3 facing;
 in vec4 leaf;
 in float luck;
 in float royal;
+flat in float remote;
+${DITHER}
 out vec4 color;
 void main() {
+  if (thrown <= 0.0 && dithered(remote)) discard;
   float part = leaf.z, t = leaf.x, s = abs(leaf.y), solid = 1.0, one = 0.5;
   if (part > 0.5 && part < 2.5) {
     // Half the 80 to 100 pairs of a real frond, each twice as wide, or they would only shimmer.

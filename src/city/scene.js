@@ -28,7 +28,9 @@ const SPRIGS = 165;
 const PINES = { step: 30, side: 62, part: 31 };
 const HERD = { step: 55, side: 40, part: 10 };
 const RICH = 500;
-const PALM_NEAR = 160;
+const PALM_NEAR = 55;
+// Past this distance the plain crowns are a few dozen pixels, and take half the corners.
+const COARSE = 450;
 const PALM_FAR = 3500;
 const ROCK_NEAR = 130;
 const BOULDERS = 1100;
@@ -175,14 +177,15 @@ const deckMesh = () => new Float32Array([[-0.5, 0.5, -0.9, 0], [-0.5, -0.46, 0, 
   return [[p, q], [q, r], [r, s], [s, p]].flatMap(([m, n]) => face(at(0)(m), at(1)(m), at(1)(n), at(0)(n))).concat([0, 1].flatMap((x) => face(...[p, q, r, s].map(at(x)))));
 }));
 
-const treeMesh = () => {
-  const rings = [[0.22, 0.3], [0.52, 1], [0.84, 0.72]];
+const treeMesh = (coarse) => {
+  const rings = coarse ? [[0.22, 0.45], [0.55, 1], [0.85, 0.68]] : [[0.22, 0.3], [0.52, 1], [0.84, 0.72]];
+  const sides = coarse ? 4 : 6;
   const dot = (ring, i) => {
     const [y, r] = rings[ring];
-    const a = ((i + ring * 0.5) / 6) * Math.PI * 2;
+    const a = ((i + ring * 0.5) / sides) * Math.PI * 2;
     return [Math.cos(a) * r, y, Math.sin(a) * r];
   };
-  return new Float32Array(Array.from({ length: 6 }, (_, i) => [
+  return new Float32Array(Array.from({ length: sides }, (_, i) => [
     ...dot(0, i), ...dot(0, i + 1), ...dot(1, i), ...dot(0, i + 1), ...dot(1, i + 1), ...dot(1, i),
     ...dot(1, i), ...dot(1, i + 1), ...dot(2, i), ...dot(1, i + 1), ...dot(2, i + 1), ...dot(2, i),
     ...dot(2, i), ...dot(2, i + 1), 0, 1, 0,
@@ -441,7 +444,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const lifted = mesh(flat, stretches, reaches, STRIDE * 2);
   let liftedAt = [Infinity, Infinity], liftedReach = 0, liftedCount = 0;
   const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
-  const tree = mesh(treeMesh());
+  const [tree, roughTree] = [false, true].map((coarse) => mesh(treeMesh(coarse)));
   const empty = gl.createVertexArray();
   await breathe(0.26);
 
@@ -826,7 +829,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (!sees(px, heightAt(px, pz, moment.sea), pz, reach + 120)) continue;
         if (kind !== programs.beast && !dry(px, pz, part * step, moment.sea)) continue;
         gl.uniform3f(at('part'), i, j, part);
-        scatter(shape.count, part ** 2);
+        const drawn = shape === tree && Math.hypot(px - eye[0], pz - eye[2], clearance) - reach > COARSE ? roughTree : shape;
+        gl.bindVertexArray(drawn.array);
+        scatter(drawn.count, part ** 2);
       }
     };
     const visit = (cast) => {
@@ -854,12 +859,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       [palm, nearPalm].forEach((shape) => {
         gl.uniform1f(at('detail'), shape === nearPalm ? 1 : 0);
+        const [from, to] = [within.palms - HANDOVER, within.palms + HANDOVER];
+        if (shape === nearPalm) gl.uniform4f(at('band'), -2, -1, from, to);
+        else gl.uniform4f(at('band'), from, to, 1e8, 2e8);
         gl.bindVertexArray(shape.array);
         gl.bindBuffer(gl.ARRAY_BUFFER, planted);
         shore.blocks.forEach((block) => {
           const { first, x, z } = block;
           const away = Math.hypot(x - eye[0], z - eye[2], clearance) - shore.radius;
-          if (away > (cast || PALM_FAR) || (shape === nearPalm && away > within.palms) || !sees(x, 0, z, shore.radius + 30)) return;
+          if (away > (cast || PALM_FAR) || (shape === nearPalm && away > within.palms + HANDOVER) || !sees(x, 0, z, shore.radius + 30)) return;
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
           scatter(shape.count, standing(block, moment.year));
         });
