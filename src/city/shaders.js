@@ -2233,10 +2233,18 @@ vec3 paved(vec3 base, vec2 q, float pixel, float near, float mid, vec3 along, ve
   vec3 c = base * (0.9 + 0.14 * tone * mid + 0.07 * (1.0 - mid) + 0.14 * noise(q * 0.7) + 0.14 * grain.x * near);
   c = mix(c, c * vec3(1.04, 0.97, 0.93), relaid * mid);
   c *= 1.0 - sunk * mid * (0.16 + 0.2 * worn);
-  float joint = smoothstep(0.012 + pixel, 0.003, edge) * mid * 0.8;
+  // In patches dirt has filled the joints flush and they all but disappear.
+  float buried = smoothstep(0.35, 0.68, noise(q * 0.55 + 13.0));
+  float joint = smoothstep(0.012 + pixel, 0.003, edge) * mid * (0.82 - 0.66 * buried);
   vec3 fill = mix(vec3(0.36, 0.32, 0.25), vec3(0.28, 0.33, 0.13), smoothstep(0.5, 0.68, noise(q * 1.3 + 5.0)));
   fill = mix(fill, vec3(0.62, 0.55, 0.4), smoothstep(0.55, 0.75, noise(q * 0.8 + 29.0)));
   c = mix(c, fill, joint);
+  c = mix(c, vec3(0.42, 0.36, 0.27), 0.55 * smoothstep(0.6, 0.82, noise(q * 0.35 + 51.0) + 0.25 * noise(q * 3.0) - 0.12));
+  // Fallen leaves, brown and yellow, thick under some trees and none elsewhere.
+  vec2 spot = q * 11.0 + vec2(noise(q * 9.0), noise(q * 9.0 + 7.0)) * 2.0;
+  vec2 lies = floor(spot);
+  float leaf = step(0.9, hash(lies)) * step(0.52, noise(q * 0.28 + 77.0)) * smoothstep(0.5, 0.3, length((fract(spot) - 0.5) * vec2(1.0, 1.7))) * near;
+  c = mix(c, mix(vec3(0.26, 0.17, 0.08), vec3(0.55, 0.45, 0.14), hash(lies + 5.0)), 0.85 * leaf);
   c *= 1.0 - 0.16 * smoothstep(0.55, 0.8, noise(q * 0.45 + 2.0));
   return c;
 }

@@ -76,6 +76,30 @@ const ribbon = (path, width, y, coat) => {
   return edge.slice(1).flatMap(([l, r], i) => [...laid(edge[i][0], l, r, y, coat), ...laid(edge[i][0], r, edge[i][1], y, coat)]);
 };
 
+// Across a paved lane, from one edge to the other: how far out (of half the width) and how the stones are stained there.
+// Sand gathers at the edges, the wheels darken two tracks and the crown between them stays paler.
+const LANE = [[-1, 1.1, 0.5], [-0.82, 1.02, 0.2], [-0.55, 0.84, 0], [-0.36, 0.8, 0], [-0.17, 1.0, 0], [0, 1.06, 0.12], [0.17, 1.0, 0], [0.36, 0.8, 0], [0.55, 0.84, 0], [0.82, 1.02, 0.2], [1, 1.1, 0.5]];
+const SAND = [0.66, 0.58, 0.43];
+// Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
+const tracked = (path, width, y, color) => {
+  const stations = path.slice(1).flatMap((b, i) => {
+    const a = path[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+    return Array.from({ length: n + (i === path.length - 2 ? 1 : 0) }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  });
+  const rows = banks(stations, width / 2).map(([l, r], i) => LANE.map(([at, stain, sand], j) => {
+    const luck = (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
+    const drift = sand * (0.3 + 1.4 * luck);
+    const fade = 1 + (stain - 1) * (0.5 + luck) + 0.06 * (luck - 0.5);
+    const t = (at + 1) / 2;
+    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(color.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), 'cobbles')];
+  }));
+  return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
+    const [a, b, c] = [rows[i][j], rows[i][j + 1], row[j]];
+    return [...a, ...b, ...d, ...a, ...d, ...c];
+  }));
+};
+
 // A wall from a to b, facing either way.
 const face = ([ax, az], [bx, bz], low, high, coat) => quad([ax, low, az], [bx, low, bz], [bx, high, bz], [ax, high, az], coat);
 // A box set along a to b: from s0 to s1 meters of it, out meters to its left and deep to its right.
@@ -294,21 +318,42 @@ const bloom = ({ path, tall = 1.4, wide = 0.9, color }) => path.flatMap(([x, z],
 // River stones set in the face of a wall: flat six sided pieces in staggered courses along the path, each its own shade.
 const stones = ({ path: [a, b], high, color }) => {
   const { long, dir } = along(a, b);
-  const at = (s, y) => [a[0] + dir[0] * s, y, a[1] + dir[1] * s];
-  return Array.from({ length: Math.floor(high / 0.26) }, (_, row) => Array.from({ length: Math.floor(long / 0.36) }, (__, i) => {
-    const luck = Math.abs(Math.sin((i + 1) * 12.9898 + (row + 1) * 78.233));
-    const [s, y] = [i * 0.36 + (row % 2) * 0.18 + 0.02, row * 0.26 + 0.13];
-    const coat = plain(color.map((c) => c * (0.7 + 0.6 * ((luck * 437.585) % 1))));
-    const rim = [[-0.17, 0], [-0.09, 0.12], [0.09, 0.11], [0.16, -0.01], [0.08, -0.12], [-0.1, -0.11]].map(([u, v]) => at(s + 0.16 + u, y + v));
-    return rim.slice(1, -1).flatMap((p, k) => tri(rim[0], p, rim[k + 2], coat));
-  }).flat()).flat();
+  // Proud is out of the wall, to the left of the way along it.
+  const at = (s, y, proud = 0) => [a[0] + dir[0] * s + dir[1] * proud, y, a[1] + dir[1] * s - dir[0] * proud];
+  const luck = (i, k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
+  const rows = Math.floor(high / 0.26);
+  const joint = plain(color.map((c) => c * 0.62));
+  const laid = Array.from({ length: rows }, (_, row) => {
+    const reach = [];
+    // Each stone takes the width it happens to have, so no two courses break at the same places.
+    for (let s = 0.02; s < long - 0.16;) {
+      const n = row * 101 + reach.length;
+      const wide = Math.min(long - s, 0.2 + 0.3 * luck(n, 1));
+      reach.push([n, s, wide]);
+      s += wide + 0.012;
+    }
+    return reach.flatMap(([n, s, wide]) => {
+      const [mid, up_] = [s + wide / 2, row * 0.26 + 0.13 + 0.03 * (luck(n, 2) - 0.5)];
+      const coat = plain(color.map((c) => c * (0.72 + 0.6 * luck(n, 3))));
+      const heart = at(mid + 0.04 * (luck(n, 4) - 0.5), up_, 0.035 + 0.03 * luck(n, 5));
+      const rim = Array.from({ length: 7 }, (__, k) => {
+        const turn = ((k + 0.6 * (luck(n, 10 + k) - 0.5)) / 7) * Math.PI * 2;
+        const out = 0.8 + 0.35 * luck(n, 20 + k);
+        // Squarish stones, not round ones: the corners are pushed out toward the sides of the joint.
+        const [c, v] = [Math.cos(turn), Math.sin(turn)].map((q) => Math.sign(q) * Math.abs(q) ** 0.7);
+        return at(Math.max(0, Math.min(long, mid + (c * out * wide) / 2)), Math.max(0, Math.min(high, up_ + v * out * 0.125)), 0.006);
+      });
+      return rim.flatMap((p, k) => tri(heart, p, rim[(k + 1) % 7], coat));
+    });
+  });
+  return [...quad(at(0, 0, 0.002), at(long, 0, 0.002), at(long, rows * 0.26, 0.002), at(0, rows * 0.26, 0.002), joint), ...laid.flat()];
 };
 
 const LIGHTENS = new Set([...CLOSE, 'hut', 'boat', 'tractor']);
 const BODY = { ...DETAIL, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
   ground: ({ path, color, surface, y, ragged }) => patch(ragged ? frayed(path, ragged) : path, y, paint(color, surface)),
-  paving: ({ path, width, color, surface = 'pavers', y }) => ribbon(path, width, y, paint(color, surface)),
+  paving: ({ path, width, color, surface = 'pavers', y }) => (surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))),
 };
 
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.

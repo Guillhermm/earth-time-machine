@@ -519,6 +519,8 @@ export const lodOf = ([west, east, north, south], [x, , z], clearance) => {
   if (farthest <= LIGHT_BEYOND - LIGHT_BAND) return 'body';
   return near >= LIGHT_BEYOND + LIGHT_BAND ? 'far' : 'both';
 };
+// What a mesh casts its shadow from: a lighter shape covers about as much at a fraction of the triangles.
+export const shadowOf = (one, part) => (part === 'body' ? one.caster || one.far || one.body : one[part]);
 // The close pieces are drawn after the rest, those without leaf cards first and each lot from the nearest, so that what is
 // hidden is not shaded.
 export const drawOrder = (list, [x, , z]) => {

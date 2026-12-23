@@ -5,6 +5,8 @@ import { plain, quad, rod, tri } from './shapes.js';
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
 export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21 };
 export const LEAF_CARD = 22;
+// The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades and paddles.
+export const LAYER = [0, 4, 2, 3, 6, 7];
 
 export const coat = (color, kind) => [...color, kind ? DETAIL_ROLE[kind] : 0];
 export const shade = (color, k) => color.map((v) => Math.min(1, v * k));
@@ -174,13 +176,17 @@ export const card = ([x, y, z], size, kind, color, seed) => {
   const [a, b] = [luck(seed, 11) * Math.PI * 2, (luck(seed, 12) - 0.5) * 2.2];
   const u = [Math.cos(a) * size / 2, 0, Math.sin(a) * size / 2];
   const v = [-Math.sin(a) * Math.sin(b) * size / 2, Math.cos(b) * size / 2, Math.cos(a) * Math.sin(b) * size / 2];
-  const corner = (i, j) => [x + u[0] * i + v[0] * j, y + u[1] * i + v[1] * j, z + u[2] * i + v[2] * j, (i + 1) / 2, (j + 1) / 2, 0, ...color, LEAF_CARD + kind];
+  const corner = (i, j) => [x + u[0] * i + v[0] * j, y + u[1] * i + v[1] * j, z + u[2] * i + v[2] * j, (i + 1) / 2, (j + 1) / 2, 0, ...color, LEAF_CARD + LAYER[kind]];
   return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, -1), corner(1, 1), corner(-1, 1)].flat();
 };
 
 export const GREENS = [[0.2, 0.34, 0.11], [0.27, 0.42, 0.13], [0.16, 0.28, 0.1], [0.34, 0.45, 0.14], [0.22, 0.36, 0.16]];
 // A mass of leaf cards about a place, with stems from the ground: a shrub, a hedge or the undergrowth, according to its size.
-export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: size = 0.34, color, flower, seed = 1, box = false, light = false }) => {
+// How much larger than the small leaves a card of each drawing is cut, for the same cover.
+const CUT_OF = [1, 1, 1, 1.15, 1.45, 1.3];
+export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: size = 0.34, color, flower, seed = 1, box = false, light = false, kinds = [0] }) => {
+  // One plant, one kind of leaf: mixed by the card they would read as a single speckled species.
+  const kind = kinds[Math.floor(luck(seed, 7) * kinds.length)];
   // From afar a fifth of the cards, each larger, covers about as much.
   const [cards, leaf] = light ? [Math.ceil(many / 5), size * 2] : [many, size];
   return [
@@ -195,7 +201,7 @@ export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: 
     const at = [x + (u * wide * round) / 2, 0.08 + v * (tall - 0.1), z + (w * wide * round) / 2];
     const green = color ?? GREENS[Math.floor(luck(n, 4) * GREENS.length)];
     const bloomed = flower && v > 0.45 && luck(n, 5) < 0.28;
-    return card(at, bloomed ? leaf * 0.55 : leaf * (0.75 + 0.5 * luck(n, 6)), bloomed ? 1 : 0, bloomed ? flower : shade(green, 0.75 + 0.55 * v), n);
+    return card(at, bloomed ? leaf * 0.55 : leaf * CUT_OF[kind] * (0.75 + 0.5 * luck(n, 6)), bloomed ? 1 : kind, bloomed ? flower : shade(green, 0.75 + 0.55 * v), n);
   }).flat(),
   ];
 };
@@ -213,11 +219,15 @@ export const tufts = (F, o0, o1, per = 9, seed = 7) => Array.from({ length: Math
 }).flat();
 
 // A fence of pickets with pointed tips between capped posts, none quite like the next.
-const palings = ({ path: [a, b], high = 1.15, color = [0.95, 0.95, 0.91], light = false }) => {
+const palings = ({ path: [a, b], high = 1.15, color = [0.95, 0.95, 0.91], pier = false, light = false }) => {
   const F = front(a, b);
   const paint = coat(color, 'timber');
   const posts = Math.max(1, Math.round(F.long / 2.0));
+  const stone = coat(color, 'plaster');
   return [
+    // A masonry pier where the fence starts: a plinth, the shaft and a cap that oversails it.
+    ...(pier ? [...F.block(-0.42, -0.02, -0.22, 0.2, -0.2, 0.28, coat(shade(color, 0.8), 'concrete')), ...F.block(-0.39, -0.05, -0.19, 0.17, 0.28, high + 0.42, stone),
+      ...F.block(-0.45, 0.01, -0.25, 0.23, high + 0.42, high + 0.5, stone), ...lathe(F.at(-0.22, -0.01, high + 0.5), [[0.17, 0], [0.12, 0.06], [0.06, 0.09], [0.1, 0.17], [0, 0.23]], 10, stone)] : []),
     ...[0.22, high - 0.3].flatMap((y) => F.block(0, F.long, -0.035, 0.0, y, y + 0.09, paint)),
     ...Array.from({ length: Math.floor(F.long / 0.15) }, (_, k) => {
       const [s, lean, h] = [k * 0.15 + 0.02 + 0.022 * (luck(k, 44) - 0.5), 0.045 * (luck(k, 41) - 0.5), high + 0.09 * (luck(k, 42) - 0.6)];
@@ -495,12 +505,21 @@ const louvers = ({ path: [a, b], high = 1.5, color = [0.96, 0.96, 0.93] }) => {
 };
 
 // A gate of upright boards in a frame, with its hinges and handle, under a small roof of tiles.
-const boards = ({ path: [a, b], high = 2.2, color, light = false }) => {
+const boards = ({ path: [a, b], high = 2.2, color, chevron = false, light = false }) => {
   const F = front(a, b);
   const n = Math.floor((F.long - 0.24) / 0.13);
   const iron = plain([0.13, 0.12, 0.11]);
   return [
     ...Array.from({ length: n }, (_, i) => F.block(0.12 + i * 0.13 + 0.006, 0.12 + (i + 1) * 0.13 - 0.006, -0.02 + 0.008 * luck(i, 97), 0.02 + 0.008 * luck(i, 97), 0.08 + 0.03 * luck(i, 98), high, coat(shade(color, 0.82 + 0.35 * luck(i, 99)), 'timber'))).flat(),
+    // Battens nailed over the boards, rising from both posts to meet in the middle.
+    ...(chevron && !light ? Array.from({ length: Math.floor((high - 0.3) / 0.19) }, (_, i) => {
+      const [y, half] = [0.14 + i * 0.19, F.long / 2 - 0.14];
+      const rise = Math.min(half * 0.75, high - 0.1 - y);
+      return [-1, 1].flatMap((side) => {
+        const [s0, s1] = [F.long / 2 + side * half, F.long / 2 + side * half * (1 - rise / (half * 0.75))];
+        return quad(F.at(s0, 0.042, y), F.at(s1, 0.042, y + rise), F.at(s1, 0.042, y + rise + 0.075), F.at(s0, 0.042, y + 0.075), coat(shade(color, 1.15 + 0.4 * luck(i, 100 + side)), 'timber'));
+      });
+    }).flat() : []),
     ...[0, F.long - 0.14].flatMap((s) => F.block(s, s + 0.14, -0.08, 0.1, -0.2, high + 0.28, coat(shade(color, 0.6), 'timber'))),
     ...F.block(0, F.long, -0.06, 0.06, high, high + 0.12, coat(shade(color, 0.7), 'timber')),
     ...[0.35, high - 0.4].flatMap((y) => [...F.block(0.14, F.long * 0.45, 0.02, 0.04, y, y + 0.05, iron), ...F.block(F.long * 0.55, F.long - 0.14, 0.02, 0.04, y, y + 0.05, iron)]),
@@ -517,7 +536,7 @@ const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (
 
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false }) => {
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
@@ -579,6 +598,12 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       ...[-0.13, 0, 0.13].flatMap((s) => [...insulator(s, -0.44, 7.97), ...F.bar([[s, -0.44, 8.16, 0.008], [s * 2.5, -0.2, 8.45, 0.008], [s * 4.5, 0.16, tall - 1.3, 0.008]], 3, iron)]),
       ...F.block(-0.2, 0.2, -0.2, -0.12, 7.15, 7.23, plain([0.2, 0.2, 0.2])),
     ] : []),
+    // A lamp on a bent arm over the street, to the left of the way the pole is turned.
+    ...(lamp ? [
+      ...F.bar([[0, 0.1, tall - 2.3, 0.035], [0, 0.6, tall - 1.85, 0.032], [0, 1.25, tall - 1.7, 0.03], [0, 1.6, tall - 1.74, 0.028]], 8, iron),
+      ...lathe(F.at(0, 1.78, tall - 1.9), [[0, 0], [0.1, 0.02], [0.17, 0.1], [0.13, 0.2], [0.05, 0.24], [0, 0.25]], 12, coat([0.5, 0.52, 0.52], 'concrete')),
+      ...lathe(F.at(0, 1.78, tall - 1.97), [[0, 0], [0.08, 0.02], [0.1, 0.08]], 10, coat([0.75, 0.78, 0.72], 'glass')),
+    ] : []),
     ...F.bar([[0.05, at(0) + 0.02, -0.1, 0.028], [0.05, at(0.55) + 0.02, 5.2, 0.028], [0.12, at(0.6) + 0.05, 5.6, 0.028]], 6, coat([0.42, 0.42, 0.42], 'concrete')),
     ...meter(F, -0.12, at(0.15), 1.35),
   ];
@@ -616,22 +641,38 @@ const cables = ({ path, lines }) => lines.flatMap(([from, up0, to, up1, thick = 
 });
 
 // Planting as masses of leaves at the places given, and a hedge or undergrowth along a path.
-const shrubs = ({ path, every, wide, tall, cards, leaf, color, flower, box, light }) => {
+const shrubs = ({ path, every, wide, tall, cards, leaf, color, flower, box, light, kinds, seed = 0 }) => {
   const places = !every ? path : path.slice(1).flatMap((b, i) => {
     const [a, n] = [path[i], Math.max(1, Math.round(Math.hypot(b[0] - path[i][0], b[1] - path[i][1]) / every))];
     return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * (k + 0.5)) / n, a[1] + ((b[1] - a[1]) * (k + 0.5)) / n]);
   });
-  return places.flatMap((p, i) => shrub(p, { wide, tall: tall * (box ? 1 : 0.75 + 0.5 * luck(i, 5)), cards, leaf, color, flower, box, light, seed: i + Math.round(tall * 13) }));
+  return places.flatMap((p, i) => shrub(p, { wide, tall: tall * (box ? 1 : 0.75 + 0.5 * luck(i, 5)), cards, leaf, color, flower, box, light, kinds, seed: i + seed + Math.round(tall * 13) }));
 };
 // Clumps of leaves held high, for the crowns that close over from the sides.
-const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light = false }) => path.flatMap(([x, z], k) => {
+const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light = false, color, flower }) => path.flatMap(([x, z], k) => {
   const [cards, leaf] = light ? [Math.ceil(many / 5), size * 2] : [many, size];
+  const wood = coat([0.36, 0.28, 0.2], 'timber');
+  // Every clump of leaves sits on a bough that leaves the trunk, so that none hangs in the air.
+  const fork = [x + 0.2 * (luck(k, 6) - 0.5), up * 0.6, z + 0.2 * (luck(k, 7) - 0.5)];
+  const boughs = Array.from({ length: 11 }, (_, j) => {
+    const [a, v] = [j * 2.4 + k, ((j * 0.618 + luck(k, 16)) % 1) * 2 - 1];
+    const reach = round * (0.55 + 0.35 * luck(k * 31 + j, 17));
+    return [x + Math.cos(a) * reach, up + (0.18 + v * 0.48) * round, z + Math.sin(a) * reach];
+  });
   return [
-  ...rod([[x, -0.2, z, 0.12], [x + 0.2 * (luck(k, 6) - 0.5), up * 0.6, z + 0.2 * (luck(k, 7) - 0.5), 0.08], [x, up, z, 0.03]], 6, coat([0.36, 0.28, 0.2], 'timber')),
+  ...rod([[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]], 6, wood),
+  ...boughs.flatMap((tip) => rod([[...fork, 0.05], [...tip.map((q, i) => (q + fork[i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]], 3, wood)),
   ...Array.from({ length: cards }, (_, i) => {
     const n = k * 401 + i;
-    const [u, v, w] = [luck(n, 8) * 2 - 1, luck(n, 9) * 2 - 1, luck(n, 10) * 2 - 1];
-    return card([x + u * round, up + v * round * 0.6, z + w * round], leaf * (0.7 + 0.6 * luck(n, 13)), 0, shade(GREENS[n % GREENS.length], 0.8 + 0.25 * v), n);
+    const tip = boughs[i % boughs.length];
+    // Toward the end of the bough, and no farther from it than a card reaches.
+    const t = 0.7 + 0.3 * luck(n, 18);
+    const loose = [luck(n, 8) - 0.5, luck(n, 9) - 0.5, luck(n, 10) - 0.5].map((q) => q * Math.min(round, leaf * 1.3));
+    const on = tip.map((q, j) => fork[j] + (q - fork[j]) * t + (j === 1 ? 0.3 * round * t * (1 - t) : 0) + loose[j]);
+    const v = Math.max(-1, Math.min(1, (on[1] - up) / (round * 0.6)));
+    // A crown in flower carries most of its color on top.
+    const bloomed = flower && v > -0.55 && luck(n, 14) < 0.75;
+    return card(on, leaf * (0.7 + 0.6 * luck(n, 13)), bloomed ? 1 : 0, bloomed ? shade(flower, 0.85 + 0.3 * luck(n, 15)) : shade(color ?? GREENS[n % GREENS.length], 0.8 + 0.25 * v), n);
   }).flat(),
   ];
 });

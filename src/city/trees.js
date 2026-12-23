@@ -31,10 +31,10 @@ export const limb = (path, sides, knot) => {
 
 // Every individual is built in metres for a tree of `radius` and `tall`, then written in shares of those, so that the
 // shader can stand it at any size. Layers are those of sprigs(): 0 a tuft, 1 an almond rosette, 2 a cecropia hand,
-// 3 a twig of small glossy leaves, 4 flowers.
+// 3 a twig of small glossy leaves, 4 flowers, 6 long blades, 7 broad paddles.
 // The drawing of sprigs() that the far meshes carry.
 export const FAR_SPRIGS = 5;
-export const SPRIG_LAYERS = 6;
+export const SPRIG_LAYERS = 8;
 
 export const SPECIES = [
   { name: 'forest', radius: 4.8, tall: 12, trunk: 0.25, fork: 0.3, boughs: 5, clumps: 21, from: 0.5, leaf: 0.36, cards: 46, layer: 3 },
@@ -479,6 +479,22 @@ export const sprigs = (size) => {
           leaf(bx + Math.cos(spin) * out, by + Math.sin(spin) * out, spin + luck(n, 55) * 2, 0.085 + 0.04 * luck(n, 56), 0.055, gray(tone - 22 + 44 * luck(n, 57)));
         }
       }
+    }),
+    // Long narrow blades from a few uneven places, as of gingers and young palms.
+    draw((leaf) => {
+      [[-0.3, 0.55, 9], [0.28, 0.4, 8], [0.02, 0.1, 7]].forEach(([x, y, count], k) => {
+        for (let i = 0; i < count; i++) {
+          const n = k * 20 + i;
+          const turn = -Math.PI / 2 + ((i + 0.5) / count - 0.5) * 3.8 + 0.3 * (luck(n, 30) - 0.5);
+          leaf(x, y, turn, 0.55 + 0.35 * luck(n, 31), 0.09 + 0.05 * luck(n, 32), gray(115 + 110 * luck(n, 33)), 0.55);
+        }
+      });
+    }),
+    // A few broad paddles, each at its own slant.
+    draw((leaf) => {
+      [[-0.1, 0.75, -2.2], [0.05, 0.7, -1.0], [-0.05, 0.3, -2.9], [0.1, 0.25, -0.25], [0, 0.05, -1.65], [0.15, 0.6, 0.35]].forEach(([x, y, turn], i) => {
+        leaf(x, y, turn + 0.3 * (luck(i, 40) - 0.5), 0.6 + 0.22 * luck(i, 41), 0.34 + 0.12 * luck(i, 42), gray(125 + 100 * luck(i, 43)), 0.8);
+      });
     }),
   ];
 };

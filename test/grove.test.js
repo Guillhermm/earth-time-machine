@@ -7,6 +7,7 @@ import { inBlocks, standing } from '../src/city/palms.js';
 import { shrubsOf } from '../src/city/landmarks.js';
 import { compile } from './glsl.js';
 import { LEAFY_FRAGMENT, LEAFY_VERTEX, TREE_FRAGMENT, TREE_VERTEX } from '../src/city/shaders.js';
+import { LAYER } from '../src/city/detail.js';
 
 const scene = { eye: [1000, 1.8, 1000], sees: () => true, height: () => 0, year: 2026, natural: 0, near: 40, far: 165, taken: () => false };
 const places = (entries) => ({ ...inBlocks(entries), radius: 96 });
@@ -235,7 +236,7 @@ test('the card holds every drawing a mesh asks for', () => {
   run(code, { gl, sprigs, SPRIG_LAYERS });
   delete globalThis.document;
   const asked = SPECIES.flatMap((kind) => [...layersOf(kind, true), ...layersOf(kind, false)]);
-  assert.equal(depth, Math.max(...asked) + 1);
+  assert.equal(depth, Math.max(...asked, ...LAYER) + 1);
   assert.deepEqual(uploads, Array.from({ length: depth }, (_, i) => i));
 });
 
