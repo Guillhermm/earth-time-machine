@@ -1473,6 +1473,12 @@ void main() {
 // Needs the sprigs sampler declared before it.
 // Bark, of trees and of street plants: q is meters around and up the stem, fine fades the furrows before they shimmer.
 const BARK = `
+// Two layers of the flat noise, far apart, blended: what is read round a stem and up it then has no slant.
+float noise3(vec3 p) {
+  float low = floor(p.z), t = p.z - low;
+  vec2 step_ = vec2(17.3, 41.7);
+  return mix(noise(p.xy + step_ * low), noise(p.xy + step_ * (low + 1.0)), t * t * (3.0 - 2.0 * t));
+}
 vec3 barkColor(vec2 q, float fine, out float furrow, out float flake) {
   float wander = noise(q * vec2(5.0, 1.7)) - 0.5;
   furrow = abs(noise(vec2(q.x * 26.0 + wander * 3.0, q.y * 4.5)) * 2.0 - 1.0);
@@ -2390,12 +2396,41 @@ void main() {
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
   if (dye.a > 21.1) {
-    // A stem of a street plant. Around it is read from its place in the piece, which leaves no seam on any side.
-    vec2 q = vec2(mod(local.x + 1.3 * local.z, 32.0), local.y);
-    float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(q.x) + fwidth(q.y)), furrow, flake;
-    vec3 c = barkColor(q, fine, furrow, flake) * dye.rgb * mix(1.0, 0.7 + 0.45 * smoothstep(0.0, 0.5, furrow), fine);
-    // Damp and dark where it leaves the soil, one side in the sun and the other well out of it.
-    c *= mix(0.55, 1.0, smoothstep(0.02, 0.35, local.y)) * (0.42 + 0.08 * n.y + 0.72 * max(dot(n, sun), 0.0));
+    // A stem of a street plant, its color the angle round it, the meters up it and its radius. Going round a circle leaves no
+    // seam, and the circle grows with the girth, so the cracks stay some millimeters apart on a twig and on a trunk.
+    float turn = dye.r, up = dye.g, girth = dye.b;
+    vec2 ring = vec2(cos(turn), sin(turn)) * clamp(girth * 230.0, 2.0, 24.0);
+    float pixel = fwidth(up), fine = 1.0 - smoothstep(0.004, 0.014, pixel), near = 1.0 - smoothstep(0.0015, 0.005, pixel);
+    // Cracks run long up the stem; rings cross it every few centimeters, broken; lenticels are short pale dashes.
+    float wander = noise3(vec3(ring * 0.7, up * 23.0)) - 0.5;
+    float crack = smoothstep(0.3, 0.04, abs(noise3(vec3(ring * 1.1 + wander, up * 9.0)) * 2.0 - 1.0)) * fine;
+    float band = fract(up * 26.0 + wander * 0.9);
+    float rim = smoothstep(0.13, 0.03, abs(band - 0.5)) * smoothstep(0.42, 0.6, noise(ring * 0.5 + floor(up * 26.0) * 7.1)) * fine;
+    float lenticel = smoothstep(0.72, 0.8, noise3(vec3(ring * 0.8 + 3.0, up * 190.0))) * near;
+    float grain = noise3(vec3(ring * 1.9, up * 130.0));
+    // Where a leaf or a twig once stood: a dark eye with a pale lip under it.
+    float cell = floor(up * 11.0), round_to = mod(turn - 6.2832 * hash(vec2(cell, 5.0)) + 3.1416, 6.2832) - 3.1416;
+    vec2 from = vec2(round_to * girth * 0.7, (fract(up * 11.0) - 0.5) / 11.0 * 1.5);
+    float fallen = step(0.45, hash(vec2(cell, 9.0))) * fine;
+    float scar = (1.0 - smoothstep(0.006, 0.009, length(from))) * fallen;
+    float lip = (1.0 - smoothstep(0.002, 0.0035, abs(length(from) - 0.0095))) * step(from.y, 0.0) * fallen;
+    float lichen = smoothstep(0.56, 0.68, noise3(vec3(ring * 0.45 + 9.0, up * 30.0))) * mix(0.6, smoothstep(0.35, 0.6, noise3(vec3(ring * 1.6, up * 110.0))), fine);
+    float tone = noise(local.xz * 4.0 + 13.0);
+    vec3 c = mix(vec3(0.24, 0.19, 0.145), vec3(0.45, 0.40, 0.32), tone) * (1.0 + 0.5 * (grain - 0.5) * fine);
+    c *= (1.0 - 0.45 * crack) * (1.0 - 0.18 * rim);
+    c = mix(c, vec3(0.56, 0.50, 0.40), 0.45 * lenticel + 0.3 * lip);
+    c = mix(c, vec3(0.13, 0.095, 0.065), 0.8 * scar);
+    c = mix(c, vec3(0.54, 0.57, 0.46), 0.5 * lichen);
+    // Moss and damp where it leaves the soil.
+    float damp = 1.0 - smoothstep(0.02, 0.3, local.y);
+    c = mix(c, vec3(0.16, 0.21, 0.08), damp * smoothstep(0.35, 0.65, noise3(vec3(ring * 0.9, up * 60.0))));
+    float height = 0.0012 * rim + 0.0007 * lenticel + (0.0006 * grain) * fine - 0.0022 * crack;
+    vec3 dx = dFdx(ray), dy = dFdy(ray), own = normalize(cross(dx, dy));
+    vec3 r1 = cross(dy, own), r2 = cross(own, dx);
+    float det = dot(dx, r1);
+    vec3 lit = normalize(abs(det) * n - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
+    // One side in the sun and the other well out of it.
+    c *= mix(0.6, 1.0, 1.0 - damp) * (0.46 + 0.08 * lit.y + 0.72 * max(dot(lit, sun), 0.0));
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }

@@ -1179,3 +1179,12 @@ test('a stem near the eye is bark that splays at the foot, bends and thins over 
   const dead = of(near, 0);
   assert.ok(dead.length >= 9 * 6 && dead.every((c) => c[1] > 0 && c[1] < 0.06 && Math.hypot(c[0], c[2]) < 0.55));
 });
+
+test('the bark of a stem is told its angle round it, its height and its girth, and twigs with leaves stand out from it', () => {
+  const corners = stem([[0, -0.1, 0, 0.03], [0, 1.5, 0, 0.01]], 3, { sides: 6, twigs: 3 });
+  const all = Array.from({ length: corners.length / 10 }, (_, i) => corners.slice(i * 10, i * 10 + 10));
+  const wood = all.filter((c) => c[9] === DETAIL_ROLE.bark);
+  assert.ok(wood.every((c) => c[6] >= 0 && c[6] <= 2 * Math.PI + 1e-9 && c[7] >= 0 && c[7] < 2.2 && c[8] > 0 && c[8] <= 0.07));
+  assert.ok(Math.max(...wood.map((c) => c[6])) > 6.2 && wood.some((c) => c[8] > 0.06) && wood.some((c) => c[8] < 0.002), 'twigs are thin');
+  assert.equal(all.filter((c) => c[9] >= LEAF_CARD).length, 3 * 6);
+});
