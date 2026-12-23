@@ -1,5 +1,6 @@
 import { PERIOD } from './swell.js';
-import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js';
+import { LEANING, LEDGE_DROWNED, LEDGE_SOIL } from './landmarks.js';
+import { PICKED, SHRUB } from './grove.js';
 import { WOODS } from './trees.js';
 import { SAND } from './sand.js';
 
@@ -1359,18 +1360,20 @@ struct Tree { vec2 p, cell, luck; float h, grow, shrub; vec3 c; };
 bool rooted(vec4 place, out Tree t) {
   float side = grove.w;
   t.cell = floor(grove.xy / grove.z) + part.xy + vec2(mod(float(gl_InstanceID), part.z), floor(float(gl_InstanceID) / part.z)) - side * 0.5;
-  if (listed > 0.5) t.cell = floor(place.xy);
+  // Those picked one by one carry their place; a planted cell picked for its own mesh carries its cell, and a last number of ${PICKED}.
+  bool set_ = listed > 0.5 && place.w < ${(PICKED - 0.5).toFixed(1)};
+  if (listed > 0.5) t.cell = set_ ? floor(place.xy) : place.xy;
   t.luck = vec2(grain(t.cell, 1u), grain(t.cell, 2u));
-  t.p = listed > 0.5 ? place.xy : (t.cell + 0.15 + 0.7 * t.luck) * grove.z;
+  t.p = set_ ? place.xy : (t.cell + 0.15 + 0.7 * t.luck) * grove.z;
   vec2 uv = t.p / span;
   t.h = heightAt(t.p);
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
   float cut = surveyed > 0.0 ? textureLod(ground, uv, 0.0).r - t.h : 0.0;
-  float edge_ = surveyed > 0.0 && offMouth(t.p) > 0.5 ? headlandTree(listed, cut, bankAt(uv), distance(t.p, HEADLAND), overgrown(t.p)) : 0.0;
+  float edge_ = surveyed > 0.0 && offMouth(t.p) > 0.5 ? headlandTree(set_ ? 1.0 : 0.0, cut, bankAt(uv), distance(t.p, HEADLAND), overgrown(t.p)) : 0.0;
   if (edge_ < 0.0) return false;
   t.shrub = edge_;
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
-  if (listed > 0.5) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && distance(t.p, eye.xz) > 7.0 && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
+  if (set_) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && (place.w > ${(SHRUB - 0.5).toFixed(1)} || distance(t.p, eye.xz) > 3.5) && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
   // The understory grid is finer than the cells of the planting grid.
   ivec2 lot = under > 0.5 ? ivec2(floor(t.p / 8.0)) : ivec2(t.cell);
   float held = pine > 0.5 ? 0.0 : texelFetch(taken, clamp(lot, ivec2(0), textureSize(taken, 0) - 1), 0).r;
@@ -1390,6 +1393,15 @@ bool rooted(vec4 place, out Tree t) {
   return t.grow >= 0.25;
 }`;
 
+// Which of the mesh's detail a pixel keeps at this distance: in over band.x to band.y, out over band.z to band.w. Two meshes
+// sharing a band split its pixels between them, so one turns into the other with nothing to see.
+const DITHER = `
+uniform vec4 band;
+bool dithered(float far) {
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  return n >= smoothstep(band.x, band.y, far) || n < smoothstep(band.z, band.w, far);
+}`;
+
 export const TREE_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
@@ -1398,6 +1410,7 @@ out vec3 spot;
 out vec3 tint;
 out vec3 facing;
 out float up;
+flat out float remote;
 void main() {
   Tree t;
   if (!rooted(vec4(0.0), t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -1405,6 +1418,7 @@ void main() {
   float tall = (9.0 + 7.0 * t.luck.x + pine * 16.0) * t.grow;
   if (surveyed > 0.0 && pine < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
   tall *= 1.0 - 0.65 * t.shrub;
+  remote = distance(vec3(t.p.x, t.h, t.p.y), eye);
   up = corner.y;
   float lump = mix(0.78 + 0.5 * hash(t.cell + corner.xz * 7.0 + corner.y), 1.0, pine);
   facing = pine > 0.5 ? normal : normalize(vec3(corner.x, (corner.y - 0.45) * 0.9, corner.z));
@@ -1424,9 +1438,12 @@ in vec3 spot;
 in vec3 tint;
 in vec3 facing;
 in float up;
+flat in float remote;
 uniform float pine;
+${DITHER}
 out vec4 color;
 void main() {
+  if (thrown <= 0.0 && dithered(remote)) discard;
   if (thrown > 0.0) { color = dusk(spot) * vec4(1.0, 1.0, 1.0, 0.6); return; }
   bool bark = pine > 0.5 && up < 0.79;
   // Ragged edges, so a crown reads as leaves.
@@ -1444,29 +1461,38 @@ layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 card;
 layout(location = 3) in vec4 place;
-uniform float broad;
+uniform float species;
+uniform vec2 nominal;
 ${ROOTED}
 out vec3 spot;
 out vec3 tint;
 out vec3 facing;
-out vec4 leaf;
-flat out vec2 trait;
-flat out float open_;
+out vec3 leaf;
+out vec3 bark;
+flat out float remote;
 void main() {
   Tree t;
   if (!rooted(place, t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  // 0 the common tree of the forest, 1 the tropical almond that shades the beaches, 2 the cecropia, pale and open.
-  float kind = listed > 0.5 ? step(0.0, place.w + 9.0) : 2.0 * step(hash(t.cell + 13.0), 0.06) * step(moment.w, 0.5) * (1.0 - under);
-  float size = (kind < 0.5 ? 3.6 + 3.2 * t.luck.y : kind < 1.5 ? 3.6 + 2.2 * t.luck.y : 2.8 + 1.0 * t.luck.y) * t.grow;
-  float tall = (kind < 0.5 ? 9.0 + 7.0 * t.luck.x : kind < 1.5 ? 6.0 + 3.0 * t.luck.x : 12.0 + 6.0 * t.luck.x) * t.grow;
+  // The species is one of SPECIES in trees.js, which shapes the mesh; here it only takes its size and color.
+  bool almond = species > 2.5 && species < 5.5, cecropia = species > 6.5 && species < 7.5, shrub = species > 7.5;
+  float size = (almond ? 3.6 + 2.2 * t.luck.y : cecropia ? 2.8 + 1.0 * t.luck.y : 3.6 + 3.2 * t.luck.y) * t.grow;
+  float tall = (almond ? 6.0 + 3.0 * t.luck.x : cecropia ? 12.0 + 6.0 * t.luck.x : 9.0 + 7.0 * t.luck.x) * t.grow;
   if (under > 0.5) {
     // Under a closed forest stand the young of its trees and the shrubs, most knee to head high, a few already poles of five or six meters.
     float young = t.luck.x * t.luck.x;
     tall = (0.7 + 5.5 * young) * t.grow;
     size = (0.6 + 0.8 * t.luck.y + 0.5 * young) * t.grow;
   }
-  if (surveyed > 0.0 && listed < 0.5) tall *= wildHeight(bankAt(t.p / span), t.h);
+  if (surveyed > 0.0 && (listed < 0.5 || place.w > ${(PICKED - 0.5).toFixed(1)})) tall *= wildHeight(bankAt(t.p / span), t.h);
   tall *= 1.0 - 0.65 * t.shrub;
+  float lift = 0.0;
+  if (shrub) {
+    // The third number is the height of the shrub, plus eight times the decimetres it is planted above the ground.
+    float high = mod(place.z, 8.0);
+    lift = floor(place.z / 8.0) * 0.1;
+    tall = high * (0.8 + 0.4 * t.luck.x);
+    size = high * (0.42 + 0.2 * t.luck.y);
+  }
   // On a forest edge the trees lean out over the open side with wide crowns, held high on trunks that reach for the light,
   // as over the Tabatinga.
   float edge = listed * step(place.w, ${(LEANING + 0.5).toFixed(1)});
@@ -1474,75 +1500,36 @@ void main() {
   vec2 out_ = vec2(cos(heading), sin(heading));
   size *= 1.0 + 0.2 * edge;
   tall *= 1.0 + 0.15 * edge;
-  open_ = listed * step(${(OPEN_ALMOND - 0.5).toFixed(1)}, place.w);
-  // Taller than the others, on a long bare trunk, with its floors of leaves apart.
-  tall *= 1.0 + 0.55 * open_;
-  float turn = t.luck.x * 6.2832;
+  // Taller than the others, on a long bare trunk.
+  if (species > 4.5 && species < 5.5) tall *= 1.55;
+  // Shrubs share their cell of the grid, so their turn comes from the place itself.
+  float turn = (shrub ? fract(dot(place.xy, vec2(0.618034, 0.754878))) : t.luck.x) * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
-  leaf = vec4(corner.xy, card.yz);
-  vec3 at, drift = vec3(0.0);
-  float shade = 1.0, wide = 0.0;
-  if (card.x < 0.5) {
-    at = corner;
-    facing = normal;
-    if (kind > 1.5) { at.y = at.y < 0.3 ? at.y * 2.1 : 0.63 + (at.y - 0.3) * 0.82; at.xz *= 0.8; }
-    shade = 0.0;
-    // The open almonds hold slighter wood, thinning to twigs where the branches end among the leaves.
-    at -= open_ * normal * card.y * (0.4 + 0.6 * corner.y);
-  } else {
-    vec3 d = normal;
-    float id = corner.z, n = mod(id, 6.0), a = n * 1.2566;
-    wide = broad * 0.25 * size;
-    if (kind < 0.5) {
-      // A crown is a few clumps at the ends of the branches, with gaps between them.
-      vec3 middle = n > 4.5 ? vec3(0.0, 0.76, 0.0) : vec3(cos(a) * 0.5, 0.58 + 0.12 * fract(n * 0.618 + t.luck.y), sin(a) * 0.5);
-      vec3 half_ = n > 4.5 ? vec3(0.56, 0.22, 0.56) : vec3(0.47, 0.17, 0.47) * (0.8 + 0.4 * fract(n * 0.37 + t.luck.x * 5.0));
-      at = middle + d * half_ * (0.62 + 0.38 * card.y);
-      shade = 0.50 + 0.28 * card.y + 0.22 * smoothstep(-0.6, 0.8, d.y);
-    } else if (open_ > 0.5) {
-      // A clump of leaves closes over the end of each of the five branches, and three more make the top.
-      float m = mod(id, 8.0), b = m * 1.2566;
-      vec3 middle = m < 4.5 ? vec3(cos(b) * 0.52, 0.62, sin(b) * 0.52) : vec3(cos(m * 2.1) * 0.22, 0.74 + 0.09 * (m - 5.0), sin(m * 2.1) * 0.22);
-      at = middle + d * vec3(0.40, 0.12, 0.40) * (0.55 + 0.45 * card.y);
-      wide *= 0.72;
-      d = normalize(vec3(d.x * 0.35, 1.0, d.z * 0.35));
-      shade = 0.62 + 0.25 * at.y;
-    } else if (kind < 1.5) {
-      // Almonds hold their branches out flat, in floors.
-      float level = floor(card.y * 4.0), reach = (1.08 - 0.20 * level) * sqrt(card.z), b = id * 2.39996;
-      at = vec3(cos(b) * reach, 0.50 + 0.135 * level - 0.05 * reach, sin(b) * reach);
-      d = normalize(vec3(d.x * 0.35, 1.0, d.z * 0.35));
-      shade = 0.58 + 0.10 * level + 0.2 * reach;
-    } else {
-      // Cecropias carry a few big hands of leaves at the tip of each bare branch.
-      at = n > 4.5 ? vec3(0.0, 0.95, 0.0) : vec3(cos(a) * 0.37, 0.85 + 0.05 * fract(n * 0.618 + t.luck.y), sin(a) * 0.37);
-      at += d * vec3(0.13, 0.025, 0.13);
-      d = normalize(vec3(d.x * 0.6, 0.9, d.z * 0.6));
-      wide = 0.85 * step(id, 47.0);
-      shade = 0.85 + 0.15 * card.y;
-    }
-    facing = d;
-    vec3 skew = normalize(d + 0.9 * (fract(vec3(card.y, card.z, card.y + card.z) * vec3(7.3, 11.9, 5.7)) - 0.5) * (kind < 0.5 ? 1.6 : 0.7));
-    vec3 u = normalize(cross(skew, vec3(card.z - 0.5, 0.31, card.y - 0.5))), v = cross(skew, u);
-    drift = (u * corner.x + v * corner.y) * wide;
-  }
-  // Crowns hang a little lower, over part of the trunks.
-  if (card.x > 0.5) at.y = mix(at.y, 0.18 + at.y * 0.8, 0.5 * edge);
-  at.xz = spin * at.xz;
+  float isCard = step(0.5, card.x);
+  float away = distance(vec3(t.p.x, t.h, t.p.y), eye);
+  float open = length(normal);
+  vec3 at = corner;
+  facing = normal / open;
   facing.xz = spin * facing.xz;
-  spot = vec3(t.p.x, t.h - 0.2, t.p.y) + at * vec3(size, tall, size) + drift;
+  at.xz = spin * at.xz;
+  spot = vec3(t.p.x, t.h + lift - (shrub ? 0.02 : 0.05), t.p.y) + at * vec3(size, tall, size);
   // The trunk bends out and the crown follows it, more the higher it goes; some trees lean far, most stand nearly straight.
   float bend = 0.10 + 0.38 * t.luck.y * t.luck.y;
-  spot.xz += edge * out_ * (bend * at.y * tall + 0.25 * size * max(dot(at.xz, out_), 0.0));
-  float blow = gust(t.p), give = at.y * at.y;
+  spot.xz += edge * out_ * (bend * max(at.y, 0.0) * tall + 0.25 * size * max(dot(at.xz, out_), 0.0));
+  float blow = gust(t.p), give = at.y * at.y * (shrub ? 0.05 : 1.0);
   spot.xz += WIND * give * (1.3 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
-  spot += card.x * 0.10 * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + corner.z * 1.7 + corner.x);
-  // Purple and yellow crowns are the glory trees and ipes that bloom here and there in this forest.
-  float bloom = kind > 0.5 || under > 0.5 ? 1.0 : hash(t.cell + 29.0);
-  tint = kind < 0.5 ? mix(t.c, vec3(0.22, 0.35, 0.14), 0.5) * (0.85 + 0.55 * t.luck.y) : kind < 1.5 ? vec3(0.25, 0.37, 0.12) : vec3(0.37, 0.43, 0.27);
-  tint *= (0.88 + 0.28 * smoothstep(0.25, 0.8, blow)) * (1.0 - 0.2 * under);
-  if (moment.w < 0.5 && cover.x < 0.5 && bloom < 0.016 && card.y > 0.3) tint = bloom < 0.012 ? vec3(0.47, 0.22, 0.50) : vec3(0.78, 0.62, 0.12);
-  trait = vec2(kind, shade);
+  spot += isCard * (shrub ? 0.015 : 0.07) * (0.25 + blow) * sin(time * vec3(3.3, 4.1, 3.7) + card.x * 31.0 + card.y * 1.3 + card.z);
+  tint = species < 0.5 ? vec3(0.23, 0.37, 0.13) : species < 1.5 ? vec3(0.28, 0.41, 0.15) : species < 2.5 ? vec3(0.17, 0.30, 0.14)
+    : almond ? vec3(0.23, 0.35, 0.11) : species < 6.5 ? vec3(0.22, 0.33, 0.14) : cecropia ? vec3(0.37, 0.43, 0.27) : vec3(0.19, 0.32, 0.11);
+  if (species < 2.5) tint = mix(t.c, tint, 0.7);
+  tint *= (0.82 + 0.36 * fract(t.luck.x * 7.3 + t.luck.y * 3.1)) * (0.9 + 0.22 * smoothstep(0.25, 0.8, blow)) * (1.0 - 0.2 * under);
+  // Flowers are pink but for one tree in four of the forest's, which bloom yellow as the ipes do.
+  float yellow = species > 5.5 && species < 6.5 && place.w > ${(PICKED - 0.5).toFixed(1)} && fract(t.luck.y * 19.0) < 0.25 ? 1.0 : 0.0;
+  leaf = vec3(card.yz, isCard > 0.5 ? card.x : 0.0);
+  // Depth inside the crown, and whether the flowers of this tree turn yellow.
+  bark = isCard > 0.5 ? vec3(open, yellow, 0.0) : vec3(card.x * 15.708 * card.y, card.z, card.y);
+  // Those listed one by one never give way to the plain trees of far off.
+  remote = place.w > ${(PICKED - 0.5).toFixed(1)} || under > 0.5 ? away : min(away, 100.0);
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
@@ -1552,45 +1539,74 @@ export const LEAFY_FRAGMENT = `${COMMON}
 in vec3 spot;
 in vec3 tint;
 in vec3 facing;
-in vec4 leaf;
-flat in vec2 trait;
-flat in float open_;
+in vec3 leaf;
+in vec3 bark;
+flat in float remote;
+uniform float species;
+uniform vec2 layers;
 uniform mediump sampler2DArray sprigs;
+${DITHER}
 out vec4 color;
 void main() {
-  float shade = trait.y, solid = 1.0;
+  if (thrown <= 0.0 && dithered(remote)) discard;
+  float solid = 1.0, layer = layers.x;
   vec3 look = normalize(eye - spot), own = normalize(cross(dFdx(spot), dFdy(spot)));
   vec4 drawn = vec4(1.0);
-  if (shade > 0.0) {
-    vec2 g = leaf.xy * 0.5 + 0.5, pixel = fwidth(g) * float(textureSize(sprigs, 0).x);
-    drawn = texture(sprigs, vec3(g, trait.x));
+  bool card = leaf.z > 0.5;
+  // Both are taken for every pixel, as the derivatives of a texture must be.
+  vec2 g = leaf.xy * 0.5 + 0.5, pixel = fwidth(g) * float(textureSize(sprigs, 0).x);
+  if (leaf.z > 1.5) layer = layers.y;
+  drawn = texture(sprigs, vec3(g, layer));
+  if (card) {
     // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
     solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
     // Flat cards give themselves away when seen from the side.
-    if (thrown <= 0.0) solid *= smoothstep(0.10, 0.42, abs(dot(own, look)));
-    if (solid < (thrown > 0.0 ? 0.5 : 0.15)) discard;
+    if (thrown <= 0.0) solid *= smoothstep(0.08, 0.34, abs(dot(own, look)));
+    if (solid < (thrown > 0.0 ? 0.5 : 0.18)) discard;
     drawn.rgb /= max(drawn.a, 0.01);
   }
   if (thrown > 0.0) { color = dusk(spot) * vec4(1.0, 1.0, 1.0, 0.8); return; }
   vec3 n = normalize(facing);
   vec3 c;
-  if (shade <= 0.0) {
-    float bark = noise(vec2(atan(n.z, n.x) * 3.0, spot.y * 2.2)) * 0.6 + noise(vec2(atan(n.z, n.x) * 9.0, spot.y * 7.0)) * 0.4;
-    c = mix(vec3(0.27, 0.21, 0.16), vec3(0.50, 0.45, 0.38), bark);
-    if (trait.x > 1.5) c = vec3(0.66, 0.65, 0.60) * (0.85 + 0.25 * bark);
-    c *= 0.50 + 0.5 * max(dot(n, sun), 0.0);
+  if (!card) {
+    // Furrows run up the trunk, broken here and there, deeper on the thick wood; far off they average out.
+    vec2 at_ = vec2(bark.x, bark.y);
+    float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(at_.x) + fwidth(at_.y));
+    float wander = noise(at_ * vec2(5.0, 1.7)) - 0.5;
+    float furrow = abs(noise(vec2(at_.x * 26.0 + wander * 3.0, at_.y * 4.5)) * 2.0 - 1.0);
+    float flake = noise(at_ * vec2(60.0, 34.0));
+    float height = (smoothstep(0.0, 0.55, furrow) * 0.012 + flake * 0.003) * fine * smoothstep(0.02, 0.12, bark.z);
+    vec3 dx = dFdx(spot), dy = dFdy(spot);
+    vec3 r1 = cross(dy, own), r2 = cross(own, dx);
+    float det = dot(dx, r1);
+    vec3 round_ = normalize(n * sign(dot(n, look) + 0.3));
+    vec3 lit = normalize(abs(det) * round_ - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
+    float patch_ = noise(at_ * vec2(7.0, 2.6) + 11.0);
+    c = mix(vec3(0.23, 0.185, 0.145), vec3(0.43, 0.39, 0.32), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
+    // Lichen lies pale in patches and moss dark green near the ground.
+    c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
+    c = mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, at_.y)));
+    if (species > 6.5 && species < 7.5) c = vec3(0.64, 0.63, 0.58) * (0.8 + 0.25 * flake) * (1.0 - 0.35 * smoothstep(0.8, 1.0, fract(at_.y * 2.6)) * fine);
+    c *= (0.40 + 0.72 * max(dot(lit, sun), 0.0) + 0.12 * lit.y) * mix(0.62, 1.0, smoothstep(-0.05, 0.5, at_.y));
   } else {
-    own *= sign(dot(own, n) + 0.0001);
-    vec3 lit = normalize(n * 1.2 + own * 0.8);
+    own *= sign(dot(own, look) + 0.0001);
+    float shade = bark.x;
+    vec3 lit = normalize(n * 1.3 + own * 0.55);
     float day = dot(lit, sun);
-    // With the red leaves gone, their drawing keeps the green of its neighbors.
-    drawn.g = mix(drawn.g, max(drawn.g, drawn.r * 0.8), open_);
-    vec3 green = tint * (0.85 + 0.35 * fract(leaf.w * 17.0)) * drawn.g * 1.35;
-    // Leaves drawn red are old almond leaves about to fall.
-    green = mix(green, vec3(0.62, 0.20, 0.06), clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0) * (1.0 - open_));
-    c = green * shade * (0.60 + 0.72 * max(day, 0.0));
-    c += green * vec3(1.0, 0.95, 0.35) * 0.45 * shade * pow(max(dot(-look, sun), 0.0), 3.0);
-    c += 0.07 * shade * pow(max(dot(reflect(-sun, lit), look), 0.0), 12.0);
+    float vary = fract(leaf.z * 17.0);
+    // With the red leaves gone from the open almonds, their drawing keeps the green of its neighbors.
+    float bare = species > 4.5 && species < 5.5 ? 1.0 : 0.0;
+    drawn.g = mix(drawn.g, max(drawn.g, drawn.r * 0.8), bare);
+    vec3 green = tint * (0.8 + 0.45 * vary) * drawn.g * 1.35;
+    // Some clumps are of young leaves, lighter and yellower.
+    green *= mix(vec3(1.0), vec3(1.16, 1.1, 0.82), step(0.88, vary));
+    // Leaves drawn red are old almond leaves about to fall; drawn pink or white, flowers.
+    float warm = clamp((drawn.r - drawn.g) * 2.5, 0.0, 1.0) * (1.0 - bare);
+    green = mix(green, layer > 3.5 ? mix(drawn.rgb * 0.82, drawn.rgb.rrg * vec3(0.95, 0.85, 0.3), bark.y) : vec3(0.55, 0.20, 0.07), warm);
+    c = green * (0.28 + 0.72 * shade) * (0.62 + 0.72 * max(day, 0.0));
+    // Light through a leaf turns it yellow-green, seen from under the crown against the sky.
+    c += green * vec3(0.9, 1.0, 0.4) * shade * (0.45 * max(-dot(own, sun) * sign(dot(own, sun) + 0.0001), 0.0) * step(look.y, 0.0) + 0.45 * pow(max(dot(-look, sun), 0.0), 3.0));
+    c += 0.08 * shade * pow(max(dot(reflect(-sun, lit), look), 0.0), 14.0);
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;

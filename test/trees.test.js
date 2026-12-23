@@ -1,22 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hash } from '../src/city/palms.js';
-import { WOODS, leafyMesh, takenCells } from '../src/city/trees.js';
+import { SPECIES, WOODS, takenCells, treeShape } from '../src/city/trees.js';
 
 const size = { width: 800, depth: 400 };
 const units = (x, z) => [(x / size.width) * 65535, (z / size.depth) * 65535];
 const empty = { ...size, buildings: new Uint16Array(0), roads: new Uint16Array(0), streams: new Uint16Array(0) };
 const treeOf = (i, j) => [(i + 0.15 + 0.7 * hash(i, j, 1)) * 8, (j + 0.15 + 0.7 * hash(i, j, 2)) * 8];
 
-test('the near tree is whole triangles with a trunk and cards that point every way', () => {
-  const mesh = leafyMesh(48, 4);
-  assert.equal(mesh.length % 27, 0);
-  assert.ok(mesh.every(Number.isFinite));
-  const corners = Array.from({ length: mesh.length / 9 }, (_, i) => mesh.subarray(i * 9, i * 9 + 9));
-  const cards = corners.filter((c) => c[6] === 1);
-  assert.equal(cards.length, 48 * 6);
-  assert.ok(corners.length > cards.length);
-  [3, 4, 5].forEach((k) => assert.ok(Math.abs(cards.reduce((s, c) => s + c[k], 0) / cards.length) < 0.06));
+const corners = (mesh) => Array.from({ length: mesh.length / 9 }, (_, i) => mesh.subarray(i * 9, i * 9 + 9));
+
+test('every species is whole triangles, its near mesh short enough for one buffer and far lighter farther off', () => {
+  SPECIES.forEach((kind, i) => {
+    const [near, far] = [treeShape(i, true), treeShape(i, false)];
+    [near, far].forEach((mesh) => {
+      assert.equal(mesh.length % 27, 0, kind.name);
+      assert.ok(mesh.every(Number.isFinite), kind.name);
+    });
+    assert.ok(new Set(corners(near).map(String)).size < 65536, kind.name);
+    assert.ok(far.length * 5 < near.length, `${kind.name}: ${far.length} against ${near.length}`);
+    assert.ok(far.length / 27 <= 280, kind.name);
+  });
+});
+
+test('both meshes of a species fill the same crown, so one can take the place of the other', () => {
+  SPECIES.forEach((kind, i) => {
+    const spread = (fine) => {
+      const leaves = corners(treeShape(i, fine)).filter((c) => c[6] >= 1);
+      return [Math.max(...leaves.map((c) => c[1])), leaves.reduce((s, c) => s + c[1], 0) / leaves.length, leaves.reduce((s, c) => s + Math.hypot(c[0], c[2]), 0) / leaves.length];
+    };
+    spread(true).forEach((v, k) => assert.ok(Math.abs(spread(false)[k] - v) < 0.14, `${kind.name} ${k}: ${v} and ${spread(false)[k]}`));
+  });
+});
+
+test('a near trunk flares into roots at the ground and tapers on the way up', () => {
+  SPECIES.filter((k) => !k.stems).forEach((kind) => {
+    const wood = corners(treeShape(SPECIES.indexOf(kind), true)).filter((c) => c[6] <= 0.4);
+    const reach = (low, high) => Math.max(...wood.filter((c) => c[1] * kind.tall > low && c[1] * kind.tall < high && Math.hypot(c[0], c[2]) * kind.radius < 2.5).map((c) => Math.hypot(c[0], c[2]) * kind.radius));
+    assert.ok(reach(-0.3, 0.05) > kind.trunk * 2.4, `${kind.name} at the ground`);
+    assert.ok(wood.some((c) => c[1] < 0 && c[7] <= kind.trunk * 0.1), `${kind.name}: roots go into the ground`);
+  });
+});
+
+test('neighbors differ: the species that share a place are different shapes', () => {
+  const shapes = SPECIES.map((_, i) => String(treeShape(i, false)));
+  assert.equal(new Set(shapes).size, SPECIES.length);
 });
 
 test('no tree stands in a river, a street or a house, and the rest of the land stays free', () => {
@@ -60,12 +88,4 @@ test('forest lit by the sun still reads as forest, while pasture and lawns do no
   assert.ok(wooded(0.24, 0.42, 0.18) >= 0.25, 'forest on a slope facing the sun');
   assert.ok(wooded(0.42, 0.46, 0.22) < 0.25, 'pasture');
   assert.ok(wooded(0.4, 0.49, 0.2) < 0.25, 'mown lawn');
-});
-
-test('every corner of the wood carries its radius, so a shader can thin the trunk back to its axis', () => {
-  const mesh = leafyMesh(48, 4);
-  const wood = Array.from({ length: mesh.length / 9 }, (_, i) => mesh.subarray(i * 9, i * 9 + 9)).filter((c) => c[6] === 0);
-  wood.forEach((c) => assert.ok(c[7] > 0 && c[7] <= 0.1001 && c[8] === 0));
-  const foot = wood.filter((c) => c[1] < 0);
-  assert.ok(foot.length && foot.every((c) => Math.hypot(c[0] - c[3] * c[7], c[2] - c[5] * c[7]) < 1e-4));
 });

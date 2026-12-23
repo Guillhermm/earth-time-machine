@@ -279,7 +279,7 @@ test('palms and the trees planted one by one stay out of the water, which the gr
   assert.match(shaders, /float ashore\(vec2 p\)/);
   const palm = shaders.slice(shaders.indexOf('export const PALM_VERTEX'), shaders.indexOf('export const PALM_FRAGMENT'));
   assert.match(palm, /surveyed > 0\.0 && ashore\(p\) < 1\.5/);
-  assert.match(shaders, /if \(listed > 0\.5\) \{[^\n]*ashore\(t\.p\) > 1\.0/);
+  assert.match(shaders, /if \(set_\) \{[^\n]*ashore\(t\.p\) > 1\.0/);
 });
 
 test('the breakwaters of the Juqueriquerê stand on the water, the north one with its walk and lighthouse from the end of 2024', async () => {

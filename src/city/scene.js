@@ -7,9 +7,10 @@ import { budgetFor } from './budget.js';
 import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
-import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
-import { leafyMesh, lotPatches, sprigs, takenCells } from './trees.js';
+import { SPECIES, lotPatches, sprigs, takenCells, treeShape } from './trees.js';
+import { HANDOVER, LAST, sorter } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
@@ -19,12 +20,10 @@ import { MOUTH_FLAT } from './sand.js';
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
 const GROVE = { step: 8, side: 230, part: 23, reach: 2600 };
-const THICKET = { step: 8, side: 18, part: 6 };
-const WOODS = { step: 8, side: 44, part: 11 };
 // Saplings and shrubs under the forest, near the viewer only.
 const UNDERSTORY = { step: 3, side: 24, part: 6 };
 const UNDER = 36;
-const LEAVES = 64;
+const LEAVES = 40;
 const SPRIGS = 165;
 const PINES = { step: 30, side: 62, part: 31 };
 const HERD = { step: 55, side: 40, part: 10 };
@@ -304,17 +303,22 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const lots = lotPatches(held, keptClear(placed).filter((c) => c.from > -Infinity));
   let lotsShown = 0;
   // The lots of the streets leave the grid of planted trees from the year of their street, so their cells go up again across one.
+  // The same cells here, so that the trees picked one by one skip those already built over.
+  const lotsHeld = held.cells.slice();
   const clearLots = (year) => {
     const due = lots.years.filter((from) => year >= from).length;
     if (due === lotsShown) return;
     lotsShown = due;
+    lots.patches.forEach(({ left, top, width, height, data }) => {
+      for (let j = 0; j < height; j++) lotsHeld.set(data[due].subarray(j * width, (j + 1) * width), (top + j) * held.cols + left);
+    });
     gl.activeTexture(gl.TEXTURE9);
     lots.patches.forEach(({ left, top, width, height, data }) => gl.texSubImage2D(gl.TEXTURE_2D, 0, left, top, width, height, gl.RED, gl.UNSIGNED_BYTE, data[due]));
     gl.activeTexture(gl.TEXTURE0);
   };
   gl.activeTexture(gl.TEXTURE10);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 3);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 512, 5);
   await breathe(0.11);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   sprigs(512).forEach((image, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, 512, 512, 1, gl.RGBA, gl.UNSIGNED_BYTE, image));
@@ -453,7 +457,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     });
     return { array, count };
   };
-  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: treesOf(placed), garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed), ...palmFree(placed), ...offRock({ shore: coast, width: city.width, depth: city.depth, covers })] });
+  const shore = plantPalms({ ground: measured, cols, rows, width: city.width, depth: city.depth, buildings, roads, shore: coast, streams, shading: [...treesOf(placed), ...shrubsOf(placed)], garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed), ...palmFree(placed), ...offRock({ shore: coast, width: city.width, depth: city.depth, covers })] });
   await breathe(0.34);
   const planted = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, planted);
@@ -501,11 +505,18 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bindBuffer(gl.ARRAY_BUFFER, struck);
   gl.bufferData(gl.ARRAY_BUFFER, hits.list, gl.STATIC_DRAW);
   await breathe(0.44);
-  const [leafyTree, nearTree] = [[48, 4], [230, 7]].map(([cards, sides]) => {
-    const shape = woven(leafyMesh(cards, sides), [3, 3, 3]);
-    gl.vertexAttribDivisor(3, 1);
-    return shape;
-  });
+  // Two meshes of each species, near and far; which trees take which is picked every frame.
+  const meshes = [];
+  for (const [i] of SPECIES.entries()) {
+    await breathe(0.44 + (0.04 * i) / SPECIES.length);
+    meshes.push([true, false].map((fine) => {
+      const shape = woven(treeShape(i, fine), [3, 3, 3]);
+      gl.vertexAttribDivisor(3, 1);
+      return shape;
+    }));
+  }
+  const picks = sorter();
+  const chosen = gl.createBuffer();
   await breathe(0.48);
   const [shapes, rough] = [thingMeshes(), thingMeshes(false)];
   await breathe(0.53);
@@ -536,9 +547,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
   }
   await breathe(0.95);
-  const shading = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, shading);
-  gl.bufferData(gl.ARRAY_BUFFER, shore.shade.list, gl.STATIC_DRAW);
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
 
@@ -587,9 +595,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The ground's cells are not square: about 28 m east to west and 31 m north to south.
   const [cellX, cellZ] = [city.width / cols, city.depth / rows];
   // A light mode starts at its lowest resolution: a first frame too heavy for an old GPU can hang it before it is ever timed.
-  const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR, understory: UNDER }, woods: WOODS, thicket: THICKET, understory: UNDERSTORY };
+  const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR, understory: UNDER }, understory: UNDERSTORY };
   let level = light;
-  let { within, woods, thicket, understory } = budgetFor(level, FULL);
+  let { within, understory } = budgetFor(level, FULL);
   const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light }) : createPace({ least: 0.9, late: 25, steps: 2 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
@@ -605,7 +613,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     morph(moment);
     upload();
     const ratio = pace.ratio();
-    if (light + pace.detail() !== level) ({ within, woods, thicket, understory } = budgetFor((level = light + pace.detail()), FULL));
+    if (light + pace.detail() !== level) ({ within, understory } = budgetFor((level = light + pace.detail()), FULL));
     const css = `${canvas.clientWidth}x${canvas.clientHeight}`;
     const [wanted, high] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
     if ((canvas.width !== wanted || canvas.height !== high) && (!hold || css !== sizedFor)) { [canvas.width, canvas.height] = [wanted, high]; sizedFor = css; }
@@ -797,7 +805,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('listed'), 0);
       gl.uniform1f(at('under'), grid === understory ? 1 : 0);
       gl.uniform2f(at('ring'), ...ring);
-      gl.uniform1f(at('broad'), shape === nearTree || grid === understory ? 1 : 1.75);
+      const fade = kind === programs.tree && grid === GROVE && ring[0] > 0;
+      gl.uniform4f(at('band'), fade ? ring[0] : -2, fade ? ring[0] + LAST : -1, 1e8, 2e8);
+      if (kind === programs.leafy) {
+        gl.uniform1f(at('species'), 0);
+        gl.uniform2f(at('layers'), SPECIES[0].layer, SPECIES[0].layer);
+      }
       gl.bindVertexArray(shape.array);
       const [cx, cz] = [Math.floor(x / step), Math.floor(z / step)];
       const reach = part * step * 0.75;
@@ -904,37 +917,50 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         gl.drawArraysInstanced(gl.TRIANGLES, 0, count, times);
       });
     });
+    // The trees near enough to show their leaves, each with the mesh of its species.
+    const leaves = (cast, near, far) => {
+      const { list, draws } = picks({
+        eye, sees, cast, near, far, year: moment.year, natural: moment.natural,
+        height: (x, z) => heightAt(x, z, moment.sea),
+        taken: (i, j) => {
+          if (!surveyed || i < 0 || j < 0 || i >= held.cols || j >= held.rows) return false;
+          const v = lotsHeld[j * held.cols + i];
+          return v > 191 || (v > 63 && moment.year > 1950);
+        },
+        listed: moment.natural < 1 && shore.shade,
+      });
+      if (!draws.length) return;
+      at = use(programs.leafy, cast);
+      gl.uniform4f(at('grove'), 0, 0, 8, 0);
+      gl.uniform1f(at('pine'), 0);
+      gl.uniform1f(at('listed'), 1);
+      gl.uniform1f(at('under'), 0);
+      gl.uniform2f(at('ring'), 0, 1e5);
+      gl.bindBuffer(gl.ARRAY_BUFFER, chosen);
+      gl.bufferData(gl.ARRAY_BUFFER, list, gl.STREAM_DRAW);
+      draws.forEach((draw) => {
+        const kind = SPECIES[draw.species];
+        const shape = meshes[draw.species][draw.near ? 0 : 1];
+        gl.uniform1f(at('species'), draw.species);
+        gl.uniform2f(at('layers'), kind.layer, kind.second ?? kind.layer);
+        if (draw.near) gl.uniform4f(at('band'), -2, -1, near - HANDOVER, near + HANDOVER);
+        else gl.uniform4f(at('band'), near ? near - HANDOVER : -2, near ? near + HANDOVER : -1, far ? far - LAST : 1e8, far || 2e8);
+        gl.bindVertexArray(shape.array);
+        gl.bindBuffer(gl.ARRAY_BUFFER, chosen);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, draw.first * 16);
+        scatter(shape.count, draw.count);
+      });
+    };
     const grow = (cast) => {
       if (clearance >= GROVE.reach) return;
       if (moment.sand + moment.ice + moment.lava < 0.05) {
         const [near, far] = [clearance < within.leaves ? within.leaves : 0, clearance < within.sprigs ? within.sprigs : 0];
-        plant(cast, programs.tree, tree, GROVE, undefined, [far, 1e5]);
+        plant(cast, programs.tree, tree, GROVE, undefined, [far ? far - LAST : 0, 1e5]);
         if (moment.cool > 0.5) plant(cast, programs.tree, pine, PINES);
         if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-        if (far) plant(cast, programs.leafy, leafyTree, woods, [eye[0], eye[2]], [near, far]);
-        if (near) plant(cast, programs.leafy, nearTree, thicket, [eye[0], eye[2]], [0, near]);
-        if (!cast && clearance < within.understory) plant(0, programs.leafy, leafyTree, understory, [eye[0], eye[2]], [0, within.understory]);
-        if (moment.natural < 1) {
-          at = use(programs.leafy, cast);
-          gl.uniform1f(at('pine'), 0);
-          gl.uniform1f(at('listed'), 1);
-          gl.uniform1f(at('under'), 0);
-          [[leafyTree, near, cast || 600], [nearTree, 0, near]].forEach(([shape, from, to]) => {
-            if (!to || clearance > to) return;
-            gl.uniform2f(at('ring'), from, to);
-            gl.uniform1f(at('broad'), shape === nearTree ? 1 : 1.75);
-            gl.bindVertexArray(shape.array);
-            gl.bindBuffer(gl.ARRAY_BUFFER, shading);
-            gl.enableVertexAttribArray(3);
-            shore.shade.blocks.forEach((block) => {
-              const { first, x, z } = block;
-              if (Math.hypot(x - eye[0], z - eye[2], clearance) - shore.shade.radius > to || !sees(x, 0, z, shore.shade.radius + 20)) return;
-              gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, first * 16);
-              scatter(shape.count, standing(block, moment.year));
-            });
-            gl.disableVertexAttribArray(3);
-          });
-        }
+        if (!cast && clearance < within.understory) plant(0, programs.leafy, meshes[0][1], understory, [eye[0], eye[2]], [0, within.understory]);
+        leaves(cast, near, far);
         gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       }
       if (moment.natural < 1) line(cast);

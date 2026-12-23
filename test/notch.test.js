@@ -163,7 +163,7 @@ test('trees listed one by one and trees by the river keep their height, and the 
   assert.equal(at(40, 90, { cut: 2 }), shrub);
   assert.equal(at(40, 90, { cut: 6 }), gone);
   assert.equal(at(40, 90, { cut: 6, green: 1 }), shrub);
-  assert.match(TREE_VERTEX, /headlandTree\(listed, cut, bankAt\(uv\), distance\(t\.p, HEADLAND\), overgrown\(t\.p\)\)/);
+  assert.match(TREE_VERTEX, /headlandTree\(set_ \? 1\.0 : 0\.0, cut, bankAt\(uv\), distance\(t\.p, HEADLAND\), overgrown\(t\.p\)\)/);
   assert.match(TREE_VERTEX, /t\.shrub = edge_;/);
 });
 

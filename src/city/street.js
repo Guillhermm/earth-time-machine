@@ -24,7 +24,6 @@ const DARK = plain([0.07, 0.07, 0.08]);
 const GLASS = plain([0.17, 0.29, 0.34]);
 const YELLOW = plain([0.85, 0.66, 0.16]);
 const RED = plain([0.68, 0.09, 0.08]);
-const LEAF = plain([0.14, 0.26, 0.10]);
 
 const along = ([ax, az], [bx, bz]) => {
   const long = Math.hypot(bx - ax, bz - az);
@@ -214,18 +213,20 @@ const pile = ({ path, radius = 1.6, tall = 0.9, color }) => path.flatMap(([x, z]
 
 // Old tires painted and stacked as planters.
 const tires = ({ path }) => path.flatMap(([x, z], i) => [RED, plain([0.16, 0.45, 0.30]), RED].slice(0, 2 + (i % 2))
-  .flatMap((coat, k) => rod([[x, k * 0.24, z, 0.36], [x, k * 0.24 + 0.22, z, 0.36]], 9, coat))
-  .concat(blob([x, (2 + (i % 2)) * 0.24 + 0.15, z], [0.28, 0.3, 0.28], LEAF, 6, 4)));
+  .flatMap((coat, k) => rod([[x, k * 0.24, z, 0.36], [x, k * 0.24 + 0.22, z, 0.36]], 9, coat)));
 
 const curb = ({ path, wide = 0.25, high = 0.22, color = [0.70, 0.69, 0.64] }) => path.slice(1).flatMap((b, i) => slice(path[i], b, 0, along(path[i], b).long, wide / 2, wide / 2, -0.3, high, plain(color)));
 const posts = ({ path, every = 1.4, color }) => spots(path, every).flatMap(({ x, z }) => [...box([x - 0.09, -0.2, z - 0.09], [x + 0.09, 0.85, z + 0.09], color ? plain(color) : WHITE)]);
 const bollards = ({ path, every = 1.3 }) => spots(path, every).flatMap(({ x, z }) => rod([[x, -0.1, z, 0.07], [x, 0.8, z, 0.06]], 6, DARK));
-// Bushes of uneven size set a little off the line, so that a hedge does not read as a row of equal shapes.
-const hedge = ({ path, wide = 1.6, tall = 1.9 }) => spots(path, wide * 0.55).flatMap(({ x, z }, i) => {
-  const luck = (k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
-  const [round, high] = [wide * (0.32 + 0.26 * luck(1)), tall * (0.42 + 0.22 * luck(2))];
-  return blob([x + wide * 0.3 * (luck(3) - 0.5), high * 0.8, z + wide * 0.3 * (luck(4) - 0.5)], [round, high, round * (0.8 + 0.4 * luck(5))],
-    plain(LEAF.slice(0, 3).map((c) => c * (0.8 + 0.45 * luck(6)))), 6, 5);
+// Where the shrubs of hedges and of tire planters stand, with their height and how far above the ground: they are drawn
+// with the trees, leaf by leaf. Set a little off the line and uneven, so that a hedge does not read as a row of equals.
+export const shrubbery = (items) => items.flatMap(({ kind, path, wide = 1.6, tall = 1.9 }) => {
+  if (kind === 'tires') return path.map(([x, z], i) => [x, z, 0.55, (2 + (i % 2)) * 0.24]);
+  if (kind !== 'hedge') return [];
+  return spots(path, wide * 0.5).map(({ x, z }, i) => {
+    const luck = (k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
+    return [x + wide * 0.3 * (luck(3) - 0.5), z + wide * 0.3 * (luck(4) - 0.5), tall * (0.78 + 0.22 * luck(2)), 0];
+  });
 });
 
 // The slim palm of the gardens: a ringed trunk, a green shaft and arched fronds combed into leaflets.
@@ -343,7 +344,7 @@ const tables = ({ path }) => path.flatMap(([x, z]) => [
   ...[-0.75, 0.75].flatMap((s) => [...box([x + s - 0.15, 0.42, z - 0.7], [x + s + 0.15, 0.48, z + 0.7], WOOD), ...box([x + s - 0.04, -0.1, z - 0.04], [x + s + 0.04, 0.42, z + 0.04], STEEL)]),
 ]);
 
-const BODY = { tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge, slim, board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+const BODY = { tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim, board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
   ground: ({ path, color, surface, y, ragged }) => patch(ragged ? frayed(path, ragged) : path, y, paint(color, surface)),
   paving: ({ path, width, color, surface = 'pavers', y }) => ribbon(path, width, y, paint(color, surface)),

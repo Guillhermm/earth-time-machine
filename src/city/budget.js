@@ -5,7 +5,7 @@ export const budgetFor = (light, full) => {
   const detail = light ? (light > 1 ? 0.5 : 0.7) : 1;
   const within = Object.fromEntries(Object.entries(full.within).map(([k, d]) => [k, d * detail]));
   if (light > 1) within.shadows = 0;
-  // The grids of near trees just cover their rings, in whole parts: the full sizes at full detail.
+  // The grid under the forest just covers its ring, in whole parts: the full sizes at full detail.
   const cover = (grid, radius) => ({ ...grid, side: Math.ceil((2 * radius) / grid.step / grid.part) * grid.part });
-  return { within, woods: cover(full.woods, within.sprigs), thicket: cover(full.thicket, within.leaves), understory: cover(full.understory, within.understory) };
+  return { within, understory: cover(full.understory, within.understory) };
 };

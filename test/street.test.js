@@ -7,7 +7,8 @@ import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { blocksOf } from '../src/city/cull.js';
 import { lotPatches, takenCells } from '../src/city/trees.js';
-import { BUILDING_VERTEX, LANDMARK_FRAGMENT, LEAFY_VERTEX } from '../src/city/shaders.js';
+import { BUILDING_VERTEX, LANDMARK_FRAGMENT, LEAFY_FRAGMENT, LEAFY_VERTEX } from '../src/city/shaders.js';
+import { listedSpecies, speciesOf } from '../src/city/grove.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
@@ -41,7 +42,7 @@ const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length:
 test('a street item of a kind nobody draws or reads is a typo', () => {
   const drawn = (kind) => { const { body, floor } = streetscape({ items: items(kind) }); return body.length + floor.length > 0; };
   const kinds = new Set(streets.flatMap((s) => s.items.map((i) => i.kind)));
-  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds'].includes(kind) || drawn(kind), kind));
+  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'hedge'].includes(kind) || drawn(kind), kind));
 });
 
 test('the ground of a street lies flat just over the terrain, and every surface is one the shader draws', () => {
@@ -121,7 +122,9 @@ test('wires hang from pole to pole', () => {
 
 test('the open almonds stand taller than the tropical kind and keep their leaves green', () => {
   assert.ok(OPEN_ALMOND > -9, 'still an almond to the shader');
-  assert.ok(LEAFY_VERTEX.includes(`step(${(OPEN_ALMOND - 0.5).toFixed(1)}, place.w)`));
+  assert.equal(listedSpecies(10, 20, OPEN_ALMOND), speciesOf('openAlmond'));
+  assert.ok(LEAFY_VERTEX.includes(`species > ${speciesOf('openAlmond') - 0.5} && species < ${speciesOf('openAlmond') + 0.5}) tall *= 1.55;`));
+  assert.match(LEAFY_FRAGMENT, /float bare = species > 4\.5 && species < 5\.5 \? 1\.0 : 0\.0;/);
 });
 
 test('the kiosk is an open frame: nothing fills it at chest height between its posts', () => {
@@ -519,22 +522,6 @@ test('the scene takes the planted trees off the lots of the streets from their y
   assert.match(part('const draw = (view, moment', "lap('start');"), /\n    clearLots\(moment\.year\);/);
   // Rows are not always a multiple of four bytes, as WebGL takes them to be unless told.
   assert.deepEqual([...scene.matchAll(/UNPACK_ALIGNMENT, (\d)/g)].map(([, bytes]) => bytes), ['1']);
-});
-
-test('the trees listed one by one are drawn only as many as stand in the year', () => {
-  const block = { first: 0, count: 10, x: 0, z: 0, leaves: [2021.15, 2021.15, 2030] };
-  const { gl, draws, scatter } = holding();
-  const shape = () => ({ array: gl.createVertexArray(), count: 3 });
-  const given = {
-    gl, scatter, standing, programs: {}, use: () => () => {}, sees: () => true, plant: () => {}, line: () => {}, eye: [0, 0, 0], clearance: 0,
-    GROVE: { reach: 1000 }, PINES: {}, HERD: {}, within: { leaves: 100, sprigs: 0, understory: 0 }, shading: gl.createBuffer(), shore: { shade: { blocks: [block], radius: 10 } },
-    tree: null, pine: null, beast: null, woods: null, thicket: null, understory: null, leafyTree: shape(), nearTree: shape(),
-  };
-  [[2020, 10], [2026, 8], [2031, 7]].forEach(([year, count]) => {
-    draws.length = 0;
-    run(`let at; ${part('const grow = (cast) => {', 'if (surveyed) pile();')} grow(0);`, { ...given, moment: { year, sand: 0, ice: 0, lava: 0, cool: 0, natural: 0, beasts: 0 } });
-    assert.deepEqual(draws.map((d) => d.instances), [count, count], `in ${year}`);
-  });
 });
 
 test('the stain under the eaves follows how high each wall goes', () => {

@@ -1,5 +1,6 @@
 import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
-import { streetscape } from './street.js';
+import { SHRUB } from './grove.js';
+import { shrubbery, streetscape } from './street.js';
 
 // Places built one by one after photos. Each model looks along x and stands on y = 0.
 // floor is paving laid on the ground, body is what stands. In a model that lies along the ground every corner takes the height of its
@@ -290,10 +291,17 @@ const bandstand = () => {
   ] };
 };
 
+const legs = (path) => path.slice(1).map(([bx, bz], i) => { const [ax, az] = path[i]; const l = Math.hypot(bx - ax, bz - az); return { ax, az, l, c: (bx - ax) / l, s: (bz - az) / l }; });
+// Where the planters of the pedestrian street stand, leg by leg.
+const potsOf = (path) => legs(path).map(({ ax, az, l, c, s }) => Array.from({ length: Math.max(0, Math.ceil((l - 14) / 16)) }, (_, i) => {
+  const d = 12 + i * 16;
+  return [ax + c * d + s * 0.9, az + s * d - c * 0.9];
+}));
 // The pedestrian street. path: places in meters around its middle.
 const promenade = (path) => {
   const half = 4.6;
-  const way = path.slice(1).map(([bx, bz], i) => { const [ax, az] = path[i]; const l = Math.hypot(bx - ax, bz - az); return { ax, az, l, c: (bx - ax) / l, s: (bz - az) / l }; });
+  const way = legs(path);
+  const pots = potsOf(path);
   let along = 0;
   const [floor, body] = [[], []];
   way.forEach(({ ax, az, l, c, s }, k) => {
@@ -306,8 +314,8 @@ const promenade = (path) => {
       body.push(...turned([...box([-0.3, 0.42, -0.9], [0.3, 0.5, 0.9], WOOD), ...box([-0.3, 0, -0.8], [0.3, 0.42, -0.65], DARK), ...box([-0.3, 0, 0.65], [0.3, 0.42, 0.8], DARK), ...box([-0.36, 0.5, -0.9], [-0.28, 0.95, 0.9], WOOD)], c, s, bx, bz));
       const [lx, lz] = spot(d + 8, (d + k) % 32 < 16 ? -1.6 : 1.6);
       body.push(...lantern(lx, lz));
-      const [px, pz] = spot(d + 4, -0.9);
-      body.push(...lathe([px, pz], [[0, 0.55], [0.55, 0.7], [0.55, 0.6]], 10, CONCRETE), ...blob([px, 0.85, pz], [0.62, 0.5, 0.62], plain([0.20, 0.34, 0.14]), 8, 6));
+      const [px, pz] = pots[k][(d - 8) / 16];
+      body.push(...lathe([px, pz], [[0, 0.55], [0.55, 0.7], [0.55, 0.6]], 10, CONCRETE));
     }
     along += l;
   });
@@ -541,6 +549,18 @@ export const goneTable = (count, listed) => {
 };
 // Where buildings of the estimate give way to the models of a street, as x, z and radius, from the year the street is shown.
 export const yardsOf = (placed) => placed.flatMap((one) => listed([one], 'yard').map(([x, z, r]) => ({ x, z, r, from: one.from })));
+// Every shrub of the city, as a place for the trees' meshes: where, its height and height above the ground, and its code.
+export const shrubsOf = (placed) => placed.flatMap(({ model, x, z, turn = 0, from, path, items }) => {
+  const garden = model.endsWith('Square') && SQUARES[model.replace('Square', '')];
+  const at = items ? shrubbery(items).map(([a, b, ...rest]) => [x + a, z + b, ...rest])
+    : model === 'promenade' ? potsOf(path).flat().map(([a, b]) => [x + a, z + b, 1, 0.5])
+      // A clump every few meters along each bed of the squares.
+      : garden ? garden.beds.flatMap(([bx, bz, w, d]) => Array.from({ length: Math.floor(w / 1.3) }, (_, i) => {
+        const [a, b] = [bx - w / 2 + 1.2 + i * 1.25, bz + Math.sin(i * 2.4 + bz) * d * 0.22];
+        return [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), 0.75 + 0.8 * ((i * 0.618) % 1), 0.6];
+      })) : [];
+  return at.map(([a, b, high, lift]) => Object.assign([a, b, high + 8 * Math.round(lift * 10), SHRUB], from > -Infinity && { born: from }));
+});
 export const palmsOf = (placed) => [
   ...listed(placed, 'coconut'),
   ...placed.filter(({ model }) => model === 'median').flatMap(({ x, z, path, gaps }) => every(path, 15, 7.5, (gaps ?? []).map(([a, b]) => [a - 3, b + 3]))

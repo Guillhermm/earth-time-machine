@@ -3,43 +3,215 @@ import { hash } from './palms.js';
 // A broad-leaved tree seen from nearby: a trunk with its branches, and sprigs of leaves on flat cards.
 // LEAFY_VERTEX puts the cards in place, so one mesh serves every kind of tree.
 const TURN = Math.PI * (3 - Math.sqrt(5));
-const FORKS = 5;
+const TAU = Math.PI * 2;
 
-export const limb = (path, sides) => {
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const unit = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+export const limb = (path, sides, knot) => {
+  let along = 0;
   const ring = ([x, y, z, r], i) => {
     const [a, b] = [path[Math.max(0, i - 1)], path[Math.min(path.length - 1, i + 1)]];
-    const ahead = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const long = Math.hypot(...ahead);
-    const [dx, dy, dz] = ahead.map((v) => v / long);
+    const [dx, dy, dz] = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+    if (i) along += Math.hypot(x - path[i - 1][0], y - path[i - 1][1], z - path[i - 1][2]);
     const flat = Math.hypot(dy, dx);
     const u = flat > 1e-6 ? [dy / flat, -dx / flat, 0] : [1, 0, 0];
-    const v = [dy * u[2] - dz * u[1], dz * u[0] - dx * u[2], dx * u[1] - dy * u[0]];
+    const v = cross([dx, dy, dz], u);
     return Array.from({ length: sides + 1 }, (_, k) => {
-      const t = ((k % sides) / sides) * Math.PI * 2;
+      const t = ((k % sides) / sides) * TAU;
       const n = u.map((c, j) => c * Math.cos(t) + v[j] * Math.sin(t));
-      return [x + n[0] * r, y + n[1] * r, z + n[2] * r, ...n, 0, r, 0];
+      const out = r * (knot ? knot(t, i) : 1);
+      return [x + n[0] * out, y + n[1] * out, z + n[2] * out, ...n, (0.4 * k) / sides, r, along];
     });
   };
   const rings = path.map(ring);
   return rings.slice(1).flatMap((b, i) => Array.from({ length: sides }, (_, k) => [rings[i][k], b[k], rings[i][k + 1], rings[i][k + 1], b[k], b[k + 1]])).flat(2);
 };
 
-// Nine numbers per corner. Wood: place, normal, then 0, the radius there and 0. Cards: corner from -1 to 1 and index, a direction, then 1 and two numbers of its own.
-export const leafyMesh = (cards, sides) => {
-  const wood = [
-    ...limb([[0, -0.04, 0, 0.1], [0, 0.04, 0, 0.066], [0.02, 0.34, 0, 0.05], [0, 0.66, 0, 0.02]], sides),
-    ...Array.from({ length: FORKS }, (_, k) => {
-      const [c, s] = [Math.cos((k * Math.PI * 2) / FORKS), Math.sin((k * Math.PI * 2) / FORKS)];
-      return limb([[0, 0.3 + 0.03 * (k % 3), 0, 0.034], [c * 0.2, 0.46, s * 0.2, 0.024], [c * 0.46, 0.6, s * 0.46, 0.01]], Math.max(3, sides - 3));
-    }).flat(),
-  ];
-  const leaves = Array.from({ length: cards }, (_, i) => {
-    const y = 1 - (2 * (i + 0.5)) / cards;
-    const r = Math.sqrt(1 - y * y);
-    const own = [Math.cos(i * TURN) * r, y, Math.sin(i * TURN) * r, 1, (i * 0.618034) % 1, (i * 0.754878) % 1];
-    return [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([u, v]) => [u, v, i, ...own]);
-  }).flat();
-  return new Float32Array([...wood, ...leaves]);
+// Every individual is built in metres for a tree of `radius` and `tall`, then written in shares of those, so that the
+// shader can stand it at any size. Layers are those of sprigs(): 0 a tuft, 1 an almond rosette, 2 a cecropia hand,
+// 3 a twig of small glossy leaves, 4 flowers.
+export const SPECIES = [
+  { name: 'forest', radius: 4.8, tall: 12, trunk: 0.25, fork: 0.3, boughs: 5, clumps: 21, from: 0.5, leaf: 0.36, cards: 46, layer: 3 },
+  { name: 'upright', radius: 4.6, tall: 13, trunk: 0.22, fork: 0.42, boughs: 4, clumps: 19, from: 0.55, leaf: 0.38, cards: 48, layer: 0 },
+  { name: 'dense', radius: 5, tall: 11, trunk: 0.29, fork: 0.22, boughs: 6, clumps: 27, from: 0.4, leaf: 0.34, cards: 44, layer: 3 },
+  { name: 'almond', radius: 4.7, tall: 7.5, trunk: 0.23, tiers: 4, leaf: 0.46, cards: 22, layer: 1 },
+  { name: 'broadAlmond', radius: 4.7, tall: 7.5, trunk: 0.26, tiers: 3, leaf: 0.48, cards: 26, layer: 1 },
+  { name: 'openAlmond', radius: 4.7, tall: 11.5, trunk: 0.22, fork: 0.5, boughs: 5, clumps: 13, from: 0.6, flat: 0.6, leaf: 0.46, cards: 48, layer: 1 },
+  { name: 'flowering', radius: 4, tall: 9, trunk: 0.18, fork: 0.28, boughs: 5, clumps: 17, from: 0.48, leaf: 0.3, cards: 44, layer: 3, second: 4, share: 0.45 },
+  { name: 'cecropia', radius: 3.3, tall: 15, trunk: 0.17, fork: 0.62, boughs: 5, clumps: 8, from: 0.8, leaf: 0.62, cards: 7, layer: 2, pale: true },
+  { name: 'shrub', radius: 0.95, tall: 1.75, trunk: 0.028, stems: 8, clumps: 20, leaf: 0.17, cards: 24, layer: 3 },
+];
+
+const drawsFrom = (seed) => {
+  let n = 0;
+  return () => hash(seed, n++, 77);
+};
+
+// A limb from one point to another that rises before it reaches out, and never runs straight.
+const bough = (from, to, r0, r1, steps, draw, lift = 0.5) => Array.from({ length: steps + 1 }, (_, i) => {
+  const t = i / steps;
+  const rise = from[1] + (to[1] - from[1]) * (t + lift * t * (1 - t));
+  const kink = i > 0 && i < steps ? Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) * 0.055 : 0;
+  return [from[0] + (to[0] - from[0]) * t + (draw() - 0.5) * kink, rise + (draw() - 0.5) * kink,
+    from[2] + (to[2] - from[2]) * t + (draw() - 0.5) * kink, r0 + (r1 - r0) * t];
+});
+
+// Where the leaves of a crown gather: each clump with its middle, its half sizes and the height its limb leaves the trunk.
+const crown = (kind, draw) => {
+  const { radius: R, tall: T } = kind;
+  if (kind.tiers) {
+    return Array.from({ length: kind.tiers }, (_, level) => {
+      const reach = R * (1 - 0.17 * level) * (kind.tiers < 4 ? 1.02 : 1);
+      const y = T * (0.46 + (0.5 * level) / (kind.tiers - 0.6));
+      const arms = 6 - (level > 1 ? 1 : 0);
+      return Array.from({ length: arms }, (_, i) => {
+        const a = (i / arms) * TAU + level * 1.1 + (draw() - 0.5) * 0.7;
+        return [0.74, 0.4].map((out, k) => ({
+          at: [Math.cos(a + k * 0.5) * reach * out * (0.85 + 0.3 * draw()), y - 0.03 * T * out + (draw() - 0.5) * 0.4, Math.sin(a + k * 0.5) * reach * out * (0.85 + 0.3 * draw())],
+          half: [reach * 0.27, T * 0.03, reach * 0.27], from: y - T * 0.08, inner: k,
+        }));
+      }).flat();
+    }).flat();
+  }
+  if (kind.stems) {
+    return Array.from({ length: kind.clumps }, (_, i) => {
+      const a = i * TURN;
+      const away = R * 0.72 * Math.sqrt((i + 0.5) / kind.clumps);
+      const y = T * (0.28 + 0.56 * draw() * (1 - 0.35 * (away / R)));
+      return { at: [Math.cos(a) * away, y, Math.sin(a) * away], half: [R * 0.3, T * 0.14, R * 0.3], from: 0, inner: 0 };
+    });
+  }
+  const floor = kind.from;
+  return Array.from({ length: kind.clumps }, (_, i) => {
+    // Spread over a dome, unevenly, so that the outline has bays and knobs.
+    const up = (i + 0.5) / kind.clumps;
+    const a = i * TURN + draw();
+    const round = Math.sqrt(1 - (up * 0.92) ** 2) * (0.55 + 0.42 * draw());
+    const at = [Math.cos(a) * R * round, T * (floor + (0.94 - floor) * up + (draw() - 0.5) * 0.07), Math.sin(a) * R * round];
+    const big = 0.2 + 0.13 * draw();
+    return { at, half: [R * big, T * (floor > 0.75 ? 0.025 : (kind.flat ?? 1) * 0.075), R * big], from: T * (kind.fork + (floor - kind.fork) * 0.75 * draw()), inner: 0 };
+  });
+};
+
+const trunkOf = (kind, draw, sides, fine) => {
+  const { radius: R, tall: T, trunk: r } = kind;
+  const top = T * (kind.tiers ? 0.93 : kind.fork + 0.2);
+  const bend = [(draw() - 0.5) * r * 3.2, (draw() - 0.5) * r * 3.2];
+  const heights = fine ? [-0.25, 0, 0.12, 0.34, 0.8, ...Array.from({ length: 6 }, (_, i) => 1.5 + ((top - 1.5) * i) / 5)] : [-0.25, 0.35, top * 0.5, top];
+  const path = heights.map((y) => {
+    const h = Math.max(0, y) / top;
+    const flare = 1 + 1.3 * Math.exp(-Math.max(0, y) / (r * 1.5));
+    // The stem thins to a shoot inside the crown, where it ends out of sight.
+    return [bend[0] * Math.sin(h * 3.1), y, bend[1] * Math.sin(h * 4.4), r * flare * (1 - 0.4 * h - 0.5 * h ** 4)];
+  });
+  // Ridges where the roots come in, dying out as the trunk rises.
+  const lobes = 4 + Math.floor(draw() * 3);
+  const phase = draw() * TAU;
+  const knot = (t, i) => 1 + (fine ? 0.34 * Math.exp(-Math.max(0, heights[i]) / (r * 2.2)) * Math.cos(t * lobes + phase) + 0.07 * Math.sin(t * 3 + heights[i] * 2.3 + phase) : 0);
+  const at = (y) => {
+    const h = Math.max(0, y) / top;
+    return [bend[0] * Math.sin(h * 3.1), y, bend[1] * Math.sin(h * 4.4)];
+  };
+  return { wood: limb(path, sides, knot), at, girth: (y) => r * (1 - (0.5 * y) / top), lobes, phase };
+};
+
+const rootsOf = (kind, draw, { lobes, phase }) => Array.from({ length: lobes }, (_, k) => {
+  // The mesh turns the ring the other way round from the angle in the ground.
+  const a = -((k * TAU - phase) / lobes) + Math.PI;
+  const [c, s, r] = [Math.cos(a), Math.sin(a), kind.trunk];
+  const long = r * (2.6 + 2 * draw());
+  const sway = (draw() - 0.5) * long * 0.45;
+  return limb([[c * r * 0.5, r * 2, s * r * 0.5, r * 0.6], [c * r * 1.6, r * 0.55, s * r * 1.6, r * 0.5],
+    [c * long * 0.75 - s * sway, 0.03, s * long * 0.75 + c * sway, r * 0.3], [c * long - s * sway, -0.2, s * long + c * sway, r * 0.09]], 7);
+}).flat();
+
+// One leaf card: a square about `middle`, lying mostly flat and facing out and up. The first of its three last numbers is
+// 1 or 2 by the drawing it carries, plus a number of its own; the length of its normal is how much of the sky reaches it.
+const card = (middle, facing, half, layer, open, draw) => {
+  const lie = unit(add(facing, [draw() - 0.5, draw() - 0.5, draw() - 0.5], 1.5));
+  const spin = draw() * TAU;
+  const u0 = unit(cross(lie, Math.abs(lie[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+  const v0 = cross(lie, u0);
+  const u = add(u0.map((c) => c * Math.cos(spin)), v0, Math.sin(spin));
+  const v = cross(lie, u);
+  const size = half * (0.75 + 0.5 * draw());
+  const own = layer + draw() * 0.98;
+  const normal = facing.map((c) => c * open);
+  return [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]
+    .flatMap(([a, b]) => [...add(add(middle, u, a * size), v, b * size), ...normal, own, a, b]);
+};
+
+const leavesOf = (kind, clumps, draw, fine) => {
+  const middle = [0, kind.stems ? kind.tall * 0.3 : kind.tiers ? kind.tall * 0.6 : kind.tall * (kind.from + 0.08), 0];
+  const count = fine ? kind.cards : Math.max(kind.tiers ? 1 : 2, Math.round(kind.cards / (kind.layer === 2 ? 2 : 16)));
+  return clumps.flatMap(({ at, half, inner }, c) => {
+    const flowers = kind.second !== undefined && hash(c, kind.clumps, 5) < kind.share;
+    return Array.from({ length: inner ? Math.ceil(count * 0.6) : count }, (_, i) => {
+      // Mostly on the skin of the clump, which keeps it from reading as a solid and leaves holes to the sky.
+      const y = 1 - (2 * (i + 0.5)) / count;
+      const ring = Math.sqrt(1 - y * y);
+      const d = [Math.cos(i * TURN + c) * ring, y, Math.sin(i * TURN + c) * ring];
+      const deep = fine ? 0.45 + 0.65 * Math.sqrt(draw()) : 0.6;
+      const p = [at[0] + d[0] * half[0] * deep, at[1] + d[1] * half[1] * deep, at[2] + d[2] * half[2] * deep];
+      const out = unit(add(unit(add(p, middle, -1)), d, 0.8));
+      const facing = kind.tiers || kind.flat || kind.layer === 2 ? unit([out[0] * 0.35, 1, out[2] * 0.35]) : unit([out[0], out[1] + 0.5, out[2]]);
+      const sky = Math.min(1, 0.34 + 0.34 * deep + 0.3 * Math.max(0, out[1]) + 0.12 * Math.max(0, d[1]));
+      // The far mesh stands fewer, larger cards where the near one has many, and covers as much.
+      const size = fine ? kind.leaf * (inner ? 0.9 : 1) : Math.max(half[0], kind.leaf) * (kind.layer === 2 ? 1.3 : 0.95);
+      return card(p, facing, size, flowers && d[1] > -0.2 && deep > 0.7 ? 2 : 1, sky, draw);
+    }).flat();
+  });
+};
+
+// A tree or a shrub, near (fine) or as drawn farther off, the same clumps on the same limbs in both.
+// Nine numbers per corner. Wood: place, normal, how far round (0 to 0.4), the radius and how far along the limb in metres.
+// Cards: place, facing, the drawing and its own number, and the corner from -1 to 1.
+export const treeShape = (variant, fine) => {
+  const kind = SPECIES[variant];
+  const draw = drawsFrom(variant * 101 + 3);
+  const clumps = crown(kind, draw);
+  const trunk = kind.stems ? null : trunkOf(kind, draw, fine ? 14 : 5, fine);
+  const roots = fine && trunk ? rootsOf(kind, draw, trunk) : [];
+  // A clump closes over the end of the stem, or it would stick out of an open crown as a cut post.
+  if (trunk && !kind.tiers) {
+    const top = trunk.at(kind.tall * (kind.fork + 0.2));
+    clumps.push({ at: top, half: [kind.radius * 0.28, kind.tall * 0.06, kind.radius * 0.28], from: kind.tall * kind.fork, inner: 0 });
+  }
+  const wood = kind.stems
+    ? Array.from({ length: fine ? kind.stems : 4 }, (_, k) => {
+      const tip = clumps[(k * 5) % clumps.length].at;
+      return limb(bough([tip[0] * 0.15, -0.1, tip[2] * 0.15], tip, kind.trunk, kind.trunk * 0.4, 3, draw), fine ? 5 : 3);
+    }).flat()
+    : clumps.flatMap(({ at, from }, c) => {
+      // Near limbs share boughs: a few leave the trunk at their own heights, and each forks toward its clumps.
+      const boughs = kind.tiers ? clumps.length : kind.boughs;
+      const own = c < boughs;
+      if (own) {
+        const r = trunk.girth(from) * (kind.tiers ? 0.3 : 0.52);
+        if (!fine && kind.tiers && c % 6) return [];
+        return limb(bough(trunk.at(from), at, r, r * 0.12, fine ? 5 : 2, draw, kind.tiers ? 0.1 : 0.65), fine ? 7 : 3);
+      }
+      const parent = clumps[c % boughs];
+      const fork = 0.35 + 0.35 * draw();
+      const start = trunk.at(parent.from);
+      const elbow = [start[0] + (parent.at[0] - start[0]) * fork, parent.from + (parent.at[1] - parent.from) * (fork + 0.65 * fork * (1 - fork)), start[2] + (parent.at[2] - start[2]) * fork];
+      return fine ? limb(bough(elbow, at, trunk.girth(parent.from) * 0.26, 0.02, 4, draw, 0.4), 5) : [];
+    });
+  const twigs = fine && !kind.stems ? clumps.flatMap(({ at, half }) => Array.from({ length: kind.tiers ? 2 : 4 }, (_, i) => {
+    const a = i * TURN + at[0];
+    return limb(bough(add(at, [0, -half[1] * 0.3, 0]), add(at, [Math.cos(a) * half[0] * 0.85, (draw() - 0.3) * half[1], Math.sin(a) * half[2] * 0.85]), 0.035, 0.008, 2, draw), 3);
+  }).flat()) : [];
+  const points = [...(trunk?.wood ?? []), ...roots, ...wood, ...twigs, ...leavesOf(kind, clumps, draw, fine)];
+  const made = Float32Array.from(points);
+  for (let i = 0; i < made.length; i += 9) {
+    made[i] /= kind.radius;
+    made[i + 1] /= kind.tall;
+    made[i + 2] /= kind.radius;
+    // Wood keeps its radius and length in metres, for the grain of the bark.
+  }
+  return made;
 };
 
 const CELL = 8;
@@ -109,7 +281,7 @@ export const lotPatches = ({ cells, cols, rows }, circles) => {
   return { years, patches };
 };
 
-// Sprigs drawn once, one square for each kind: common leaves, rosettes of the tropical almond, the hand of a cecropia.
+// Sprigs drawn once, one square for each kind, in the order of SPECIES' layers.
 export const sprigs = (size) => {
   const luck = (i, c) => hash(i, 7, c);
   const draw = (fill) => {
@@ -118,6 +290,14 @@ export const sprigs = (size) => {
     const pen = canvas.getContext('2d', { willReadFrequently: true });
     pen.scale(size / 2, size / 2);
     pen.translate(1, 1);
+    const stroke = (x0, y0, x1, y1, width, [r, g, b]) => {
+      pen.strokeStyle = `rgb(${r},${g},${b})`;
+      pen.lineWidth = width;
+      pen.beginPath();
+      pen.moveTo(x0, y0);
+      pen.lineTo(x1, y1);
+      pen.stroke();
+    };
     fill((x, y, turn, long, wide, [r, g, b], full = 0.5) => {
       const tone = (k) => `rgb(${[r, g, b].map((c) => Math.min(255, Math.round(c * k))).join()})`;
       pen.save();
@@ -148,7 +328,7 @@ export const sprigs = (size) => {
         pen.stroke();
       });
       pen.restore();
-    });
+    }, stroke);
     return canvas;
   };
   const gray = (v) => [v, v, v];
@@ -169,6 +349,33 @@ export const sprigs = (size) => {
     }),
     draw((leaf) => {
       for (let i = 0; i < 10; i++) leaf(0, 0, (i / 10) * Math.PI * 2 + 0.2 * luck(i, 1), 0.82 + 0.15 * luck(i, 2), 0.36, gray(160 + 60 * luck(i, 3)), 0.85);
+    }),
+    draw((leaf, stroke) => {
+      // Five forking stems from the middle, with leaves set along them and open sky between.
+      for (let k = 0; k < 7; k++) {
+        const a = k * TURN;
+        const [ex, ey] = [Math.cos(a) * (0.55 + 0.25 * luck(k, 21)), Math.sin(a) * (0.55 + 0.25 * luck(k, 21))];
+        stroke(0, 0, ex, ey, 0.028, gray(70));
+        for (let i = 0; i < 13; i++) {
+          const n = k * 16 + i;
+          const t = 0.16 + (0.86 * i) / 13;
+          const side = i % 2 ? 1 : -1;
+          leaf(ex * t, ey * t, a + side * (0.6 + 0.6 * luck(n, 22)) * (i === 12 ? 0 : 1), 0.17 + 0.08 * luck(n, 23), 0.1 + 0.035 * luck(n, 24), gray(118 + 110 * luck(n, 25)), 0.75);
+        }
+      }
+    }),
+    draw((leaf, stroke) => {
+      for (let i = 0; i < 26; i++) {
+        const [turn, away] = [i * TURN, 0.72 * Math.sqrt((i + 0.5) / 26)];
+        leaf(Math.cos(turn) * away, Math.sin(turn) * away, turn + luck(i, 31), 0.24, 0.1, gray(105 + 70 * luck(i, 32)), 0.7);
+      }
+      for (let k = 0; k < 17; k++) {
+        const [turn, away] = [k * TURN + 1, 0.7 * Math.sqrt((k + 0.5) / 17)];
+        const [x, y] = [Math.cos(turn) * away, Math.sin(turn) * away];
+        const tone = luck(k, 33) < 0.72 ? [226, 80, 168] : [240, 196, 225];
+        for (let i = 0; i < 5; i++) leaf(x, y, (i / 5) * Math.PI * 2 + luck(k, 34) * 3, 0.13 + 0.03 * luck(k, 35), 0.11, tone, 0.95);
+        stroke(x - 0.012, y, x + 0.012, y, 0.026, [250, 220, 90]);
+      }
     }),
   ];
 };
