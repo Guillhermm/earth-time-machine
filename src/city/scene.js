@@ -11,7 +11,7 @@ import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js'
 import { LEAF_CARD } from './detail.js';
 import { AT_SEA, LAID, goneTable, keptClear, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, lodOf, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
-import { SPECIES, SPRIG_LAYERS, lotPatches, sprigs, takenCells } from './trees.js';
+import { SPECIES, SPRIG_LAYERS, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
 import { treeMeshes } from './tree-meshes.js';
 import { HANDOVER, LAST, bandOf, drawnWith, layersOf, nearOf, sightOf, sorter, takenBy } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
@@ -288,6 +288,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const shaped = shapeLandmarks(placed, { workers: shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches) });
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
+  // Found again only when the viewer has gone a few meters.
+  let lanes = { key: '' };
+  const lanesAt = (x, z, reach) => {
+    const key = `${Math.round(x / 4)},${Math.round(z / 4)}`;
+    if (key !== lanes.key) lanes = { key, ...lanesNear(roads, city, [x, z], reach + 4) };
+    return lanes;
+  };
   const lots = lotPatches(held, keptClear(placed).filter((c) => c.from > -Infinity));
   let lotsShown = 0;
   // The lots of the streets leave the grid of planted trees from the year of their street, so their cells go up again across one.
@@ -811,6 +818,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('listed'), 0);
       gl.uniform1f(at('under'), grid === understory ? 1 : 0);
       gl.uniform2f(at('ring'), ...ring);
+      if (grid === understory) {
+        const { ends, halves } = lanesAt(x, z, ring[1]);
+        gl.uniform4fv(at('lanes'), ends);
+        gl.uniform1fv(at('laneHalf'), halves);
+      }
       const fade = kind === programs.tree && grid === GROVE && ring[0] > 0;
       gl.uniform4f(at('band'), fade ? ring[0] : -2, fade ? ring[0] + LAST : -1, 1e8, 2e8);
       if (kind === programs.leafy) {

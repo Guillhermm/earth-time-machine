@@ -322,6 +322,36 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
   return { cells, cols, rows };
 };
 
+// How many stretches of road around the viewer the young plants of the forest floor are held off.
+export const LANES = 48;
+// The stretches of road of the map within reach of a place, nearest first: their ends, and half their width with a margin
+// for the leaves. The planting grid is too coarse for plants a few steps apart, so these go to the shader as they are.
+export const lanesNear = (roads, { width, depth }, [x, z], reach) => {
+  const [sx, sz] = [width / 65535, depth / 65535];
+  const found = [];
+  for (let k = 0; k < roads.length; k += 6) {
+    const [ax, az, bx, bz] = [roads[k] * sx, roads[k + 1] * sz, roads[k + 2] * sx, roads[k + 3] * sz];
+    const half = roads[k + 4] / 200 + VERGE;
+    const away = offStretch(x, z, ax, az, bx, bz) - half;
+    if (away < reach) found.push({ away, ends: [ax, az, bx, bz], half });
+  }
+  found.sort((a, b) => a.away - b.away);
+  const [ends, halves] = [new Float32Array(LANES * 4), new Float32Array(LANES).fill(-1)];
+  found.slice(0, LANES).forEach((lane, i) => {
+    ends.set(lane.ends, i * 4);
+    halves[i] = lane.half;
+  });
+  return { ends, halves };
+};
+const VERGE = 1.2;
+const offStretch = (x, z, ax, az, bx, bz) => {
+  const [dx, dz] = [bx - ax, bz - az];
+  const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+};
+// Whether a place is on one of those stretches, as the shader decides it.
+export const onLane = ({ ends, halves }, x, z) => halves.some((half, i) => half >= 0 && offStretch(x, z, ...ends.subarray(i * 4, i * 4 + 4)) < half);
+
 // The rectangle of the grid around each lot of a street, as it reads before the first year of the lots and from each of their
 // years on. Made once, so that crossing a year sends a few cells and not the whole grid, which takes a third of a second to rebuild.
 export const lotPatches = ({ cells, cols, rows }, circles) => {

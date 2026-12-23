@@ -118,7 +118,17 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
   const wide = (s1 - s0) / across;
   const at = (s, t, lift) => F.at(s, ridgeOut + (eaveOut - ridgeOut) * t, ridgeUp + (eaveUp - ridgeUp) * t + lift);
   const cross_ = [[0.02, 0], [0.3, 0.055], [0.7, 0.055], [0.98, 0]];
-  return Array.from({ length: across * down }, (_, n) => {
+  // The boards the tiles lie on and the rafters under them, so that no sky shows between the tiles from below.
+  const boards = coat([0.5, 0.39, 0.28], 'timber');
+  const rafters = Math.max(1, Math.round((s1 - s0) / 0.55));
+  const under = [
+    ...quad(at(s0, 0, -0.015), at(s1, 0, -0.015), at(s1, 1, -0.015), at(s0, 1, -0.015), boards),
+    ...Array.from({ length: rafters }, (_, k) => {
+      const s = s0 + ((k + 0.5) * (s1 - s0)) / rafters;
+      return F.bar([[s, ridgeOut, ridgeUp - 0.05, 0.035], [s, eaveOut, eaveUp - 0.05, 0.035]], 4, coat([0.4, 0.3, 0.21], 'timber'));
+    }).flat(),
+  ];
+  return under.concat(Array.from({ length: across * down }, (_, n) => {
     const [i, j] = [n % across, Math.floor(n / across)];
     const slip = j === down - 1 ? 0.35 * luck(n, seed) : 0.08 * luck(n, seed);
     const [t0, t1] = [j / down, (j + 1 + slip) / down];
@@ -128,7 +138,7 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
       const [a, b] = [s0 + (i + pu) * wide, s0 + (i + u) * wide];
       return quad(at(a, t0, ph * 0.7), at(b, t0, h * 0.7), at(b, t1, h + 0.035), at(a, t1, ph + 0.035), paint);
     });
-  }).flat();
+  }).flat());
 };
 // Half round tiles laid along a ridge or the top of a wall.
 export const capping = (F, s0, s1, out, up, color, radius = 0.11, light = false) => {

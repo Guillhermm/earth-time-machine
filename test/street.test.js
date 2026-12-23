@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
+import { BALUSTER, DETAIL_ROLE, LEAF_CARD, tiles } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -894,8 +894,10 @@ test('a row of eight houses is cut into meshes that each hold their corners, who
   const chunks = landmarkShapes(row).body;
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every(({ points }) => points.length / 10 <= 65536));
-  const drawn = chunks.flatMap(({ points, order }) => Array.from(order, (i) => points.subarray(i * 10, i * 10 + 10).join()));
-  assert.deepEqual(drawn, Array.from({ length: body.length / 10 }, (_, i) => body.subarray(i * 10, i * 10 + 10).join()), 'the same corners in the same order');
+  // Corners that differ by less than a tenth of a millimeter are one, as cull.js shares them.
+  const corner = (points, i) => Array.from(points.subarray(i * 10, i * 10 + 10), (v) => Math.round(v * 1e4) || 0).join();
+  const drawn = chunks.flatMap(({ points, order }) => Array.from(order, (i) => corner(points, i)));
+  assert.deepEqual(drawn, Array.from({ length: body.length / 10 }, (_, i) => corner(body, i)), 'the same corners in the same order');
   const roof = { ...row, items: [{ ...row.items[0], part: 'roof' }] };
   assert.ok(landmarkShapes(roof).body.length > 1);
   const whole = detail(row.items[0]).length;
@@ -1037,4 +1039,19 @@ test('the hull of a boat rests on the bunks of its trailer, near and far', () =>
     const bunks = Math.max(...along(under).filter((c) => Math.abs(c[2]) > 0.54 && Math.abs(c[2]) < 0.7).map((c) => c[1]));
     assert.ok(keel - bunks > -0.2 && keel - bunks < 0.15, `${make}: keel at ${keel}, bunks at ${bunks}`);
   }));
+});
+
+test('the boards under the tiles of a roof close it from below', () => {
+  const F = { at: (s, out, up) => [s, up, out], bar: () => [] };
+  const deck = tiles(F, 0, 4, [0, 3], [2, 2], [0.7, 0.3, 0.2]).slice(0, 60);
+  const at = [0, 10, 20, 30, 40, 50].map((i) => deck.slice(i, i + 3));
+  assert.deepEqual([...new Set(at.map(([x]) => x))].sort(), [0, 4]);
+  assert.deepEqual([...new Set(at.map(([, y]) => Math.round(y * 1000) / 1000))].sort(), [1.985, 2.985]);
+});
+
+test('no tree or shrub listed anywhere in Tabatinga stands on the asphalt of a road of the map', () => {
+  const tabatinga = placed.filter((l) => /^tabatinga/.test(l.id));
+  const on = [...treesOf(tabatinga), ...shrubsOf(tabatinga), ...palmsOf(tabatinga)]
+    .filter(([x, z]) => onto([x, 0, z], 0)).map(([x, z]) => `${x.toFixed(1)},${z.toFixed(1)}`);
+  assert.deepEqual(on, []);
 });
