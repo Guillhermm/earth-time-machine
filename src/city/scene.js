@@ -9,6 +9,7 @@ import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard } from './detail.js';
+import { coverage, cutWalks } from './walks.js';
 import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, SPRIG_LAYERS, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
@@ -521,9 +522,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   await breathe(0.6);
   const monuments = [];
   const lodAt = lodKeeper();
+  // The ground the modeled streets lay, where the map's own sidewalks give way.
+  const laid = [];
   for (const [i, one] of placed.entries()) {
     await breathe(0.6 + (0.34 * i) / placed.length);
     const meshes = Object.entries(await shaped[i]);
+    if (one.model === 'street') meshes.forEach(([name, list]) => name === 'floor' && list.forEach((mesh) => laid.push({ from: one.from, to: one.to, triangles: coverage(mesh, one) })));
     const parts = Object.fromEntries(meshes.map(([name, list]) => [name, list.map((mesh) => {
       const sorted = cardsLast(mesh.order ? mesh : shareCorners(mesh, 10), 10, isLeafCard);
       return { ...woven(sorted, [3, 3, 4]), cards: sorted.cards };
@@ -534,6 +538,32 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
   }
   await breathe(0.95);
+  // One cut for each set of streets standing, made the first time a year asks for it.
+  const walkCuts = new Map();
+  const walksIn = (year) => {
+    const standing = laid.filter(({ from, to }) => year >= from && year < to);
+    const key = [...new Set(standing.map(({ from, to }) => `${from} ${to}`))].join();
+    if (!walkCuts.has(key)) walkCuts.set(key, standing.length ? cutWalk(standing.flatMap(({ triangles }) => triangles)) : null);
+    return walkCuts.get(key);
+  };
+  const cutWalk = (triangles) => {
+    const { rows, pieces } = cutWalks(roadCells.sorted, city, triangles);
+    // A copy of the roads for the sidewalk pass, in which the rows that were cut never open.
+    const kept = roadCells.sorted.slice();
+    rows.forEach((row) => { kept[row * 6 + 5] = 65535; });
+    const held = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, held);
+    gl.bufferData(gl.ARRAY_BUFFER, kept, gl.STATIC_DRAW);
+    const { array, count } = mesh(flat);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, pieces, gl.STATIC_DRAW);
+    [[4, 0], [2, 16], [2, 24]].forEach(([size, offset], i) => {
+      gl.enableVertexAttribArray(i + 1);
+      gl.vertexAttribPointer(i + 1, size, gl.FLOAT, false, 32, offset);
+      gl.vertexAttribDivisor(i + 1, 1);
+    });
+    return { held, pieces: { array, count, many: pieces.length / 8 } };
+  };
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
 
@@ -797,9 +827,16 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         at = use(programs.road);
         gl.bindVertexArray(road.array);
         const ways = runsOf(roadCells.blocks, shown, 3);
+        const cut = clearance < 400 ? walksIn(moment.year) : null;
+        // A sidewalk has faded out by 420 m (ROAD_FRAGMENT), so no block farther off is sent for it.
+        const beside = runsOf(roadCells.blocks, (block) => shown(block) && Math.hypot(...eye.map((v, i) => block.ball[i] - v)) < 420 + block.ball[3], 3);
         (clearance < 400 ? [1, 0] : [0]).forEach((walk) => {
           gl.uniform1f(at('walk'), walk);
-          inRuns(road, ways, 12, [[4, 0], [2, 8]]);
+          gl.bindVertexArray(road.array);
+          inRuns(walk && cut ? { held: cut.held, count: road.count } : road, walk ? beside : ways, 12, [[4, 0], [2, 8]]);
+          if (!walk || !cut?.pieces.many) return;
+          gl.bindVertexArray(cut.pieces.array);
+          scatter(cut.pieces.count, cut.pieces.many);
         });
       });
     }

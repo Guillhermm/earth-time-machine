@@ -414,12 +414,14 @@ void main() {
   // Where streets and houses stand all around, a pale ground is paved yard and sidewalk, cement or tile from one lot to the next;
   // a green one stays a garden or an empty lot.
   if (surveyed > 0.5 && !sunk && mapped < 0.5 && far < 2500.0 && moment.x > 1979.0) {
-    ivec2 cell = ivec2(floor(spot.xz / 8.0)), top = textureSize(taken, 0) - 1;
+    // Torn, so that no patch of pavement or of lawn ends along a ruled line.
+    vec2 torn = spot.xz + 2.4 * vec2(noise(spot.xz * 0.45), noise(spot.xz * 0.45 + 31.0)) + 0.7 * vec2(noise(spot.xz * 2.6), noise(spot.xz * 2.6 + 57.0)) - 1.55;
+    ivec2 cell = ivec2(floor(torn / 8.0)), top = textureSize(taken, 0) - 1;
     float built = 0.0;
     for (int j = -2; j <= 2; j += 2) for (int i = -2; i <= 2; i += 2) built += step(0.4, texelFetch(taken, clamp(cell + ivec2(i, j), ivec2(0), top), 0).r);
     float town = smoothstep(2.5, 5.5, built) * smoothstep(1.06, 0.97, land.g / max(land.r, 0.01)) * smoothstep(2500.0, 1500.0, far) * smoothstep(1.5, 3.0, raw);
     if (town > 0.0) {
-      vec2 lot = floor(spot.xz / 6.0);
+      vec2 lot = floor(torn / 6.0);
       float owner = fract(sin(dot(lot, vec2(12.9898, 78.233))) * 43758.5453);
       vec3 paved = mix(vec3(0.60, 0.59, 0.56), vec3(0.48, 0.47, 0.45), owner);
       paved = mix(paved, vec3(0.55, 0.45, 0.40), step(0.93, owner));
@@ -992,10 +994,13 @@ export const ROAD_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec2 wideOpen;
+// Set only on the pieces of a cut sidewalk: whether each end goes down into the soil.
+layout(location = 3) in vec2 sunk;
 uniform float walk;
 out vec3 spot;
 out float alpha;
 out vec3 lane;
+out float low;
 flat out float oneWay;
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
@@ -1005,7 +1010,8 @@ void main() {
   vec2 p = mix(a, b, corner.x) + vec2(-along.y, along.x) * corner.z * (wideOpen.x * 655.35 + walk * 3.6);
   lane = vec3(corner.x * length(d), corner.z * (wideOpen.x * 655.35 + walk * 3.6), wideOpen.x * 655.35);
   float h = heightAt(p);
-  spot = vec3(p.x, h + 0.25, p.y);
+  low = mix(sunk.x, sunk.y, corner.x);
+  spot = vec3(p.x, h + 0.25 - 0.33 * low, p.y);
   alpha = cityAt((a + b) * 0.5 / span) * step(moment.z - 0.2, h) * clamp(moment.x - wideOpen.y * 65535.0 + 1.0, 0.0, 1.0);
   gl_Position = camera * vec4(spot, 1.0);
   gl_Position.z -= 0.0006 * gl_Position.w;
@@ -1015,6 +1021,7 @@ export const ROAD_FRAGMENT = `${COMMON}
 in vec3 spot;
 in float alpha;
 in vec3 lane;
+in float low;
 flat in float oneWay;
 uniform float walk;
 out vec4 color;
@@ -1028,6 +1035,8 @@ void main() {
     float joint = min(abs(fract(lane.x / 1.5) - 0.5) * 1.5, abs(fract(lane.y / 1.5) - 0.5) * 1.5);
     c = vec3(0.67, 0.65, 0.61) * (0.90 + 0.16 * noise(spot.xz * 2.2)) * (1.0 - 0.18 * smoothstep(0.03 + pixel, 0.01, joint));
     c = mix(c, vec3(0.80, 0.79, 0.76), step(abs(lane.y), lane.z * 0.5 + 0.18));
+    // Earth washed over the end that goes under.
+    c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)));
   } else if (lane.z > 7.5) {
     float dash = smoothstep(0.08 + pixel, 0.08, abs(lane.y)) * step(fract(lane.x / 6.0), 0.5);
     // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.
