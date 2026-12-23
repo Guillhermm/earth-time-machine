@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD, isLeafCard, litter, shrub, stem, tiles, DETAIL, LOOSE } from '../src/city/detail.js';
+import { BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, shrub, stem, tiles, DETAIL, LOOSE } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -1355,4 +1355,39 @@ test('the seed of a lot moves where its patches lie, not only their outline', ()
   };
   const [first, ...others] = [1, 2, 3, 4].map(middle);
   assert.ok(Math.max(...others.map(([x, z]) => Math.hypot(x - first[0], z - first[1]))) > 3);
+});
+
+const rowBack = { kind: 'villa', path: front, count: 5, style: { back: true } };
+
+test('each back wall has its own door and windows, inside the wall and clear of one another', () => {
+  const walls = [5, 7].flatMap((wide) => [3.4, 5.7].flatMap((tall) => [1, 2, 3, 4, 5].map((seed) => ({ wide, tall, ...backOpenings(wide, tall, seed) }))));
+  walls.forEach(({ wide, tall, list }) => {
+    assert.ok(list.some((o) => o.kind === 'door') && list.some((o) => o.kind === 'kitchen') && list.some((o) => o.kind === 'bath'));
+    assert.ok(list.every((o) => o.s > 0 && o.s + o.wide < wide && o.high < tall));
+    list.forEach((o) => assert.ok(list.every((p) => p === o || p.s >= o.s + o.wide || o.s >= p.s + p.wide || p.low >= o.high || o.low >= p.high)));
+  });
+  assert.ok(new Set(walls.map((w) => JSON.stringify(w.list))).size === walls.length && new Set(walls.map((w) => w.flip)).size === 2);
+});
+
+test('a row told of its back gets openings set into it, an eave, the laundry and the walls between the yards', () => {
+  const part = (name, more = {}) => detail({ ...rowBack, part: name, ...more });
+  assert.equal(part('back', { style: {} }).length, 0);
+  // The houses lie at positive z, their backs six meters in.
+  const walls = part('walls');
+  const glass = walls.filter((c) => c[9] === DETAIL_ROLE.glass && c[2] > 3);
+  assert.ok(glass.length > 0 && glass.every((c) => c[2] < 5.9), 'glass set into the back');
+  assert.ok(Math.max(...detail({ ...rowBack, kind: 'villaShell' }).map((c) => c[2]).filter((z) => z < 6)) < 5.8, 'the shell stops short of it');
+  const back = part('back');
+  assert.ok(back.some((c) => c[2] > 8.5 && c[1] > 1.6), 'walls between the yards');
+  assert.ok(back.some((c) => c[2] > 6.45 && c[1] > 5), 'gutter past the eave');
+  const far = part('back', { light: true });
+  assert.ok(far.length > 0 && far.length < back.length / 2);
+});
+
+test('every house of Rua Victor Soares that is told of its back has one built', () => {
+  const soares = streets.filter((s) => s.id.startsWith('tabatingaSoares'));
+  const villas = soares.flatMap((s) => s.items.filter((i) => i.kind === 'villa' && i.style?.back));
+  const where = (part) => villas.filter((i) => i.part === part).map((i) => JSON.stringify(i.path)).sort();
+  assert.ok(where('walls').length >= 4);
+  assert.deepEqual(where('back'), where('walls'));
 });
