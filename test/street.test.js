@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, shrub, stem, tiles, DETAIL, LOOSE } from '../src/city/detail.js';
+import { BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -1390,4 +1390,36 @@ test('every house of Rua Victor Soares that is told of its back has one built', 
   const where = (part) => villas.filter((i) => i.part === part).map((i) => JSON.stringify(i.path)).sort();
   assert.ok(where('walls').length >= 4);
   assert.deepEqual(where('back'), where('walls'));
+});
+
+test('no trunk or stem of a street plant starts inside a building or a landmark house', () => {
+  const rows = numbers('buildings.bin');
+  const yards = yardsOf(placed);
+  // The estimated blocks of the map that still stand, each a turned box.
+  const blocks = Array.from({ length: rows.length / 8 }, (_, i) => {
+    const [x, z, wide, deep, turn] = rows.subarray(i * 8, i * 8 + 5);
+    const angle = (turn / 65535) * Math.PI;
+    return { x: (x / 65535) * city.width, z: (z / 65535) * city.depth, wide: wide / 100, deep: deep / 100, c: Math.cos(angle), s: Math.sin(angle) };
+  }).filter((b) => !yards.some((y) => Math.hypot(b.x - y.x, b.z - y.z) < y.r));
+  // A house stands behind its front, and no farther than it is deep.
+  const houses = ['villa', 'villaShell'].flatMap(items).filter((r) => r.path.length === 2).map(({ path: [a, b], deep = 6 }) => {
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [u, v] = [((a[1] - b[1]) / long) * deep, ((b[0] - a[0]) / long) * deep];
+    return [a, b, [b[0] + u, b[1] + v], [a[0] + u, a[1] + v]];
+  });
+  const rings = [...houses, ...items('shed').map((i) => i.path)];
+  const trees = ['crowns', 'bowers', 'almonds', 'coconut', 'slim', 'areca'].flatMap((kind) => items(kind).flatMap((i) => i.path.map((p, k) => (i.skip?.includes(k) ? null : [kind, p])).filter(Boolean)));
+  const bushes = items('shrubs').flatMap((i) => placesOf(i).map((p, k) => (i.skip?.includes(k) ? null : ['shrubs', p])).filter(Boolean));
+  const within = ([x, z], b) => Math.abs((x - b.x) * b.c + (z - b.z) * b.s) < b.wide / 2 && Math.abs((z - b.z) * b.c - (x - b.x) * b.s) < b.deep / 2;
+  const caught = [...trees, ...bushes].filter(([, p]) => rings.some((ring) => inside(p, ring)) || blocks.some((b) => within(p, b)));
+  assert.deepEqual(caught.map(([kind, [x, z]]) => `${kind} ${(city.west + (x / city.width) * (city.east - city.west)).toFixed(6)},${(city.north - (z / city.depth) * (city.north - city.south)).toFixed(6)}`), []);
+});
+
+test('the boughs of a crown leave the trunk one by one, each with leaves along it', () => {
+  const crown = (light) => detail({ kind: 'crowns', path: [[0, 0]], up: 8, round: 3.6, cards: 260, leaf: 1, light });
+  // All eleven boughs starting at the fork would gather a great many corners there.
+  const gathered = crown(true).filter((c) => c[9] < LEAF_CARD && Math.hypot(c[0], c[1] - 4.8, c[2]) < 0.2);
+  assert.ok(gathered.length < 60, `${gathered.length} corners of wood at the fork`);
+  const cards = crown(false).filter((c) => c[9] >= LEAF_CARD);
+  assert.ok(cards.filter((c) => Math.hypot(c[0], c[2]) < 1.2).length > cards.length / 25, 'leaves close to the trunk');
 });

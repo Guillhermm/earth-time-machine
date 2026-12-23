@@ -947,7 +947,7 @@ const cables = ({ path, lines }) => lines.flatMap(([from, up0, to, up1, thick = 
 });
 
 // Planting as masses of leaves at the places given, and a hedge or undergrowth along a path.
-const placesOf = ({ path, every }) => (!every ? path : path.slice(1).flatMap((b, i) => {
+export const placesOf = ({ path, every }) => (!every ? path : path.slice(1).flatMap((b, i) => {
   const [a, n] = [path[i], Math.max(1, Math.round(Math.hypot(b[0] - path[i][0], b[1] - path[i][1]) / every))];
   return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * (k + 0.5)) / n, a[1] + ((b[1] - a[1]) * (k + 0.5)) / n]);
 }));
@@ -970,17 +970,25 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
     return [x + Math.cos(a) * reach, up + (0.18 + v * 0.48) * round, z + Math.sin(a) * reach];
   });
   const trunk = [[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]];
-  const bough = (tip) => [[...fork, 0.05], [...tip.map((q, i) => (q + fork[i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
+  // Each bough leaves the trunk at its own height: from one point they would stand as a fan of bare spokes.
+  const joins = boughs.map((_, j) => {
+    const high = up * (0.46 + 0.44 * luck(k * 31 + j, 19));
+    const [from, to] = high < fork[1] ? [[x, -0.2, z], fork] : [fork, [x, up, z]];
+    return from.map((q, i) => q + ((to[i] - q) * (high - from[1])) / (to[1] - from[1]));
+  });
+  const bough = (tip, j) => [[...joins[j], 0.05], [...tip.map((q, i) => (q + joins[j][i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
   return [
   ...(light ? rod(trunk, 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7 }), ...litter([x, z], 0.6, 16, k + 5)]),
-  ...boughs.flatMap((tip) => (light ? rod(bough(tip), 3, wood) : wooden(pointed(bough(tip)), 4))),
+  ...boughs.flatMap((tip, j) => (light ? rod(bough(tip, j), 3, wood) : wooden(pointed(bough(tip, j)), 4))),
   ...Array.from({ length: cards }, (_, i) => {
     const n = k * 401 + i;
-    const tip = boughs[i % boughs.length];
-    // Toward the end of the bough, and no farther from it than a card reaches.
-    const t = 0.7 + 0.3 * luck(n, 18);
+    const j = i % boughs.length;
+    const [tip, join] = [boughs[j], joins[j]];
+    // Toward the end of the bough, and no farther from it than a card reaches. One in four hangs on the way there, so that
+    // no bough shows bare from below.
+    const t = Math.floor(i / boughs.length) % 4 === 3 ? 0.3 + 0.4 * luck(n, 18) : 0.7 + 0.3 * luck(n, 18);
     const loose = [luck(n, 8) - 0.5, luck(n, 9) - 0.5, luck(n, 10) - 0.5].map((q) => q * Math.min(round, leaf * 1.3));
-    const on = tip.map((q, j) => fork[j] + (q - fork[j]) * t + (j === 1 ? 0.3 * round * t * (1 - t) : 0) + loose[j]);
+    const on = tip.map((q, a) => join[a] + (q - join[a]) * t + (a === 1 ? 0.3 * round * t * (1 - t) : 0) + loose[a]);
     const v = Math.max(-1, Math.min(1, (on[1] - up) / (round * 0.6)));
     // A crown in flower carries most of its color on top.
     const bloomed = flower && v > -0.55 && luck(n, 14) < 0.75;
