@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
-import { isLeafCard, BALUSTER, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
+import { isLeafCard, BALUSTER, DETAIL_ROLE, LEAF_CARD, tiles } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -668,6 +668,9 @@ test('the walls across from the row are courses, copings and louvers, not single
   const block = detail({ kind: 'blockwork', path: along, high: 2.4, color: [0.9, 0.9, 0.9] });
   assert.ok(new Set(block.filter((c) => c[9] === DETAIL_ROLE.concrete).map((c) => c[6].toFixed(4))).size > 100, 'each block its own');
   assert.ok(block.some((c) => c[9] === DETAIL_ROLE.tile && c[1] > 2.4), 'coped with tiles');
+  const gable = detail({ kind: 'blockwork', path: along, high: 2.4, rise: 2, color: [0.9, 0.9, 0.9] });
+  const highest = (from, to) => Math.max(...gable.filter((c) => c[0] >= from && c[0] <= to).map((c) => c[1]));
+  assert.ok(highest(0, 1) < 2.9 && highest(7, 8) > 4.2, 'a gable climbs from one end to the other, under its tiles');
   const fence = detail({ kind: 'louvers', path: along });
   const slats = fence.filter((c) => c[9] === DETAIL_ROLE.timber && c[1] < 0.14);
   assert.ok(new Set(slats.map((c) => c[0].toFixed(2))).size > 100 && extent(fence, 1)[1] < 1.7, 'low, with upright slats');
@@ -777,10 +780,14 @@ test('the lighter shapes are taken from past the ground the pieces cover, and th
   const box = boxOf({ x: 100, z: 50, items: [{ path: [[-10, 0], [10, 5]] }] });
   assert.deepEqual(box, [90, 110, 50, 55]);
   assert.equal(lodOf(box, [100, 0, 52], 1.7), 'body');
-  assert.equal(lodOf(box, [90, 0, 52], 1.7), 'both', 'its far end is in the band');
-  assert.equal(lodOf(box, [110 + LIGHT_BEYOND, 0, 52], 1.7), 'both');
-  assert.equal(lodOf(box, [110 + 8 + LIGHT_BEYOND + LIGHT_BAND + 1, 0, 52], 1.7), 'far');
-  assert.equal(lodOf(box, [100, 0, 52], 8 + LIGHT_BEYOND + LIGHT_BAND + 1), 'far', 'from above too');
+  const at_ = (away, was, beyond) => lodOf(box, [110 + 8 + away, 0, 52], 1.7, was, beyond);
+  assert.deepEqual([at_(LIGHT_BEYOND - 1), at_(LIGHT_BEYOND + 1)], ['body', 'far']);
+  assert.deepEqual([at_(LIGHT_BEYOND + 1, 'body'), at_(LIGHT_BEYOND - 1, 'far')], ['body', 'far'], 'it does not flip back and forth at the limit');
+  assert.deepEqual([at_(LIGHT_BEYOND + LIGHT_SLACK + 1, 'body'), at_(LIGHT_BEYOND - LIGHT_SLACK - 1, 'far')], ['far', 'body']);
+  assert.equal(at_(LIGHT_BEYOND_LARGE - 5, undefined, LIGHT_BEYOND_LARGE), 'body');
+  assert.equal(lodOf(box, [100, 0, 52], 8 + LIGHT_BEYOND + 1), 'far', 'from above too');
+  assert.equal(beyondOf({ items: [{ kind: 'wall' }, { kind: 'boat' }] }), LIGHT_BEYOND_LARGE);
+  assert.equal(beyondOf({ items: [{ kind: 'wall' }] }), LIGHT_BEYOND);
   const at = (name, x, leafy = false) => ({ name, box: [x, x + 1, 0, 1], leafy });
   const order = drawOrder([{ name: 'church' }, at('leaves', 1, true), at('far', 40), at('close', 2), { name: 'pier' }], [0, 0, 0]).map((one) => one.name);
   assert.deepEqual(order, ['church', 'pier', 'close', 'far', 'leaves']);
@@ -849,46 +856,53 @@ test('every wire of a span hangs below the straight line between its ends', () =
 });
 
 // The pass that draws the landmarks, run over a card that notes what each draw was given.
-const honored = (eye, leafy = false, cast = 0, then = `honor('body', ${cast});`, more = {}) => {
-  const draws = [];
-  let program = null;
-  let band = null;
+const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`, more = {}) => {
+  let [draws, program, band, clock] = [[], null, null, 0];
   const one = { model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, leafy, box: [-15, 15, -1, 1], place: {}, body: [{ array: 'fine', count: 9, cards: leafy ? 3 : 0 }, { array: 'fine2', count: 3, cards: 0 }], far: [{ array: 'light', count: 6, cards: leafy ? 3 : 0 }], caster: cast ? [{ array: 'masses', count: 3, cards: 0 }] : undefined };
   const gl = { colorMask: (...v) => more.mask?.colorMask(...v), uniform4f: (_, ...v) => { band = v; }, uniform3f: () => {}, uniform1f: () => {}, bindVertexArray: (array) => draws.push({ array, program, band }), drawElements: (_, count, type, offset) => Object.assign(draws.at(-1), { count, offset }) };
   const code = `${part('// The bands of a mesh that stays', "// The walls lay their depth first")}${then}`;
-  run(code, {
-    shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodOf, LIGHT_BAND, LIGHT_BEYOND, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(),
-    use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, ...more,
+  const lodAt = lodKeeper();
+  // Each frame a tenth of a second after the one before.
+  return eyes.map((eye) => {
+    draws = [];
+    program = null;
+    run(code, {
+      shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(),
+      use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, ...more,
+    });
+    return draws;
   });
-  return draws;
 };
 
 test('before the ground the walls lay their depth alone: no color, nothing that discards, and only on surveyed ground', () => {
-  const laid = (surveyed, eye = [200, 0, 0]) => {
+  const laid = (surveyed, eyes = [[200, 0, 0]]) => {
     const masks = [];
     const gl = { colorMask: (red) => masks.push(red) };
-    const draws = honored(eye, true, 0, part('// The walls lay their depth first', "lap('wall depth');"), { surveyed, mask: gl });
-    return [draws.map((d) => [d.array, d.program, d.count]), masks];
+    const draws = honored(eyes, true, 0, part('// The walls lay their depth first', "lap('wall depth');"), { surveyed, mask: gl }).at(-1);
+    return [draws.map((d) => [d.array, d.program, d.count]), masks.slice(-2)];
   };
   assert.deepEqual(laid(true), [[['light', 'solid', 3]], [false, true]]);
-  assert.deepEqual(laid(true, [0, 0, 0])[0], [], 'a fade discards, so it waits for its turn');
+  assert.deepEqual(laid(true, [[0, 0, 0], [200, 0, 0]])[0], [], 'a change of shape discards, so it waits for its turn');
   assert.deepEqual(laid(false), [[], []]);
 });
 
-test('a street between its two shapes draws both, each keeping the pixels the other drops, and every piece of each', () => {
-  const near = honored([0, 0, 0]);
-  assert.deepEqual(near.map((d) => [d.array, d.program]), [['fine', 'cutout'], ['fine2', 'cutout'], ['light', 'cutout']]);
-  const [gives, takes] = [near[0].band, near[2].band];
-  assert.deepEqual([gives[2], gives[3]], [takes[0], takes[1]], 'the same band out and in');
-  assert.ok(gives[1] < 0 && takes[2] > 1e7);
-  const far = honored([200, 0, 0]);
-  assert.deepEqual(far.map((d) => [d.array, d.program]), [['light', 'solid']]);
-  assert.ok(far[0].band[1] < 0 && far[0].band[2] > 1e7);
-  const runs = (draws) => draws.map((d) => [d.array, d.program, d.count, d.offset]);
+test('a street changes shape over time, never by where its pixels are, and then draws one shape only', () => {
+  const [close, away] = [[0, 0, 0], [200, 0, 0]];
+  const frames = honored([close, away, away, away, away, away]);
+  const names = frames.map((draws) => draws.map((d) => d.array));
+  assert.deepEqual(names[0], ['fine', 'fine2'], 'seen for the first time, at once');
+  assert.deepEqual([names[1], names[2]], [['fine', 'fine2', 'light'], ['fine', 'fine2', 'light']], 'both while it changes');
+  const [gives, takes] = [frames[2][0].band, frames[2][2].band];
+  assert.deepEqual([gives[2], gives[3]], [takes[0], takes[1]], 'one keeps the pixels the other drops');
+  assert.ok(gives[3] - gives[2] > 1e6 && frames[2].every((d) => d.program === 'cutout'));
+  assert.ok(Math.round(LIGHT_FADE * 10) + 2 <= frames.length);
+  assert.deepEqual([names.at(-1), frames.at(-1)[0].program], [['light'], 'solid']);
+  assert.ok(frames.at(-1)[0].band[1] < 0 && frames.at(-1)[0].band[2] > 1e7);
   // Offsets are in bytes, two to an index.
-  assert.deepEqual(runs(honored([200, 0, 0], true)), [['light', 'solid', 3, 0], ['light', 'cutout', 3, 6]]);
-  assert.deepEqual(runs(honored([0, 0, 0], true)), [['fine', 'cutout', 9, 0], ['fine2', 'cutout', 3, 0], ['light', 'cutout', 6, 0]], 'a fade discards everywhere');
-  assert.deepEqual(honored([0, 0, 0], false, 1).map((d) => d.array), ['masses'], 'the shadow is cast by the lighter shape');
+  const runs = (draws) => draws.map((d) => [d.array, d.program, d.count, d.offset]);
+  assert.deepEqual(runs(honored([away], true)[0]), [['light', 'solid', 3, 0], ['light', 'cutout', 3, 6]]);
+  assert.deepEqual(runs(honored([close, away], true)[1]), [['fine', 'cutout', 9, 0], ['fine2', 'cutout', 3, 0], ['light', 'cutout', 6, 0]], 'a change of shape discards everywhere');
+  assert.deepEqual(honored([close], false, 1)[0].map((d) => d.array), ['masses'], 'the shadow is cast by the lighter shape');
   assert.match(LANDMARK_FRAGMENT, /if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;/);
   assert.match(scene, /\.replace\('if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;', ''\)/);
 });
@@ -917,8 +931,10 @@ test('a row of eight houses is cut into meshes that each hold their corners, who
   const chunks = landmarkShapes(row).body;
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every(({ points }) => points.length / 10 <= 65536));
-  const drawn = chunks.flatMap(({ points, order }) => Array.from(order, (i) => points.subarray(i * 10, i * 10 + 10).join()));
-  assert.deepEqual(drawn, Array.from({ length: body.length / 10 }, (_, i) => body.subarray(i * 10, i * 10 + 10).join()), 'the same corners in the same order');
+  // Corners that differ by less than a tenth of a millimeter are one, as cull.js shares them.
+  const corner = (points, i) => Array.from(points.subarray(i * 10, i * 10 + 10), (v) => Math.round(v * 1e4) || 0).join();
+  const drawn = chunks.flatMap(({ points, order }) => Array.from(order, (i) => corner(points, i)));
+  assert.deepEqual(drawn, Array.from({ length: body.length / 10 }, (_, i) => corner(body, i)), 'the same corners in the same order');
   const roof = { ...row, items: [{ ...row.items[0], part: 'roof' }] };
   assert.ok(landmarkShapes(roof).body.length > 1);
   const whole = detail(row.items[0]).length;
@@ -1060,4 +1076,52 @@ test('the hull of a boat rests on the bunks of its trailer, near and far', () =>
     const bunks = Math.max(...along(under).filter((c) => Math.abs(c[2]) > 0.54 && Math.abs(c[2]) < 0.7).map((c) => c[1]));
     assert.ok(keel - bunks > -0.2 && keel - bunks < 0.15, `${make}: keel at ${keel}, bunks at ${bunks}`);
   }));
+});
+
+test('the boards under the tiles of a roof close it from below', () => {
+  const F = { at: (s, out, up) => [s, up, out], bar: () => [] };
+  const deck = tiles(F, 0, 4, [0, 3], [2, 2], [0.7, 0.3, 0.2]).slice(0, 60);
+  const at = [0, 10, 20, 30, 40, 50].map((i) => deck.slice(i, i + 3));
+  assert.deepEqual([...new Set(at.map(([x]) => x))].sort(), [0, 4]);
+  assert.deepEqual([...new Set(at.map(([, y]) => Math.round(y * 1000) / 1000))].sort(), [1.985, 2.985]);
+});
+
+test('no tree or shrub listed anywhere in Tabatinga stands on the asphalt of a road of the map', () => {
+  const tabatinga = placed.filter((l) => /^tabatinga/.test(l.id));
+  const on = [...treesOf(tabatinga), ...shrubsOf(tabatinga), ...palmsOf(tabatinga)]
+    .filter(([x, z]) => onto([x, 0, z], 0)).map(([x, z]) => `${x.toFixed(1)},${z.toFixed(1)}`);
+  assert.deepEqual(on, []);
+});
+
+test('a row with a step stands each house further back than the one before, up close and from afar', () => {
+  const along = [[0, 0], [18, 0]];
+  for (const kind of ['villa', 'villaShell']) {
+    const [flush, stepped] = [0, 0.5].map((step) => detail({ kind, path: along, count: 3, step }));
+    const depth = (body, from) => extent(body.filter((c) => c[0] > from && c[0] < from + 5.6), 2);
+    for (const [house, from] of [[0, 0.2], [2, 12.2]]) {
+      depth(stepped, from).forEach((z, end) => assert.ok(Math.abs(Math.abs(z - depth(flush, from)[end]) - 0.5 * house) < 0.01, `${kind} house ${house} ${z}`));
+    }
+  }
+});
+
+test('a gable wall carries a verge of tiles up its slope, and an old one shows its blocks only in patches, under runs of damp', () => {
+  const along = [[0, 0], [8, 0]];
+  const wall = { kind: 'blockwork', path: along, high: 2.4, rise: 2, color: [0.9, 0.9, 0.9] };
+  const slope = (x) => 2.4 + x / 4;
+  const tiled = detail(wall).filter((c) => c[9] === DETAIL_ROLE.tile);
+  assert.ok(tiled.every((c) => Math.abs(c[1] - slope(c[0])) < 0.3), 'the tiles climb with the wall');
+  assert.ok(extent(tiled, 2)[1] - extent(tiled, 2)[0] > 2, 'and run back over the roof behind');
+  const old = detail({ ...wall, worn: true });
+  const plaster = old.filter((c) => c[9] === DETAIL_ROLE.plaster);
+  const damp = plaster.filter((c) => c[6] < 0.65);
+  assert.ok(damp.length > 100 && damp.every((c) => c[1] > slope(c[0]) - 2), 'the damp comes down from the top');
+  const bare = plaster.filter((c) => c[6] > 0.65 && c[6] < 0.85).length / 6;
+  const blocks = (8 * 3.4) / 0.08;
+  assert.ok(bare > blocks * 0.1 && bare < blocks * 0.7, `${bare} of ${blocks} blocks show`);
+  assert.ok(detail(wall).every((c) => c[9] !== DETAIL_ROLE.plaster), 'a sound wall has neither');
+});
+
+test('a span of wires has as many strands as it is asked for', () => {
+  const of = (strands) => detail({ kind: 'wiring', path: [[0, 0, 0, 0], [20, 0]], strands }).length;
+  assert.ok(of(1) > 0 && of(3) === 3 * of(1) && of(5) === 5 * of(1) && of(undefined) > of(5));
 });

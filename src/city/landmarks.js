@@ -501,10 +501,15 @@ const listed = (placed, kind) => placed.flatMap(({ x, z, from, items }) => (item
 export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...items.map((item) => item.path)].flat().map(([a, b]) => Math.hypot(a, b)));
 // Too far to draw: past the limit of its kind, or past its own near, both counted from its edge.
 export const tooFar = ({ x, z, reach, near = Infinity }, eye, clearance, limit) => Math.hypot(x - eye[0], z - eye[2], clearance) - reach > Math.min(near, limit);
-// Past this distance in meters a street is drawn with its lighter shapes, one mesh giving way to the other pixel by pixel
-// over a band this wide on each side of it.
+// Past this distance in meters a street is drawn with its lighter shapes. Those that hold things large on the screen, as
+// the gate, the huts and the boats, keep the close ones farther. The slack on each side keeps a viewer who stands at the
+// limit from flipping between the two, and the change takes this many seconds, after which only one shape is drawn.
 export const LIGHT_BEYOND = 25;
-export const LIGHT_BAND = 3;
+export const LIGHT_BEYOND_LARGE = 40;
+export const LIGHT_SLACK = 3;
+export const LIGHT_FADE = 0.3;
+const LARGE = new Set(['hut', 'boat', 'tractor']);
+export const beyondOf = ({ items = [] }) => (items.some(({ kind }) => LARGE.has(kind)) ? LIGHT_BEYOND_LARGE : LIGHT_BEYOND);
 // How far a street's pieces stand from the points of its paths.
 const AROUND = 8;
 export const boxOf = ({ x, z, items = [] }) => {
@@ -512,12 +517,24 @@ export const boxOf = ({ x, z, items = [] }) => {
   const points = items.length ? items.flatMap((item) => item.path) : [[0, 0]];
   return [0, 1].flatMap((k) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))]).map((v, i) => v + (i < 2 ? x : z));
 };
-// Which of its meshes a street needs from the eye: the close one, the lighter one, or both, sharing the band between them.
-export const lodOf = ([west, east, north, south], [x, , z], clearance) => {
+// Which of its shapes a street wears from the eye, given the one it wore.
+export const lodOf = ([west, east, north, south], [x, , z], clearance, was, beyond = LIGHT_BEYOND) => {
   const near = Math.hypot(Math.max(west - AROUND - x, 0, x - east - AROUND), Math.max(north - AROUND - z, 0, z - south - AROUND), Math.max(clearance - AROUND, 0));
-  const farthest = Math.hypot(Math.max(x - west, east - x) + AROUND, Math.max(z - north, south - z) + AROUND, clearance);
-  if (farthest <= LIGHT_BEYOND - LIGHT_BAND) return 'body';
-  return near >= LIGHT_BEYOND + LIGHT_BAND ? 'far' : 'both';
+  const slack = was === 'body' ? LIGHT_SLACK : was === 'far' ? -LIGHT_SLACK : 0;
+  return near > beyond + slack ? 'far' : 'body';
+};
+// Keeps the shape each street wears, and how far the change to it has gone. A street not asked about for a moment was out
+// of sight, so it takes its shape at once.
+export const lodKeeper = () => {
+  const worn = new WeakMap();
+  return (one, eye, clearance, now) => {
+    const last = worn.get(one);
+    const seen = last && now - last.seen < 0.25 ? last : undefined;
+    const shape = lodOf(one.box, eye, clearance, seen?.shape, beyondOf(one.place));
+    const since = !seen ? -Infinity : shape === seen.shape ? seen.since : now;
+    worn.set(one, { shape, since, seen: now });
+    return { shape, kept: Math.min(1, (now - since) / LIGHT_FADE) };
+  };
 };
 // What a mesh casts its shadow from: a lighter shape covers about as much at a fraction of the triangles.
 export const shadowOf = (one, part) => (part === 'body' ? one.caster || one.far || one.body : one[part]);

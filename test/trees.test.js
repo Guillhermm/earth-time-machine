@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hash } from '../src/city/palms.js';
-import { SPECIES, WOODS, takenCells, treeShape } from '../src/city/trees.js';
+import { SPECIES, WOODS, lanesNear, onLane, takenCells, treeShape } from '../src/city/trees.js';
 
 const size = { width: 800, depth: 400 };
 const units = (x, z) => [(x / size.width) * 65535, (z / size.depth) * 65535];
@@ -89,4 +89,17 @@ test('forest lit by the sun still reads as forest, while pasture and lawns do no
   assert.ok(wooded(0.24, 0.42, 0.18) >= 0.25, 'forest on a slope facing the sun');
   assert.ok(wooded(0.42, 0.46, 0.22) < 0.25, 'pasture');
   assert.ok(wooded(0.4, 0.49, 0.2) < 0.25, 'mown lawn');
+});
+
+test('no young plant of the forest floor stands on a carriageway of the map', () => {
+  const size = { width: 65535, depth: 65535 };
+  // Two roads 7 m wide, one of them a bend away from the cells of the planting grid.
+  const roads = new Uint16Array([100, 103, 180, 103, 700, 1, 140, 60, 171, 170, 700, 1]);
+  const lanes = lanesNear(roads, size, [140, 110], 40);
+  for (let x = 100; x <= 180; x += 0.5) {
+    for (const off of [-3.5, -1.7, 0, 2.2, 3.5]) assert.ok(onLane(lanes, x, 103 + off), `${x} ${off}`);
+    if (x < 130 || x > 185) assert.ok(!onLane(lanes, x, 115), `${x}`);
+  }
+  assert.ok(onLane(lanes, 155.5, 115));
+  assert.ok(lanesNear(roads, size, [900, 900], 40).halves.every((half) => half < 0));
 });

@@ -9,9 +9,9 @@ import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard } from './detail.js';
-import { AT_SEA, LAID, goneTable, keptClear, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, lodOf, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
-import { SPECIES, SPRIG_LAYERS, lotPatches, sprigs, takenCells } from './trees.js';
+import { SPECIES, SPRIG_LAYERS, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
 import { treeMeshes } from './tree-meshes.js';
 import { HANDOVER, LAST, bandOf, drawnWith, layersOf, nearOf, sightOf, sorter, takenBy } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
@@ -288,6 +288,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const shaped = shapeLandmarks(placed, { workers: shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches) });
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
+  // Found again only when the viewer has gone a few meters.
+  let lanes = { key: '' };
+  const lanesAt = (x, z, reach) => {
+    const key = `${Math.round(x / 4)},${Math.round(z / 4)}`;
+    if (key !== lanes.key) lanes = { key, ...lanesNear(roads, city, [x, z], reach + 4) };
+    return lanes;
+  };
   const lots = lotPatches(held, keptClear(placed).filter((c) => c.from > -Infinity));
   let lotsShown = 0;
   // The lots of the streets leave the grid of planted trees from the year of their street, so their cells go up again across one.
@@ -512,6 +519,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   });
   await breathe(0.6);
   const monuments = [];
+  const lodAt = lodKeeper();
   for (const [i, one] of placed.entries()) {
     await breathe(0.6 + (0.34 * i) / placed.length);
     const meshes = Object.entries(await shaped[i]);
@@ -661,23 +669,26 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.enable(gl.DEPTH_TEST);
     lap('sky');
 
-    // The bands of a mesh that stays, of the close one that gives way and of the lighter one that takes its place.
+    // The bands of a mesh that stays, of the one that gives way and of the one that takes its place when a change of shape
+    // has gone as far as kept, from 0 to 1. A band this wide is the same at every distance.
     const stays = [-2, -1, 1e8, 2e8];
-    const gives = [-2, -1, LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND];
-    const takes = [LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND, 1e8, 2e8];
+    const gives = (kept) => [-2, -1, -kept * 1e7, (1 - kept) * 1e7];
+    const takes = (kept) => [-kept * 1e7, (1 - kept) * 1e7, 1e8, 2e8];
+    const now = performance.now() / 1000;
     const honor = (part, cast, solidOnly) => {
       let cutting = null;
       drawOrder(monuments, eye).forEach((one) => {
         const { model, x, z, turn, from, to, lies, reach } = one;
-        const lod = part === 'body' && one.far ? lodOf(one.box, eye, clearance) : 'body';
-        const shape = cast ? shadowOf(one, part) : lod === 'far' ? one.far : one[part];
+        const lod = part === 'body' && one.far && !cast ? lodAt(one, eye, clearance, now) : { shape: 'body', kept: 1 };
+        const shape = cast ? shadowOf(one, part) : lod.shape === 'far' ? one.far : one[part];
         if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge' || one.place.shade === false))) return;
         const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
         const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
         // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
         if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
-        const fading = lod === 'both' && !cast;
-        (fading ? [[one[part], gives], [one.far, takes]] : [[shape, stays]]).forEach(([chunks, band]) => {
+        const fading = lod.kept < 1;
+        const other = lod.shape === 'far' ? one[part] : one.far;
+        (fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]]).forEach(([chunks, band]) => {
           // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
           (solidOnly ? [false] : [false, true]).forEach((discards) => {
             const runs = chunks.map(({ array, count, cards }) => {
@@ -830,6 +841,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('listed'), 0);
       gl.uniform1f(at('under'), grid === understory ? 1 : 0);
       gl.uniform2f(at('ring'), ...ring);
+      if (grid === understory) {
+        const { ends, halves } = lanesAt(x, z, ring[1]);
+        gl.uniform4fv(at('lanes'), ends);
+        gl.uniform1fv(at('laneHalf'), halves);
+      }
       const fade = kind === programs.tree && grid === GROVE && ring[0] > 0;
       gl.uniform4f(at('band'), fade ? ring[0] : -2, fade ? ring[0] + LAST : -1, 1e8, 2e8);
       if (kind === programs.leafy) {

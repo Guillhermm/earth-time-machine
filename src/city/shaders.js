@@ -1,7 +1,7 @@
 import { PERIOD } from './swell.js';
 import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js';
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
-import { WOODS } from './trees.js';
+import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
 
 const COMMON = `#version 300 es
@@ -1348,6 +1348,17 @@ uniform vec4 grove;
 uniform vec3 part;
 uniform vec2 ring;
 uniform float pine, listed, under;
+// The stretches of road around the viewer, from lanesNear() in trees.js: no young plant of the forest floor stands on one.
+uniform vec4 lanes[${LANES}];
+uniform float laneHalf[${LANES}];
+bool onLane(vec2 p) {
+  for (int i = 0; i < ${LANES}; i++) {
+    if (laneHalf[i] < 0.0) return false;
+    vec2 a = lanes[i].xy, d = lanes[i].zw - a;
+    if (distance(p, a + d * clamp(dot(p - a, d) / max(dot(d, d), 1.0), 0.0, 1.0)) < laneHalf[i]) return true;
+  }
+  return false;
+}
 // The same numbers as hash() in palms.js, which marks the cells where a tree would stand in a river, a street or a house.
 float grain(vec2 cell, uint c) {
   uvec2 q = uvec2(ivec2(cell));
@@ -1368,6 +1379,8 @@ bool rooted(vec4 place, out Tree t) {
   vec2 uv = t.p / span;
   t.h = heightAt(t.p);
   float far = distance(vec3(t.p.x, t.h, t.p.y), eye);
+  // The roads date from the same year as the lots that line them.
+  if (under > 0.5 && surveyed > 0.0 && moment.x > 1950.0 && onLane(t.p)) return false;
   float cut = surveyed > 0.0 ? textureLod(ground, uv, 0.0).r - t.h : 0.0;
   float edge_ = surveyed > 0.0 && offMouth(t.p) > 0.5 ? headlandTree(set_ ? 1.0 : 0.0, cut, bankAt(uv), distance(t.p, HEADLAND), overgrown(t.p)) : 0.0;
   if (edge_ < 0.0) return false;
@@ -2329,7 +2342,11 @@ void main() {
   if (dye.a > 21.5) {
     // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
     // the drawing, so the light falls by the plane of the card.
-    vec4 drawn = texture(sprigs, vec3(facing.xy, floor(dye.a - 21.5)));
+    // A leaf that comes up to the eye shrinks about the middle of its card until it is gone, or a small one would fill the view.
+    float kept = thrown > 0.0 ? 1.0 : smoothstep(0.6, 1.8, distance(eye, spot));
+    vec2 at = 0.5 + (facing.xy - 0.5) / max(kept, 0.001);
+    vec4 drawn = textureGrad(sprigs, vec3(at, floor(dye.a - 21.5)), dFdx(facing.xy), dFdy(facing.xy));
+    if (at != clamp(at, 0.0, 1.0)) drawn.a = 0.0;
     if (drawn.a < 0.45) discard;
     if (thrown > 0.0) { color = dusk(spot); return; }
     vec3 own = normalize(cross(dFdx(spot), dFdy(spot))), look = normalize(spot - eye);
