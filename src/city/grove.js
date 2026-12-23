@@ -25,12 +25,19 @@ export const SHRUB_NEAR = 13;
 export const nearOf = (species, near) => (species === BUSH ? Math.min(near, SHRUB_NEAR) : near);
 const common = (luck) => (luck < 0.4 ? DENSE : luck < 0.7 ? FOREST : UPRIGHT);
 
-// The codes are those the trees were listed with: almonds from -9 up, the open ones from 7, and the rest below.
-export const listedSpecies = (x, z, code) => {
+// The sea almond reached Brazil after 1500, on a date not found; it is drawn from the first year the city has pictures of.
+export const ALMOND_SINCE = 1975;
+
+// The codes are those the trees were listed with: almonds from -9 up, those of the seafront from 7, and the rest below.
+export const listedSpecies = (x, z, code, year) => {
   if (code === SHRUB) return BUSH;
   const luck = hash(Math.floor(x), Math.floor(z), 3);
-  if (code >= 6.5) return OPEN;
-  if (code >= -9) return luck < 0.5 ? ALMOND : BROAD;
+  if (code >= -9 && year >= ALMOND_SINCE) {
+    if (code < 6.5) return luck < 0.5 ? ALMOND : BROAD;
+    // The photos show other broad-leaved trees among the sea almonds of the seafront, some on tall bare trunks.
+    const kind = hash(Math.floor(x), Math.floor(z), 17);
+    return kind < 0.64 ? OPEN : kind < 0.82 ? UPRIGHT : DENSE;
+  }
   return code === FLOWERING ? BLOSSOM : common(luck);
 };
 
@@ -80,7 +87,7 @@ export const sorter = () => {
           const away = Math.hypot(a - eye[0], b - eye[2]);
           if (away > to || (d === SHRUB && away > SHRUB_REACH)) continue;
           const y = height(a, b);
-          if (sees(a, y + 6, b, 14)) put(listedSpecies(a, b, d), a, y, b, a, b, c, d);
+          if (sees(a, y + 6, b, 14)) put(listedSpecies(a, b, d, year), a, y, b, a, b, c, d);
         }
       });
     }

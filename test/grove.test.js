@@ -45,10 +45,13 @@ test('shrubs are left out past their reach, trees are not', () => {
 });
 
 test('the codes of the listed trees give their species, and neighbors in the forest differ', () => {
-  assert.equal(listedSpecies(1, 1, 7), speciesOf('openAlmond'));
-  assert.ok([speciesOf('almond'), speciesOf('broadAlmond')].includes(listedSpecies(1, 1, 0)));
-  assert.equal(listedSpecies(1, 1, -20), speciesOf('flowering'));
-  assert.equal(listedSpecies(1, 1, SHRUB), speciesOf('shrub'));
+  const seafront = Array.from({ length: 200 }, (_, i) => listedSpecies(i, 1, 7, 2026));
+  const open = seafront.filter((s) => s === speciesOf('openAlmond')).length;
+  assert.ok(open > 100 && open < 160, `most are sea almonds, not all: ${open}`);
+  assert.ok(seafront.includes(speciesOf('upright')) && seafront.includes(speciesOf('dense')));
+  assert.ok([speciesOf('almond'), speciesOf('broadAlmond')].includes(listedSpecies(1, 1, 0, 1975)));
+  assert.equal(listedSpecies(1, 1, -20, 2026), speciesOf('flowering'));
+  assert.equal(listedSpecies(1, 1, SHRUB, 2026), speciesOf('shrub'));
   const kinds = new Set(Array.from({ length: 40 }, (_, i) => plantedSpecies(i, 3, 0)));
   assert.ok(kinds.size >= 3);
   assert.ok(!Array.from({ length: 400 }, (_, i) => plantedSpecies(i, 3, 1)).includes(speciesOf('cecropia')), 'none in the old forest');
@@ -70,4 +73,10 @@ test('two meshes handing over to each other split the pixels between them', () =
   const [near, far] = [{ x: -2, y: -1, z: 35, w: 45 }, { x: 35, y: 45, z: 151, w: 165 }];
   [36, 40, 44].forEach((d) => [0, 0.2, 0.5, 0.8, 0.99].forEach((n) => assert.equal(dithered(n, d, near, smoothstep) !== dithered(n, d, far, smoothstep), true, `${d} ${n}`)));
   assert.ok(TREE_FRAGMENT.includes(test_), 'the plain trees of far off share it');
+});
+
+test('no sea almond is drawn in 1500 or before: the species came to Brazil after that', () => {
+  const almonds = ['almond', 'broadAlmond', 'openAlmond'].map(speciesOf);
+  [-19000, -3500, 1500].forEach((year) => Array.from({ length: 100 }, (_, i) => [0, 7].map((code) => listedSpecies(i, 2, code, year)))
+    .flat().forEach((s) => assert.ok(!almonds.includes(s), `${year}: ${s}`)));
 });

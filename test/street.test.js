@@ -122,7 +122,7 @@ test('wires hang from pole to pole', () => {
 
 test('the open almonds stand taller than the tropical kind and show their old leaves', () => {
   assert.ok(OPEN_ALMOND > -9, 'still an almond to the shader');
-  assert.equal(listedSpecies(10, 20, OPEN_ALMOND), speciesOf('openAlmond'));
+  assert.ok(Array.from({ length: 20 }, (_, i) => listedSpecies(i, 20, OPEN_ALMOND, 2026)).includes(speciesOf('openAlmond')));
   assert.ok(LEAFY_VERTEX.includes(`species > ${speciesOf('openAlmond') - 0.5} && species < ${speciesOf('openAlmond') + 0.5}) tall *= 1.55;`));
   assert.doesNotMatch(LEAFY_FRAGMENT, /bare/, 'yellow and red leaves stay on the open ones too');
 });
