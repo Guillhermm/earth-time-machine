@@ -1471,6 +1471,18 @@ void main() {
 
 // A leaf card coming up to the eye shrinks about its middle, where its twig is, until it is gone: kept goes from 1 to 0.
 // Needs the sprigs sampler declared before it.
+// Bark, of trees and of street plants: q is meters around and up the stem, fine fades the furrows before they shimmer.
+const BARK = `
+vec3 barkColor(vec2 q, float fine, out float furrow, out float flake) {
+  float wander = noise(q * vec2(5.0, 1.7)) - 0.5;
+  furrow = abs(noise(vec2(q.x * 26.0 + wander * 3.0, q.y * 4.5)) * 2.0 - 1.0);
+  flake = noise(q * vec2(60.0, 34.0));
+  float patch_ = noise(q * vec2(7.0, 2.6) + 11.0);
+  vec3 c = mix(vec3(0.23, 0.185, 0.145), vec3(0.43, 0.39, 0.32), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
+  // Lichen lies pale in patches and moss dark green near the ground.
+  c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
+  return mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, q.y)));
+}`;
 const CARD_AT_EYE = `
 float eyeRoom(float away) { return smoothstep(0.6, 1.8, away); }
 vec4 shrunkCard(vec2 uv, float layer, float kept) {
@@ -1582,6 +1594,7 @@ flat in float remote;
 uniform float species;
 uniform vec2 layers;
 uniform mediump sampler2DArray sprigs;
+${BARK}
 ${CARD_AT_EYE}
 ${DITHER}
 out vec4 color;
@@ -1634,20 +1647,15 @@ void main() {
     // Furrows run up the trunk, broken here and there, deeper on the thick wood; far off they average out.
     vec2 at_ = vec2(bark.x, bark.y);
     float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(at_.x) + fwidth(at_.y));
-    float wander = noise(at_ * vec2(5.0, 1.7)) - 0.5;
-    float furrow = abs(noise(vec2(at_.x * 26.0 + wander * 3.0, at_.y * 4.5)) * 2.0 - 1.0);
-    float flake = noise(at_ * vec2(60.0, 34.0));
+    float furrow, flake;
+    vec3 wood = barkColor(at_, fine, furrow, flake);
     float height = (smoothstep(0.0, 0.55, furrow) * 0.012 + flake * 0.003) * fine * smoothstep(0.02, 0.12, bark.z);
     vec3 dx = dFdx(spot), dy = dFdy(spot);
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
     float det = dot(dx, r1);
     vec3 round_ = normalize(n * sign(dot(n, look) + 0.3));
     vec3 lit = normalize(abs(det) * round_ - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
-    float patch_ = noise(at_ * vec2(7.0, 2.6) + 11.0);
-    c = mix(vec3(0.23, 0.185, 0.145), vec3(0.43, 0.39, 0.32), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
-    // Lichen lies pale in patches and moss dark green near the ground.
-    c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
-    c = mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, at_.y)));
+    c = wood;
     if (species > 6.5 && species < 7.5) c = vec3(0.64, 0.63, 0.58) * (0.8 + 0.25 * flake) * (1.0 - 0.35 * smoothstep(0.8, 1.0, fract(at_.y * 2.6)) * fine);
     // The sky and the ground light the undersides too.
     c *= (0.54 + 0.68 * max(dot(lit, sun), 0.0) + 0.08 * lit.y) * mix(0.62, 1.0, smoothstep(-0.05, 0.5, at_.y));
@@ -2122,6 +2130,7 @@ uniform vec3 place;
 uniform float lies, floored;
 out vec3 spot;
 out vec3 ray;
+out vec3 local;
 out vec3 facing;
 out vec4 dye;
 void main() {
@@ -2136,6 +2145,7 @@ void main() {
   if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
   // From the eye, as for the leaves of the trees: card normals taken from city-wide places are noise up close.
   ray = spot - eye;
+  local = corner;
   dye = paint;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
@@ -2150,9 +2160,11 @@ void main() {
 export const LANDMARK_FRAGMENT = `${COMMON}
 in vec3 spot;
 in vec3 ray;
+in vec3 local;
 in vec3 facing;
 in vec4 dye;
 uniform mediump sampler2DArray sprigs;
+${BARK}
 ${CARD_AT_EYE}
 ${DITHER}
 out vec4 color;
@@ -2377,6 +2389,16 @@ void main() {
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+  if (dye.a > 21.1) {
+    // A stem of a street plant. Around it is read from its place in the piece, which leaves no seam on any side.
+    vec2 q = vec2(mod(local.x + 1.3 * local.z, 32.0), local.y);
+    float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(q.x) + fwidth(q.y)), furrow, flake;
+    vec3 c = barkColor(q, fine, furrow, flake) * dye.rgb * mix(1.0, 0.7 + 0.45 * smoothstep(0.0, 0.5, furrow), fine);
+    // Damp and dark where it leaves the soil, one side in the sun and the other well out of it.
+    c *= mix(0.55, 1.0, smoothstep(0.02, 0.35, local.y)) * (0.42 + 0.08 * n.y + 0.72 * max(dot(n, sun), 0.0));
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 15.5) {
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
     c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);

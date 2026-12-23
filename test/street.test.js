@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
-import { isLeafCard, BALUSTER, DETAIL_ROLE, LEAF_CARD, tiles } from '../src/city/detail.js';
+import { BALUSTER, DETAIL_ROLE, LEAF_CARD, isLeafCard, shrub, stem, tiles } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -659,7 +659,7 @@ test('a shrub is cutout cards of leaves at many turns, on stems, with its flower
   const cards = body.filter((c) => c[9] >= LEAF_CARD);
   assert.ok(cards.length >= 80 * 6 && cards.every((c) => c[3] >= 0 && c[3] <= 1 && c[4] >= 0 && c[4] <= 1 && c[5] === 0), 'the normal is the place in the drawing');
   assert.ok(cards.filter((c) => c[6] === 0.9).every((c) => c[1] > 0.4) && cards.some((c) => c[6] === 0.9));
-  assert.ok(body.some((c) => c[9] === DETAIL_ROLE.timber && c[1] < 0), 'stems from the ground');
+  assert.ok(body.some((c) => c[9] === DETAIL_ROLE.bark && c[1] < 0), 'stems from the ground');
   assert.ok(new Set(cards.map((c) => `${c[0].toFixed(2)},${c[2].toFixed(2)}`)).size > 200);
 });
 
@@ -1054,7 +1054,7 @@ test('river stones belly out of their wall, and a pole may carry a lamp out over
 
 test('every card of a crown sits on one of its boughs, and a picket fence may start at a masonry pier', () => {
   const crown = detail({ kind: 'crowns', path: [[0, 0]], up: 6, round: 3, cards: 150, leaf: 0.6 });
-  const wood = crown.filter((c) => c[9] === DETAIL_ROLE.timber);
+  const wood = crown.filter((c) => c[9] === DETAIL_ROLE.bark);
   const leaves = crown.filter((c) => c[9] >= LEAF_CARD);
   for (let i = 0; i < leaves.length; i += 6) {
     const at = [0, 1, 2].map((k) => (leaves[i][k] + leaves[i + 2][k]) / 2);
@@ -1161,4 +1161,21 @@ test('a fence the GPU never signals is given up after a second, and deleted', ()
   card.give('two');
   status = 'signaled';
   assert.equal(card.ready(), true);
+});
+
+test('a stem near the eye is bark that splays at the foot, bends and thins over fallen leaves, and far off stays a plain rod', () => {
+  const at = (light) => shrub([0, 0], { wide: 1, tall: 2, cards: 1, seed: 4, light });
+  const of = (mesh, role) => Array.from({ length: mesh.length / 10 }, (_, i) => mesh.slice(i * 10, i * 10 + 10)).filter((c) => Math.abs(c[9] - role) < 0.01);
+  const [near, far] = [at(false), at(true)];
+  assert.ok(of(far, DETAIL_ROLE.bark).length === 0 && of(far, DETAIL_ROLE.timber).length === 2 * 4 * 6 && of(far, 0).length === 0);
+  const wood = of(stem([[0, -0.1, 0, 0.022], [0.2, 0.9, 0.1, 0.015], [0.4, 1.6, 0.2, 0.006]], 9, { sides: 6 }).flat(), DETAIL_ROLE.bark);
+  const rings = Array.from({ length: wood.length / 36 }, (_, k) => wood.slice(k * 36, k * 36 + 36));
+  // The first and third corner of each face of a span lie on its lower ring.
+  const middle = (ring) => [0, 1, 2].map((axis) => ring.filter((_, i) => i % 6 === 0).reduce((sum, c) => sum + c[axis], 0) / 6);
+  const thick = (ring) => Math.hypot(...[0, 1, 2].map((axis) => ring[0][axis] - middle(ring)[axis]));
+  assert.ok(thick(rings[0]) > 2 * thick(rings.at(-1)) && thick(rings[0]) > 0.04);
+  const off = (ring) => { const [x, y, z] = middle(ring); return Math.hypot(x - 0.2 * (y + 0.1), z - 0.1 * (y + 0.1)); };
+  assert.ok(rings.some((ring) => middle(ring)[1] > 0.2 && middle(ring)[1] < 1.5 && off(ring) > 0.015));
+  const dead = of(near, 0);
+  assert.ok(dead.length >= 9 * 6 && dead.every((c) => c[1] > 0 && c[1] < 0.06 && Math.hypot(c[0], c[2]) < 0.55));
 });

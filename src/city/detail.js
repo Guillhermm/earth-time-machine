@@ -3,7 +3,7 @@
 import { plain, quad, rod, tri } from './shapes.js';
 
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
-export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21 };
+export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25 };
 export const LEAF_CARD = 22;
 export const isLeafCard = (points, at) => points[at + 9] >= LEAF_CARD;
 // The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades and paddles.
@@ -191,6 +191,38 @@ export const card = ([x, y, z], size, kind, color, seed) => {
   return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, -1), corner(1, 1), corner(-1, 1)].flat();
 };
 
+// A stem near the eye: it splays into the soil, wanders off the straight, swells at its knots and thins, and may fork.
+export const stem = (path, seed, { sides = 5, fork = false } = {}) => {
+  const tone = 0.8 + 0.4 * luck(seed, 61);
+  const paint = [tone, tone, tone, DETAIL_ROLE.bark];
+  const [[x, y, z, r], next] = path;
+  const off = (k) => luck(seed, k) - 0.5;
+  const bent = path.slice(1).flatMap((b, i) => {
+    const a = path[i];
+    const sway = 0.14 * Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const mid = [0, 1, 2, 3].map((k) => (a[k] + b[k]) / 2);
+    return [[mid[0] + sway * off(i * 3 + 62), mid[1], mid[2] + sway * off(i * 3 + 63), mid[3] * (0.9 + 0.3 * luck(seed, i + 70))], b];
+  });
+  const run = (next[1] - y) || 1;
+  const above = (up) => [x + ((next[0] - x) * (up - y)) / run, up, z + ((next[2] - z) * (up - y)) / run];
+  const whole = [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
+  if (!fork) return rod(whole, sides, paint);
+  const [px, py, pz, pr] = whole[3];
+  const turn = luck(seed, 64) * Math.PI * 2;
+  const [cx, cz] = [Math.cos(turn), Math.sin(turn)];
+  return [...rod(whole, sides, paint), ...rod([[px, py, pz, pr * 0.65], [px + cx * 0.11, py + 0.17, pz + cz * 0.11, pr * 0.42], [px + cx * 0.17, py + 0.42, pz + cz * 0.17, pr * 0.15]], 4, paint)];
+};
+// Dead leaves lying about the foot of a plant, each pointed, curled at one tip and of its own brown.
+const FALLEN = [[0.42, 0.29, 0.13], [0.33, 0.21, 0.11], [0.55, 0.42, 0.16], [0.24, 0.17, 0.1]];
+export const litter = ([x, z], reach, many, seed) => Array.from({ length: many }, (_, i) => {
+  const n = seed * 131 + i;
+  const [a, turn, far] = [luck(n, 65) * Math.PI * 2, luck(n, 66) * Math.PI * 2, reach * Math.sqrt(luck(n, 67))];
+  const [long, high] = [0.04 + 0.045 * luck(n, 68), 0.012 + 0.014 * luck(n, 69)];
+  const [cx, cz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
+  const [u, v] = [Math.cos(turn) * long, Math.sin(turn) * long];
+  return quad([cx - u, high, cz - v], [cx + v * 0.55, high * 0.6, cz - u * 0.55], [cx + u, high + 0.025 * luck(n, 70), cz + v], [cx - v * 0.55, high * 0.8, cz + u * 0.55], plain(FALLEN[n % FALLEN.length]));
+}).flat();
+
 export const GREENS = [[0.2, 0.34, 0.11], [0.27, 0.42, 0.13], [0.16, 0.28, 0.1], [0.34, 0.45, 0.14], [0.22, 0.36, 0.16]];
 // A mass of leaf cards about a place, with stems from the ground: a shrub, a hedge or the undergrowth, according to its size.
 // How much larger than the small leaves a card of each drawing is cut, for the same cover.
@@ -203,8 +235,13 @@ export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: 
   return [
   ...Array.from({ length: light ? 1 : box ? 2 : 5 }, (_, i) => {
     const [dx, dz] = [(luck(seed, i + 20) - 0.5) * wide * 0.8, (luck(seed, i + 30) - 0.5) * wide * 0.8];
-    return rod([[x, -0.1, z, 0.022], [x + dx * 0.5, tall * 0.45, z + dz * 0.5, 0.015], [x + dx, tall * (0.65 + 0.25 * luck(seed, i + 40)), z + dz, 0.006]], 4, coat([0.3, 0.22, 0.14], 'timber'));
+    const path = [[x, -0.1, z, 0.022], [x + dx * 0.5, tall * 0.45, z + dz * 0.5, 0.015], [x + dx, tall * (0.65 + 0.25 * luck(seed, i + 40)), z + dz, 0.006]];
+    if (light) return rod(path, 4, coat([0.3, 0.22, 0.14], 'timber'));
+    // Each comes out of the soil a little apart from the others. Inside a clipped hedge they are barely seen.
+    const [ox, oz] = [dx * 0.07, dz * 0.07];
+    return stem(path.map(([a, b, c, r]) => [a + ox, b, c + oz, r]), seed * 53 + i, box ? { sides: 4 } : { fork: i % 2 === 0 });
   }).flat(),
+  ...(light ? [] : litter([x, z], wide * 0.45, box ? 4 : 9, seed)),
   ...Array.from({ length: cards }, (_, i) => {
     const n = seed * 977 + i;
     const [u, v, w] = [luck(n, 1) * 2 - 1, luck(n, 2), luck(n, 3) * 2 - 1];
@@ -718,9 +755,11 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
     const reach = round * (0.55 + 0.35 * luck(k * 31 + j, 17));
     return [x + Math.cos(a) * reach, up + (0.18 + v * 0.48) * round, z + Math.sin(a) * reach];
   });
+  const trunk = [[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]];
+  const bough = (tip) => [[...fork, 0.05], [...tip.map((q, i) => (q + fork[i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
   return [
-  ...rod([[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]], 6, wood),
-  ...boughs.flatMap((tip) => rod([[...fork, 0.05], [...tip.map((q, i) => (q + fork[i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]], 3, wood)),
+  ...(light ? rod(trunk, 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7 }), ...litter([x, z], 0.6, 16, k + 5)]),
+  ...boughs.flatMap((tip, j) => (light ? rod(bough(tip), 3, wood) : rod(bough(tip), 4, [1, 1, 1, DETAIL_ROLE.bark]))),
   ...Array.from({ length: cards }, (_, i) => {
     const n = k * 401 + i;
     const tip = boughs[i % boughs.length];
