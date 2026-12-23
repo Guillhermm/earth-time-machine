@@ -258,7 +258,8 @@ export const treeShape = (variant, fine) => {
     const a = i * TURN + at[0];
     return limb(bough(add(at, [0, -half[1] * 0.3, 0]), add(at, [Math.cos(a) * half[0] * 0.85, (draw() - 0.3) * half[1], Math.sin(a) * half[2] * 0.85]), 0.035, 0.008, 2, draw), 3);
   }).flat()) : [];
-  const soil = fine && kind.layer === 1 ? soilOf(kind, draw) : [];
+  // Every trunk has its bed, which the shader draws only round a listed tree: the forest has no paving to lift.
+  const soil = fine && trunk ? soilOf(kind, draw) : [];
   const points = [...soil, ...(trunk?.wood ?? []), ...roots, ...wood, ...twigs, ...leavesOf(kind, clumps, draw, fine)];
   const made = Float32Array.from(points);
   for (let i = 0; i < made.length; i += 9) {

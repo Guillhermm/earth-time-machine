@@ -120,10 +120,9 @@ test('the corners of the bed of a tree are told from bark by a negative radius, 
   for (let i = 0; i < made.length; i += 9) if (made[i + 6] < 1 && made[i + 7] < 0) codes.add(made[i + 7] >= -2 ? 'earth' : made[i + 7]);
   assert.deepEqual([...codes].map(String).sort(), ['-3', '-4', 'earth']);
   assert.ok(LEAFY_VERTEX.includes('card.y < 0.0 ? vec3(-card.y - 1.0, card.z, card.y) : vec3(card.x * 15.708 * card.y, card.z, card.y)'));
-  SPECIES.filter((kind) => kind.layer !== 1).forEach((kind) => {
-    const wood = treeShape(SPECIES.indexOf(kind), true);
-    for (let i = 0; i < wood.length; i += 9) assert.ok(wood[i + 6] >= 1 || wood[i + 7] >= 0, kind.name);
-  });
+  assert.ok(LEAFY_VERTEX.includes('if (isCard < 0.5 && card.y < 0.0 && !coded) gl_Position'), 'no bed in the forest');
+  const shrub = treeShape(speciesOf('shrub'), true);
+  for (let i = 0; i < shrub.length; i += 9) assert.ok(shrub[i + 6] >= 1 || shrub[i + 7] >= 0);
 });
 
 test('the shrubs of hedges and planters are planted with the trees, and drawn a few steps away with their near mesh', () => {

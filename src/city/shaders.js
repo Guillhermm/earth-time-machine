@@ -1541,6 +1541,7 @@ void main() {
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
+  if (isCard < 0.5 && card.y < 0.0 && !coded) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 export const LEAFY_FRAGMENT = `${COMMON}
