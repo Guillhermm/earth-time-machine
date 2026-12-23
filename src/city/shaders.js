@@ -1,5 +1,5 @@
 import { PERIOD } from './swell.js';
-import { LEANING, LEDGE_DROWNED, LEDGE_SOIL } from './landmarks.js';
+import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js';
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { WOODS } from './trees.js';
 import { SAND } from './sand.js';
@@ -1373,7 +1373,7 @@ bool rooted(vec4 place, out Tree t) {
   if (edge_ < 0.0) return false;
   t.shrub = edge_;
   if (t.h < moment.z + 0.3 || (pine < 0.5 && (far < ring.x || far >= ring.y))) return false;
-  if (set_) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && (place.w > ${(SHRUB - 0.5).toFixed(1)} || distance(t.p, eye.xz) > 3.5) && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
+  if (set_) { t.grow = cityAt(uv); t.c = vec3(0.26, 0.36, 0.14); return t.grow > 0.5 && (surveyed <= 0.0 || ashore(t.p) > 1.0); }
   // The understory grid is finer than the cells of the planting grid.
   ivec2 lot = under > 0.5 ? ivec2(floor(t.p / 8.0)) : ivec2(t.cell);
   float held = pine > 0.5 ? 0.0 : texelFetch(taken, clamp(lot, ivec2(0), textureSize(taken, 0) - 1), 0).r;
@@ -1475,8 +1475,11 @@ void main() {
   if (!rooted(place, t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   // The species is one of SPECIES in trees.js, which shapes the mesh; here it only takes its size and color.
   bool almond = species > 2.5 && species < 5.5, cecropia = species > 6.5 && species < 7.5, shrub = species > 7.5;
-  float size = (almond ? 3.6 + 2.2 * t.luck.y : cecropia ? 2.8 + 1.0 * t.luck.y : 3.6 + 3.2 * t.luck.y) * t.grow;
-  float tall = (almond ? 6.0 + 3.0 * t.luck.x : cecropia ? 12.0 + 6.0 * t.luck.x : 9.0 + 7.0 * t.luck.x) * t.grow;
+  // How tall and wide follows the place, whatever mesh stands there: the code of a listed tree, the cell of a planted one.
+  bool coded = listed > 0.5 && place.w >= -9.5 && place.w < ${(SHRUB - 0.5).toFixed(1)};
+  bool pale = place.w > ${(PICKED - 0.5).toFixed(1)} && hash(t.cell + 13.0) < 0.06 && moment.w < 0.5;
+  float size = (pale ? 2.8 + 1.0 * t.luck.y : coded ? 3.6 + 2.2 * t.luck.y : 3.6 + 3.2 * t.luck.y) * t.grow;
+  float tall = (pale ? 12.0 + 6.0 * t.luck.x : coded ? 6.0 + 3.0 * t.luck.x : 9.0 + 7.0 * t.luck.x) * t.grow;
   if (under > 0.5) {
     // Under a closed forest stand the young of its trees and the shrubs, most knee to head high, a few already poles of five or six meters.
     float young = t.luck.x * t.luck.x;
@@ -1501,7 +1504,7 @@ void main() {
   size *= 1.0 + 0.2 * edge;
   tall *= 1.0 + 0.15 * edge;
   // Taller than the others, on a long bare trunk.
-  if (species > 4.5 && species < 5.5) tall *= 1.55;
+  if (coded && place.w >= ${(OPEN_ALMOND - 0.5).toFixed(1)}) tall *= 1.55;
   // Shrubs share their cell of the grid, so their turn comes from the place itself.
   float turn = (shrub ? fract(dot(place.xy, vec2(0.618034, 0.754878))) : t.luck.x) * 6.2832;
   mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
@@ -1562,7 +1565,8 @@ void main() {
     // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
     solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
     // Flat cards give themselves away when seen from the side.
-    if (thrown <= 0.0) solid *= smoothstep(0.08, 0.34, abs(dot(own, look)));
+    // Leaves in the face of the viewer give way, so that nobody walks through them.
+    if (thrown <= 0.0) solid *= smoothstep(0.08, 0.34, abs(dot(own, look))) * smoothstep(0.7, 2.2, distance(eye, spot));
     if (solid < (thrown > 0.0 ? 0.5 : 0.18)) discard;
     drawn.rgb /= max(drawn.a, 0.01);
   }

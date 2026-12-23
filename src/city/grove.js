@@ -25,6 +25,13 @@ export const SHRUB_NEAR = 13;
 export const nearOf = (species, near) => (species === BUSH ? Math.min(near, SHRUB_NEAR) : near);
 const common = (luck) => (luck < 0.4 ? DENSE : luck < 0.7 ? FOREST : UPRIGHT);
 
+// A planted cell is left out where a house or a way stands on it, and where a lot of a street does, from 1950 on.
+export const heldBack = (held, year) => held > 191 || (held > 63 && year > 1950);
+// The `band` of the dither for a draw: where the near meshes give way to the far ones, and where the far ones of the
+// planting grid give way to the plain trees.
+export const bandOf = (isNear, close, far) => (isNear ? [-2, -1, close - HANDOVER, close + HANDOVER]
+  : [close ? close - HANDOVER : -2, close ? close + HANDOVER : -1, far ? far - LAST : 1e8, far || 2e8]);
+
 // The sea almond reached Brazil after 1500, on a date not found; it is drawn from the first year the city has pictures of.
 export const ALMOND_SINCE = 1975;
 
@@ -41,9 +48,20 @@ export const listedSpecies = (x, z, code, year) => {
   return code === FLOWERING ? BLOSSOM : common(luck);
 };
 
-// A few cecropias and blooming crowns stand in today's forest, none in the one of before.
-export const plantedSpecies = (i, j, natural) => {
-  if (natural < 0.5 && hash(i, j, 13) < 0.06) return CECROPIA;
+// The hash() of the shaders, in the float32 of the GPU: it says which planted cells hold a cecropia, and how tall those grow.
+const f = Math.fround;
+const fract = (v) => f(v - Math.floor(v));
+export const shaderHash = (x, y) => {
+  const q = [x, y, x].map((v) => fract(f(v * f(0.1031))));
+  const k = f(33.33);
+  const d = f(f(f(q[0] * f(q[1] + k)) + f(q[1] * f(q[2] + k))) + f(q[2] * f(q[0] + k)));
+  const [a, b, c] = q.map((v) => f(v + d));
+  return fract(f(f(a + b) * c));
+};
+
+// Cecropias stand wherever the climate is not cold; a few crowns bloom in today's forest, none in the one of before.
+export const plantedSpecies = (i, j, natural, cool) => {
+  if (cool < 0.5 && shaderHash(i + 13, j + 13) < f(0.06)) return CECROPIA;
   if (natural < 0.5 && hash(i, j, 29) < 0.016) return BLOSSOM;
   return common(hash(i, j, 3));
 };
@@ -53,7 +71,7 @@ export const sorter = () => {
   const list = new Float32Array(ROOM * 4);
   // eye is where the viewer is; near the range of the near meshes, far that of the planting grid; cast, the reach of the
   // shadows, which the far meshes throw alone.
-  return ({ eye, sees, height, year, natural, near, far, cast = 0, taken, listed }) => {
+  return ({ eye, sees, height, year, natural, cool, near, far, cast = 0, taken, listed }) => {
     groups.forEach((meshes) => meshes.forEach((group) => { group.length = 0; }));
     // Five numbers an instance, the distance first.
     const put = (species, x, y, z, a, b, c, d) => {
@@ -62,7 +80,8 @@ export const sorter = () => {
       if (!cast && away < close + HANDOVER + 1) groups[0][species].push(away, a, b, c, d);
       if (cast || away > close - HANDOVER - 1 || !close) groups[1][species].push(away, a, b, c, d);
     };
-    const reach = cast || far;
+    // The shadow map may reach hundreds of meters, and past the trees drawn with leaves the plain ones throw theirs.
+    const reach = cast ? Math.min(cast, far) : far;
     if (reach) {
       const span = (v) => [Math.floor((v - reach) / CELL), Math.floor((v + reach) / CELL)];
       const [[left, right], [top, bottom]] = [span(eye[0]), span(eye[2])];
@@ -71,13 +90,13 @@ export const sorter = () => {
           const [x, z] = [(i + 0.15 + 0.7 * hash(i, j, 1)) * CELL, (j + 0.15 + 0.7 * hash(i, j, 2)) * CELL];
           if (Math.hypot(x - eye[0], z - eye[2]) > reach || taken(i, j)) continue;
           const y = height(x, z);
-          if (sees(x, y + 8, z, 16)) put(plantedSpecies(i, j, natural), x, y, z, i, j, 0, PICKED);
+          if (sees(x, y + 8, z, 16)) put(plantedSpecies(i, j, natural, cool), x, y, z, i, j, 0, PICKED);
         }
       }
     }
     if (listed) {
       const { list: places, blocks, radius } = listed;
-      const to = cast || LISTED_REACH;
+      const to = Math.min(cast || LISTED_REACH, LISTED_REACH);
       blocks.forEach((block) => {
         const { first, x, z } = block;
         if (Math.hypot(x - eye[0], z - eye[2], eye[1]) - radius > to || !sees(x, 0, z, radius + 20)) return;

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HANDOVER, PICKED, SHRUB, listedSpecies, plantedSpecies, sorter, speciesOf } from '../src/city/grove.js';
+import { readFileSync } from 'node:fs';
+import { HANDOVER, LAST, PICKED, SHRUB, SHRUB_NEAR, bandOf, heldBack, listedSpecies, plantedSpecies, sorter, speciesOf } from '../src/city/grove.js';
+import { SPECIES, treeShape } from '../src/city/trees.js';
 import { inBlocks, standing } from '../src/city/palms.js';
 import { shrubsOf } from '../src/city/landmarks.js';
-import { LEAFY_FRAGMENT, TREE_FRAGMENT } from '../src/city/shaders.js';
+import { LEAFY_FRAGMENT, LEAFY_VERTEX, TREE_FRAGMENT } from '../src/city/shaders.js';
 
 const scene = { eye: [1000, 1.8, 1000], sees: () => true, height: () => 0, year: 2026, natural: 0, near: 40, far: 165, taken: () => false };
 const places = (entries) => ({ ...inBlocks(entries), radius: 96 });
@@ -52,9 +54,11 @@ test('the codes of the listed trees give their species, and neighbors in the for
   assert.ok([speciesOf('almond'), speciesOf('broadAlmond')].includes(listedSpecies(1, 1, 0, 1975)));
   assert.equal(listedSpecies(1, 1, -20, 2026), speciesOf('flowering'));
   assert.equal(listedSpecies(1, 1, SHRUB, 2026), speciesOf('shrub'));
-  const kinds = new Set(Array.from({ length: 40 }, (_, i) => plantedSpecies(i, 3, 0)));
+  const kinds = new Set(Array.from({ length: 40 }, (_, i) => plantedSpecies(i, 3, 0, 0)));
   assert.ok(kinds.size >= 3);
-  assert.ok(!Array.from({ length: 400 }, (_, i) => plantedSpecies(i, 3, 1)).includes(speciesOf('cecropia')), 'none in the old forest');
+  const pale = (cool) => Array.from({ length: 2000 }, (_, i) => plantedSpecies(i, 3, 1, cool)).filter((s) => s === speciesOf('cecropia')).length;
+  assert.ok(pale(0) > 60 && pale(0) < 200, `about six in a hundred: ${pale(0)}`);
+  assert.equal(pale(1), 0, 'none in the cold');
 });
 
 test('hedges and tire planters are planted with shrubs from the year of their street, not modeled as solids', () => {
@@ -79,4 +83,54 @@ test('no sea almond is drawn in 1500 or before: the species came to Brazil after
   const almonds = ['almond', 'broadAlmond', 'openAlmond'].map(speciesOf);
   [-19000, -3500, 1500].forEach((year) => Array.from({ length: 100 }, (_, i) => [0, 7].map((code) => listedSpecies(i, 2, code, year)))
     .flat().forEach((s) => assert.ok(!almonds.includes(s), `${year}: ${s}`)));
+});
+
+test('the near trees are drawn front to back, or the crowns they hide would be shaded', () => {
+  const listed = places([30, 10, 20, 5, 25].map((d) => [1000 + d, 1000, 0.5, -10]));
+  const near = drawn(sorter()({ ...scene, far: 0, listed })).filter((t) => t.near);
+  assert.equal(near.length, 5);
+  near.forEach((t, i) => assert.ok(!i || near[i - 1].species !== t.species || near[i - 1].place[0] < t.place[0], `${t.place[0]}`));
+});
+
+test('the shadow pass scans no farther than the trees with leaves, however far the shadows reach', () => {
+  const found = drawn(sorter()({ ...scene, cast: 5000, listed: false }));
+  assert.ok(found.length > 1000 && found.every((t) => Math.hypot(t.place[0] * 8 - 1000, t.place[1] * 8 - 1000) < 165 + 12));
+  assert.equal(sorter()({ ...scene, cast: 5000, far: 0, listed: false }).draws.length, 0, 'high up the plain trees throw all the shadows');
+});
+
+test('a house or a way holds its cell in every year, the lot of a street from 1950 on', () => {
+  assert.deepEqual([255, 128, 40, 0].map((v) => [heldBack(v, 1900), heldBack(v, 2000)]), [[true, true], [false, true], [false, false], [false, false]]);
+});
+
+test('a near mesh ends where its far one begins, and the far trees of the grid give way to the plain ones', () => {
+  assert.deepEqual(bandOf(true, 40, 165), [-2, -1, 40 - HANDOVER, 40 + HANDOVER]);
+  assert.deepEqual(bandOf(false, 40, 165), [40 - HANDOVER, 40 + HANDOVER, 165 - LAST, 165]);
+  assert.deepEqual(bandOf(false, 0, 0), [-2, -1, 1e8, 2e8]);
+});
+
+test('a listed tree stands however close, and only the leaves in the face of the viewer give way', () => {
+  assert.match(LEAFY_VERTEX, /if \(set_\) \{[^}]*return t\.grow > 0\.5 && \(surveyed <= 0\.0 \|\| ashore\(t\.p\) > 1\.0\); \}/);
+  assert.match(LEAFY_FRAGMENT, /if \(thrown <= 0\.0\) solid \*= .*smoothstep\(0\.7, 2\.2, distance\(eye, spot\)\);/);
+});
+
+test('the corners of the bed of a tree are told from bark by a negative radius, each part by its own', () => {
+  const made = treeShape(speciesOf('openAlmond'), true);
+  const codes = new Set();
+  for (let i = 0; i < made.length; i += 9) if (made[i + 6] < 1 && made[i + 7] < 0) codes.add(made[i + 7] >= -2 ? 'earth' : made[i + 7]);
+  assert.deepEqual([...codes].map(String).sort(), ['-3', '-4', 'earth']);
+  assert.ok(LEAFY_VERTEX.includes('card.y < 0.0 ? vec3(-card.y - 1.0, card.z, card.y) : vec3(card.x * 15.708 * card.y, card.z, card.y)'));
+  SPECIES.filter((kind) => kind.layer !== 1).forEach((kind) => {
+    const wood = treeShape(SPECIES.indexOf(kind), true);
+    for (let i = 0; i < wood.length; i += 9) assert.ok(wood[i + 6] >= 1 || wood[i + 7] >= 0, kind.name);
+  });
+});
+
+test('the shrubs of hedges and planters are planted with the trees, and drawn a few steps away with their near mesh', () => {
+  assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /shading: \[\.\.\.treesOf\(placed\), \.\.\.shrubsOf\(placed\)\]/);
+  const found = drawn(sorter()({ ...scene, far: 0, listed: places([[1005, 1000, 1.9, SHRUB], [1000 + SHRUB_NEAR + 20, 1000, 1.9, SHRUB]]) }));
+  assert.deepEqual(found.map((t) => [t.near, t.species, t.place[0]]), [[true, speciesOf('shrub'), 1005], [false, speciesOf('shrub'), 1000 + SHRUB_NEAR + 20]]);
+});
+
+test('every mesh of a tree gives way by the dither, and no shadow does', () => {
+  [LEAFY_FRAGMENT, TREE_FRAGMENT].forEach((shader) => assert.match(shader, /if \(thrown <= 0\.0 && dithered\(remote\)\) discard;/));
 });
