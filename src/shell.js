@@ -101,6 +101,8 @@ export const createShell = ({ page, lang: first, stops, strings, crumb = null, e
   const text = make('p');
   const how = make('button', { type: 'button', id: 'how', 'aria-expanded': 'false', 'aria-controls': 'evidence', onclick: () => toggle('evidence') }, icon('flask'), make('span'));
   const slider = make('input', { id: 'slider', type: 'range', min: 0, max: stops.length - 1, step: 0.01 });
+  // Left unset, Safari puts the thumb in the middle: the ice age in the city.
+  slider.value = current;
   const marks = make('div', { id: 'marks' });
   // The track keeps the marks wide enough to read; on a narrow screen the timeline scrolls sideways over it.
   const timeline = make('div', { id: 'timeline' }, make('div', { class: 'track' }, slider, marks));
