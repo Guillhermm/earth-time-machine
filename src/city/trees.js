@@ -194,7 +194,8 @@ const card = (middle, facing, half, layer, open, draw) => {
 
 const leavesOf = (kind, clumps, draw, fine) => {
   const middle = [0, kind.stems ? kind.tall * 0.3 : kind.tiers ? kind.tall * 0.6 : kind.tall * (kind.from + 0.08), 0];
-  const count = fine ? kind.cards : Math.max(kind.tiers || kind.stems ? 1 : 2, Math.round(kind.cards / (kind.layer === 2 ? 2 : 15)));
+  // A shrub is dense up close, and must still be dense when its far mesh takes over a few steps away.
+  const count = fine ? kind.cards : kind.stems ? 3 : Math.max(kind.tiers ? 1 : 2, Math.round(kind.cards / (kind.layer === 2 ? 2 : 15)));
   return clumps.flatMap(({ at, half, inner }, c) => {
     const flowers = kind.second !== undefined && hash(c, kind.clumps, 5) < kind.share;
     return Array.from({ length: inner ? Math.ceil(count * 0.6) : count }, (_, i) => {
@@ -209,7 +210,7 @@ const leavesOf = (kind, clumps, draw, fine) => {
       const facing = kind.tiers || kind.flat || kind.layer === 2 ? unit([out[0] * 0.35, 1, out[2] * 0.35]) : unit([out[0], out[1] + 0.5, out[2]]);
       const sky = Math.min(1, 0.42 + 0.3 * deep + 0.24 * Math.max(0, out[1]) + 0.1 * Math.max(0, d[1]));
       // The far mesh stands fewer, larger cards where the near one has many, and covers as much.
-      const size = fine ? kind.leaf * (inner ? 0.9 : 1) : Math.max(half[0], kind.leaf) * (kind.layer === 2 ? 1.3 : 0.95);
+      const size = fine ? kind.leaf * (inner ? 0.9 : 1) : Math.max(half[0], kind.leaf) * (kind.layer === 2 ? 1.3 : kind.stems ? 1.15 : 0.95);
       return card(p, facing, size, flowers && d[1] > -0.2 && deep > 0.7 ? 2 : 1, sky, draw);
     }).flat();
   });
@@ -237,7 +238,9 @@ export const treeShape = (variant, fine) => {
   const wood = kind.stems
     ? Array.from({ length: fine ? kind.stems : 4 }, (_, k) => {
       const tip = clumps[(k * 5) % clumps.length].at;
-      return limb(bough([tip[0] * 0.15, -0.1, tip[2] * 0.15], tip, kind.trunk, kind.trunk * 0.4, 3, draw), fine ? 5 : 3);
+      // Farther off the stems stop inside the leaves, or they would show as sticks.
+      const end = fine ? tip : tip.map((c) => c * 0.7);
+      return limb(bough([tip[0] * 0.15, -0.1, tip[2] * 0.15], end, kind.trunk, kind.trunk * 0.4, 3, draw), fine ? 5 : 3);
     }).flat()
     : kind.tiers ? clumps.flatMap(({ at, from }, c) => {
       if (!fine && c % 6) return [];

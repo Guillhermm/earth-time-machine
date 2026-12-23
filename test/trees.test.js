@@ -18,7 +18,8 @@ test('every species is whole triangles, its near mesh short enough for one buffe
       assert.ok(mesh.every(Number.isFinite), kind.name);
     });
     assert.ok(new Set(corners(near).map(String)).size < 65536, kind.name);
-    assert.ok(far.length * 5 < near.length, `${kind.name}: ${far.length} against ${near.length}`);
+    // A shrub is small up close already, and thins to bare stems if its far mesh is cut as hard as a tree's.
+    assert.ok(far.length * (kind.stems ? 3 : 5) < near.length, `${kind.name}: ${far.length} against ${near.length}`);
     assert.ok(far.length / 27 <= 300, kind.name);
   });
 });
