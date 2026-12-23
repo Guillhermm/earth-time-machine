@@ -591,17 +591,19 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR, understory: UNDER }, understory: UNDERSTORY };
   let level = light;
   let { within, understory } = budgetFor(level, FULL);
-  const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light }) : createPace({ least: 0.9, late: 25, steps: 2 });
+  const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light, rise: false }) : createPace({ least: 0.9, late: 25, steps: 2 });
   const peaks = new Map();
   const peakOf = (heights) => peaks.get(heights) ?? peaks.set(heights, heights.reduce((a, b) => Math.max(a, b), 0)).get(heights);
   let sizedFor = '';
+  let flying = false;
   // While a frame is profiled, where each step of draw() ended, with the draws counted so far.
   let laps = null;
   const lapPixel = new Uint8Array(4);
   const lap = (name) => {
     if (laps) laps.push({ name, at: performance.now(), ...laps.counted });
   };
-  // hold: a flight is under way. A new pixel ratio waits for it to end, since resizing the canvas stalls a frame; a new window size does not.
+  // hold: a flight is under way. It may resize the canvas as it starts, leaving the sharp picture of a camera at rest; after that a new
+  // pixel ratio waits for it to end, since resizing stalls a frame. A new window size does not wait.
   const draw = (view, moment, time, hold = false) => {
     morph(moment);
     upload();
@@ -609,7 +611,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (light + pace.detail() !== level) ({ within, understory } = budgetFor((level = light + pace.detail()), FULL));
     const css = `${canvas.clientWidth}x${canvas.clientHeight}`;
     const [wanted, high] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
-    if ((canvas.width !== wanted || canvas.height !== high) && (!hold || css !== sizedFor)) { [canvas.width, canvas.height] = [wanted, high]; sizedFor = css; }
+    if ((canvas.width !== wanted || canvas.height !== high) && (!hold || !flying || css !== sizedFor)) { [canvas.width, canvas.height] = [wanted, high]; sizedFor = css; }
+    flying = hold;
     // Everything below draws at the canvas's real size, which during a flight may not be the one just asked for.
     const [w, h] = [canvas.width, canvas.height];
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
@@ -1131,14 +1134,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // Times a few frames of the given view to its last pixel and lowers the resolution until one fits, so it need not change mid-flight.
   const calibrate = (view, moment) => {
     const pixel = new Uint8Array(4);
-    for (let tries = 0; tries < 4; tries++) {
+    const time = () => {
       draw(view, moment, 0);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       const began = performance.now();
       draw(view, moment, 0);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-      if (!pace.judge(performance.now() - began)) return;
-    }
+      return performance.now() - began;
+    };
+    for (let tries = 0; tries < 4 && pace.judge(time); tries++);
   };
   return { draw, heightAt, prepare, calibrate, watchSpeed: pace.watch, picture, profile };
 };

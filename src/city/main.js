@@ -247,9 +247,10 @@ const start = async () => {
   });
 
   let last = performance.now();
+  let [drawnView, drawnPosition] = [view, position];
   const frame = (now) => {
-    scene.watchSpeed(now - last);
-    const step = Math.min(0.1, (now - last) / 1000);
+    const gap = now - last;
+    const step = Math.min(0.1, gap / 1000);
     last = now;
     if (trip) {
       const t = (now - trip.began) / 1000 / trip.seconds;
@@ -258,6 +259,8 @@ const start = async () => {
     }
     if (position !== goal && want(picturesAlong(position, goal))) position = approach(position, goal, step);
     shell.follow(position);
+    scene.watchSpeed(gap, trip !== null || view !== drawnView || position !== drawnPosition);
+    [drawnView, drawnPosition] = [view, position];
     const moment = momentAt(position);
     ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000, trip !== null));
     labels.forEach(({ spot, node }) => {

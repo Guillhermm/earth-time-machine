@@ -9,19 +9,38 @@ and detail steps) and `src/city/budget.js` (how far near detail reaches).
 | | Normal | Light 1 | Light 2 |
 |---|---|---|---|
 | When | 4 GB or more, or a browser that does not report its memory (Safari, Firefox) | Under 4 GB (`navigator.deviceMemory`), or after a first WebGL context loss while the city opens | A second loss while the city opens |
-| Resolution, pixels per CSS pixel | The screen's density, at most 1.5; drops by steps of 20% down to 0.9 when frames run slow | 0.6, fixed | 0.4, fixed |
+| Resolution, pixels per CSS pixel | The screen's density, at most 1.5. While the camera moves it drops by steps of 20% down to 0.9 when frames run slow; at rest it goes back up | 0.6, fixed | 0.4, fixed |
 | Antialiasing | On | Off | Off |
 | Today and the land before the city | WebP, full size, 3264 × 2328 (about 10 m per pixel) | ETC2 at full size where the GPU takes it, otherwise WebP at half size | As Light 1 |
 | 1975 and 2000 | Full size, 1632 × 1164 | Full size, ETC2 or WebP | As Light 1 |
 | Water map | Full size | Half size | Half size |
 | Near detail (`src/city/budget.js`) | Detailed trees to 64 m, leafy trees to 165 m, fine rocks to 130 m, rich buildings to 500 m, shadows from 900 m down | Every distance at 70% | At 50%, and no shadows |
-| Giving up detail while running | Down to the Light 2 detail, a step at a time, once the resolution is at 0.9 and frames still average over 45 ms | Down to the Light 2 detail, the same way | None left to give up |
+| Giving up detail while running | Down to the Light 2 detail, a step at a time, once the resolution is at 0.9 and moving frames still average over 45 ms; comes back | Down to the Light 2 detail, the same way; does not come back | None left to give up |
 | Past grounds load | All while the city opens | When the timeline heads for them; it waits until they are on the GPU | As Light 1 |
 | Ground pictures on the GPU | About 100 MB | About 5 MB opening on today with ETC2, 13 MB with every time; 10 to 40 MB with WebP | As Light 1 |
 | Data downloaded to open on today | 6.2 MB | 9.2 MB with ETC2 (today.ktx alone is 5.1 MB), 5.1 MB with WebP | As Light 1 |
 
 Frames between 25 and 45 ms lower only the resolution, so a large screen that merely misses 60 frames a second keeps its detail.
-The resolution and the detail never rise again within a visit. The light mode is kept in `sessionStorage`, so it lasts until the tab closes.
+In the normal mode, on the city and the planet alike:
+
+- **At rest.** After 400 ms with no movement of the camera, no flight and no change of time, the picture is drawn at full
+  resolution, as long as that keeps 20 frames a second (50 ms); otherwise a step of 20% below it. The first frame of a
+  movement goes back to the resolution that keeps it smooth, and during a flight the size does not change again.
+- **Recovery.** After 4 s of comfortable frames one step comes back: detail first, at an average under 34 ms (it is lost past
+  45), then resolution, under 22 ms. The sharpness of the picture at rest comes back on its own, at resting
+  frames under 32 ms. If it is lost
+  again within 15 s of use, the next wait doubles, up to 4 minutes, so a machine on the edge settles. A screen capped at 30
+  frames a second (low power mode) is never under 22 ms and so gets back detail but not moving resolution.
+- **At the opening**, the resolution drops a step only when three timed frames in a row are all late.
+
+The light modes keep their fixed resolution, moving or not, and take back nothing: they are the phones, which would heat.
+
+The canvas is resized to change resolution, which clears it and draws it again in the same task, so nothing flashes. On the
+MacBook Air M1, timed to the last pixel, the first frame after a resize took 15 to 20 ms longer than a steady one; in the gaps
+between frames of headless Chrome, with the GPU saturated, one gap of 0.1 to 0.15 s shows up. Drawing into part of a full-size
+buffer instead would cost an extra resolve and copy on every frame. The frames around a resize are left out of the averages.
+
+The light mode is kept in `sessionStorage`, so it lasts until the tab closes.
 GPU memory is worked out from the picture sizes (RGB stored as four bytes a pixel, a third more for mipmaps), not measured.
 ETC2 differs from the WebP by a PSNR (peak signal-to-noise ratio) of 37 to 39 dB, about 3 levels in 255 on average, measured
 by decoding both on the GPU.
@@ -40,7 +59,7 @@ by decoding both on the GPU.
 ## Baseline, 2026-12-21, commit 43ecd71
 
 MacBook Air M1, 8 GB. Chrome driven through the DevTools protocol, viewport 1400 × 800 at density 2, local server, warm
-cache. Frame times are the gaps between `requestAnimationFrame` calls over 4 s, after 4 s of settling at each view, so 16.7 ms
+cache. The frame times in this table date from before the sharp picture at rest; a view held still is now drawn at 1.5. Frame times are the gaps between `requestAnimationFrame` calls over 4 s, after 4 s of settling at each view, so 16.7 ms
 is the 60 Hz ceiling. The three views are the opening view over the whole city (15.5 km away), the Tabatinga mouth from 900 m,
 and the same spot from 14 m.
 

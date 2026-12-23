@@ -249,10 +249,10 @@ const start = async () => {
   });
 
   let last = performance.now();
+  let drawn = '';
   const frame = (now) => {
     const elapsed = now - last;
     last = now;
-    planet.watchSpeed(elapsed);
     position = approach(position, goal, Math.min(0.1, elapsed / 1000));
     shell.follow(position);
     const moment = momentAt(position);
@@ -264,6 +264,10 @@ const start = async () => {
     } else if (following) {
       view = settle({ ...view, ...gaze(moment, view.distance) }, aspect());
     }
+    // Following the pins gives a new view object every frame, so what it holds is compared.
+    const seenFrom = `${position} ${Object.values(view).join(' ')}`;
+    planet.watchSpeed(elapsed, trip !== null || seenFrom !== drawn);
+    drawn = seenFrom;
     const veil = Math.min(1, Math.max(0, (0.2 - (view.distance - 1)) / 0.16)) * (leaving || trip ? 1 : 0);
     planet.draw(view, moment, { middle: middle(), impactAt: IMPACT, time: still.matches ? 0 : now / 1000, veil: veil * veil });
 
