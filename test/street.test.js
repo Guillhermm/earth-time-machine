@@ -1332,3 +1332,21 @@ test('the foot of a wall banks earth and tall grass on its open side, and a lot 
   const lot = streetscape({ items: [{ kind: 'lot', path: [[0, 0], [10, 0]], width: 6, count: 20, seed: 3 }] });
   assert.ok(corners(lot.floor).every((c) => c[0] > -2.5 && c[0] < 12.5 && Math.abs(c[2]) < 5) && lot.body.length > 0);
 });
+
+test('the plants of a street throw one shadow of a few large cards for each clump, not one for each plant', () => {
+  const hedge = { kind: 'shrubs', path: [[0, 0], [1, 0], [2, 0], [9, 0]], wide: 1.2, tall: 1.6, cards: 60, leaf: 0.34 };
+  const { caster, far } = streetscape({ items: [hedge, { kind: 'crowns', path: [[0, 6]], up: 5, round: 2, cards: 150, leaf: 0.7 }] });
+  const leaves = corners(caster).filter((c) => c[9] >= LEAF_CARD);
+  assert.equal(leaves.length, 3 * 8 * 6, 'two clumps of shrubs and one crown');
+  assert.ok(caster.length < far.length);
+  assert.equal(streetscape({ items: [{ kind: 'posts', path: [[0, 0], [3, 0]] }] }).caster, undefined);
+});
+
+test('a plant no view shows is skipped, one barely shown keeps its far shape, and the others keep their own', () => {
+  const at = (more) => streetscape({ items: [{ kind: 'shrubs', path: [[0, 0], [5, 0]], wide: 1, tall: 1.5, cards: 40, ...more }] }).body;
+  const [both, first, second] = [at({}), at({ skip: [1] }), at({ skip: [0] })];
+  assert.deepEqual(both, [...first, ...second]);
+  const barely = at({ behind: [1] });
+  assert.deepEqual(barely.slice(0, first.length), first);
+  assert.ok(barely.length - first.length < second.length / 2);
+});
