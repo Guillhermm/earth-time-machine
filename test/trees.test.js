@@ -121,6 +121,14 @@ test('the shader holds young plants off the lanes and shrinks a leaf that comes 
   const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
   assert.match(shaders, /uniform vec4 lanes\[\$\{LANES\}\];/);
   assert.match(shaders, /distance\(p, a \+ d \* clamp\(dot\(p - a, d\)[^\n]*< laneHalf\[i\]\) return true;/);
-  assert.match(shaders, /onLane\([^)]*\)/);
-  assert.match(shaders, /float kept = thrown > 0\.0 \? 1\.0 : smoothstep\(0\.6, 1\.8, distance\(eye, spot\)\);/);
+  assert.match(shaders, /&& onLane\(t\.p\)\) return false;/);
+  assert.match(shaders, /float eyeRoom\(float away\) \{ return smoothstep\(0\.6, 1\.8, away\); \}/);
+  assert.match(shaders, /floor\(dye\.a - 21\.5\), thrown > 0\.0 \? 1\.0 : eyeRoom\(distance\(eye, spot\)\)\);/);
+});
+
+test('a road filed under another cell than the eye is still found within reach', () => {
+  const size = { width: 4096, depth: 4096 };
+  const at = (metres) => Math.round((metres * 65535) / 4096);
+  const roads = new Uint16Array([at(66), at(10), at(66), at(30), 700, 1]);
+  assert.ok(onLane(lanesNear(roads, size, [30, 20], 40), 66, 20));
 });

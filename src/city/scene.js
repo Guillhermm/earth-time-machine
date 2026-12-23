@@ -287,6 +287,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   await breathe(0.08);
   const placed = placeLandmarks(landmarks, city);
   const shaped = shapeLandmarks(placed, { workers: shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches) });
+  // Files the roads by cell now, so that the first step does not wait for it.
+  lanesNear(roads, city, [0, 0], 0);
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
   // Found again only when the viewer has gone a few meters.
