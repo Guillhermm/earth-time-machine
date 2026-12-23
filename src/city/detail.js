@@ -422,26 +422,35 @@ const HOUSE = {
     }),
   ],
 };
-const villa = (item) => {
-  const { path: [a, b], count, part, deep = 6, yard = 2.2, tall = 5.7, light = false } = item;
+// The front of one house of a row: with a step, each stands that much further back than the one before.
+const houseFront = ([a, b], step, i) => {
   const F = front(a, b);
+  if (!step) return F;
+  const [x, z] = [(b[0] - a[0]) / F.long, (b[1] - a[1]) / F.long];
+  const moved = ([u, v]) => [u - z * step * i, v + x * step * i];
+  return front(moved(a), moved(b));
+};
+const villa = (item) => {
+  const { path, count, part, deep = 6, yard = 2.2, tall = 5.7, step = 0, light = false } = item;
+  const F = front(...path);
   const wide = F.long / count;
   // Without a part the whole row is made; the mesh is split later if it is more than one can hold.
   const asked = part ? [part] : Object.keys(HOUSE);
-  return Array.from({ length: count }, (_, i) => asked.flatMap((name) => HOUSE[name](F, i * wide + 0.45, (i + 1) * wide - 0.45, houseOf(item, i), { deep, tall, yard, light, seed: i + 1 }))).flat()
+  return Array.from({ length: count }, (_, i) => asked.flatMap((name) => HOUSE[name](houseFront(path, step, i), i * wide + 0.45, (i + 1) * wide - 0.45, houseOf(item, i), { deep, tall, yard, light, seed: i + 1 }))).flat()
     // The recess between each house and the next, set back and lower.
     .concat(!asked.includes('walls') ? [] : Array.from({ length: count - 1 }, (_, i) => {
       const s = (i + 1) * wide - 0.45;
+      const F = houseFront(path, step, i + 1);
       return [...F.face(s, s + 0.9, -1.4, -0.4, tall - 0.6, coat(shade(houseOf(item, i).tone, 0.88), 'plaster')), ...F.block(s, s + 0.9, -1.55, -1.3, tall - 0.6, tall - 0.5, coat([0.8, 0.78, 0.72], 'concrete'))];
     }).flat());
 };
 // What stands for a row from afar: its walls and roofs, drawn a little inside the detailed ones.
 const villaShell = (item) => {
-  const { path: [a, b], count, deep = 6, tall = 5.7 } = item;
-  const F = front(a, b);
-  const wide = F.long / count;
+  const { path, count, deep = 6, tall = 5.7, step = 0 } = item;
+  const wide = front(...path).long / count;
   return Array.from({ length: count }, (_, i) => {
     const { tone, roof } = houseOf(item, i);
+    const F = houseFront(path, step, i);
     const [s0, s1] = [i * wide + 0.5, (i + 1) * wide - 0.5];
     return [
       ...F.block(s0, s1, -deep + 0.05, -0.25, -0.4, tall - 0.05, plain(shade(tone, 0.95))),
@@ -470,26 +479,59 @@ const rendered = ({ path: [a, b], high, color, light = false }) => {
   ];
 };
 
-// A wall of concrete blocks under whitewash, each block its own, a little proud or sunk, with chamfered edges.
-const blockwork = ({ path: [a, b], high, color, light = false }) => {
-  const F = front(a, b);
-  const courses = Math.floor(high / 0.2);
+// The tiled edge of a roof that comes down to a gable wall, sloping from one end of it to the other.
+const verge = (F, top, light) => {
+  const tile = [0.68, 0.34, 0.2];
+  const n = light ? 1 : Math.round(F.long / 0.34);
+  const back = [[0, -2.2], [F.long, -2.2], [F.long, 0.2], [0, 0.2]].map(([s, out]) => F.at(s, out, top(s) + 0.07));
   return [
-    ...F.face(0, F.long, 0.085, -0.3, courses * 0.2, coat(shade(color, 0.8), 'concrete')),
-    ...F.face(0, F.long, -0.1, -0.3, courses * 0.2, coat(color, 'concrete')),
+    ...quad(...back, coat(tile, 'tile')),
+    ...[0.16, -0.12, -0.45, -0.8].flatMap((out, row) => Array.from({ length: n }, (_, i) => {
+      const [s0, s1] = [(i * F.long) / n, Math.min(F.long, ((i + 1.12) * F.long) / n)];
+      return F.bar([[s0, out, top(s0) + 0.08, 0.075], [s1, out, top(s1) + 0.1, 0.088]], light ? 4 : 7, coat(shade(tile, 0.8 + 0.35 * luck(i, row)), 'tile'));
+    }).flat()),
+  ];
+};
+
+// A wall of concrete blocks under whitewash, each block its own, a little proud or sunk, with chamfered edges. With a
+// rise it is the gable end of a roof: it climbs that much from its first end to its last.
+const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, light = false }) => {
+  const F = front(a, b);
+  const top = (s) => high + (rise * s) / F.long;
+  const courses = Math.floor(Math.max(high, high + rise) / 0.2);
+  // Old whitewash comes off block by block and leaves the cement bare, and the wall blackens under its eaves in runs
+  // of uneven length.
+  const aged = (s, y) => (worn && Math.sin(s * 1.7 + y * 2.3) + Math.sin(s * 0.6 - y * 1.9) > 1.45 ? [0.8, 0.78, 0.72] : color);
+  const face = worn ? 'plaster' : 'concrete';
+  const stains = () => [[0.108, 1, [0.62, 0.62, 0.57]], [0.11, 0.45, [0.4, 0.41, 0.37]]].flatMap(([out, share, tint], layer) =>
+    Array.from({ length: Math.floor(F.long / 0.07) }, (_, i) => {
+      const [s0, s1] = [i * 0.07, i * 0.07 + 0.075];
+      const run = share * (0.3 + 0.5 * Math.abs(Math.sin(s0 * 2.9) * Math.sin(s0 * 0.7 + 1)) + 0.7 * luck(i, 93 + layer) ** 3);
+      const [t0, t1] = [top(s0) - 0.03, top(Math.min(F.long, s1)) - 0.03];
+      const [a, b] = [F.at(s0, out, t0 - run * 0.6), F.at(s1, out, t1 - run * 0.6)];
+      const paint = coat(tint, 'plaster');
+      return [...quad(a, b, F.at(s1, out, t1), F.at(s0, out, t0), paint), ...tri(F.at((s0 + s1) / 2, out, t0 - run), b, a, paint)];
+    }).flat());
+  const backing = (out, paint) => quad(F.at(0, out, -0.3), F.at(F.long, out, -0.3), F.at(F.long, out, top(F.long) - 0.04), F.at(0, out, top(0) - 0.04), paint);
+  return [
+    ...backing(0.085, coat(shade(color, worn ? 0.99 : 0.8), face)),
+    ...backing(-0.1, coat(color, 'concrete')),
     ...Array.from({ length: courses }, (_, j) => Array.from({ length: Math.ceil(F.long / 0.4) + 1 }, (__, i) => {
       const n = j * 131 + i;
       const [s0, s1] = [Math.max(0, i * 0.4 - (j % 2) * 0.2) + 0.007, Math.min(F.long, (i + 1) * 0.4 - (j % 2) * 0.2) - 0.007];
-      if (s1 - s0 < 0.05) return [];
-      const [y0, y1, o] = [j * 0.2 + 0.007, j * 0.2 + 0.193, 0.1 + 0.014 * (luck(n, 91) - 0.5)];
-      const paint = coat(shade(color, 0.9 + 0.15 * luck(n, 92)), 'concrete');
+      if (s1 - s0 < 0.05 || (j + 1) * 0.2 > top((s0 + s1) / 2) + 0.01) return [];
+      const [y0, y1, o] = [j * 0.2 + 0.007, j * 0.2 + 0.193, 0.1 + (worn ? 0.004 : 0.014) * (luck(n, 91) - 0.5)];
+      const paint = coat(shade(aged((s0 + s1) / 2, y1), (worn ? 0.99 : 0.9) + (worn ? 0.02 : 0.15) * luck(n, 92)), face);
       const ring = (inset, out) => [F.at(s0 + inset, out, y0 + inset), F.at(s1 - inset, out, y0 + inset), F.at(s1 - inset, out, y1 - inset), F.at(s0 + inset, out, y1 - inset)];
       const [back, face_] = [ring(0, 0.085), ring(0.003, o)];
       return [...quad(...face_, paint), ...back.flatMap((p, k) => quad(p, back[(k + 1) % 4], face_[(k + 1) % 4], face_[k], paint))];
     }).flat()).flat(),
+    ...(worn && !light ? stains() : []),
+    ...(rise ? verge(F, top, light) : [
     ...capping(F, 0, F.long, 0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
     ...capping(F, 0.1, F.long, -0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
     ...capping(F, 0, F.long, 0, courses * 0.2 + 0.12, [0.64, 0.31, 0.2], 0.08, light),
+    ]),
   ];
 };
 
@@ -627,11 +669,11 @@ const WIRES = [
   ...[-0.76, -0.42, 0.42, 0.76].flatMap((o) => [[0.01, o, 0.007, 0.3], [1.16, o, 0.009, 0.42]]),
   ...Array.from({ length: 9 }, (_, i) => [2.9 + 0.33 * (i % 3) + 0.2 * luck(i, 31), 0.34 * (luck(i, 32) - 0.5), 0.007 + 0.022 * luck(i, 33) ** 2, 0.22 + 0.5 * luck(i, 34)]),
 ];
-const wiring = ({ path, tall = 9.6 }) => path.slice(1).flatMap((b, span) => {
+const wiring = ({ path, tall = 9.6, strands = WIRES.length }) => path.slice(1).flatMap((b, span) => {
   const a = path[span];
   const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const across = [(b[1] - a[1]) / long, -(b[0] - a[0]) / long];
-  return WIRES.flatMap(([under, out, thick, sag], w) => {
+  return WIRES.slice(0, strands).flatMap(([under, out, thick, sag], w) => {
     const [from, to] = [leant(a, tall - under, tall), leant(b, tall - under, tall)];
     const hang = sag * (0.75 + 0.5 * luck(w, span + 35));
     return rod(Array.from({ length: 13 }, (_, k) => {

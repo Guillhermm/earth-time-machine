@@ -668,6 +668,9 @@ test('the walls across from the row are courses, copings and louvers, not single
   const block = detail({ kind: 'blockwork', path: along, high: 2.4, color: [0.9, 0.9, 0.9] });
   assert.ok(new Set(block.filter((c) => c[9] === DETAIL_ROLE.concrete).map((c) => c[6].toFixed(4))).size > 100, 'each block its own');
   assert.ok(block.some((c) => c[9] === DETAIL_ROLE.tile && c[1] > 2.4), 'coped with tiles');
+  const gable = detail({ kind: 'blockwork', path: along, high: 2.4, rise: 2, color: [0.9, 0.9, 0.9] });
+  const highest = (from, to) => Math.max(...gable.filter((c) => c[0] >= from && c[0] <= to).map((c) => c[1]));
+  assert.ok(highest(0, 1) < 2.9 && highest(7, 8) > 4.2, 'a gable climbs from one end to the other, under its tiles');
   const fence = detail({ kind: 'louvers', path: along });
   const slats = fence.filter((c) => c[9] === DETAIL_ROLE.timber && c[1] < 0.14);
   assert.ok(new Set(slats.map((c) => c[0].toFixed(2))).size > 100 && extent(fence, 1)[1] < 1.7, 'low, with upright slats');
