@@ -19,7 +19,7 @@ import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
 import { NOTCH_DEPTH, UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
 import { BAR, unswept } from './swell.js';
 import { createHorizon, occluderGrid } from './horizon.js';
-import { boxCells, boxHouses, boxRocks, cellsOf, partBalls, runsOf } from './hidden.js';
+import { boxCells, boxHouses, boxRocks, cellsOf, covered, partBalls, runsOf } from './hidden.js';
 import { MOUTH_FLAT } from './sand.js';
 
 const TILE = 64;
@@ -647,8 +647,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
 
     const surveyed = [moment.from, moment.to].every((id) => groundOf(id) === measured);
     // For the eye's own picture only: what hides a house from it may not hide the shadow the house casts.
-    const hides = surveyed ? horizon(eye, { clearance, near: nearPlane(clearance) }).hides : null;
-    const shown = hides ? ({ box, ball }) => sees(...ball) && !hides(...box) : () => true;
+    const map = surveyed ? horizon(eye, { clearance, near: nearPlane(clearance) }) : null;
+    const shown = map ? (block) => sees(...block.ball) && !covered(map, block) : () => true;
     gl.disable(gl.DEPTH_TEST);
     let at = use(programs.sky);
     gl.uniformMatrix4fv(at('unproject'), false, invert(camera));

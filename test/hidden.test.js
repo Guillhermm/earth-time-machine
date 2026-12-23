@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { boxCells, boxHouses, boxRocks, cellsOf, partBalls, runsOf } from '../src/city/hidden.js';
+import { boxCells, boxHouses, boxRocks, cellsOf, covered, partBalls, runsOf } from '../src/city/hidden.js';
 import { blocksOf } from '../src/city/cull.js';
 
 const bytes = (name) => {
@@ -62,6 +62,14 @@ test('road stretches are sorted into squares, each whole and once, with its widt
       }
     }
   });
+});
+
+test('a map is asked about a block once, and again when another map takes its place', () => {
+  const asked = [];
+  const map = (answer) => ({ hides: (...box) => (asked.push(box), answer) });
+  const [block, first, second] = [{ box: [1, 2, 3, 4, 5, 0] }, map(true), map(false)];
+  assert.deepEqual([covered(first, block), covered(first, block), covered(second, block), covered(second, block)], [true, true, false, false]);
+  assert.equal(asked.length, 2);
 });
 
 test('neighboring shown blocks are joined into one run', () => {

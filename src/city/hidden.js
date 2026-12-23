@@ -111,6 +111,15 @@ export const partBalls = (heightAt, cellX, cellZ) => {
   };
 };
 
+// Asks a horizon map about a block once: the answer holds for as long as the map does, which is many frames.
+export const covered = (map, block) => {
+  if (block.map !== map) {
+    block.map = map;
+    block.covered = map.hides(...block.box);
+  }
+  return block.covered;
+};
+
 // The runs of instances, as [first, count], that the shown blocks hold, neighbors joined into one. No more than most runs
 // come back: past that the narrowest gaps are drawn too, since each run is a draw call.
 export const runsOf = (blocks, shown, most = Infinity) => {
