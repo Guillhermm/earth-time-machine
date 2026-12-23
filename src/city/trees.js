@@ -130,20 +130,50 @@ const rootsOf = (kind, draw, { lobes, phase }) => Array.from({ length: lobes }, 
     [c * long * 0.85 - s * sway, -0.02, s * long * 0.85 + c * sway, r * 0.4], [c * long - s * sway, -0.3, s * long + c * sway, r * 0.22]], 9);
 }).flat();
 
-// Bare earth round the foot of a tree of the street, broken at the edge, where the paving was lifted off the roots. Its
-// radius in the corners is -1, which tells it from bark.
+// What lies round the foot of a tree of the street: bare earth with a broken, uneven edge, pieces of paving its roots have
+// lifted and dry leaves. In the corners the radius tells them from bark: -1 to -2 earth, by the way out to its edge, -3 a
+// piece of paving, -4 a dry leaf. Earth lies just over the paving, where the shader lets it thin out.
 const soilOf = (kind, draw) => {
-  const n = 18;
-  const rim = Array.from({ length: n }, () => kind.trunk * (3.4 + 1.8 * draw()));
-  const corner = (k, share, y) => {
+  const flat = (x, y, z, code, along, normal = [0, 1, 0]) => [x, y, z, ...normal, 0, code, along];
+  const n = 30;
+  const lobe = draw() * TAU;
+  const rim = Array.from({ length: n }, (_, k) => kind.trunk * (3.4 + 1.2 * Math.sin((k / n) * TAU * 2 + lobe) + 0.9 * Math.sin((k / n) * TAU * 5) + 2 * draw()));
+  const corner = (k, share) => {
     const a = ((k % n) / n) * TAU;
     const away = share * rim[k % n];
-    return [Math.cos(a) * away, y, Math.sin(a) * away, 0, 1, 0, 0, -1, away];
+    return flat(Math.cos(a) * away, 0.166 - 0.004 * share, Math.sin(a) * away, -1 - share, away);
   };
-  return Array.from({ length: n }, (_, k) => [
-    [0, 0.2, 0, 0, 1, 0, 0, -1, 0], corner(k, 0.75, 0.18), corner(k + 1, 0.75, 0.18),
-    corner(k, 0.75, 0.18), corner(k, 1, -0.04), corner(k + 1, 0.75, 0.18), corner(k + 1, 0.75, 0.18), corner(k, 1, -0.04), corner(k + 1, 1, -0.04),
+  const earth = Array.from({ length: n }, (_, k) => [
+    flat(0, 0.19, 0, -1, 0), corner(k, 0.45), corner(k + 1, 0.45),
+    corner(k, 0.45), corner(k, 1), corner(k + 1, 0.45), corner(k + 1, 0.45), corner(k, 1), corner(k + 1, 1),
   ].flat()).flat();
+  // Broken along the joints and tipped up on the side of the trunk's roots.
+  const slabs = Array.from({ length: 7 }, (_, i) => {
+    const a = i * TURN + lobe;
+    const away = kind.trunk * (4 + 1.6 * draw());
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const at = (out, side, y) => [c * (away + out) - s * side, y, s * (away + out) + c * side];
+    const [deep, wide, lift] = [0.13 + 0.09 * draw(), 0.14 + 0.12 * draw(), 0.012 + 0.028 * draw()];
+    const ring = [at(-deep, -wide * 0.7, 0.17 + lift), at(-deep * 0.8, wide, 0.17 + lift * 0.7), at(deep * 0.2, wide * 0.8, 0.175), at(deep, wide * 0.1, 0.16), at(deep * 0.7, -wide, 0.17)];
+    const tilt = unit([c * lift / (deep * 2), 1, s * lift / (deep * 2)]);
+    const top = ring.slice(1, -1).flatMap((q, k) => [ring[0], q, ring[k + 2]].flatMap((v) => flat(...v, -3, away, tilt)));
+    // Its broken side, where it stands over the earth.
+    const low = (q) => [q[0], 0.155, q[2]];
+    const edge = [ring[0], ring[1], low(ring[0]), low(ring[0]), ring[1], low(ring[1])].flatMap((v) => flat(...v, -3, away, [-c, 0, -s]));
+    return [...top, ...edge];
+  }).flat();
+  const fallen = Array.from({ length: 22 }, (_, i) => {
+    const a = draw() * TAU;
+    const away = kind.trunk * (2 + 7 * draw());
+    const turn = draw() * TAU;
+    const long = 0.16 + 0.1 * draw();
+    const [x, z] = [Math.cos(a) * away, Math.sin(a) * away];
+    const at = (along, side, y) => flat(x + Math.cos(turn) * along - Math.sin(turn) * side, y, z + Math.sin(turn) * along + Math.cos(turn) * side, -4, (i * 0.618034) % 1);
+    // Narrow at the stalk and wide near the tip, its edges curled up.
+    const outline = [[0, 0, 0.185], [0.45, 0.12, 0.195], [0.75, 0.22, 0.2], [1, 0, 0.19], [0.75, -0.22, 0.2], [0.45, -0.12, 0.195]].map(([u, v, y]) => at(u * long, v * long, y));
+    return outline.slice(1, -1).flatMap((q, k) => [outline[0], q, outline[k + 2]].flat());
+  }).flat();
+  return [...earth, ...slabs, ...fallen];
 };
 
 // One leaf card: a square about `middle`, lying mostly flat and facing out and up. The first of its three last numbers is

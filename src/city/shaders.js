@@ -1528,7 +1528,7 @@ void main() {
   float yellow = species > 5.5 && species < 6.5 && place.w > ${(PICKED - 0.5).toFixed(1)} && fract(t.luck.y * 19.0) < 0.25 ? 1.0 : 0.0;
   leaf = vec3(card.yz, isCard > 0.5 ? card.x : 0.0);
   // Depth inside the crown, and whether the flowers of this tree turn yellow.
-  bark = isCard > 0.5 ? vec3(open, yellow, 0.0) : card.y < 0.0 ? vec3(0.0, card.z, -1.0) : vec3(card.x * 15.708 * card.y, card.z, card.y);
+  bark = isCard > 0.5 ? vec3(open, yellow, 0.0) : card.y < 0.0 ? vec3(-card.y - 1.0, card.z, card.y) : vec3(card.x * 15.708 * card.y, card.z, card.y);
   // Those listed one by one never give way to the plain trees of far off.
   remote = place.w > ${(PICKED - 0.5).toFixed(1)} || under > 0.5 ? away : min(away, 100.0);
   if (thrown > 0.0) spot = fallen(spot);
@@ -1571,10 +1571,24 @@ void main() {
   vec3 c;
   if (!card && bark.z < 0.0) {
     float grain = noise(spot.xz * 23.0), clod = noise(spot.xz * 7.0 + 5.0);
-    c = mix(vec3(0.27, 0.23, 0.18), vec3(0.44, 0.39, 0.31), clod) * (0.8 + 0.4 * grain);
-    // Darker against the trunk, strewn with dry leaves toward the edge.
-    c = mix(c, vec3(0.38, 0.29, 0.16), step(0.8, noise(spot.xz * 11.0 + 9.0)) * smoothstep(0.2, 0.7, bark.y));
-    c *= (0.55 + 0.6 * max(sun.y, 0.0)) * mix(0.65, 1.0, smoothstep(0.15, 0.6, bark.y));
+    // Shade of the crown over it, with spots of sun.
+    float dapple = mix(0.62, 1.0, smoothstep(0.45, 0.65, noise(spot.xz * 2.1 + 31.0)));
+    if (bark.z > -2.5) {
+      // Toward the edge the earth breaks into crumbs over the paving.
+      float crumb = noise(spot.xz * 9.0 + 17.0) * 0.55 + noise(spot.xz * 31.0) * 0.45;
+      solid = 1.0 - smoothstep(-0.06, 0.06, smoothstep(0.35, 1.0, bark.x) - crumb - 0.04);
+      if (solid < 0.2) discard;
+      c = mix(vec3(0.27, 0.23, 0.18), vec3(0.46, 0.40, 0.31), clod) * (0.75 + 0.5 * grain);
+      // Damper against the trunk, pebbles here and there.
+      c *= mix(0.68, 1.0, smoothstep(0.1, 0.5, bark.x));
+      c = mix(c, vec3(0.60, 0.57, 0.50), step(0.83, noise(spot.xz * 19.0 + 3.0)));
+    } else if (bark.z > -3.5) {
+      c = vec3(0.70, 0.67, 0.61) * (0.9 + 0.18 * grain) * (normalize(facing).y < 0.5 ? 0.75 : 1.0);
+      c = mix(c, vec3(0.36, 0.31, 0.23), smoothstep(0.5, 0.75, clod) * 0.5);
+    } else {
+      c = mix(mix(vec3(0.60, 0.48, 0.17), vec3(0.47, 0.19, 0.08), step(0.3, bark.y)), vec3(0.40, 0.31, 0.19), step(0.55, bark.y)) * (0.8 + 0.4 * grain);
+    }
+    c *= (0.55 + 0.6 * max(sun.y, 0.0)) * dapple;
   } else if (!card) {
     // Furrows run up the trunk, broken here and there, deeper on the thick wood; far off they average out.
     vec2 at_ = vec2(bark.x, bark.y);
