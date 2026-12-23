@@ -6,7 +6,7 @@ import { FAR_SPRIGS, SPECIES, SPRIG_LAYERS, lotPatches, sprigs, treeShape } from
 import { inBlocks, standing } from '../src/city/palms.js';
 import { shrubsOf } from '../src/city/landmarks.js';
 import { compile } from './glsl.js';
-import { LEAFY_FRAGMENT, LEAFY_VERTEX, TREE_FRAGMENT, TREE_VERTEX } from '../src/city/shaders.js';
+import { LEAFY_FRAGMENT, LEAFY_VERTEX, TREE_FRAGMENT, TREE_VERTEX, LANDMARK_FRAGMENT, LANDMARK_VERTEX } from '../src/city/shaders.js';
 import { LAYER } from '../src/city/detail.js';
 
 const scene = { eye: [1000, 1.8, 1000], sees: () => true, height: () => 0, year: 2026, natural: 0, near: 40, far: 165, taken: () => false };
@@ -126,8 +126,6 @@ test('a leaf coming up to the eye shrinks about its twig, and nothing near is le
 });
 
 test('the normal of a near card comes out true at city distances, where a float steps by two millimetres', () => {
-  const given = (vertex) => /\n  ray = ([^;]+);/.exec(vertex)[1];
-  assert.equal(given(LEAFY_VERTEX), 'spot - eye');
   const eye = [20000.3, 30.2, 11000.7];
   // Three neighboring pixels, 1.5 mm apart, on a card tilted 45 degrees two meters from the eye.
   const pixels = [[0, 0, 0], [0.0015, 0, 0], [0, 0.0011, 0.0011]].map((p) => p.map((v, k) => eye[k] + v + [0.4, -0.3, -2][k]));
@@ -135,13 +133,23 @@ test('the normal of a near card comes out true at city distances, where a float 
   // Each varying is interpolated from its corners in its own size, so it is rounded at that size.
   const [spot, ray] = [varying(pixels), varying(pixels.map((p) => p.map((v, k) => v - eye[k])))];
   const sub = (a, b) => a.map((v, k) => v - b[k]);
-  const statement = /own = (normalize\(cross\([^;]+)\);/.exec(LEAFY_FRAGMENT)[0];
-  const own = new Function('spot', 'ray', 'dFdx', 'dFdy', 'cross', 'normalize', `const ${statement} return own;`)(
+  for (const [vertex, fragment] of [[LEAFY_VERTEX, LEAFY_FRAGMENT], [LANDMARK_VERTEX, LANDMARK_FRAGMENT]]) {
+    assert.equal(/\n  ray = ([^;]+);/.exec(vertex)[1], 'spot - eye');
+    const statement = /own = normalize\(cross\([^;]+?\)\)\)/.exec(fragment)[0];
+    const own = new Function('spot', 'ray', 'dFdx', 'dFdy', 'cross', 'normalize', `const ${statement}; return own;`)(
     spot, ray, (v) => sub(v[1], v[0]), (v) => sub(v[2], v[0]),
     (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
     (a) => a.map((v) => v / Math.hypot(...a)));
-  const off = Math.acos(Math.min(1, Math.abs(own[2] - own[1]) / Math.SQRT2)) * 180 / Math.PI;
-  assert.ok(off < 1, `${off.toFixed(1)} degrees off`);
+    const off = Math.acos(Math.min(1, Math.abs(own[2] - own[1]) / Math.SQRT2)) * 180 / Math.PI;
+    assert.ok(off < 1, `${off.toFixed(1)} degrees off`);
+  }
+});
+
+test('a leaf card of a street shrinks at the eye, but its shadow keeps its whole shape', () => {
+  const kept = /shrunkCard\(facing\.xy, [^;]*?, (thrown > 0\.0 \? [^;]+)\);/.exec(LANDMARK_FRAGMENT)[1];
+  const at = new Function('thrown', 'eyeRoom', 'distance', 'eye', 'spot', `return ${kept};`);
+  const given = (thrown) => at(thrown, () => 0, () => 0.5);
+  assert.deepEqual([given(0), given(100)], [0, 1]);
 });
 
 test('low leaves are drawn up, and no shadow dithers', () => {

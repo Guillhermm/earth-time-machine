@@ -2121,6 +2121,7 @@ layout(location = 2) in vec4 paint;
 uniform vec3 place;
 uniform float lies, floored;
 out vec3 spot;
+out vec3 ray;
 out vec3 facing;
 out vec4 dye;
 void main() {
@@ -2133,6 +2134,8 @@ void main() {
   bool bank = paint.a > 5.5 && paint.a < 7.5;
   // Two meters under the ground, deeper than the nudge toward the eye below.
   if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
+  // From the eye, as for the leaves of the trees: card normals taken from city-wide places are noise up close.
+  ray = spot - eye;
   dye = paint;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
@@ -2146,6 +2149,7 @@ void main() {
 }`;
 export const LANDMARK_FRAGMENT = `${COMMON}
 in vec3 spot;
+in vec3 ray;
 in vec3 facing;
 in vec4 dye;
 uniform mediump sampler2DArray sprigs;
@@ -2363,7 +2367,7 @@ void main() {
     vec4 drawn = shrunkCard(facing.xy, floor(dye.a - 21.5), thrown > 0.0 ? 1.0 : eyeRoom(distance(eye, spot)));
     if (drawn.a < 0.45) discard;
     if (thrown > 0.0) { color = dusk(spot); return; }
-    vec3 own = normalize(cross(dFdx(spot), dFdy(spot))), look = normalize(spot - eye);
+    vec3 own = normalize(cross(dFdx(ray), dFdy(ray))), look = normalize(spot - eye);
     if (dot(own, look) > 0.0) own = -own;
     vec3 leaf = dye.rgb * drawn.rgb / max(drawn.a, 0.01) * 1.55;
     vec3 c = leaf * (0.55 + 0.55 * max(dot(own, sun), 0.0) + 0.14 * own.y) + leaf * vec3(1.0, 0.95, 0.4) * 0.5 * max(dot(-own, sun), 0.0);
