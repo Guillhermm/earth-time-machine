@@ -247,7 +247,7 @@ test('the ray is followed to where it meets the sloping water', () => {
 const scene = () => readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
 
 test('each attribute of a river stretch is read from its place in the data, the widths beside it too', () => {
-  const [, list] = scene().match(/const stretches = chained\(streams\), reaches = (\[.*\]);/);
+  const [, list] = scene().match(/const stretches = streamCells\.sorted, reaches = (\[.*\]);/);
   const layout = JSON.parse(list);
   const sizes = [...STREAM_VERTEX.matchAll(/layout\(location = [1-9]\) in vec(\d) \w+;/g)].map(([, size]) => Number(size));
   assert.deepEqual(layout.map(([size]) => size), sizes);
@@ -420,7 +420,7 @@ test('no light is given back where no shadow falls: ice age, the lightest mode, 
 
 test('the river leaves its water marked for the shadows, and land unmarked', () => {
   const { gl, draws, note } = card();
-  const given = { surveyed: true, moment: { sea: 0 }, use: () => (name) => name, programs: {}, gl, stream: { array: 'stream', count: 6 }, city: { streams: 3 }, blend: (paint) => paint(), scatter: () => note('river') };
+  const given = { surveyed: true, moment: { sea: 0 }, use: () => (name) => name, programs: {}, gl, stream: { array: 'stream', count: 6 }, city: { streams: 3 }, blend: (paint) => paint(), scatter: () => note('river'), streamCells: {}, shown: null, runsOf: () => [], inRuns: () => note('river'), STRIDE, reaches: [] };
   new Function(...Object.keys(given), 'at', part('if (surveyed && moment.sea > -5) {\n      at = use(programs.stream);', "lap('rivers');"))(...Object.values(given), null);
   // One pixel's stencil through the passes, by the rules of the card.
   const pass = { ALWAYS: () => true, EQUAL: (ref, value) => ref === value, NOTEQUAL: (ref, value) => ref !== value, LESS: (ref, value) => ref < value };

@@ -23,7 +23,8 @@
 | `src/city/rocks.js` | Where the rocks of the shore lie, how they vary on the stretches listed in `rocky.json`, and the ball they are cut from |
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |
-| `src/city/horizon.js` | Tells which boxes the ground hides from the eye, from a map of the horizon by bearing and distance; not yet used by the scene |
+| `src/city/horizon.js` | Tells which boxes the ground hides from the eye, from a map of the horizon by bearing and distance |
+| `src/city/hidden.js` | The boxes around houses, rocks, roads, rivers and grove parts that are asked about |
 | `src/city/camera.js` | Gaze, limits, flights between places, and the ground under the pointer that drags and zoom hold on to |
 | `src/city/scene.js`, `src/city/shaders.js`, `src/city/shapers.js`, `src/city/landmark-worker.js`, `src/city/tree-worker.js`, `src/city/tree-meshes.js` | Ground, water, buildings, streets, plants and dinosaurs in WebGL 2. The scene is built in steps that let the loading bar move: the shaders compile on the driver's own threads where it can, and the landmarks are shaped meanwhile in two workers, or in one on phones and devices of 4 GB or less, beside the one that shapes the near trees. Before the arrival flight a few views along it are drawn under the cover, so the driver's first-time setup does not stall it, and one frame is timed to its last pixel to pick the resolution, which then holds until the flight is over; the swell goes to the GPU in bands of rows, one band a frame |
 | `src/city/streams.js` | Gives each stretch of river the two stretches before and the two after it, and the widths next to it, so neighbors draw the same water where they overlap. Holds the mouth of the Rio Tabatinga and its sand bars, placed by hand |

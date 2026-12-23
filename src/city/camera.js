@@ -40,11 +40,14 @@ const axes = (view) => {
 };
 const fieldOf = (aspect) => (aspect < 1 ? FOV * 1.25 : FOV);
 
+// How near the picture starts: farther out the higher the eye is over the ground.
+export const nearPlane = (clearance) => clamp(clearance * 0.12, 0.25, 400);
+
 export const viewMatrix = (view, eye, aspect, clearance) => {
   const { f, r, u } = axes(view);
   const sy = 1 / Math.tan(fieldOf(aspect) / 2);
   const sx = sy / aspect;
-  const near = clamp(clearance * 0.12, 0.25, 400);
+  const near = nearPlane(clearance);
   const far = 60000;
   const [c, d] = [(far + near) / (far - near), (2 * far * near) / (far - near)];
   const dot = (v) => v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2];

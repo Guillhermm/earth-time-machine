@@ -5,7 +5,7 @@ import { createPace } from '../pace.js';
 import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
-import { eyeOf, toWorld, viewMatrix } from './camera.js';
+import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { LEAF_CARD } from './detail.js';
@@ -16,8 +16,10 @@ import { treeMeshes } from './tree-meshes.js';
 import { HANDOVER, LAST, bandOf, drawnWith, layersOf, nearOf, sightOf, sorter, takenBy } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
 import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
-import { UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
+import { NOTCH_DEPTH, UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
 import { BAR, unswept } from './swell.js';
+import { createHorizon, occluderGrid } from './horizon.js';
+import { boxCells, boxHouses, boxRocks, cellsOf, partBalls, runsOf } from './hidden.js';
 import { MOUTH_FLAT } from './sand.js';
 
 const TILE = 64;
@@ -339,6 +341,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const { buffered, wovenFrom, woven } = weaver(gl);
   const share = (points, each) => buffered(shareCorners(points, each));
   const scatter = (count, times) => gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, times);
+  const inRuns = (shape, runs, stride, layout) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, shape.held);
+    runs.forEach(([first, times]) => {
+      layout.forEach(([size, offset], i) => gl.vertexAttribPointer(i + 1, size, gl.UNSIGNED_SHORT, true, stride, first * stride + offset));
+      scatter(shape.count, times);
+    });
+  };
 
   const mesh = (points, instances, layout, stride) => {
     let held = null;
@@ -414,8 +423,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   });
   await breathe(0.22);
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
-  const road = mesh(flat, roads, [[4, 0], [2, 8]], 12);
-  const stretches = chained(streams), reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
+  const roadCells = cellsOf(roads, 6, city);
+  const road = mesh(flat, roadCells.sorted, [[4, 0], [2, 8]], 12);
+  const streamCells = cellsOf(chained(streams), STRIDE, city);
+  const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
   // Drawing every river again for the shadows would cost tens of thousands of triangles, so only those close by are kept here.
   const lifted = mesh(flat, stretches, reaches, STRIDE * 2);
@@ -549,6 +560,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   };
 
   const heightAt = (x, z, sea = 0) => groundHeight(notches, ground, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, sea, ground === measured);
+  // Each block of houses, rocks, road and river is boxed on the measured ground, so what the hills hide of it can be left out.
+  boxHouses(city3d, city, heightAt);
+  boxRocks(cliffs);
+  boxCells(roadCells, 6, city, heightAt);
+  boxCells(streamCells, STRIDE, city, heightAt);
+  const partBall = partBalls(heightAt, city.width / cols, city.depth / rows);
+  const horizon = createHorizon(occluderGrid({ ground: measured, cols, rows, width: city.width, depth: city.depth, cut: notches.values(), cutDepth: NOTCH_DEPTH }));
   // Whether a square has any ground above the sea, looked at every 23 m or so.
   const dry = (x, z, size, sea) => {
     const n = Math.ceil(size / 23);
@@ -628,6 +646,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
 
     const surveyed = [moment.from, moment.to].every((id) => groundOf(id) === measured);
+    // For the eye's own picture only: what hides a house from it may not hide the shadow the house casts.
+    const hides = surveyed ? horizon(eye, { clearance, near: nearPlane(clearance) }).hides : null;
+    const shown = hides ? ({ box, ball }) => sees(...ball) && !hides(...box) : () => true;
     gl.disable(gl.DEPTH_TEST);
     let at = use(programs.sky);
     gl.uniformMatrix4fv(at('unproject'), false, invert(camera));
@@ -675,9 +696,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (surveyed && moment.sea > -5) {
       at = use(programs.stream);
       gl.bindVertexArray(stream.array);
+      const rivers = runsOf(streamCells.blocks, shown, 2);
       const pass = (step) => {
         gl.uniform1f(at('step'), step);
-        scatter(stream.count, city.streams);
+        inRuns(stream, rivers, STRIDE * 2, reaches);
       };
       gl.enable(gl.STENCIL_TEST);
       gl.stencilFunc(gl.ALWAYS, 1, 255);
@@ -705,9 +727,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       blend(() => {
         at = use(programs.road);
         gl.bindVertexArray(road.array);
+        const ways = runsOf(roadCells.blocks, shown, 3);
         (clearance < 400 ? [1, 0] : [0]).forEach((walk) => {
           gl.uniform1f(at('walk'), walk);
-          scatter(road.count, city.roads);
+          inRuns(road, ways, 12, [[4, 0], [2, 8]]);
         });
       });
     }
@@ -758,10 +781,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const build3d = (cast) => {
       use(programs.box, cast);
       let shape = null;
-      city3d.blocks.forEach(({ first, count, x, z }) => {
+      city3d.blocks.forEach((block) => {
+        const { first, count, x, z } = block;
         const away = Math.hypot(x - eye[0], z - eye[2], clearance) - city3d.radius;
+        // A shadow may reach into the view from a block outside it or out of sight, so the casters keep a wide margin.
         if (cast && away > cast) return;
-        if (!sees(x, heightAt(x, z), z, city3d.radius + 150)) return;
+        if (cast || !surveyed ? !sees(x, heightAt(x, z), z, city3d.radius + 150) : !shown(block)) return;
         const wanted = !cast && away < within.rich ? rich : box;
         if (wanted !== shape) {
           shape = wanted;
@@ -804,7 +829,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         // Trees stand in the ring of distances this mesh is for; a part all beyond it has none to draw.
         if (shape !== pine && Math.hypot(px - eye[0], pz - eye[2]) - reach >= ring[1]) continue;
         if (cast && Math.hypot(px - eye[0], pz - eye[2], clearance) - reach > cast) continue;
-        if (!sees(px, heightAt(px, pz, moment.sea), pz, reach + 120)) continue;
+        // The eye's picture takes the ball the part's own ground fills; shadows, and ground that is changing, a wide margin.
+        const met = !cast && surveyed && moment.sea <= 0 ? sees(...partBall(px, pz, (part * step) / 2)) : sees(px, heightAt(px, pz, moment.sea), pz, reach + 120);
+        if (!met) continue;
         if (kind !== programs.beast && !dry(px, pz, part * step, moment.sea)) continue;
         gl.uniform3f(at('part'), i, j, part);
         const drawn = shape === tree && Math.hypot(px - eye[0], pz - eye[2], clearance) - reach > COARSE ? roughTree : shape;
@@ -859,9 +886,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.bindVertexArray(rock.array);
       gl.bindBuffer(gl.ARRAY_BUFFER, strewn);
       let near = 0;
-      cliffs.blocks.forEach(({ first, slabs, count, x, z }) => {
+      cliffs.blocks.forEach((block) => {
+        const { first, slabs, count, x, z } = block;
         const away = Math.hypot(x - eye[0], z - eye[2], clearance) - cliffs.radius;
-        if (!sees(x, 0, z, cliffs.radius + 20)) return;
+        if (!shown(block)) return;
         [1, 2].forEach((i) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, first * 32 + (i - 1) * 16));
         scatter(rock.count, away > BOULDERS ? slabs : count);
         if (away > within.rocks) return;

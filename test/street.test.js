@@ -454,7 +454,7 @@ test('the buildings are drawn reading, from attribute 5, the years of the street
   const mesh = () => ({ array: gl.createVertexArray(), held: gl.createBuffer(), count: 36 });
   const given = {
     gl, mesh, scatter, blocksOf, streetBlocks, goneTable, streetSwap, placed, city, buildings: rows,
-    boxMesh: () => null, richMesh: () => null, programs: {}, use: () => () => {}, sees: () => true, heightAt: () => 0, within: { rich: 1000 },
+    boxMesh: () => null, richMesh: () => null, programs: {}, use: () => () => {}, sees: () => true, heightAt: () => 0, within: { rich: 1000 }, surveyed: true, shown: () => true,
   };
   const made = run(`${part('const city3d = blocksOf(', 'await breathe(0.22)')}
     return {
