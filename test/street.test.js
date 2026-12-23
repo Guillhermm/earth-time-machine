@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD, isLeafCard, shrub, stem, tiles, DETAIL } from '../src/city/detail.js';
+import { BALUSTER, DETAIL_ROLE, LEAF_CARD, isLeafCard, litter, shrub, stem, tiles, DETAIL, LOOSE } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -52,7 +52,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
   streets.forEach((s) => {
     const { floor, body } = landmarkMesh(s);
     corners([...floor]).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS), `${s.id} ${c[9]}`));
+    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
   });
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -815,7 +815,7 @@ test('the kinds the road tests set apart are kinds a street can draw', () => {
 });
 
 test('no leaf, blade of grass or stem reaches over the asphalt of a road of the map', () => {
-  const green = ['grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca'];
+  const green = ['grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
     const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
@@ -1275,18 +1275,60 @@ test('a clump of areca palms has canes of unequal height leaning out from one fo
   assert.ok(DETAIL.areca({ path: [[0, 0]], light: true }).length < all.length * 10 / 2);
 });
 
-test('grass can stand on raised ground and grow tall, and fallen leaves lie flat within their radius', () => {
+test('grass can stand on raised ground and grow tall, and fallen leaves can be laid flat on a floor', () => {
   const blades = (more) => corners(streetscape({ items: [{ kind: 'grass', path: [[0, 0], [2, 0]], per: 10, ...more }] }).body).map((c) => c[1]);
   const [low, raised] = [blades({}), blades({ y: 0.29, tall: 2 })];
   assert.ok(Math.abs(Math.min(...raised) - Math.min(...low) - 0.2) < 0.01);
   assert.ok(Math.max(...raised) - Math.min(...raised) > (Math.max(...low) - Math.min(...low)) * 1.7);
-  const leaves = corners(streetscape({ items: [{ kind: 'litter', path: [[10, 10]], radius: 1, count: 40, y: 0.3 }] }).floor);
-  assert.equal(leaves.length, 120);
-  assert.ok(leaves.every((c) => c[1] === Math.fround(0.3) || c[1] === 0.3));
-  assert.ok(leaves.every((c) => Math.hypot(c[0] - 10, c[2] - 10) < 1.11));
+  const leaves = litter([10, 10], 1, 40, 3, 0.297, 0.04);
+  assert.equal(leaves.length, 40 * 60);
+  const points = Array.from({ length: leaves.length / 10 }, (_, i) => leaves.slice(i * 10, i * 10 + 3));
+  assert.ok(points.every(([x, y, z]) => y >= 0.297 && y < 0.3 && Math.hypot(x - 10, z - 10) < 1.11));
 });
 
 test('a ragged patch with two corners in one place is still laid', () => {
   const { floor } = streetscape({ items: [{ kind: 'ground', path: [[0, 0], [1, 0], [1, 0], [1, 1], [0, 1]], color: [0.4, 0.3, 0.2], surface: 'soil', y: 0.12, ragged: 0.1 }] });
   assert.ok(floor.length > 0 && floor.every(Number.isFinite));
+});
+
+test('loose ground is full inside its outline and fades out over a rim beyond it', () => {
+  const square = { kind: 'ground', path: [[0, 0], [2, 0], [2, 2], [0, 2]], color: [0.5, 0.4, 0.3], surface: 'soil', y: 0.12, loose: true };
+  const all = corners(streetscape({ items: [square] }).floor);
+  assert.ok(all.every((c) => Math.floor(c[9]) === LOOSE));
+  const [full, none] = [all.filter((c) => c[9] % 1 > 0.9), all.filter((c) => c[9] % 1 === 0)];
+  assert.ok(full.length && none.length && full.length + none.length === all.length);
+  assert.ok(full.every((c) => c[0] > 0 && c[0] < 2 && c[2] > 0 && c[2] < 2));
+  assert.ok(none.every((c) => c[0] < 0 || c[0] > 2 || c[2] < 0 || c[2] > 2));
+  assert.ok(Math.max(...none.map((c) => c[0])) - Math.max(...full.map((c) => c[0])) > 0.1);
+  const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
+  assert.match(shaders, /if \(dye\.a > \$\{LOOSE - 0\.5\}\) \{/);
+});
+
+test('a paving or a curb with a corner listed twice is laid as if listed once', () => {
+  const made = (path) => ['cobbles', 'pavers'].map((surface) => streetscape({ items: [{ kind: 'paving', path, width: 6, color: [0.6, 0.6, 0.5], surface, y: 0.12 }] }).floor);
+  const [once, twice] = [made([[0, 0], [8, 0], [8, 8]]), made([[0, 0], [8, 0], [8, 0], [8, 0], [8, 8]])];
+  assert.deepEqual(twice, once);
+  assert.ok(streetscape({ items: [{ kind: 'curb', path: [[0, 0], [0, 0], [3, 0]] }] }).body.every(Number.isFinite));
+});
+
+test('a verge scatters earth, growth and leaves from its seed, on its side of the path', () => {
+  const verge = { kind: 'verge', path: [[0, 0], [20, 0]], side: 1, width: 2.1, seed: 5, gates: [8], poles: [14] };
+  const { floor, body, far } = streetscape({ items: [verge] });
+  assert.deepEqual(streetscape({ items: [verge] }), { floor, body, far });
+  assert.notDeepEqual(streetscape({ items: [{ ...verge, seed: 6 }] }).floor, floor);
+  const [ground, grass] = [corners(floor), corners(body)];
+  assert.ok(floor.every(Number.isFinite) && ground.length > 500 && grass.length > 500);
+  assert.ok(ground.every((c) => c[1] > 0.1 && c[1] < 0.3 && c[2] < 1.1 && c[2] > -3.2));
+  assert.ok(grass.every((c) => c[2] < 0.1 && c[2] > -2.6));
+  assert.ok(!far || far.length < body.length);
+  const mirrored = corners(streetscape({ items: [{ ...verge, side: -1 }] }).body);
+  assert.ok(mirrored.every((c) => c[2] > -0.1 && c[2] < 2.6));
+});
+
+test('the foot of a wall banks earth and tall grass on its open side, and a lot is scattered within its width', () => {
+  const foot = streetscape({ items: [{ kind: 'foot', path: [[0, 0], [5, 0]], side: 1, seed: 2 }] });
+  assert.ok(corners(foot.floor).every((c) => c[2] < 0.3 && c[2] > -0.9 && c[1] < 0.3));
+  assert.ok(Math.max(...corners(foot.body).map((c) => c[1])) > 0.5 && corners(foot.body).every((c) => c[2] < 0.1));
+  const lot = streetscape({ items: [{ kind: 'lot', path: [[0, 0], [10, 0]], width: 6, count: 20, seed: 3 }] });
+  assert.ok(corners(lot.floor).every((c) => c[0] > -2.5 && c[0] < 12.5 && Math.abs(c[2]) < 5) && lot.body.length > 0);
 });

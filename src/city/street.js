@@ -2,7 +2,7 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE } from './detail.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, front, luck, litter, tufts } from './detail.js';
 import { blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export const LAWN_ROLE = 8;
@@ -27,9 +27,10 @@ const GLASS = plain([0.17, 0.29, 0.34]);
 const YELLOW = plain([0.85, 0.66, 0.16]);
 const RED = plain([0.68, 0.09, 0.08]);
 
+// Two corners in one place give no direction: none is said, where dividing by their distance would say NaN.
 const along = ([ax, az], [bx, bz]) => {
   const long = Math.hypot(bx - ax, bz - az);
-  return { long, dir: [(bx - ax) / long, (bz - az) / long] };
+  return { long, dir: long ? [(bx - ax) / long, (bz - az) / long] : [0, 0] };
 };
 // Points every so many meters along a path.
 const spots = (path, every, from = 0) => {
@@ -56,8 +57,6 @@ const laid = (a, b, c, y, coat) => {
 const frayed = (ring, ragged) => ring.flatMap((a, i) => {
   const b = ring[(i + 1) % ring.length];
   const { long, dir } = along(a, b);
-  // Two corners in one place give the edge no direction, and the next one starts there anyway.
-  if (!long) return [];
   const n = Math.max(1, Math.round(long / 2));
   return Array.from({ length: n }, (_, k) => {
     const off = k ? ragged * Math.sin(k * 12.9 + i * 78.2) : 0;
@@ -65,8 +64,9 @@ const frayed = (ring, ragged) => ring.flatMap((a, i) => {
   });
 });
 const patch = (ring, y, coat) => ears(wound(ring)).flatMap(([a, b, c]) => laid(a, b, c, y, coat));
+const distinct = (path) => path.filter((p, i) => !i || p[0] !== path[i - 1][0] || p[1] !== path[i - 1][1]);
 // A path widened into a band, its corners mitered.
-const banks = (path, half) => path.map((p, i) => {
+const banks = (given, half) => distinct(given).map((p, i, path) => {
   const [a, b] = [along(path[Math.max(0, i - 1)], path[Math.max(1, i)]).dir, along(path[Math.min(i, path.length - 2)], path[Math.min(i + 1, path.length - 1)]).dir];
   const n = [-(a[1] + b[1]), a[0] + b[0]];
   const l = Math.hypot(...n) || 1;
@@ -84,10 +84,11 @@ const LANE = [[-1, 1.1, 0.5], [-0.82, 1.02, 0.2], [-0.55, 0.84, 0], [-0.36, 0.8,
 const SAND = [0.66, 0.58, 0.43];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
 const tracked = (path, width, y, color) => {
-  const stations = path.slice(1).flatMap((b, i) => {
-    const a = path[i];
+  const points = distinct(path);
+  const stations = points.slice(1).flatMap((b, i) => {
+    const a = points[i];
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
-    return Array.from({ length: n + (i === path.length - 2 ? 1 : 0) }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    return Array.from({ length: n + (i === points.length - 2 ? 1 : 0) }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   });
   const rows = banks(stations, width / 2).map(([l, r], i) => LANE.map(([at, stain, sand], j) => {
     const luck = (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
@@ -351,22 +352,159 @@ const stones = ({ path: [a, b], high, color }) => {
   return [...quad(at(0, 0, 0.002), at(long, 0, 0.002), at(long, rows * 0.26, 0.002), at(0, rows * 0.26, 0.002), joint), ...laid.flat()];
 };
 
-const LIGHTENS = new Set([...CLOSE, 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 // Dry leaves lying flat where they fell: count of them within radius of each point, each its own size, turn and brown.
-const litter = ({ path, radius = 1.2, count = 30, y = 0.12 }) => path.flatMap(([x, z]) => Array.from({ length: count }, (_, i) => {
-  const luck = (k) => (Math.abs(Math.sin((x + z * 3.1) * 12.9898 + (i * 8 + k) * 78.233)) * 43758.5453) % 1;
-  const [a, out, turn, size] = [luck(1) * Math.PI * 2, Math.sqrt(luck(2)) * radius, luck(3) * Math.PI * 2, 0.05 + 0.05 * luck(4)];
-  const [u, v] = [x + Math.cos(a) * out, z + Math.sin(a) * out];
-  const tone = luck(5);
-  const coat = paint([0.34 + 0.3 * tone, 0.24 + 0.24 * tone, 0.08 + 0.05 * luck(6)], 'soil');
-  const [dx, dz] = [Math.cos(turn) * size, Math.sin(turn) * size];
-  return up([u + dx, y, v + dz], [u - dz * 0.5, y, v + dx * 0.5], [u - dx, y, v - dz], coat);
-}).flat());
+// Loose earth or growth: full inside, and a rim of about 20 cm where the shader breaks it up. The number after the color
+// is how much of the ground is covered there, in the fraction of the role.
+const FADE = 0.1;
+const loose = (ring, y, color) => {
+  const points = wound(ring).filter((p, i, all) => Math.hypot(p[0] - all.at(i - 1)[0], p[1] - all.at(i - 1)[1]) > 0.01);
+  const rims = points.map((p, i) => {
+    const [before, after] = [points.at(i - 1), points[(i + 1) % points.length]];
+    const [a, b] = [along(before, p), along(p, after)];
+    const n = [-(a.dir[1] + b.dir[1]), a.dir[0] + b.dir[0]];
+    // Never so far as to cross the middle of a small patch.
+    const out = Math.min(FADE, 0.35 * Math.min(a.long, b.long)) / (Math.hypot(...n) || 1);
+    const inward = [p[0] + n[0] * out, p[1] + n[1] * out];
+    return { inner: inward, outer: [2 * p[0] - inward[0], 2 * p[1] - inward[1]] };
+  });
+  const [full, none] = [[...color, LOOSE + 0.98], [...color, LOOSE]];
+  return [
+    ...patch(rims.map((r) => r.inner), y, full),
+    ...rims.flatMap((a, i) => {
+      const b = rims[(i + 1) % rims.length];
+      const corner = ([x, z], coat) => [x, y, z, 0, 1, 0, ...coat];
+      return [...corner(a.inner, full), ...corner(a.outer, none), ...corner(b.outer, none), ...corner(a.inner, full), ...corner(b.outer, none), ...corner(b.inner, full)];
+    }),
+  ];
+};
 
+// Verges, the foot of walls and open lots are scattered from a seed, so that a street lists each in one line.
+const SOIL = [0.55, 0.47, 0.36];
+const LAWN = [0.30, 0.40, 0.16];
+const DRY = [0.40, 0.41, 0.20];
+const DEEP = [0.25, 0.35, 0.13];
+const DAMP = [0.34, 0.30, 0.22];
+const BARE = [0.50, 0.42, 0.31];
+const RUT = [0.27, 0.23, 0.18];
+
+// Places along a path: s meters along it and out meters to one side.
+const course = (path, side = 1) => {
+  const parts = path.slice(1).map((b, i) => ({ a: path[i], ...along(path[i], b) })).filter(({ long }) => long);
+  const long = parts.reduce((sum, part) => sum + part.long, 0);
+  const at = (s, out = 0) => {
+    let [left, i] = [s, 0];
+    while (i < parts.length - 1 && left > parts[i].long) left -= parts[i++].long;
+    const { a, dir: [x, z] } = parts[i];
+    return [a[0] + x * left + z * out * side, a[1] + z * left - x * out * side];
+  };
+  return { long, at, parts };
+};
+const chance = (seed) => (n, m = 0) => luck(seed * 57.31 + n, m);
+const stops = (from, to, every) => {
+  const gaps = Math.max(1, Math.ceil((to - from) / every));
+  return Array.from({ length: gaps + 1 }, (_, i) => from + ((to - from) * i) / gaps);
+};
+// A patch with no two sides alike.
+const heap = ([x, z], wide, deep, [dx, dz], seed) => Array.from({ length: 11 }, (_, k) => {
+  const [a, r] = [(k / 11) * Math.PI * 2, wide * (0.45 + 0.85 * luck(seed, k))];
+  const [u, v] = [Math.cos(a) * r, Math.sin(a) * r * deep];
+  return [x + dx * u - dz * v, z + dz * u + dx * v];
+});
+
+// The ground of one side of a street: path is the edge toward the paving, side the hand the verge lies on, width how far it
+// reaches. gates and poles are distances along the path where the ground is worn bare.
+const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles = [] }) => {
+  const [run, roll] = [course(path, side), chance(seed)];
+  const heading = (s) => { const [a, b] = [run.at(Math.max(0, s - 0.3)), run.at(Math.min(run.long, s + 0.3))]; return along(a, b).dir; };
+  // A slow swell with a quicker one over it, so that no run of an edge is straight.
+  const edge = (out, reach, n) => stops(0, run.long, 1.3).map((s) => run.at(s, out + reach * (0.6 * Math.sin(s * 0.9 + seed * 2.1 + n) + 0.4 * (2 * roll(s, n) - 1))));
+  // Laid station by station, as one outline cut into triangles would cross itself on the inner side of a bend.
+  const band = (inner, outer, y, color, n) => {
+    const [full, none] = [[...color, LOOSE + 0.98], [...color, LOOSE]];
+    const rows = [[inner, -FADE, n, none], [inner, FADE, n, full], [outer, -FADE, n + 1, full], [outer, FADE, n + 1, none]]
+      .map(([out, rim, k, coat]) => edge(out + rim, 0.3, k).map(([x, z]) => [x, y, z, 0, 1, 0, ...coat]));
+    return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
+      const [a, b, c] = [rows[i][j], rows[i][j + 1], row[j]];
+      return [...a, ...b, ...d, ...a, ...d, ...c];
+    }));
+  };
+  const patchAt = (s, out, wide, deep, y, color, n) => loose(heap(run.at(s, out), wide, deep, heading(s), seed + n), y, color);
+  const out = [band(0, width, 0.28, SOIL, 1), band(0.6, width - 0.25, 0.29, LAWN, 3)];
+  for (let s = 0.6, k = 0; s < run.long - 0.4; s += 0.9 + 0.9 * roll(k, 6), k++) {
+    const q = 0.7 + 1.1 * roll(k, 2);
+    out.push(patchAt(s, q, 0.25 + 0.55 * roll(k, 3), 0.55, 0.295, [DRY, DEEP, BARE, DRY, LAWN, DEEP][Math.floor(roll(k, 1) * 6)], k * 4));
+    // A second patch across the first breaks its edge.
+    out.push(patchAt(s + 0.35, q + 0.3 * (2 * roll(k, 7) - 1), 0.15 + 0.3 * roll(k, 8), 0.6, 0.2935, [DEEP, DRY, LAWN][k % 3], k * 4 + 1));
+    // Earth drifted over the pavers, and washed up over the curb.
+    if (k % 2 === 0) out.push(patchAt(s + 0.7, -0.3 + 0.3 * roll(k, 4), 0.2 + 0.5 * roll(k, 5), 0.3, 0.126, [SOIL, DAMP, BARE][k % 3], k * 4 + 2));
+    else out.push(patchAt(s, -0.2 + 0.2 * roll(k, 9), 0.25 + 0.5 * roll(k, 10), 0.28, 0.2955, [SOIL, DAMP, BARE][k % 3], k * 4 + 3));
+  }
+  // Ruts where a wheel has pulled off the paving, two grooves on a stretch.
+  for (let s = 2 + 6 * roll(0, 11), k = 0; s < run.long - 2; k++) {
+    const [to, q] = [Math.min(run.long, s + 3 + 5 * roll(k, 12)), 0.2 + 0.12 * (2 * roll(k, 13) - 1)];
+    [0, 0.14].forEach((groove) => {
+      const line = (w) => stops(s, to, 1).map((u) => run.at(u, q + groove + w + 0.05 * Math.sin(u * 1.3 + k)));
+      out.push(loose([...line(0), ...line(0.05).reverse()], 0.2975, RUT));
+    });
+    s = to + 9 + 10 * roll(k, 14);
+  }
+  gates.forEach((s, i) => out.push(patchAt(s, 1.55, 1.3, 0.55, 0.296, BARE, 700 + i), patchAt(s, -0.1, 1.1, 0.35, 0.127, SOIL, 720 + i)));
+  poles.forEach((s, i) => out.push(patchAt(s + 0.3, 0.9, 0.9, 0.7, 0.297, BARE, 740 + i)));
+  // Fallen leaves in drifts, mostly on the verge.
+  for (let s = 1 + 2 * roll(0, 15), k = 0; s < run.long; s += 2 + 3 * roll(k, 16), k++) {
+    const verge = k % 3 < 2;
+    const leaves = litter(run.at(s, verge ? 0.8 + roll(k, 17) : -0.35), verge ? 1.0 : 0.6, verge ? 30 : 14, seed * 100 + k, verge ? 0.297 : 0.128, 0.04);
+    // On the floor they are lit as the floor is.
+    out.push(leaves.map((v, i) => (i % 10 === 4 ? 1 : i % 10 === 3 || i % 10 === 5 ? 0 : v)));
+  }
+  return out.flat();
+};
+const vergeGrass = ({ path, side = 1, width = 2.1, seed = 1, poles = [], light }) => {
+  if (light) return [];
+  const [run, roll] = [course(path, side), chance(seed)];
+  const strip = (s0, s1, o0, o1, per, y, tall, n) => {
+    const [a, b] = [run.at(s0), run.at(s1)];
+    if (!along(a, b).long) return [];
+    return tufts(front(a, b), Math.min(o0 * side, o1 * side), Math.max(o0 * side, o1 * side), per, seed + n, y, tall);
+  };
+  const cut = stops(0, run.long, 3);
+  return [
+    ...cut.slice(1).flatMap((s, i) => [
+      ...strip(cut[i], s, 0.45, width - 0.15, 24, 0.29, 1, i * 3),
+      ...strip(cut[i], s, width - 0.4, width + 0.15, 7, 0.28, 1.9, i * 3 + 1),
+      ...strip(cut[i], s, 0.15, 0.5, 5, 0.28, 0.7, i * 3 + 2),
+    ]),
+    // Taller tufts in the green patches and at the foot of the poles.
+    ...stops(0, run.long, 2.7).flatMap((s, k) => strip(s, Math.min(run.long, s + 0.5), 0.6 + roll(k, 18), 1.0 + roll(k, 18), 14, 0.295, 1.5, 300 + k)),
+    ...poles.flatMap((s, i) => strip(s - 0.45, s + 0.45, 0.6, 1.2, 34, 0.29, 2.2, 500 + i)),
+  ];
+};
+
+// Dirt banked against whatever stands on the ground from a to b, on the open side, with taller grass in it.
+const footFloor = ({ path, side = 1, seed = 1, y = 0.28 }) => {
+  const [run, roll] = [course(path, side), chance(seed)];
+  return loose([run.at(0, -0.05), run.at(run.long, -0.05), ...stops(0, run.long, 1.1).reverse().map((s, i) => run.at(s, 0.3 + 0.35 * roll(i, 1)))], y + 0.004, DAMP);
+};
+const footGrass = ({ path, side = 1, seed = 1, y = 0.28, light }) => (light ? [] : tufts(front(...path), Math.min(0.03 * side, 0.29 * side), Math.max(0.03 * side, 0.29 * side), 9, seed, y, 2.1));
+
+// An open lot between a and b and width across: growth, dry ground and tufts over the one tone of the map.
+const lotSpots = ({ path, width, count = 30, seed = 1 }) => {
+  const [run, roll] = [course(path), chance(seed)];
+  return Array.from({ length: count }, (_, j) => ({ at: run.at(roll(j, 1) * run.long, (roll(j, 2) - 0.5) * width), wide: 0.25 + 0.8 * roll(j, 3), dir: along(...path).dir, j }));
+};
+const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loose(heap(at, wide, 0.8, dir, (item.seed ?? 1) + j), (item.y ?? 0.124) + 0.001 * (j % 4), [LAWN, DRY, DAMP, BARE, DEEP, LAWN][j % 6]));
+const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
+
+const LIGHTENS = new Set([...CLOSE, 'verge', 'foot', 'lot', 'hut', 'boat', 'tractor']);
+const BODY = { ...DETAIL, verge: vergeGrass, foot: footGrass, lot: lotGrass, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
-  litter,
-  ground: ({ path, color, surface, y, ragged }) => patch(ragged ? frayed(path, ragged) : path, y, paint(color, surface)),
+  verge: vergeFloor,
+  foot: footFloor,
+  lot: lotFloor,
+  ground: ({ path, color, surface, y, ragged, loose: broken }) => {
+    const ring = ragged ? frayed(path, ragged) : path;
+    return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
+  },
   paving: ({ path, width, color, surface = 'pavers', y }) => (surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))),
 };
 

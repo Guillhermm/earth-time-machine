@@ -3,6 +3,7 @@ import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js'
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
+import { LOOSE } from './detail.js';
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -2388,6 +2389,28 @@ vec3 parking(vec2 q) {
 }
 void main() {
   if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
+  if (dye.a > ${LOOSE - 0.5}) {
+    // Loose ground: earth with its damp parts and small stones, or low growth where the color is green. Toward the edge
+    // the cover thins out in crumbs the size of a hand.
+    vec2 q = mod(spot.xz, 512.0);
+    float cover = fract(dye.a), crumb = noise(q * 9.0) * 0.6 + noise(q * 27.0) * 0.4;
+    if (cover < 0.95 && cover < crumb * 1.1 - 0.05 + 0.12 * (hash(floor(q * 80.0)) - 0.5)) discard;
+    if (thrown > 0.0) { color = dusk(spot); return; }
+    float near = smoothstep(0.08, 0.015, max(fwidth(q.x), fwidth(q.y)));
+    vec3 c = dye.rgb * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5));
+    c *= 1.0 - 0.28 * smoothstep(0.52, 0.72, noise(q * 0.8 + 9.0));
+    if (dye.g > dye.r) {
+      c *= 1.0 + near * 0.5 * (noise(q * vec2(61.0, 47.0)) - 0.5);
+    } else {
+      vec2 cell = floor(q * 14.0), off = fract(q * 14.0) - 0.5 - 0.25 * (vec2(hash(cell + 1.0), hash(cell + 2.0)) - 0.5);
+      float stone = step(0.88, hash(cell)) * smoothstep(0.34, 0.2, length(off));
+      c = mix(c, vec3(0.64, 0.61, 0.55) * (0.6 + 0.6 * hash(cell + 3.0)), stone * near);
+    }
+    vec3 n = vec3(0.0, 1.0, 0.0);
+    c *= 0.56 + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 21.5) {
     // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
     // the drawing, so the light falls by the plane of the card.

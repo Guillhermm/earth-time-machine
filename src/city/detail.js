@@ -6,6 +6,8 @@ import { limb } from './trees.js';
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
 export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25 };
 export const LEAF_CARD = 22;
+// Ground with a broken edge. It discards, so it goes with the leaf cards to the program that may.
+export const LOOSE = 40;
 export const isLeafCard = (points, at) => points[at + 9] >= LEAF_CARD;
 // The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades and paddles.
 export const LAYER = [0, 4, 2, 3, 6, 7];
@@ -239,13 +241,14 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
 };
 // Dead leaves lying about the foot of a plant, each pointed, curled at one tip and of its own brown.
 const FALLEN = [[0.42, 0.29, 0.13], [0.33, 0.21, 0.11], [0.55, 0.42, 0.16], [0.24, 0.17, 0.1]];
-export const litter = ([x, z], reach, many, seed) => Array.from({ length: many }, (_, i) => {
+// y and lift lay them on a floor other than the soil, flatter than under a plant.
+export const litter = ([x, z], reach, many, seed, y = 0, lift = 1) => Array.from({ length: many }, (_, i) => {
   const n = seed * 131 + i;
   const [a, turn, far] = [luck(n, 65) * Math.PI * 2, luck(n, 66) * Math.PI * 2, reach * Math.sqrt(luck(n, 67))];
-  const [long, high] = [0.04 + 0.045 * luck(n, 68), 0.012 + 0.014 * luck(n, 69)];
+  const [long, high] = [0.04 + 0.045 * luck(n, 68), (0.012 + 0.014 * luck(n, 69)) * lift];
   const [cx, cz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
   const [u, v] = [Math.cos(turn) * long, Math.sin(turn) * long];
-  return quad([cx - u, high, cz - v], [cx + v * 0.55, high * 0.6, cz - u * 0.55], [cx + u, high + 0.025 * luck(n, 70), cz + v], [cx - v * 0.55, high * 0.8, cz + u * 0.55], plain(FALLEN[n % FALLEN.length]));
+  return quad([cx - u, y + high, cz - v], [cx + v * 0.55, y + high * 0.6, cz - u * 0.55], [cx + u, y + high + 0.025 * luck(n, 70) * lift, cz + v], [cx - v * 0.55, y + high * 0.8, cz + u * 0.55], plain(FALLEN[n % FALLEN.length]));
 }).flat();
 
 export const GREENS = [[0.2, 0.34, 0.11], [0.27, 0.42, 0.13], [0.16, 0.28, 0.1], [0.34, 0.45, 0.14], [0.22, 0.36, 0.16]];
