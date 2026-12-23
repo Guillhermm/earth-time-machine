@@ -65,7 +65,7 @@ const WAYS = Array.from({ length: BINS }, (_, b) => [Math.cos(((b + 0.5) / BINS)
 
 // For every bearing from the eye, the steepest line of sight the ground stops within each distance. near is the near plane of
 // the picture, which cuts away ground closer than itself, and clearance how high the eye is over the ground.
-export const horizonAt = ({ low, to, cols, rows, cellX, cellZ }, eye, { clearance = 0, near = 0 } = {}) => {
+export const horizonAt = ({ low, to, cols, rows, cellX, cellZ }, eye, { clearance = 0, near = 0, into } = {}) => {
   const [ex, ey, ez] = eye;
   const steps = stepsTo(to.at(-1) * 2 - WALKED);
   // groundTiles counts six tenths of the height over the ground as distance, which coarsens the ground under a high eye.
@@ -74,22 +74,25 @@ export const horizonAt = ({ low, to, cols, rows, cellX, cellZ }, eye, { clearanc
     const level = to.findIndex((end) => Math.hypot(d + WALKED, lift) < end);
     return level < 0 ? (Math.hypot(d, lift) < to.at(-1) * 2 ? to.length - 1 : -1) : level;
   });
-  const rise = new Float32Array(BINS * steps.length);
+  const grids = levels.map((level) => low[level]);
+  const rise = into?.length >= BINS * steps.length ? into : new Float32Array(BINS * steps.length);
   const from = near * 2 + WALKED;
+  // In cells, as the grid is read.
+  const [x0, z0, base] = [ex / cellX - 0.5, ez / cellZ - 0.5, ey + CLIMBED];
   for (let b = 0; b < BINS; b++) {
     const [cos, sin] = WAYS[b];
-    let most = -Infinity;
-    for (let k = 0; k < steps.length; k++) {
+    const [across, down] = [cos / cellX, sin / cellZ];
+    let most = -1e9;
+    for (let k = 0, at = b * steps.length; k < steps.length; k++, at++) {
       const d = steps[k];
-      if (d >= from && levels[k] >= 0) {
-        const i = Math.floor((ex + cos * d) / cellX - 0.5);
-        const j = Math.floor((ez + sin * d) / cellZ - 0.5);
+      if (d >= from && grids[k]) {
+        const i = x0 + across * d, j = z0 + down * d;
         if (i >= 0 && j >= 0 && i < cols - 1 && j < rows - 1) {
-          const slope = (low[levels[k]][j * cols + i] - CLIMBED - ey) / d;
-          if (slope > most) most = slope;
+          const over = grids[k][(j | 0) * cols + (i | 0)] - base;
+          if (over > most * d) most = over / d;
         }
       }
-      rise[b * steps.length + k] = most;
+      rise[at] = most;
     }
   }
 
@@ -124,14 +127,15 @@ export const horizonAt = ({ low, to, cols, rows, cellX, cellZ }, eye, { clearanc
 
   const holds = ([x, y, z], clear = 0, close = 0) => Math.hypot(x - ex, z - ez) <= WALKED && Math.abs(y - ey) <= CLIMBED
     && clear <= clearance + CLIMBED && close <= near * 1.25 + 0.25;
-  return { hides, holds };
+  return { hides, holds, rise };
 };
 
-// Keeps the last map for as long as it holds. Making one takes a couple of milliseconds, so a new one is made at once.
+// Keeps the last map for as long as it holds. Making one takes a few milliseconds, so a new one is made at once, over the
+// memory of the one before: an answer must not be asked of a map after the next call.
 export const createHorizon = (grid) => {
   let map = null;
   return (eye, view) => {
-    if (!map?.holds(eye, view?.clearance, view?.near)) map = horizonAt(grid, eye, view);
+    if (!map?.holds(eye, view?.clearance, view?.near)) map = horizonAt(grid, eye, { ...view, into: map?.rise });
     return map;
   };
 };
