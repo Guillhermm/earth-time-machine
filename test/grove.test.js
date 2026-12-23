@@ -111,13 +111,14 @@ test('a near mesh ends where its far one begins, and the far trees of the grid g
 });
 
 test('a leaf coming up to the eye shrinks about its twig, and nothing near is left half there', () => {
-  const code = LEAFY_FRAGMENT.slice(LEAFY_FRAGMENT.indexOf('  float facet ='), LEAFY_FRAGMENT.indexOf('  vec2 held ='));
+  const code = LEAFY_FRAGMENT.slice(LEAFY_FRAGMENT.indexOf('  float facet ='), LEAFY_FRAGMENT.indexOf('  drawn = shrunkCard'));
   const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const at = new Function('card', 'thrown', 'seen', 'far', 'smoothstep', 'mix', 'abs', 'dot', 'distance', 'own', 'look', 'eye', 'spot',
+  const eyeRoom = (away) => smoothstep(...LEAFY_FRAGMENT.match(/float eyeRoom\(float away\) \{ return smoothstep\(([\d.]+), ([\d.]+), away\)/).slice(1).map(Number), away);
+  const at = new Function('card', 'thrown', 'seen', 'far', 'smoothstep', 'mix', 'abs', 'dot', 'distance', 'own', 'look', 'eye', 'spot', 'eyeRoom',
     `${code.replaceAll(/^ *float /gm, 'let ')} return [kept, mix(1.0, facet, afar)];`);
-  const leaf = (far, seen = 1, thrown = 0, card = true) => at(card, thrown, seen, far, smoothstep, (a, b, t) => a + (b - a) * t, Math.abs, () => seen, () => far);
-  assert.deepEqual([leaf(0.8), leaf(2.5), leaf(5)].map(([kept]) => kept), [0, 1, 1]);
-  assert.ok(leaf(1.6)[0] > 0.3 && leaf(1.6)[0] < 0.7);
+  const leaf = (far, seen = 1, thrown = 0, card = true) => at(card, thrown, seen, far, smoothstep, (a, b, t) => a + (b - a) * t, Math.abs, () => seen, () => far, null, null, null, null, eyeRoom);
+  assert.deepEqual([leaf(0.6), leaf(1.8), leaf(5)].map(([kept]) => kept), [0, 1, 1]);
+  assert.ok(leaf(1.2)[0] > 0.3 && leaf(1.2)[0] < 0.7);
   // Seen edge on: close by the card shrinks and stays solid, far off it keeps its size and thins.
   assert.deepEqual([leaf(5, 0), leaf(20, 0)], [[0, 1], [1, 0]]);
   assert.deepEqual([leaf(0.5, 0, 100), leaf(0.5, 0, 0, false)], [[1, 1], [1, 1]], 'shadows and wood keep their shape');

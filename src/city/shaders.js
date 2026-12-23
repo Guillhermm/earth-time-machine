@@ -1469,6 +1469,17 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 
+// A leaf card coming up to the eye shrinks about its middle, where its twig is, until it is gone: kept goes from 1 to 0.
+// Needs the sprigs sampler declared before it.
+const CARD_AT_EYE = `
+float eyeRoom(float away) { return smoothstep(0.6, 1.8, away); }
+vec4 shrunkCard(vec2 uv, float layer, float kept) {
+  vec2 held = 0.5 + (uv - 0.5) / max(kept, 0.001);
+  vec4 drawn = textureGrad(sprigs, vec3(held, layer), dFdx(uv), dFdy(uv));
+  if (held != clamp(held, 0.0, 1.0)) drawn.a = 0.0;
+  return drawn;
+}`;
+
 export const LEAFY_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
@@ -1571,6 +1582,7 @@ flat in float remote;
 uniform float species;
 uniform vec2 layers;
 uniform mediump sampler2DArray sprigs;
+${CARD_AT_EYE}
 ${DITHER}
 out vec4 color;
 void main() {
@@ -1586,11 +1598,9 @@ void main() {
   // stipple, they shrink. A leaf coming up to the eye shrinks too, about the middle of its card, where its twig is.
   float facet = card && thrown <= 0.0 ? smoothstep(0.08, 0.34, abs(dot(own, look))) : 1.0;
   float afar = smoothstep(6.0, 12.0, distance(eye, spot));
-  float kept = card && thrown <= 0.0 ? smoothstep(0.8, 2.5, distance(eye, spot)) * mix(facet, 1.0, afar) : 1.0;
-  vec2 held = 0.5 + (g - 0.5) / max(kept, 0.001);
-  drawn = textureGrad(sprigs, vec3(held, layer), dFdx(g), dFdy(g));
+  float kept = card && thrown <= 0.0 ? eyeRoom(distance(eye, spot)) * mix(facet, 1.0, afar) : 1.0;
+  drawn = shrunkCard(g, layer, kept);
   if (card) {
-    if (held != clamp(held, 0.0, 1.0)) discard;
     // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
     solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
     solid *= mix(1.0, facet, afar);
@@ -2139,6 +2149,7 @@ in vec3 spot;
 in vec3 facing;
 in vec4 dye;
 uniform mediump sampler2DArray sprigs;
+${CARD_AT_EYE}
 ${DITHER}
 out vec4 color;
 // Small stones laid by hand: light ones, with dark ones in waves on the squares and in bands along the street.
@@ -2349,11 +2360,7 @@ void main() {
   if (dye.a > 21.5) {
     // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
     // the drawing, so the light falls by the plane of the card.
-    // A leaf that comes up to the eye shrinks about the middle of its card until it is gone, or a small one would fill the view.
-    float kept = thrown > 0.0 ? 1.0 : smoothstep(0.6, 1.8, distance(eye, spot));
-    vec2 at = 0.5 + (facing.xy - 0.5) / max(kept, 0.001);
-    vec4 drawn = textureGrad(sprigs, vec3(at, floor(dye.a - 21.5)), dFdx(facing.xy), dFdy(facing.xy));
-    if (at != clamp(at, 0.0, 1.0)) drawn.a = 0.0;
+    vec4 drawn = shrunkCard(facing.xy, floor(dye.a - 21.5), thrown > 0.0 ? 1.0 : eyeRoom(distance(eye, spot)));
     if (drawn.a < 0.45) discard;
     if (thrown > 0.0) { color = dusk(spot); return; }
     vec3 own = normalize(cross(dFdx(spot), dFdy(spot))), look = normalize(spot - eye);
