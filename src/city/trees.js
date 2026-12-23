@@ -329,7 +329,7 @@ export const LANES = 48;
 export const lanesNear = (roads, { width, depth }, [x, z], reach) => {
   const [sx, sz] = [width / 65535, depth / 65535];
   const found = [];
-  for (let k = 0; k < roads.length; k += 6) {
+  for (const k of stretchesNear(roads, sx, sz, x, z, reach + VERGE + 40)) {
     const [ax, az, bx, bz] = [roads[k] * sx, roads[k + 1] * sz, roads[k + 2] * sx, roads[k + 3] * sz];
     const half = roads[k + 4] / 200 + VERGE;
     const away = offStretch(x, z, ax, az, bx, bz) - half;
@@ -344,6 +344,32 @@ export const lanesNear = (roads, { width, depth }, [x, z], reach) => {
   return { ends, halves };
 };
 const VERGE = 1.2;
+// The map has tens of thousands of stretches and the list is asked for while walking, so each is filed once under the cells of
+// its box, and only the cells around the place are read.
+const FILE = 64;
+const filed = new WeakMap();
+const stretchesNear = (roads, sx, sz, x, z, reach) => {
+  if (!filed.has(roads)) {
+    const cells = new Map();
+    for (let k = 0; k < roads.length; k += 6) {
+      const xs = [roads[k] * sx, roads[k + 2] * sx];
+      const zs = [roads[k + 1] * sz, roads[k + 3] * sz];
+      for (let i = Math.floor(Math.min(...xs) / FILE); i <= Math.floor(Math.max(...xs) / FILE); i++) {
+        for (let j = Math.floor(Math.min(...zs) / FILE); j <= Math.floor(Math.max(...zs) / FILE); j++) {
+          const key = `${i} ${j}`;
+          if (!cells.has(key)) cells.set(key, []);
+          cells.get(key).push(k);
+        }
+      }
+    }
+    filed.set(roads, cells);
+  }
+  const found = new Set();
+  for (let i = Math.floor((x - reach) / FILE); i <= Math.floor((x + reach) / FILE); i++) {
+    for (let j = Math.floor((z - reach) / FILE); j <= Math.floor((z + reach) / FILE); j++) filed.get(roads).get(`${i} ${j}`)?.forEach((k) => found.add(k));
+  }
+  return found;
+};
 const offStretch = (x, z, ax, az, bx, bz) => {
   const [dx, dz] = [bx - ax, bz - az];
   const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));

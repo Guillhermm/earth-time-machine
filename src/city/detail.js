@@ -393,6 +393,31 @@ const gableEnd = (F, s, { deep, tall }, { end, frame, shutters, wear, tone, roof
   ];
 };
 
+// A tiled roof that falls to all four sides, with deep eaves: each slope laid course by course, every course shorter than the
+// one under it, and a ridge of round tiles over the hips.
+const hipped = (F, s0, s1, { color, rise }, { deep, tall, seed, light }) => {
+  const [over, run, eave] = [0.9, deep / 2, tall - 0.15];
+  const [total, courses] = [run + over, 6];
+  const up = (k) => eave + ((tall + rise - eave) * k) / courses;
+  const inward = (k) => -over + (total * k) / courses;
+  const end = (s, from, to) => front(...[from, to].map((out) => { const [x, , z] = F.at(s, out, 0); return [x, z]; }));
+  const slopes = [
+    [F, s0, s1, 0, 1], [F, s0, s1, -deep, -1], [end(s0, -deep, 0), 0, deep, 0, 1], [end(s1, 0, -deep), 0, deep, 0, 1],
+  ];
+  const trim = coat([0.86, 0.83, 0.74], 'timber');
+  return [
+    ...slopes.flatMap(([G, a, b, wall, way], side) => Array.from({ length: courses }, (_, k) => {
+      const half = inward(k + 0.5);
+      return tiles(G, a + half, b - half, [wall - way * inward(k + 1), up(k + 1)], [wall - way * inward(k), up(k)], color, seed + side * 7 + k, light);
+    }).flat()),
+    ...capping(F, s0 + run, s1 - run, -run, tall + rise + 0.04, color, 0.11, light),
+    ...[[s0, 1, 0, -1], [s1, -1, 0, -1], [s0, 1, -deep, 1], [s1, -1, -deep, 1]].flatMap(([s, to, wall, way]) => F.bar(
+      [[s - to * over, wall - way * over, eave + 0.05, 0.08], [s + to * run, -run, tall + rise + 0.05, 0.08]], light ? 4 : 7, coat(shade(color, 0.9), 'tile'))),
+    ...[[over - 0.05, over], [-deep - over, -deep - over + 0.05]].flatMap(([p, q]) => F.block(s0 - over, s1 + over, p, q, eave - 0.16, eave, trim)),
+    ...[s0 - over, s1 + over - 0.05].flatMap((s) => F.block(s, s + 0.05, -deep - over, over, eave - 0.16, eave, trim)),
+  ];
+};
+
 // One house of a row, between s0 and s1 of the front, its wall at out 0 and the street toward positive out. part says which
 // of its pieces to make, since all of them together are more corners than one mesh can tell apart.
 const HOUSE = {
@@ -441,6 +466,7 @@ const HOUSE = {
     ];
   },
   roof: (F, s0, s1, { roof, balcony, tone }, { deep, tall, seed, light }) => {
+    if (roof.hip) return hipped(F, s0, s1, roof, { deep, tall, seed, light });
     const { color, rise } = roof;
     const [mid, ridge, eave] = [-deep / 2, tall + rise, tall - 0.1];
     const board = coat([0.92, 0.91, 0.86], 'timber');
@@ -523,7 +549,7 @@ const villaShell = (item) => {
 };
 
 // A wall of plaster with its plinth, uneven top and coping of clay tiles.
-const rendered = ({ path: [a, b], high, color, light = false }) => {
+const rendered = ({ path: [a, b], high, color, level = false, light = false }) => {
   const F = front(a, b);
   const paint = coat(color, 'plaster');
   const n = Math.max(1, Math.round(F.long / 0.5));
@@ -536,9 +562,11 @@ const rendered = ({ path: [a, b], high, color, light = false }) => {
     }).flat(),
     ...[0, F.long].flatMap((s) => F.bar([[s, 0, -0.3, 0.11], [s, 0, high, 0.11]], 10, paint)),
     ...F.block(0, F.long, -0.13, 0.13, -0.3, 0.3, coat(shade(color, 0.72), 'concrete')),
-    ...capping(F, 0, F.long, 0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
-    ...capping(F, 0.12, F.long, -0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
-    ...capping(F, 0, F.long, 0, high + 0.13, [0.66, 0.32, 0.2], 0.085, light),
+    ...(level ? F.block(0, F.long, -0.12, 0.12, high - 0.02, high + 0.06, coat(shade(color, 0.93), 'concrete')) : [
+      ...capping(F, 0, F.long, 0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
+      ...capping(F, 0.12, F.long, -0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
+      ...capping(F, 0, F.long, 0, high + 0.13, [0.66, 0.32, 0.2], 0.085, light),
+    ]),
   ];
 };
 
@@ -808,6 +836,40 @@ const kerb = ({ path: [a, b], color = [0.68, 0.66, 0.6] }) => {
   return Array.from({ length: Math.floor(F.long / 0.62) }, (_, i) => F.block(i * 0.62 + 0.012, (i + 1) * 0.62, -0.08 + 0.012 * luck(i, 15), 0.08 + 0.012 * luck(i, 16), -0.2, 0.14 + 0.022 * luck(i, 17), coat(shade(color, 0.86 + 0.26 * luck(i, 18)), 'concrete'))).flat();
 };
 
+// Areca palms grow in clumps: many thin canes of unequal height from one foot, each leaning away from the middle, with
+// arched fronds cut into leaflets from the top of each down to the ground. The inside of a clump is in its own shade.
+const areca = ({ path, tall = 6.5, color = [0.24, 0.38, 0.1], light = false }) => path.flatMap(([x, z], clump) => {
+  const stems = 11 + (clump % 4);
+  const frond = ([px, py, pz], turn, long, lift, seed, tone) => {
+    const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
+    const at = (t) => [px + dx * long * t, py + lift * t - (lift + 0.7) * t * t, pz + dz * long * t];
+    const many = light ? 4 : 10;
+    const coat = plain(color.map((c) => c * tone * (0.8 + 0.4 * luck(seed, 91))));
+    return [
+      ...rod([0, 0.5, 1].map((t) => [...at(t), 0.018 * (1 - 0.7 * t)]), 3, coat),
+      ...Array.from({ length: many }, (_, i) => {
+        const t = 0.12 + (0.86 * (i + 0.5)) / many;
+        const [a, b] = [at(t - 0.4 / many), at(t + 0.4 / many)];
+        const reach = 0.55 * (1 - 0.55 * t) * (0.8 + 0.4 * luck(seed + i, 92));
+        return [-1, 1].flatMap((side) => tri(a, b, [(a[0] + b[0]) / 2 - dz * side * reach + dx * reach * 0.5, (a[1] + b[1]) / 2 - reach * 0.45, (a[2] + b[2]) / 2 + dx * side * reach + dz * reach * 0.5], coat));
+      }).flat(),
+    ];
+  };
+  return Array.from({ length: stems }, (_, k) => {
+    const seed = clump * 37 + k;
+    const turn = k * 2.4 + clump;
+    const high = tall * (0.3 + 0.7 * luck(seed, 93));
+    const lean = 0.2 + 1.0 * luck(seed, 94);
+    const foot = [x + 0.25 * Math.cos(turn), z + 0.25 * Math.sin(turn)];
+    const top = [foot[0] + lean * Math.cos(turn), high, foot[1] + lean * Math.sin(turn)];
+    const cane = plain([0.42, 0.45, 0.18].map((c) => c * (0.7 + 0.5 * luck(seed, 95))));
+    return [
+      ...rod([[foot[0], -0.2, foot[1], 0.055], [(foot[0] * 2 + top[0]) / 3, high * 0.5, (foot[1] * 2 + top[2]) / 3, 0.045], [...top, 0.035]], light ? 3 : 5, cane),
+      ...Array.from({ length: light ? 4 : 7 }, (__, f) => frond(top, turn + (f - 3) * 0.9, 1.3 + 0.7 * luck(seed + f, 96), 1.2 - 0.25 * (f % 3), seed * 7 + f, 1.05 - 0.12 * (f % 3))),
+    ].flat();
+  }).flat().concat(Array.from({ length: light ? 5 : 11 }, (_, f) => frond([x, 0.5 + 1.3 * luck(clump + f, 97), z], f * 2.4, 1.1 + 0.5 * luck(f, 98), 0.8, clump * 53 + f, 0.55)).flat());
+});
+
 // The kinds that have a lighter shape, for when the eye is not near.
-export const LIGHTENS = new Set(['villa', 'palings', 'rendered', 'blockwork', 'boards', 'shrubs', 'crowns', 'grass']);
-export const DETAIL = { villa, villaShell, palings, rendered, blockwork, louvers, boards, pylon, wiring, cables, shrubs, crowns, grass, kerb };
+export const LIGHTENS = new Set(['villa', 'palings', 'rendered', 'blockwork', 'boards', 'shrubs', 'crowns', 'grass', 'areca']);
+export const DETAIL = { villa, villaShell, palings, rendered, blockwork, louvers, boards, pylon, wiring, cables, shrubs, crowns, grass, kerb, areca };

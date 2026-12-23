@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hash } from '../src/city/palms.js';
@@ -102,4 +103,24 @@ test('no young plant of the forest floor stands on a carriageway of the map', ()
   }
   assert.ok(onLane(lanes, 155.5, 115));
   assert.ok(lanesNear(roads, size, [900, 900], 40).halves.every((half) => half < 0));
+});
+
+test('the lanes around a place are the same as if every road of the map were looked at, however far apart they are filed', () => {
+  const size = { width: 4096, depth: 4096 };
+  const unit = 65535 / 4096;
+  const at = (metres) => Math.round(metres * unit);
+  // A long road that crosses many cells of the file, and a short one far away.
+  const roads = new Uint16Array([at(10), at(500), at(900), at(500), 700, 1, at(3000), at(3000), at(3010), at(3000), 700, 1]);
+  const lanes = lanesNear(roads, size, [450, 520], 40);
+  assert.equal(lanes.halves.filter((half) => half >= 0).length, 1);
+  assert.ok(onLane(lanes, 450, 501) && !onLane(lanes, 450, 520));
+  assert.equal(lanesNear(roads, size, [3005, 3000], 40).halves.filter((half) => half >= 0).length, 1);
+});
+
+test('the shader holds young plants off the lanes and shrinks a leaf that comes up to the eye', () => {
+  const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
+  assert.match(shaders, /uniform vec4 lanes\[\$\{LANES\}\];/);
+  assert.match(shaders, /distance\(p, a \+ d \* clamp\(dot\(p - a, d\)[^\n]*< laneHalf\[i\]\) return true;/);
+  assert.match(shaders, /onLane\([^)]*\)/);
+  assert.match(shaders, /float kept = thrown > 0\.0 \? 1\.0 : smoothstep\(0\.6, 1\.8, distance\(eye, spot\)\);/);
 });

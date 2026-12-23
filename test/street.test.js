@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD, isLeafCard, shrub, stem, tiles } from '../src/city/detail.js';
+import { BALUSTER, DETAIL_ROLE, LEAF_CARD, isLeafCard, shrub, stem, tiles, DETAIL } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -814,7 +814,7 @@ test('the kinds the road tests set apart are kinds a street can draw', () => {
 });
 
 test('no leaf, blade of grass or stem reaches over the asphalt of a road of the map', () => {
-  const green = ['grass', 'shrubs', 'crowns', 'foliage', 'bloom'];
+  const green = ['grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca'];
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
     const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
@@ -1222,4 +1222,54 @@ test('the bark of a stem is told its angle round it, its height and its girth, a
   assert.ok(wood.every((c) => c[6] >= 0 && c[6] <= 2 * Math.PI + 1e-9 && c[7] >= 0 && c[7] < 2.2 && c[8] > 0 && c[8] <= 0.07));
   assert.ok(Math.max(...wood.map((c) => c[6])) > 6.2 && wood.some((c) => c[8] > 0.06) && wood.some((c) => c[8] < 0.002), 'twigs are thin');
   assert.equal(all.filter((c) => c[9] >= LEAF_CARD).length, 3 * 6);
+});
+
+test('a street not asked about while the tab was hidden takes its shape at once, with no change to run', () => {
+  const lodAt = lodKeeper();
+  const one = { box: [0, 10, 0, 10], place: { items: [] } };
+  const near = [5, 1.7, 5];
+  const far = [500, 1.7, 5];
+  assert.deepEqual(lodAt(one, near, 1.7, 0), { shape: 'body', kept: 1 });
+  assert.equal(lodAt(one, far, 1.7, 0.1).kept, 0);
+  assert.deepEqual(lodAt(one, near, 1.7, 30), { shape: 'body', kept: 1 });
+});
+
+test('a hipped roof falls to all four sides past the walls, and a level wall top has no tiles', () => {
+  const parts = detail({ kind: 'villa', path: [[0, 0], [8, 0]], count: 1, part: 'roof', tall: 5.5, deep: 6, style: { roof: { hip: true, rise: 1.6, color: [0.6, 0.3, 0.2] } } });
+  const tile = parts.filter((c) => c[9] === DETAIL_ROLE.tile);
+  const [xs, zs] = [tile.map((c) => c[0]), tile.map((c) => c[2])];
+  assert.ok(Math.min(...xs) < -0.2 && Math.max(...xs) > 8.2 && Math.min(...zs) < -0.6 && Math.max(...zs) > 6.6);
+  assert.ok(Math.max(...tile.map((c) => c[1])) > 7.0);
+  const wall = { kind: 'rendered', path: [[0, 0], [4, 0]], high: 3, color: [0.9, 0.9, 0.9] };
+  assert.ok(detail(wall).some((c) => c[9] === DETAIL_ROLE.tile));
+  assert.ok(!detail({ ...wall, level: true }).some((c) => c[9] === DETAIL_ROLE.tile));
+});
+
+test('no estimated block of the map is left standing inside a house of Rua Victor Soares', () => {
+  const file = readFileSync(new URL('../data/city/caraguatatuba/buildings.bin', import.meta.url));
+  const table = new Uint16Array(file.buffer, file.byteOffset, file.length / 2);
+  const gone = yardsOf(placed);
+  const blocks = Array.from({ length: table.length / 8 }, (_, i) => ({ x: (table[i * 8] / 65535) * city.width, z: (table[i * 8 + 1] / 65535) * city.depth, r: Math.hypot(table[i * 8 + 2], table[i * 8 + 3]) / 200 }))
+    .filter((b) => !gone.some((y) => Math.hypot(b.x - y.x, b.z - y.z) < y.r));
+  const left = placed.filter((s) => /^tabatingaSoares/.test(s.id)).flatMap((s) => s.items.filter((i) => i.kind === 'villa' && i.part === 'walls').flatMap(({ path: [a, b], deep = 6 }) => {
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [ux, uz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    // The front and the back of the house: a block whose middle is inside, or close enough to reach into it, is in the way.
+    const back = [a, b].map(([x, z]) => [x - uz * deep, z + ux * deep]);
+    const ring = [a, b, back[1], back[0]].map(([x, z]) => [s.x + x, s.z + z]);
+    return blocks.filter((k) => {
+      const p = [k.x, k.z];
+      return inside(p, ring) || distance(p, [...ring, ring[0]]) < Math.min(k.r * 0.7, 5);
+    }).map((k) => `${s.id} ${k.x.toFixed(0)},${k.z.toFixed(0)}`);
+  }));
+  assert.deepEqual(left, []);
+});
+
+test('a clump of areca palms has canes of unequal height leaning out from one foot, with fronds down to the ground', () => {
+  const all = corners(DETAIL.areca({ path: [[0, 0]], tall: 7 }));
+  const reach = (from, to) => Math.max(...all.filter((c) => c[1] >= from && c[1] < to).map((c) => Math.hypot(c[0], c[2])));
+  assert.ok(Math.max(...all.map((c) => c[1])) > 5.5 && Math.min(...all.map((c) => c[1])) < 0.3);
+  assert.ok(reach(4, 9) > 1.5 && reach(0, 1) > 0.8 && reach(0, 9) < 4);
+  assert.ok(new Set(all.filter((c) => c[1] > 2).map((c) => Math.round(c[1]))).size > 3);
+  assert.ok(DETAIL.areca({ path: [[0, 0]], light: true }).length < all.length * 10 / 2);
 });
