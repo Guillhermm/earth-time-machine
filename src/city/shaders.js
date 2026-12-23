@@ -1469,6 +1469,17 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 
+// A leaf card coming up to the eye shrinks about its middle, where its twig is, until it is gone: kept goes from 1 to 0.
+// Needs the sprigs sampler declared before it.
+const CARD_AT_EYE = `
+float eyeRoom(float away) { return smoothstep(0.6, 1.8, away); }
+vec4 shrunkCard(vec2 uv, float layer, float kept) {
+  vec2 held = 0.5 + (uv - 0.5) / max(kept, 0.001);
+  vec4 drawn = textureGrad(sprigs, vec3(held, layer), dFdx(uv), dFdy(uv));
+  if (held != clamp(held, 0.0, 1.0)) drawn.a = 0.0;
+  return drawn;
+}`;
+
 export const LEAFY_VERTEX = `${COMMON}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
@@ -1478,6 +1489,7 @@ uniform float species;
 uniform vec2 nominal;
 ${ROOTED}
 out vec3 spot;
+out vec3 ray;
 out vec3 tint;
 out vec3 facing;
 out vec3 leaf;
@@ -1551,6 +1563,8 @@ void main() {
   if (!shrub && under < 0.5 && tall > 4.5 && above < 3.6) spot.y = mix(spot.y, t.h + 2.7 + 0.25 * above, pliant);
   // Those listed one by one never give way to the plain trees of far off.
   remote = place.w > ${(PICKED - 0.5).toFixed(1)} || under > 0.5 ? away : min(away, 100.0);
+  // From the eye, in numbers small enough that the difference between two pixels is not lost, as it is city-wide.
+  ray = spot - eye;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
   if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
@@ -1559,6 +1573,7 @@ void main() {
 
 export const LEAFY_FRAGMENT = `${COMMON}
 in vec3 spot;
+in vec3 ray;
 in vec3 tint;
 in vec3 facing;
 in vec3 leaf;
@@ -1567,26 +1582,28 @@ flat in float remote;
 uniform float species;
 uniform vec2 layers;
 uniform mediump sampler2DArray sprigs;
+${CARD_AT_EYE}
 ${DITHER}
 out vec4 color;
 void main() {
   if (thrown <= 0.0 && dithered(remote)) discard;
   float solid = 1.0, layer = layers.x;
-  vec3 look = normalize(eye - spot), own = normalize(cross(dFdx(spot), dFdy(spot)));
+  vec3 look = normalize(eye - spot), own = normalize(cross(dFdx(ray), dFdy(ray)));
   vec4 drawn = vec4(1.0);
   bool card = leaf.z > 0.5;
   // Both are taken for every pixel, as the derivatives of a texture must be.
   vec2 g = leaf.xy * 0.5 + 0.5, pixel = fwidth(g) * float(textureSize(sprigs, 0).x);
   if (leaf.z > 1.5) layer = layers.y;
-  drawn = texture(sprigs, vec3(g, layer));
+  // Flat cards give themselves away when seen from the side. Far off they thin out; close by, where a thinned leaf is a
+  // stipple, they shrink. A leaf coming up to the eye shrinks too, about the middle of its card, where its twig is.
+  float facet = card && thrown <= 0.0 ? smoothstep(0.08, 0.34, abs(dot(own, look))) : 1.0;
+  float afar = smoothstep(6.0, 12.0, distance(eye, spot));
+  float kept = card && thrown <= 0.0 ? eyeRoom(distance(eye, spot)) * mix(facet, 1.0, afar) : 1.0;
+  drawn = shrunkCard(g, layer, kept);
   if (card) {
-    // What still comes right up to the eye goes whole: a half faded leaf as large as the screen is a stippled fan.
-    if (thrown <= 0.0 && distance(eye, spot) < 1.2) discard;
     // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
     solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
-    // Flat cards give themselves away when seen from the side.
-    // Leaves in the face of the viewer give way, so that nobody walks through them.
-    if (thrown <= 0.0) solid *= smoothstep(0.08, 0.34, abs(dot(own, look)));
+    solid *= mix(1.0, facet, afar);
     if (solid < (thrown > 0.0 ? 0.5 : 0.18)) discard;
     drawn.rgb /= max(drawn.a, 0.01);
   }
@@ -2104,6 +2121,7 @@ layout(location = 2) in vec4 paint;
 uniform vec3 place;
 uniform float lies, floored;
 out vec3 spot;
+out vec3 ray;
 out vec3 facing;
 out vec4 dye;
 void main() {
@@ -2116,6 +2134,8 @@ void main() {
   bool bank = paint.a > 5.5 && paint.a < 7.5;
   // Two meters under the ground, deeper than the nudge toward the eye below.
   if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
+  // From the eye, as for the leaves of the trees: card normals taken from city-wide places are noise up close.
+  ray = spot - eye;
   dye = paint;
   if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
@@ -2129,9 +2149,11 @@ void main() {
 }`;
 export const LANDMARK_FRAGMENT = `${COMMON}
 in vec3 spot;
+in vec3 ray;
 in vec3 facing;
 in vec4 dye;
 uniform mediump sampler2DArray sprigs;
+${CARD_AT_EYE}
 ${DITHER}
 out vec4 color;
 // Small stones laid by hand: light ones, with dark ones in waves on the squares and in bands along the street.
@@ -2342,14 +2364,10 @@ void main() {
   if (dye.a > 21.5) {
     // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
     // the drawing, so the light falls by the plane of the card.
-    // A leaf that comes up to the eye shrinks about the middle of its card until it is gone, or a small one would fill the view.
-    float kept = thrown > 0.0 ? 1.0 : smoothstep(0.6, 1.8, distance(eye, spot));
-    vec2 at = 0.5 + (facing.xy - 0.5) / max(kept, 0.001);
-    vec4 drawn = textureGrad(sprigs, vec3(at, floor(dye.a - 21.5)), dFdx(facing.xy), dFdy(facing.xy));
-    if (at != clamp(at, 0.0, 1.0)) drawn.a = 0.0;
+    vec4 drawn = shrunkCard(facing.xy, floor(dye.a - 21.5), thrown > 0.0 ? 1.0 : eyeRoom(distance(eye, spot)));
     if (drawn.a < 0.45) discard;
     if (thrown > 0.0) { color = dusk(spot); return; }
-    vec3 own = normalize(cross(dFdx(spot), dFdy(spot))), look = normalize(spot - eye);
+    vec3 own = normalize(cross(dFdx(ray), dFdy(ray))), look = normalize(spot - eye);
     if (dot(own, look) > 0.0) own = -own;
     vec3 leaf = dye.rgb * drawn.rgb / max(drawn.a, 0.01) * 1.55;
     vec3 c = leaf * (0.55 + 0.55 * max(dot(own, sun), 0.0) + 0.14 * own.y) + leaf * vec3(1.0, 0.95, 0.4) * 0.5 * max(dot(-own, sun), 0.0);
