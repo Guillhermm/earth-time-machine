@@ -1036,7 +1036,7 @@ void main() {
     c = vec3(0.67, 0.65, 0.61) * (0.90 + 0.16 * noise(spot.xz * 2.2)) * (1.0 - 0.18 * smoothstep(0.03 + pixel, 0.01, joint));
     c = mix(c, vec3(0.80, 0.79, 0.76), step(abs(lane.y), lane.z * 0.5 + 0.18));
     // Earth washed over the end that goes under.
-    c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)));
+    c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)) * smoothstep(0.0, 0.1, low));
   } else if (lane.z > 7.5) {
     float dash = smoothstep(0.08 + pixel, 0.08, abs(lane.y)) * step(fract(lane.x / 6.0), 0.5);
     // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.

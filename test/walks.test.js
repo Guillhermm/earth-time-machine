@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { coverage, cutWalks, walkSets, walkShelf } from '../src/city/walks.js';
 import { placeLandmarks } from '../src/city/landmarks.js';
 import { streetscape } from '../src/city/street.js';
-import { TERRAIN_FRAGMENT } from '../src/city/shaders.js';
+import { ROAD_FRAGMENT, TERRAIN_FRAGMENT } from '../src/city/shaders.js';
 import { compile } from './glsl.js';
 
 const data = (name) => readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url));
@@ -141,4 +141,12 @@ test('the scene draws the cut copy and the pieces in the sidewalk pass, near the
   };
   assert.deepEqual(draw({}), [[1, 'roads', 'cut', 'near'], [1, 'pieces', 3], [0, 'roads', 'all', 'near', 'far']]);
   assert.deepEqual(draw({ moment: { natural: 0, year: 2000 } }), [[1, 'roads', 'all', 'near'], [0, 'roads', 'all', 'near', 'far']]);
+});
+
+test('earth tints only the ends that go under, never a sidewalk that was not cut', () => {
+  const [, amount] = /vec3\(0\.38, 0\.30, 0\.20\).*?, (smoothstep\(0\.2, 0\.75, low.*)\);\n/.exec(ROAD_FRAGMENT);
+  const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const tint = (low, grain) => new Function('low', 'noise', 'smoothstep', 'spot', `return ${amount}`)(low, () => grain, smoothstep, {});
+  [0, 0.5, 1].forEach((grain) => assert.equal(tint(0, grain), 0));
+  assert.ok(tint(1, 0) > 0.9);
 });
