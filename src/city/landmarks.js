@@ -1,3 +1,4 @@
+import { shareChunks } from './cull.js';
 import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
 import { SHRUB } from './grove.js';
 import { shrubbery, streetscape } from './street.js';
@@ -498,10 +499,33 @@ const listed = (placed, kind) => placed.flatMap(({ x, z, from, items }) => (item
 export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...items.map((item) => item.path)].flat().map(([a, b]) => Math.hypot(a, b)));
 // Too far to draw: past the limit of its kind, or past its own near, both counted from its edge.
 export const tooFar = ({ x, z, reach, near = Infinity }, eye, clearance, limit) => Math.hypot(x - eye[0], z - eye[2], clearance) - reach > Math.min(near, limit);
+// Past this distance in meters a street is drawn with its lighter shapes, one mesh giving way to the other pixel by pixel
+// over a band this wide on each side of it.
+export const LIGHT_BEYOND = 25;
+export const LIGHT_BAND = 3;
+// How far a street's pieces stand from the points of its paths.
+const AROUND = 8;
+export const boxOf = ({ x, z, items = [] }) => {
+  const points = items.flatMap((item) => item.path);
+  return [0, 1].flatMap((k) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))]).map((v, i) => v + (i < 2 ? x : z));
+};
+// Which of its meshes a street needs from the eye: the close one, the lighter one, or both, sharing the band between them.
+export const lodOf = ([west, east, north, south], [x, , z], clearance) => {
+  const near = Math.hypot(Math.max(west - AROUND - x, 0, x - east - AROUND), Math.max(north - AROUND - z, 0, z - south - AROUND), Math.max(clearance - AROUND, 0));
+  const farthest = Math.hypot(Math.max(x - west, east - x) + AROUND, Math.max(z - north, south - z) + AROUND, clearance);
+  if (farthest <= LIGHT_BEYOND - LIGHT_BAND) return 'body';
+  return near >= LIGHT_BEYOND + LIGHT_BAND ? 'far' : 'both';
+};
+// The close pieces are drawn after the rest, those without leaf cards first and each lot from the nearest, so that what is
+// hidden is not shaded.
+export const drawOrder = (list, [x, , z]) => {
+  const away = ({ box: [west, east, north, south] }) => Math.hypot(Math.max(west - x, 0, x - east), Math.max(north - z, 0, z - south));
+  return [...list.filter((one) => !one.box), ...list.filter((one) => one.box).sort((a, b) => a.leafy - b.leafy || away(a) - away(b))];
+};
 // Past this distance from its edge, in metres, a street that stands where blocks of the estimate were hands them back, so
 // that a street adds nothing seen from afar. It goes at `far` and returns at `near`, so as not to flicker between them.
 export const SWAP = { near: 550, far: 600 };
-export const swapped = ({ model, items = [] }) => model === 'street' && items.some(({ kind }) => kind === 'shed' || kind === 'yard');
+export const swapped = ({ model, items = [] }) => model === 'street' && items.some(({ kind }) => kind === 'shed' || kind === 'villaShell' || kind === 'villa' || kind === 'yard');
 // Which of those streets are modeled from where the eye is. The one answer serves both for drawing a street and for hiding
 // its blocks, so the two cannot disagree.
 export const streetSwap = (placed) => {
@@ -1128,6 +1152,9 @@ export const LEANING = -100;
 export const OPEN_ALMOND = 7;
 export const treesOf = (placed) => [
   ...listed(placed, 'almonds').map(({ 0: x, 1: z, born }, i) => Object.assign([x, z, (i * 0.37 + 0.55) % 1, OPEN_ALMOND], born && { born })),
+  // Trees whose crowns close over a street from either side: the third value of each place is the heading they lean to, in
+  // degrees from the east toward the south.
+  ...listed(placed, 'bowers').map(({ 0: x, 1: z, 2: heading, born }, i) => Object.assign([x, z, (i * 0.37 + 0.2) % 1, LEANING - heading], born && { born })),
   ...placed.filter(({ model }) => model.endsWith('Square')).flatMap(({ model, x, z, turn }) => SQUARES[model.replace('Square', '')].trees
     .map(([a, b], i) => [x + a * cos(turn) - b * sin(turn), z + a * sin(turn) + b * cos(turn), (i * 0.37 + 0.2) % 1, COMMON])),
   ...placed.filter(({ model }) => model === 'grove').flatMap(({ x, z, path }) => path.map(([a, b, lean], i) => [x + a, z + b, (i * 0.37 + 0.2) % 1, lean === undefined ? COMMON : LEANING - lean])),
@@ -1136,3 +1163,7 @@ export const treesOf = (placed) => [
     return [...beds.filter(({ kind }) => kind === 'tree'), ...trees].map((t, i) => [one.x + t.x, one.z + t.z, (i * 0.37 + 0.2) % 1, COMMON]);
   }),
 ];
+
+// A landmark's meshes ready for the card: each corner once and the order they are drawn in. Telling the corners apart takes
+// longer than shaping them, so this runs where the shaping does.
+export const landmarkShapes = (one) => Object.fromEntries(Object.entries(landmarkMesh(one)).map(([name, points]) => [name, shareChunks(points, 10)]));

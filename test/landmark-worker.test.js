@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { landmarkMesh, placeLandmarks } from '../src/city/landmarks.js';
+import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 
@@ -14,7 +14,8 @@ test('the landmark worker sends back the meshes the page would make, each landma
   globalThis.onmessage({ data: { placed: structuredClone(placed) } });
   assert.deepEqual(sent.map(({ data }) => data.i), placed.map((_, i) => i));
   sent.forEach(({ data: { i, parts }, transfer }) => {
-    assert.deepEqual(parts, landmarkMesh(placed[i]));
-    assert.deepEqual(transfer, Object.values(parts).map((points) => points.buffer), 'handed over, not copied');
+    assert.deepEqual(parts, landmarkShapes(placed[i]));
+    assert.ok(Object.values(parts).flat().every(({ points, order }) => points instanceof Float32Array && order instanceof Uint16Array), 'already shared');
+    assert.deepEqual(transfer, Object.values(parts).flat().flatMap(({ points, order }) => [points.buffer, order.buffer]), 'handed over, not copied');
   });
 });

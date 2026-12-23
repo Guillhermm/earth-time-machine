@@ -60,7 +60,7 @@ test('no guessed building stands in the squares, in the church or on the hilltop
 
 test('the squares have trees, inside them', () => {
   const woods = find('tabatingaWoods');
-  const trees = treesOf(placed).filter(([x, z]) => Math.hypot(x - woods.x, z - woods.z) > 400);
+  const trees = treesOf(placed.filter((l) => l.model !== 'street')).filter(([x, z]) => Math.hypot(x - woods.x, z - woods.z) > 400);
   assert.equal(trees.length, 21);
   trees.forEach(([x, z]) => assert.ok([['pracaMatriz', 40], ['pracaCandidoMota', 40], ['orlaMartimPraca', 60]].some(([id, r]) => Math.hypot(x - find(id).x, z - find(id).z) < r)));
 });

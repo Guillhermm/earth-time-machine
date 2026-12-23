@@ -76,7 +76,8 @@ export const weaver = (gl) => {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
     return order.length;
   };
-  const woven = (points, parts) => wovenFrom(shareCorners(points, parts.reduce((a, b) => a + b)), parts);
+  // The mesh is either loose corners or already shared by the worker.
+  const woven = (points, parts) => wovenFrom(points.order ? points : shareCorners(points, parts.reduce((a, b) => a + b)), parts);
   const wovenFrom = (shared, parts) => {
     const array = gl.createVertexArray();
     gl.bindVertexArray(array);
@@ -89,4 +90,15 @@ export const weaver = (gl) => {
     return { array, count };
   };
   return { buffered, wovenFrom, woven };
+};
+
+// Meshes of no more corners than one can tell apart, cut between triangles, so that no builder has to count them.
+export const shareChunks = (points, each) => {
+  try {
+    return [shareCorners(points, each)];
+  } catch (error) {
+    if (!error.message.includes('65536')) throw error;
+    const half = Math.floor(points.length / each / 6) * 3 * each;
+    return [points.subarray(0, half), points.subarray(half)].flatMap((piece) => shareChunks(piece, each));
+  }
 };

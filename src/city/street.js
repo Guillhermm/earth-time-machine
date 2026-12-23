@@ -2,10 +2,11 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { FLEET } from './boats.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS } from './detail.js';
 import { blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export const LAWN_ROLE = 8;
-export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15 };
+export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.concrete };
 // flat is the plain color, with no surface.
 const paint = (color, surface = 'flat', top = 0) => {
   if (surface === 'flat') return [...color, 0];
@@ -17,6 +18,7 @@ const paint = (color, surface = 'flat', top = 0) => {
 
 const WHITE = plain([0.88, 0.88, 0.85]);
 const WOOD = plain([0.33, 0.22, 0.14]);
+const LEAF = plain([0.14, 0.26, 0.10]);
 const POLE = plain([0.20, 0.16, 0.13]);
 const CONCRETE_POLE = plain([0.66, 0.65, 0.61]);
 const STEEL = plain([0.55, 0.57, 0.58]);
@@ -320,14 +322,62 @@ const tables = ({ path }) => path.flatMap(([x, z]) => [
   ...[-0.75, 0.75].flatMap((s) => [...box([x + s - 0.15, 0.42, z - 0.7], [x + s + 0.15, 0.48, z + 0.7], WOOD), ...box([x + s - 0.04, -0.1, z - 0.04], [x + s + 0.04, 0.42, z + 0.04], STEEL)]),
 ]);
 
-const BODY = { tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+// Leaves scattered through a mass along the path: a loose bush, or with trimmed a clipped hedge. Each leaf is one small
+// triangle, so that a mass reads as foliage and not as a ball; flower is the color a part of them takes on the upper side.
+const foliage = ({ path, wide = 1.6, tall = 1.8, leaves = 110, size = 0.24, trimmed = false, flower }) => spots(path, wide * (trimmed ? 0.4 : 0.65)).flatMap(({ x, z, dir }, i) => {
+  const luck = (k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
+  const high = tall * (trimmed ? 1 : 0.7 + 0.6 * luck(1));
+  return Array.from({ length: leaves }, (_, n) => {
+    const [u, v, w] = [luck(n * 4 + 2), luck(n * 4 + 3), luck(n * 4 + 4)];
+    const round = trimmed ? 1 : Math.sqrt(Math.max(0.15, 1 - (2 * v - 1) ** 2));
+    const [s, out, y] = [(u - 0.5) * wide * round, (w - 0.5) * wide * round, v * high];
+    const p = [x + dir[0] * s - dir[1] * out, y, z + dir[1] * s + dir[0] * out];
+    const a = luck(n * 4 + 5) * Math.PI * 2;
+    const bloomed = flower && v > 0.55 && luck(n * 4 + 6) < 0.2;
+    const coat = plain(bloomed ? flower : LEAF.slice(0, 3).map((c) => c * (0.6 + 0.9 * luck(n * 4 + 7) * (0.4 + v))));
+    return tri(p, [p[0] + Math.cos(a) * size, y + size * 0.4, p[2] + Math.sin(a) * size], [p[0] + Math.cos(a + 1.9) * size, y + size * 0.9, p[2] + Math.sin(a + 1.9) * size], coat);
+  }).flat();
+});
+
+// Shrubs or small trees in flower: a green bush with clusters of color over it.
+const bloom = ({ path, tall = 1.4, wide = 0.9, color }) => path.flatMap(([x, z], k) => [
+  ...(tall > 2.5 ? rod([[x, -0.3, z, 0.09], [x, tall - wide, z, 0.06]], 5, WOOD) : []),
+  ...blob([x, tall - wide * 0.7, z], [wide, wide * 0.7, wide], LEAF, 7, 5),
+  ...Array.from({ length: 14 }, (_, i) => {
+    const a = i * 2.4 + k;
+    const up_ = 1 - (i + 0.5) / 14;
+    const r = wide * Math.sqrt(1 - up_ * up_);
+    return blob([x + r * Math.cos(a), tall - wide * 0.7 + wide * 0.7 * up_, z + r * Math.sin(a)], [wide * 0.17, wide * 0.13, wide * 0.17], plain(color), 5, 3);
+  }).flat(),
+]);
+
+// River stones set in the face of a wall: flat six sided pieces in staggered courses along the path, each its own shade.
+const stones = ({ path: [a, b], high, color }) => {
+  const { long, dir } = along(a, b);
+  const at = (s, y) => [a[0] + dir[0] * s, y, a[1] + dir[1] * s];
+  return Array.from({ length: Math.floor(high / 0.26) }, (_, row) => Array.from({ length: Math.floor(long / 0.36) }, (__, i) => {
+    const luck = Math.abs(Math.sin((i + 1) * 12.9898 + (row + 1) * 78.233));
+    const [s, y] = [i * 0.36 + (row % 2) * 0.18 + 0.02, row * 0.26 + 0.13];
+    const coat = plain(color.map((c) => c * (0.7 + 0.6 * ((luck * 437.585) % 1))));
+    const rim = [[-0.17, 0], [-0.09, 0.12], [0.09, 0.11], [0.16, -0.01], [0.08, -0.12], [-0.1, -0.11]].map(([u, v]) => at(s + 0.16 + u, y + v));
+    return rim.slice(1, -1).flatMap((p, k) => tri(rim[0], p, rim[k + 2], coat));
+  }).flat()).flat();
+};
+
+const BODY = { ...DETAIL, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
   ground: ({ path, color, surface, y, ragged }) => patch(ragged ? frayed(path, ragged) : path, y, paint(color, surface)),
   paving: ({ path, width, color, surface = 'pavers', y }) => ribbon(path, width, y, paint(color, surface)),
 };
 
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
-export const streetscape = ({ items }) => ({
-  floor: items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []),
-  body: items.flatMap((item) => BODY[item.kind]?.(item) ?? []),
-});
+export const streetscape = ({ items }) => {
+  const body = (list) => list.flatMap((item) => BODY[item.kind]?.(item) ?? []);
+  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
+  return {
+    floor: items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []),
+    body: fine,
+    // What stands for the close pieces once the eye has moved off, where that is any lighter.
+    ...(light && light.length < fine.length && { far: light }),
+  };
+};

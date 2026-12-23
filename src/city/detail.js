@@ -1,0 +1,649 @@
+// Street pieces made to be looked at from a few meters: openings with depth, roof tiles one by one, turned balusters, leaves
+// as cutout cards. Each is set out along a front from a to b, "out" being meters to the left of that walk and "up" the height.
+import { plain, quad, rod, tri } from './shapes.js';
+
+// Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
+export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21 };
+export const LEAF_CARD = 22;
+
+const coat = (color, kind) => [...color, kind ? DETAIL_ROLE[kind] : 0];
+const shade = (color, k) => color.map((v) => Math.min(1, v * k));
+// The same number for the same seed, from 0 to 1.
+const luck = (n, m = 0) => (Math.abs(Math.sin(n * 12.9898 + m * 78.233 + 0.5)) * 43758.5453) % 1;
+
+export const front = (a, b) => {
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [x, z] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+  const at = (s, out, up) => [a[0] + x * s + z * out, up, a[1] + z * s - x * out];
+  // A block between two distances along, two out and two heights.
+  const block = (s0, s1, o0, o1, y0, y1, paint) => {
+    const p = (i, j, k) => at(i ? s1 : s0, k ? o1 : o0, j ? y1 : y0);
+    return [
+      ...quad(p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), paint), ...quad(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), paint),
+      ...quad(p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0), paint), ...quad(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), paint),
+      ...quad(p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0), paint), ...quad(p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1), paint),
+    ];
+  };
+  const face = (s0, s1, out, y0, y1, paint) => quad(at(s0, out, y0), at(s1, out, y0), at(s1, out, y1), at(s0, out, y1), paint);
+  // A round bar through places given as along, out, up and radius.
+  const bar = (path, sides, paint) => rod(path.map(([s, out, up, r]) => [...at(s, out, up), r]), sides, paint);
+  return { long, at, block, face, bar };
+};
+
+// A turned piece: rings of the radius and height of a profile about an upright axis.
+const lathe = ([cx, cy, cz], profile, sides, paint) => {
+  const ring = ([r, y]) => Array.from({ length: sides + 1 }, (_, i) => {
+    const a = (i / sides) * Math.PI * 2;
+    return [cx + r * Math.cos(a), cy + y, cz + r * Math.sin(a)];
+  });
+  return profile.slice(1).flatMap((next, k) => {
+    const [low, high] = [ring(profile[k]), ring(next)];
+    return Array.from({ length: sides }, (_, i) => quad(low[i], low[i + 1], high[i + 1], high[i], paint)).flat();
+  });
+};
+
+export const BALUSTER = [[0.055, 0], [0.055, 0.05], [0.028, 0.09], [0.05, 0.14], [0.072, 0.26], [0.05, 0.4], [0.026, 0.55], [0.034, 0.66], [0.055, 0.7], [0.055, 0.75]];
+
+// A wall face with rectangular openings left out of it, as a grid of the pieces between their edges.
+const pierced = (F, s0, s1, out, y0, y1, holes, paint) => {
+  const cuts = (ends, pick) => [...new Set([...ends, ...holes.flatMap(pick)])].filter((v) => v >= ends[0] && v <= ends[1]).sort((p, q) => p - q);
+  const along = cuts([s0, s1], (h) => [h.s, h.s + h.wide]);
+  const high = cuts([y0, y1], (h) => [h.low, h.high]);
+  return along.slice(1).flatMap((right, i) => high.slice(1).flatMap((top, j) => {
+    const [s, y] = [(along[i] + right) / 2, (high[j] + top) / 2];
+    return holes.some((h) => s > h.s && s < h.s + h.wide && y > h.low && y < h.high) ? [] : F.face(along[i], right, out, high[j], top, paint);
+  }));
+};
+
+// The four sides of an opening, going back from the face of the wall.
+const reveals = (F, { s, wide, low, high }, out, deep, paint) => [
+  [[s, low], [s + wide, low]], [[s + wide, low], [s + wide, high]], [[s + wide, high], [s, high]], [[s, high], [s, low]],
+].flatMap(([[a, b], [c, d]]) => quad(F.at(a, out, b), F.at(c, out, d), F.at(c, out - deep, d), F.at(a, out - deep, b), paint));
+
+// A louvered shutter hung beside its window: a frame and slats set aslant.
+const shutter = (F, s, wide, out, low, high, color) => {
+  const paint = coat(color, 'timber');
+  return [
+    ...[s, s + wide - 0.06].flatMap((x) => F.block(x, x + 0.06, out, out + 0.05, low, high, paint)),
+    ...[low, (low + high) / 2 - 0.03, high - 0.07].flatMap((y) => F.block(s + 0.06, s + wide - 0.06, out, out + 0.045, y, y + 0.07, paint)),
+    ...Array.from({ length: Math.floor((high - low - 0.14) / 0.085) }, (_, i) => {
+      const y = low + 0.09 + i * 0.085;
+      return quad(F.at(s + 0.06, out + 0.045, y), F.at(s + wide - 0.06, out + 0.045, y), F.at(s + wide - 0.06, out + 0.005, y + 0.06), F.at(s + 0.06, out + 0.005, y + 0.06), coat(shade(color, 0.9), 'timber'));
+    }).flat(),
+  ];
+};
+
+const windowIn = (F, hole, out, { frame, shutters, leaves, wear = 1 }) => {
+  const { s, wide, low, high } = hole;
+  const back = out - 0.2;
+  const paint = coat(frame, 'timber');
+  const panes = Math.max(2, Math.round(wide / 0.55));
+  return [
+    ...reveals(F, hole, out, 0.2, coat([0.86, 0.85, 0.8], 'plaster')),
+    // The dirt the rain washes off the ends of the sill.
+    ...(wear ? [s - 0.04, s + wide + 0.04] : []).flatMap((x, k) => tri(F.at(x - 0.07, out + 0.003, low - 0.075), F.at(x + 0.07, out + 0.003, low - 0.075), F.at(x + 0.03 * (k ? -1 : 1), out + 0.003, low - 0.075 - wear * (0.375 + 0.35 * luck(s * 7 + k, 71))), coat([0.78, 0.76, 0.68], 'plaster'))),
+    ...F.face(s, s + wide, back, low, high, coat([0.16, 0.22, 0.26], 'glass')),
+    ...[s, s + wide - 0.06].flatMap((x) => F.block(x, x + 0.06, back, back + 0.06, low, high, paint)),
+    ...[low, high - 0.06].flatMap((y) => F.block(s, s + wide, back, back + 0.065, y, y + 0.06, paint)),
+    ...Array.from({ length: panes - 1 }, (_, i) => F.block(s + ((i + 1) * wide) / panes - 0.022, s + ((i + 1) * wide) / panes + 0.022, back, back + 0.045, low, high, paint)).flat(),
+    ...F.block(s - 0.07, s + wide + 0.07, out - 0.02, out + 0.13, low - 0.075, low, coat([0.82, 0.8, 0.74], 'concrete')),
+    ...F.block(s - 0.05, s + wide + 0.05, out, out + 0.035, high, high + 0.06, coat([0.96, 0.95, 0.9], 'plaster')),
+    ...(shutters ? [...shutter(F, s - leaves - 0.015, leaves, out + 0.012, low, high, shutters), ...shutter(F, s + wide + 0.015, leaves, out + 0.012, low, high, shutters)] : []),
+  ];
+};
+
+const doorIn = (F, hole, out, { color }) => {
+  const { s, wide, low, high } = hole;
+  const back = out - 0.16;
+  const paint = coat(color, 'timber');
+  const raised = coat(shade(color, 1.12), 'timber');
+  return [
+    ...reveals(F, hole, out, 0.16, coat([0.9, 0.89, 0.84], 'plaster')),
+    ...F.face(s, s + wide, back, low, high, paint),
+    ...[s, s + wide - 0.05].flatMap((x) => F.block(x, x + 0.05, back, back + 0.07, low, high, coat(shade(color, 0.7), 'timber'))),
+    ...[0.2, 0.95, 1.55].flatMap((y, row) => [0.13, wide / 2 + 0.05].flatMap((x) => F.block(s + x, s + x + wide / 2 - 0.18, back, back + 0.025, low + y, low + y + (row === 0 ? 0.6 : 0.45), raised))),
+    ...F.bar([[s + wide - 0.14, back + 0.02, low + 1.02, 0.018], [s + wide - 0.14, back + 0.07, low + 1.02, 0.018], [s + wide - 0.24, back + 0.07, low + 1.0, 0.012]], 6, plain([0.62, 0.55, 0.32])),
+    ...F.block(s - 0.12, s + wide + 0.12, out - 0.16, out + 0.34, -0.1, low, coat([0.6, 0.58, 0.54], 'concrete')),
+  ];
+};
+
+// Clay tiles one by one down a slope from the ridge (s, out, up) to the eave, each a rounded strip with its lower edge lifted.
+export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, seed = 1, light = false) => {
+  // From afar the slope is one sheet of the same clay.
+  if (light) return quad(F.at(s0, ridgeOut, ridgeUp + 0.04), F.at(s1, ridgeOut, ridgeUp + 0.04), F.at(s1, eaveOut, eaveUp + 0.04), F.at(s0, eaveOut, eaveUp + 0.04), coat(shade(color, 0.99), 'tile'));
+  const slope = Math.hypot(eaveOut - ridgeOut, eaveUp - ridgeUp);
+  const [across, down] = [Math.max(1, Math.round((s1 - s0) / 0.21)), Math.max(1, Math.round(slope / 0.33))];
+  const wide = (s1 - s0) / across;
+  const at = (s, t, lift) => F.at(s, ridgeOut + (eaveOut - ridgeOut) * t, ridgeUp + (eaveUp - ridgeUp) * t + lift);
+  const cross_ = [[0.02, 0], [0.3, 0.055], [0.7, 0.055], [0.98, 0]];
+  return Array.from({ length: across * down }, (_, n) => {
+    const [i, j] = [n % across, Math.floor(n / across)];
+    const slip = j === down - 1 ? 0.35 * luck(n, seed) : 0.08 * luck(n, seed);
+    const [t0, t1] = [j / down, (j + 1 + slip) / down];
+    const paint = coat(shade(color, 0.82 + 0.34 * luck(n, seed + 1)), 'tile');
+    return cross_.slice(1).flatMap(([u, h], k) => {
+      const [pu, ph] = cross_[k];
+      const [a, b] = [s0 + (i + pu) * wide, s0 + (i + u) * wide];
+      return quad(at(a, t0, ph * 0.7), at(b, t0, h * 0.7), at(b, t1, h + 0.035), at(a, t1, ph + 0.035), paint);
+    });
+  }).flat();
+};
+// Half round tiles laid along a ridge or the top of a wall.
+export const capping = (F, s0, s1, out, up, color, radius = 0.11, light = false) => {
+  if (light) return F.bar([[s0, out, up, radius], [s1, out, up, radius]], 4, coat(shade(color, 0.97), 'tile'));
+  const n = Math.max(1, Math.round((s1 - s0) / 0.34));
+  return Array.from({ length: n }, (_, i) => {
+    const [a, b] = [s0 + (i * (s1 - s0)) / n, s0 + ((i + 1.12) * (s1 - s0)) / n];
+    const tilt = 0.012 * luck(i, 3);
+    return F.bar([[a, out, up + tilt, radius * 0.92], [Math.min(b, s1), out, up + 0.02 + tilt, radius * 1.05]], 7, coat(shade(color, 0.8 + 0.35 * luck(i, 4)), 'tile'));
+  }).flat();
+};
+
+// An outdoor unit of an air conditioner on its brackets, with its grille, fan ring and drain hose.
+const conditioner = (F, s, out, up, wear = 1) => {
+  const body = coat([0.86, 0.86, 0.83], 'concrete');
+  const dark = plain([0.12, 0.12, 0.13]);
+  const ring = Array.from({ length: 13 }, (_, i) => [s + 0.3 + 0.17 * Math.cos((i / 12) * Math.PI * 2), out + 0.305, up + 0.27 + 0.17 * Math.sin((i / 12) * Math.PI * 2), 0.012]);
+  return [
+    ...F.block(s, s + 0.78, out, out + 0.24, up + 0.035, up + 0.505, body),
+    ...F.block(s + 0.035, s + 0.745, out, out + 0.28, up, up + 0.54, body),
+    // Its corners are rounded, and the coil shows as fins along the side.
+    ...[[0.035, 0.035], [0.745, 0.035], [0.035, 0.505], [0.745, 0.505]].flatMap(([x, y]) => F.bar([[s + x, out, up + y, 0.036], [s + x, out + 0.262, up + y, 0.036]], 7, body)),
+    ...Array.from({ length: 11 }, (_, i) => F.block(s - 0.006, s, out + 0.04, out + 0.22, up + 0.09 + i * 0.036, up + 0.105 + i * 0.036, coat([0.5, 0.5, 0.49], 'concrete'))).flat(),
+    ...(wear ? tri(F.at(s + 0.5, out + 0.004, up - 0.03), F.at(s + 0.74, out + 0.004, up - 0.03), F.at(s + 0.66, out + 0.004, up - 0.03 - 0.67 * wear), coat([0.76, 0.73, 0.64], 'plaster')) : []),
+    ...F.block(s + 0.01, s + 0.77, out - 0.005, out + 0.29, up + 0.54, up + 0.57, coat([0.74, 0.74, 0.72], 'concrete')),
+    ...F.face(s + 0.11, s + 0.49, out + 0.282, up + 0.08, up + 0.46, dark),
+    ...Array.from({ length: 9 }, (_, i) => F.block(s + 0.1, s + 0.5, out + 0.285, out + 0.3, up + 0.085 + i * 0.043, up + 0.096 + i * 0.043, body)).flat(),
+    ...F.bar(ring, 5, body),
+    ...[s + 0.08, s + 0.66].flatMap((x) => [...F.block(x, x + 0.035, out - 0.02, out + 0.3, up - 0.035, up, dark), ...F.bar([[x, out, up - 0.22, 0.014], [x, out + 0.27, up - 0.02, 0.014]], 4, dark)]),
+    ...F.bar([[s + 0.72, out + 0.1, up + 0.06, 0.016], [s + 0.82, out + 0.03, up - 0.2, 0.016], [s + 0.8, out + 0.02, up - 0.9, 0.016], [s + 0.84, out + 0.04, up - 1.25, 0.016]], 5, plain([0.55, 0.55, 0.5])),
+  ];
+};
+
+// A meter box set on a wall: a case, a door with a round window, and the conduit that feeds it from above.
+const meter = (F, s, out, up) => [
+  ...F.block(s, s + 0.34, out, out + 0.11, up, up + 0.46, coat([0.55, 0.56, 0.55], 'concrete')),
+  ...F.block(s + 0.025, s + 0.315, out + 0.11, out + 0.125, up + 0.025, up + 0.435, coat([0.66, 0.67, 0.66], 'concrete')),
+  ...F.bar([[s + 0.17, out + 0.12, up + 0.29, 0.07], [s + 0.17, out + 0.15, up + 0.29, 0.066]], 10, coat([0.2, 0.26, 0.3], 'glass')),
+  ...F.bar([[s + 0.17, out + 0.04, up + 0.46, 0.02], [s + 0.17, out + 0.04, up + 2.2, 0.02]], 6, coat([0.4, 0.4, 0.4], 'concrete')),
+];
+
+// A leaf card: a drawing of leaves on a flat square turned at random. The shader reads where in the drawing each corner falls
+// from the place of the normal, so these carry no normal of their own.
+export const card = ([x, y, z], size, kind, color, seed) => {
+  const [a, b] = [luck(seed, 11) * Math.PI * 2, (luck(seed, 12) - 0.5) * 2.2];
+  const u = [Math.cos(a) * size / 2, 0, Math.sin(a) * size / 2];
+  const v = [-Math.sin(a) * Math.sin(b) * size / 2, Math.cos(b) * size / 2, Math.cos(a) * Math.sin(b) * size / 2];
+  const corner = (i, j) => [x + u[0] * i + v[0] * j, y + u[1] * i + v[1] * j, z + u[2] * i + v[2] * j, (i + 1) / 2, (j + 1) / 2, 0, ...color, LEAF_CARD + kind];
+  return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, -1), corner(1, 1), corner(-1, 1)].flat();
+};
+
+export const GREENS = [[0.2, 0.34, 0.11], [0.27, 0.42, 0.13], [0.16, 0.28, 0.1], [0.34, 0.45, 0.14], [0.22, 0.36, 0.16]];
+// A mass of leaf cards about a place, with stems from the ground: a shrub, a hedge or the undergrowth, according to its size.
+export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: size = 0.34, color, flower, seed = 1, box = false, light = false }) => {
+  // From afar a fifth of the cards, each larger, covers about as much.
+  const [cards, leaf] = light ? [Math.ceil(many / 5), size * 2] : [many, size];
+  return [
+  ...Array.from({ length: light ? 1 : box ? 2 : 5 }, (_, i) => {
+    const [dx, dz] = [(luck(seed, i + 20) - 0.5) * wide * 0.8, (luck(seed, i + 30) - 0.5) * wide * 0.8];
+    return rod([[x, -0.1, z, 0.022], [x + dx * 0.5, tall * 0.45, z + dz * 0.5, 0.015], [x + dx, tall * (0.65 + 0.25 * luck(seed, i + 40)), z + dz, 0.006]], 4, coat([0.3, 0.22, 0.14], 'timber'));
+  }).flat(),
+  ...Array.from({ length: cards }, (_, i) => {
+    const n = seed * 977 + i;
+    const [u, v, w] = [luck(n, 1) * 2 - 1, luck(n, 2), luck(n, 3) * 2 - 1];
+    const round = box ? 1 : Math.sqrt(Math.max(0.2, 1 - (v * 1.7 - 0.85) ** 2));
+    const at = [x + (u * wide * round) / 2, 0.08 + v * (tall - 0.1), z + (w * wide * round) / 2];
+    const green = color ?? GREENS[Math.floor(luck(n, 4) * GREENS.length)];
+    const bloomed = flower && v > 0.45 && luck(n, 5) < 0.28;
+    return card(at, bloomed ? leaf * 0.55 : leaf * (0.75 + 0.5 * luck(n, 6)), bloomed ? 1 : 0, bloomed ? flower : shade(green, 0.75 + 0.55 * v), n);
+  }).flat(),
+  ];
+};
+
+// Tufts of grass: thin bent blades in clumps along a strip between two distances out from the front.
+export const tufts = (F, o0, o1, per = 9, seed = 7) => Array.from({ length: Math.round(F.long * per) }, (_, i) => {
+  const [s, out] = [luck(i, seed) * F.long, o0 + luck(i, seed + 1) * (o1 - o0)];
+  return Array.from({ length: 6 }, (__, k) => {
+    const n = i * 7 + k;
+    const [a, high] = [luck(n, seed + 2) * Math.PI * 2, 0.05 + 0.13 * luck(i, seed + 3) * (0.5 + luck(n, seed + 4))];
+    const [ds, dout] = [Math.cos(a) * 0.05, Math.sin(a) * 0.05];
+    const color = [0.27 + 0.2 * luck(n, seed + 5), 0.4 + 0.12 * luck(n, seed + 6), 0.13];
+    return tri(F.at(s + dout * 0.15, out - ds * 0.15, 0.09), F.at(s - dout * 0.15, out + ds * 0.15, 0.09), F.at(s + ds * 1.6, out + dout * 1.6, 0.1 + high), plain(color));
+  }).flat();
+}).flat();
+
+// A fence of pickets with pointed tips between capped posts, none quite like the next.
+const palings = ({ path: [a, b], high = 1.15, color = [0.95, 0.95, 0.91], light = false }) => {
+  const F = front(a, b);
+  const paint = coat(color, 'timber');
+  const posts = Math.max(1, Math.round(F.long / 2.0));
+  return [
+    ...[0.22, high - 0.3].flatMap((y) => F.block(0, F.long, -0.035, 0.0, y, y + 0.09, paint)),
+    ...Array.from({ length: Math.floor(F.long / 0.15) }, (_, k) => {
+      const [s, lean, h] = [k * 0.15 + 0.02 + 0.022 * (luck(k, 44) - 0.5), 0.045 * (luck(k, 41) - 0.5), high + 0.09 * (luck(k, 42) - 0.6)];
+      // Some have lost their paint and gone gray.
+      const own = coat(luck(k, 45) > 0.9 ? shade(color, 0.72) : shade(color, 0.86 + 0.18 * luck(k, 43)), 'timber');
+      const outline = (out) => [[s, 0.05], [s + 0.085, 0.05], [s + 0.085 + lean, h - 0.07], [s + 0.0425 + lean, h], [s + lean, h - 0.07]].map(([x, y]) => F.at(x, out, y));
+      // From afar only the face of each picket is drawn, and the posts go without their caps.
+      if (light) return [[0, 1, 2], [0, 2, 4], [4, 2, 3]].flatMap((t) => tri(...t.map((i) => outline(0.022)[i]), own));
+      const [p, q] = [outline(0.022), outline(0)];
+      return [[0, 1, 2], [0, 2, 4], [4, 2, 3]].flatMap(([i, j, l]) => tri(p[i], p[j], p[l], own))
+        .concat(p.flatMap((v, i) => quad(v, p[(i + 1) % 5], q[(i + 1) % 5], q[i], own)));
+    }).flat(),
+    ...Array.from({ length: posts + 1 }, (_, i) => {
+      const s = (i * (F.long - 0.11)) / posts;
+      return [...F.block(s, s + 0.11, -0.06, 0.05, -0.2, high + 0.07, paint), ...F.block(s - 0.02, s + 0.13, -0.08, 0.07, high + 0.07, high + 0.11, paint), ...(light ? [] : lathe(F.at(s + 0.055, -0.005, high + 0.11), [[0.05, 0], [0.035, 0.05], [0, 0.07]], 6, paint))];
+    }).flat(),
+  ];
+};
+
+// A front yard wall that sweeps in a quarter circle from the house to the fence, coped with a round molding and ending in a
+// round pier.
+const sweep = (F, s, yard, seed, tone, light) => {
+  const reach = 1.5;
+  const at = (k) => [s + reach * (1 - Math.cos((k * Math.PI) / 2)), yard * Math.sin((k * Math.PI) / 2), 2.55 - 1.25 * k ** 1.4];
+  const many = light ? 5 : 15;
+  const steps = Array.from({ length: many }, (_, i) => at(i / (many - 1)));
+  const paint = coat(shade(tone, 0.97 + 0.04 * luck(seed, 51)), 'plaster');
+  return [
+    ...steps.slice(1).flatMap(([s1, o1, h1], i) => {
+      const [s0, o0, h0] = steps[i];
+      return [0, 0.17].flatMap((thick) => quad(F.at(s0 + thick, o0, -0.2), F.at(s1 + thick, o1, -0.2), F.at(s1 + thick, o1, h1), F.at(s0 + thick, o0, h0), paint));
+    }),
+    ...steps.slice(1).flatMap(([s1, o1, h1], i) => {
+      const [s0, o0, h0] = steps[i];
+      const own = coat(shade([0.93, 0.92, 0.86], 0.93 + 0.1 * luck(seed + i, 52)), 'concrete');
+      const [a, b] = [0.012 * luck(i, 53), 0.012 * luck(i + 1, 53)];
+      return [...quad(F.at(s0 - 0.04, o0, h0 + a), F.at(s1 - 0.04, o1, h1 + b), F.at(s1 + 0.21, o1, h1 + b), F.at(s0 + 0.21, o0, h0 + a), own),
+        ...[-0.04, 0.21].flatMap((x) => quad(F.at(s0 + x, o0, h0 - 0.07), F.at(s1 + x, o1, h1 - 0.07), F.at(s1 + x, o1, h1 + b), F.at(s0 + x, o0, h0 + a), own))];
+    }),
+    ...lathe(F.at(s + reach + 0.085, yard, -0.2), [[0.14, 0], [0.14, 1.52], [0.19, 1.55], [0.19, 1.63], [0.12, 1.7], [0, 1.73]], 12, paint),
+  ];
+};
+
+// The pieces a house may have or lack, and where they are when it has them.
+const PARTS = {
+  balcony: { floor: 2.9, out: 1.22, rail: 0.75 },
+  roof: { color: [0.85, 0.8, 0.72], rise: 1.3 },
+  lamp: { s: 1.56, low: 1.86 },
+  pot: { s: 1.75, out: 0.3 },
+};
+// What a house of a row is like unless its row, or the house itself, says otherwise. Openings are measured along the front
+// from the house's own corner; those of the end wall, from the front corner back. Wear runs from 0, freshly painted, upward.
+export const STYLE = {
+  tone: [0.97, 0.97, 0.93], frame: [0.93, 0.93, 0.9], door: [0.36, 0.22, 0.13], shutters: null, unit: false, pot: false, wear: 1,
+  openings: [
+    { s: 0.45, wide: 0.95, low: 0.12, high: 2.22, type: 'door' },
+    { s: 2.35, wide: 1.6, low: 0.92, high: 2.12 },
+    { s: 0.55, wide: 1.3, low: 3.0, high: 4.9, type: 'french' },
+    { s: 3.05, wide: 1.0, low: 3.62, high: 4.7 },
+  ],
+  end: [{ s: 2.5, wide: 1.1, low: 0.95, high: 2.15, hood: true }, { s: 2.4, wide: 1.0, low: 3.55, high: 4.65 }, { s: 4.8, wide: 0.7, low: 3.8, high: 4.5 }],
+  balcony: PARTS.balcony, roof: PARTS.roof, lamp: PARTS.lamp,
+  planting: [[1.9, [0.72, 0.62, 0.1]], [3.1, [0.6, 0.16, 0.08]], [4.3, null]],
+};
+// The house that stands i-th in a row: the row's style over the common one, and the house's own over both.
+const houseOf = ({ style = {}, houses = [] }, i) => {
+  const own = houses.length ? houses[i % houses.length] : {};
+  const spec = { ...STYLE, ...style, ...own };
+  Object.keys(PARTS).forEach((key) => { if (spec[key]) spec[key] = { ...PARTS[key], ...style[key], ...own[key] }; });
+  return spec;
+};
+
+// The end of a row is seen from up the street: it has its own windows, plinth and downpipe.
+const gableEnd = (F, s, { deep, tall }, { end, frame, shutters, wear, tone, roof }) => {
+  const [a, b] = [F.at(s, -deep, 0), F.at(s, -0.09, 0)];
+  const G = front([a[0], a[2]], [b[0], b[2]]);
+  const paint = coat(tone, 'plaster');
+  const openings = end.map((o) => ({ ...o, s: G.long - o.s })).filter((o) => o.s > 0.2 && o.s + o.wide < G.long - 0.2);
+  return [
+    ...pierced(G, 0, G.long, 0, -0.4, tall, openings, paint),
+    ...openings.flatMap((o) => [
+      ...windowIn(G, o, 0, { frame, shutters: o.wide > 0.8 ? shutters : undefined, leaves: 0.36, wear }),
+      // A little tiled hood on two struts.
+      ...(o.hood ? [...tiles(G, o.s - 0.2, o.s + o.wide + 0.2, [0.02, o.high + 0.53], [0.55, o.high + 0.23], roof.color, 17),
+        ...[o.s - 0.15, o.s + o.wide + 0.1].flatMap((x) => G.bar([[x, 0, o.high - 0.05, 0.025], [x, 0.45, o.high + 0.23, 0.025]], 5, coat([0.5, 0.36, 0.24], 'timber')))] : []),
+    ]),
+    ...G.block(0, G.long, -0.01, 0.035, -0.4, 0.34, coat(shade(tone, 1 - 0.2 * wear), 'concrete')),
+    ...G.bar([[0.25, 0.08, -0.1, 0.045], [0.25, 0.08, tall - 0.15, 0.045]], 8, coat(shade(tone, 0.82), 'concrete')),
+    ...meter(G, G.long - 0.75, 0.005, 1.0),
+  ];
+};
+
+// One house of a row, between s0 and s1 of the front, its wall at out 0 and the street toward positive out. part says which
+// of its pieces to make, since all of them together are more corners than one mesh can tell apart.
+const HOUSE = {
+  walls: (F, s0, s1, house, size) => {
+    const { tone, frame, door, shutters, wear } = house;
+    const { deep, tall, seed } = size;
+    const paint = coat(tone, 'plaster');
+    const openings = house.openings.map((o) => ({ ...o, s: s0 + o.s })).filter((o) => o.s + o.wide < s1 - 0.2 && o.high < tall);
+    const plinth = coat(shade(tone, 1 - 0.2 * wear), 'concrete');
+    const doors = openings.filter((o) => o.type === 'door');
+    // The plinth stops at each door.
+    const spans = doors.sort((p, q) => p.s - q.s).reduce((list, d) => [...list.slice(0, -1), [list.at(-1)[0], d.s], [d.s + d.wide, s1]], [[s0, s1]]);
+    return [
+      ...pierced(F, s0, s1, 0, -0.4, tall, openings, paint),
+      ...openings.flatMap((o) => (o.type === 'door' ? doorIn(F, o, 0, { color: door })
+        : windowIn(F, o, 0, { frame: o.type === 'french' ? [0.36, 0.24, 0.15] : frame, shutters: o.type === 'french' ? undefined : shutters, leaves: 0.36, wear }))),
+      ...spans.filter(([p, q]) => q - p > 0.05).flatMap(([p, q]) => F.block(p, q, -0.01, 0.035, -0.4, 0.34, plinth)),
+      // The sides, rounded at the front corners, and the back.
+      ...(seed === 1 && house.end.length ? gableEnd(F, s0, size, house) : quad(F.at(s0, -0.09, -0.4), F.at(s0, -deep, -0.4), F.at(s0, -deep, tall), F.at(s0, -0.09, tall), paint)),
+      ...quad(F.at(s1, -0.09, -0.4), F.at(s1, -deep, -0.4), F.at(s1, -deep, tall), F.at(s1, -0.09, tall), paint),
+      ...[s0 + 0.09, s1 - 0.09].flatMap((s) => lathe(F.at(s, -0.09, -0.4), [[0.092, 0], [0.092, tall + 0.4]], 12, paint)),
+      ...F.face(s0, s1, -deep, -0.4, tall, paint),
+    ];
+  },
+  balcony: (F, s0, s1, { tone, balcony }, { light }) => {
+    if (!balcony) return [];
+    const { floor: b, out, rail } = balcony;
+    const paint = coat(tone, 'plaster');
+    const stone = coat([0.9, 0.89, 0.85], 'concrete');
+    const many = Math.max(2, Math.floor((s1 - s0 - 0.4) / 0.24));
+    const [reach, under] = [out * 0.57, b - 0.24];
+    const turned_ = BALUSTER.map(([r, y]) => [r, (y * rail) / 0.75]);
+    return [
+      ...F.block(s0, s1, 0, out, under, b - 0.08, paint),
+      ...F.block(s0 - 0.03, s1 + 0.03, 0, out + 0.06, b - 0.08, b, stone),
+      // Brackets under the slab, each a single slanted cheek.
+      ...[s0 + 0.14, s1 - 0.26].flatMap((s) => [s, s + 0.12].flatMap((x) => tri(F.at(x, 0, under), F.at(x, reach, under), F.at(x, 0, under - 0.38), paint))
+        .concat(quad(F.at(s, reach, under), F.at(s + 0.12, reach, under), F.at(s + 0.12, 0, under - 0.38), F.at(s, 0, under - 0.38), paint))),
+      ...Array.from({ length: many }, (_, i) => {
+        const [s, paint_] = [s0 + 0.3 + (i * (s1 - s0 - 0.6)) / (many - 1), coat(shade([0.98, 0.98, 0.94], 0.95 + 0.07 * luck(i, 61)), 'plaster')];
+        return light ? F.face(s - 0.05, s + 0.05, out - 0.08, b, b + rail, paint_) : lathe(F.at(s, out - 0.1, b), turned_, 8, paint_);
+      }).flat(),
+      ...F.block(s0, s1, out - 0.2, out, b + rail, b + rail + 0.06, stone),
+      ...F.block(s0 - 0.02, s1 + 0.02, out - 0.22, out + 0.03, b + rail + 0.06, b + rail + 0.13, stone),
+      ...[s0, s1 - 0.16].flatMap((s) => [...F.block(s, s + 0.16, out - 0.19, out - 0.01, b, b + rail + 0.03, paint), ...F.block(s + 0.025, s + 0.135, out - 0.16, out - 0.04, b + rail + 0.13, b + 2.12, paint)]),
+    ];
+  },
+  roof: (F, s0, s1, { roof, balcony, tone }, { deep, tall, seed, light }) => {
+    const { color, rise } = roof;
+    const [mid, ridge, eave] = [-deep / 2, tall + rise, tall - 0.1];
+    const board = coat([0.92, 0.91, 0.86], 'timber');
+    return [
+      ...tiles(F, s0 - 0.3, s1 + 0.3, [mid, ridge], [0.55, eave], color, seed, light),
+      ...tiles(F, s0 - 0.3, s1 + 0.3, [mid, ridge], [-deep - 0.45, eave], color, seed + 9, light),
+      ...capping(F, s0 - 0.32, s1 + 0.32, mid, ridge + 0.04, color, 0.11, light),
+      // The soffit under the eave, the board along its edge, the rafter ends and the gable walls.
+      ...quad(F.at(s0 - 0.3, 0.55, eave - 0.03), F.at(s1 + 0.3, 0.55, eave - 0.03), F.at(s1 + 0.3, 0, eave + 0.22), F.at(s0 - 0.3, 0, eave + 0.22), coat([0.78, 0.76, 0.7], 'timber')),
+      ...F.block(s0 - 0.3, s1 + 0.3, 0.52, 0.57, eave - 0.14, eave - 0.01, board),
+      ...Array.from({ length: light ? 0 : Math.floor((s1 - s0) / 0.55) + 1 }, (_, i) => F.block(s0 + i * 0.55, s0 + i * 0.55 + 0.08, 0, 0.52, eave - 0.11, eave - 0.03, board)).flat(),
+      ...[s0, s1].flatMap((s) => tri(F.at(s, 0, tall), F.at(s, -deep, tall), F.at(s, mid, ridge - 0.08), coat(tone, 'plaster'))),
+      // The small roof over the balcony.
+      ...(balcony ? [...tiles(F, s0 - 0.08, s1 + 0.08, [0.02, balcony.floor + 2.52], [balcony.out + 0.16, balcony.floor + 2.08], color, seed + 3, light),
+        ...F.block(s0 - 0.06, s1 + 0.06, balcony.out + 0.06, balcony.out + 0.14, balcony.floor + 2.0, balcony.floor + 2.1, board)] : []),
+    ];
+  },
+  fittings: (F, s0, s1, { unit, pot, lamp, tone, wear }, { tall, seed, light }) => {
+    const pipe = coat(shade(tone, 0.82), 'concrete');
+    const top = tall - 0.45;
+    return [
+      ...(!unit ? meter(F, s1 - 0.62, 0.005, 0.85)
+        : light ? F.block(s1 - 1.1, s1 - 0.32, 0.01, 0.29, 2.0 + (seed % 2) * 0.12, 2.54 + (seed % 2) * 0.12, coat([0.8, 0.8, 0.78], 'concrete'))
+          : conditioner(F, s1 - 1.1, 0.01, 2.0 + (seed % 2) * 0.12, wear)),
+      ...(seed % 2 ? meter(F, s1 - 0.5, 0.005, 0.7) : []),
+      ...F.bar([[s1 - 0.09, 0.09, -0.1, 0.045], [s1 - 0.09, 0.09, top, 0.045], [s1 - 0.09, 0.45, top + 0.27, 0.045]], 8, pipe),
+      ...[0.5, 2.3, 4.3].filter((y) => y < top).flatMap((y) => F.block(s1 - 0.15, s1 - 0.03, 0, 0.14, y, y + 0.04, pipe)),
+      // A lamp by the door.
+      ...(lamp ? [...F.block(s0 + lamp.s, s0 + lamp.s + 0.12, 0, 0.09, lamp.low, lamp.low + 0.22, plain([0.16, 0.14, 0.11])),
+        ...F.block(s0 + lamp.s + 0.015, s0 + lamp.s + 0.105, 0.02, 0.105, lamp.low + 0.03, lamp.low + 0.16, coat([0.75, 0.68, 0.45], 'glass'))] : []),
+      ...(pot ? [...lathe(F.at(s0 + pot.s, pot.out, 0.05), [[0.11, 0], [0.19, 0.32], [0.21, 0.34], [0.18, 0.36]], 10, coat([0.66, 0.34, 0.2], 'tile')),
+        ...shrub([F.at(s0 + pot.s, pot.out, 0)[0], F.at(s0 + pot.s, pot.out, 0)[2]], { wide: 0.55, tall: 0.95, cards: 40, leaf: 0.22, seed, light })] : []),
+    ];
+  },
+  yard: (F, s0, s1, { planting, tone }, { yard, seed, light }) => [
+    ...sweep(F, s0 - 0.45, yard, seed, tone, light),
+    // Shrubs behind the fence, some with red or yellow leaves.
+    ...planting.flatMap(([d, color], k) => {
+      if (luck(seed, k + 70) < 0.3) return [];
+      const [x, , z] = F.at(s0 + d, yard - 0.55, 0);
+      return shrub([x, z], { wide: 0.7 + 0.4 * luck(seed, k + 71), tall: 0.8 + 0.8 * luck(seed, k + 72), cards: 55, leaf: 0.24, color: color ?? undefined, seed: seed * 10 + k, light });
+    }),
+  ],
+};
+const villa = (item) => {
+  const { path: [a, b], count, part, deep = 6, yard = 2.2, tall = 5.7, light = false } = item;
+  const F = front(a, b);
+  const wide = F.long / count;
+  // Without a part the whole row is made; the mesh is split later if it is more than one can hold.
+  const asked = part ? [part] : Object.keys(HOUSE);
+  return Array.from({ length: count }, (_, i) => asked.flatMap((name) => HOUSE[name](F, i * wide + 0.45, (i + 1) * wide - 0.45, houseOf(item, i), { deep, tall, yard, light, seed: i + 1 }))).flat()
+    // The recess between each house and the next, set back and lower.
+    .concat(!asked.includes('walls') ? [] : Array.from({ length: count - 1 }, (_, i) => {
+      const s = (i + 1) * wide - 0.45;
+      return [...F.face(s, s + 0.9, -1.4, -0.4, tall - 0.6, coat(shade(houseOf(item, i).tone, 0.88), 'plaster')), ...F.block(s, s + 0.9, -1.55, -1.3, tall - 0.6, tall - 0.5, coat([0.8, 0.78, 0.72], 'concrete'))];
+    }).flat());
+};
+// What stands for a row from afar: its walls and roofs, drawn a little inside the detailed ones.
+const villaShell = (item) => {
+  const { path: [a, b], count, deep = 6, tall = 5.7 } = item;
+  const F = front(a, b);
+  const wide = F.long / count;
+  return Array.from({ length: count }, (_, i) => {
+    const { tone, roof } = houseOf(item, i);
+    const [s0, s1] = [i * wide + 0.5, (i + 1) * wide - 0.5];
+    return [
+      ...F.block(s0, s1, -deep + 0.05, -0.25, -0.4, tall - 0.05, plain(shade(tone, 0.95))),
+      ...[0.5, -deep - 0.4].flatMap((out) => quad(F.at(s0, out, tall - 0.2), F.at(s1, out, tall - 0.2), F.at(s1, -deep / 2, tall + roof.rise - 0.1), F.at(s0, -deep / 2, tall + roof.rise - 0.1), plain(shade(roof.color, 0.85)))),
+    ];
+  }).flat();
+};
+
+// A wall of plaster with its plinth, uneven top and coping of clay tiles.
+const rendered = ({ path: [a, b], high, color, light = false }) => {
+  const F = front(a, b);
+  const paint = coat(color, 'plaster');
+  const n = Math.max(1, Math.round(F.long / 0.5));
+  const top = (i) => high + 0.03 * (luck(i, 81) - 0.5);
+  const bulge = (i) => 0.012 * (luck(i, 82) - 0.5);
+  return [
+    ...Array.from({ length: n }, (_, i) => {
+      const [s0, s1] = [(i * F.long) / n, ((i + 1) * F.long) / n];
+      return [0.1, -0.1].flatMap((o) => quad(F.at(s0, o + bulge(i), -0.3), F.at(s1, o + bulge(i + 1), -0.3), F.at(s1, o + bulge(i + 1), top(i + 1)), F.at(s0, o + bulge(i), top(i)), paint));
+    }).flat(),
+    ...[0, F.long].flatMap((s) => F.bar([[s, 0, -0.3, 0.11], [s, 0, high, 0.11]], 10, paint)),
+    ...F.block(0, F.long, -0.13, 0.13, -0.3, 0.3, coat(shade(color, 0.72), 'concrete')),
+    ...capping(F, 0, F.long, 0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
+    ...capping(F, 0.12, F.long, -0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
+    ...capping(F, 0, F.long, 0, high + 0.13, [0.66, 0.32, 0.2], 0.085, light),
+  ];
+};
+
+// A wall of concrete blocks under whitewash, each block its own, a little proud or sunk, with chamfered edges.
+const blockwork = ({ path: [a, b], high, color, light = false }) => {
+  const F = front(a, b);
+  const courses = Math.floor(high / 0.2);
+  return [
+    ...F.face(0, F.long, 0.085, -0.3, courses * 0.2, coat(shade(color, 0.8), 'concrete')),
+    ...F.face(0, F.long, -0.1, -0.3, courses * 0.2, coat(color, 'concrete')),
+    ...Array.from({ length: courses }, (_, j) => Array.from({ length: Math.ceil(F.long / 0.4) + 1 }, (__, i) => {
+      const n = j * 131 + i;
+      const [s0, s1] = [Math.max(0, i * 0.4 - (j % 2) * 0.2) + 0.007, Math.min(F.long, (i + 1) * 0.4 - (j % 2) * 0.2) - 0.007];
+      if (s1 - s0 < 0.05) return [];
+      const [y0, y1, o] = [j * 0.2 + 0.007, j * 0.2 + 0.193, 0.1 + 0.014 * (luck(n, 91) - 0.5)];
+      const paint = coat(shade(color, 0.9 + 0.15 * luck(n, 92)), 'concrete');
+      const ring = (inset, out) => [F.at(s0 + inset, out, y0 + inset), F.at(s1 - inset, out, y0 + inset), F.at(s1 - inset, out, y1 - inset), F.at(s0 + inset, out, y1 - inset)];
+      const [back, face_] = [ring(0, 0.085), ring(0.003, o)];
+      return [...quad(...face_, paint), ...back.flatMap((p, k) => quad(p, back[(k + 1) % 4], face_[(k + 1) % 4], face_[k], paint))];
+    }).flat()).flat(),
+    ...capping(F, 0, F.long, 0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
+    ...capping(F, 0.1, F.long, -0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
+    ...capping(F, 0, F.long, 0, courses * 0.2 + 0.12, [0.64, 0.31, 0.2], 0.08, light),
+  ];
+};
+
+// A low white fence of upright slats between slim posts, on a narrow footing: the garden shows through the gaps.
+const louvers = ({ path: [a, b], high = 1.5, color = [0.96, 0.96, 0.93] }) => {
+  const F = front(a, b);
+  const posts = Math.max(1, Math.round(F.long / 2.6));
+  const span = F.long / posts;
+  return [
+    ...F.block(0, F.long, -0.07, 0.07, -0.3, 0.1, coat([0.6, 0.58, 0.52], 'concrete')),
+    ...Array.from({ length: posts + 1 }, (_, i) => {
+      const s = Math.min(F.long - 0.08, i * span);
+      return F.block(s, s + 0.08, -0.045, 0.045, 0.1, high + 0.07, coat(shade(color, 0.94), 'timber'));
+    }).flat(),
+    ...[0.2, high - 0.14].flatMap((y) => F.block(0, F.long, -0.02, 0.012, y, y + 0.07, coat(color, 'timber'))),
+    ...Array.from({ length: Math.floor(F.long / 0.11) }, (_, k) => {
+      const [s, top, lean] = [k * 0.11 + 0.012 + 0.008 * (luck(k, 95) - 0.5), high + 0.03 * (luck(k, 94) - 0.5), 0.012 * (luck(k, 93) - 0.5)];
+      const own = coat(shade(color, 0.88 + 0.15 * luck(k, 96)), 'timber');
+      return [...quad(F.at(s, 0.035, 0.13), F.at(s + 0.072, 0.035, 0.13), F.at(s + 0.072 + lean, 0.035, top), F.at(s + lean, 0.035, top), own),
+        ...quad(F.at(s + 0.072, 0.035, 0.13), F.at(s + 0.072, 0.012, 0.13), F.at(s + 0.072 + lean, 0.012, top), F.at(s + 0.072 + lean, 0.035, top), coat(shade(color, 0.7), 'timber'))];
+    }).flat(),
+  ];
+};
+
+// A gate of upright boards in a frame, with its hinges and handle, under a small roof of tiles.
+const boards = ({ path: [a, b], high = 2.2, color, light = false }) => {
+  const F = front(a, b);
+  const n = Math.floor((F.long - 0.24) / 0.13);
+  const iron = plain([0.13, 0.12, 0.11]);
+  return [
+    ...Array.from({ length: n }, (_, i) => F.block(0.12 + i * 0.13 + 0.006, 0.12 + (i + 1) * 0.13 - 0.006, -0.02 + 0.008 * luck(i, 97), 0.02 + 0.008 * luck(i, 97), 0.08 + 0.03 * luck(i, 98), high, coat(shade(color, 0.82 + 0.35 * luck(i, 99)), 'timber'))).flat(),
+    ...[0, F.long - 0.14].flatMap((s) => F.block(s, s + 0.14, -0.08, 0.1, -0.2, high + 0.28, coat(shade(color, 0.6), 'timber'))),
+    ...F.block(0, F.long, -0.06, 0.06, high, high + 0.12, coat(shade(color, 0.7), 'timber')),
+    ...[0.35, high - 0.4].flatMap((y) => [...F.block(0.14, F.long * 0.45, 0.02, 0.04, y, y + 0.05, iron), ...F.block(F.long * 0.55, F.long - 0.14, 0.02, 0.04, y, y + 0.05, iron)]),
+    ...F.block(F.long / 2 - 0.012, F.long / 2 + 0.012, 0.02, 0.03, 0.1, high, iron),
+    ...F.bar([[F.long / 2 + 0.1, 0.03, 1.05, 0.02], [F.long / 2 + 0.1, 0.09, 1.05, 0.02], [F.long / 2 + 0.1, 0.09, 0.95, 0.014]], 6, iron),
+    ...tiles(F, -0.2, F.long + 0.2, [0, high + 0.62], [0.55, high + 0.26], [0.75, 0.38, 0.23], 5, light),
+    ...tiles(F, -0.2, F.long + 0.2, [0, high + 0.62], [-0.55, high + 0.26], [0.75, 0.38, 0.23], 6, light),
+    ...capping(F, -0.22, F.long + 0.22, 0, high + 0.66, [0.7, 0.34, 0.21], 0.08, light),
+  ];
+};
+
+// A point of a pole's path may say how far its top has gone out of plumb, east and south, in meters.
+const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (dz * up) / tall];
+
+// A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
+// insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false }) => {
+  const [x, z] = point;
+  const a = (turn * Math.PI) / 180;
+  const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
+  const timber = coat([0.34, 0.25, 0.17], 'timber');
+  const iron = plain([0.3, 0.3, 0.31]);
+  const at = (k) => (wood ? 0.19 - 0.08 * k : 0.17 - 0.06 * k);
+  const insulator = (s, o, y) => lathe(F.at(s, o, y), [[0.014, 0], [0.014, 0.05], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0.022, 0.14], [0.032, 0.17], [0, 0.19]], 9, coat([0.3, 0.45, 0.42], 'glass'));
+  const shaft = () => {
+    if (wood) {
+      // Eleven sides that wander a little with height, each stave weathered its own way, and the cracks of old timber.
+      const ring = (j) => Array.from({ length: 11 }, (_, i) => {
+        const [k, turned_] = [j / 12, (i / 11) * Math.PI * 2];
+        const r = at(k) * (0.93 + 0.12 * luck(i, 24) + 0.05 * luck(i * 13 + j, 25));
+        return F.at(r * Math.cos(turned_), r * Math.sin(turned_), -0.4 + (tall + 0.4) * k);
+      });
+      const rings = Array.from({ length: 13 }, (_, j) => ring(j));
+      return [
+        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % 11], high[(i + 1) % 11], p, coat(shade(j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.17, 0.2, 0.11] : [0.2, 0.175, 0.13], 0.75 + 0.5 * luck(i, 26) + 0.15 * luck(i + j * 11, 27)), 'timber')))),
+        ...rings[12].slice(2).flatMap((p, i) => tri(rings[12][0], rings[12][i + 1], p, timber)),
+        ...Array.from({ length: 7 }, (_, i) => {
+          const [turned_, y] = [luck(i, 28) * Math.PI * 2, 0.6 + luck(i, 29) * (tall - 2)];
+          const r = at(y / tall) * 1.06;
+          return F.bar([[r * Math.cos(turned_), r * Math.sin(turned_), y, 0.006], [r * Math.cos(turned_ + 0.12), r * Math.sin(turned_ + 0.12), y + 0.35 + 0.5 * luck(i, 30), 0.004]], 3, plain([0.1, 0.08, 0.06]));
+        }).flat(),
+      ];
+    }
+    const concrete = coat([0.8, 0.78, 0.72], 'concrete');
+    const ring = (k) => {
+      const [r, c] = [at(k), 0.035];
+      return [[-r + c, -r], [r - c, -r], [r, -r + c], [r, r - c], [r - c, r], [-r + c, r], [-r, r - c], [-r, -r + c]].map(([s, o]) => F.at(s, o, -0.4 + (tall + 0.4) * k));
+    };
+    const [low, high] = [ring(0), ring(1)];
+    return [
+      ...low.flatMap((p, i) => quad(p, low[(i + 1) % 8], high[(i + 1) % 8], high[i], concrete)),
+      ...high.slice(2).flatMap((p, i) => tri(high[0], high[i + 1], p, concrete)),
+      ...Array.from({ length: 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
+    ];
+  };
+  const corners = [
+    ...shaft(),
+    ...[tall - 0.3, tall - 1.45].flatMap((y) => [
+      ...F.block(-0.85, 0.85, 0.12, 0.21, y, y + 0.1, timber),
+      ...[-0.76, -0.42, 0.42, 0.76].flatMap((s) => insulator(s, 0.165, y + 0.1)),
+      ...[-0.5, 0.5].flatMap((s) => F.bar([[s, 0.165, y, 0.014], [0, 0.14, y - 0.42, 0.014]], 4, iron)),
+    ]),
+    // The rack of the telephone lines, and a coil of the cable left over.
+    ...[6.0, 6.35, 6.7].flatMap((y) => F.block(-0.2, 0.2, -0.17, 0.17, y, y + 0.045, iron)),
+    ...[0, 1, 2].flatMap((n) => F.bar(Array.from({ length: 15 }, (_, i) => {
+      const turned_ = (i / 14) * Math.PI * 2;
+      const r = 0.24 + 0.025 * n;
+      return [r * Math.cos(turned_), -0.2 - 0.02 * n, 5.45 + r * 1.25 * Math.sin(turned_), 0.011];
+    }), 3, plain([0.05, 0.05, 0.055]))),
+    ...(transformer ? [
+      ...lathe(F.at(0, -0.44, 7.0), [[0, 0], [0.27, 0.02], [0.29, 0.08], [0.29, 0.82], [0.31, 0.84], [0.31, 0.9], [0.12, 0.98], [0, 0.99]], 16, coat([0.55, 0.58, 0.56], 'concrete')),
+      ...Array.from({ length: 10 }, (_, i) => {
+        const [c, s] = [Math.cos(((i + 0.5) / 10) * Math.PI * 2), Math.sin(((i + 0.5) / 10) * Math.PI * 2)];
+        return quad(F.at(c * 0.29, -0.44 + s * 0.29, 7.13), F.at(c * 0.37, -0.44 + s * 0.37, 7.17), F.at(c * 0.37, -0.44 + s * 0.37, 7.7), F.at(c * 0.29, -0.44 + s * 0.29, 7.75), coat([0.45, 0.48, 0.47], 'concrete'));
+      }).flat(),
+      ...[-0.13, 0, 0.13].flatMap((s) => [...insulator(s, -0.44, 7.97), ...F.bar([[s, -0.44, 8.16, 0.008], [s * 2.5, -0.2, 8.45, 0.008], [s * 4.5, 0.16, tall - 1.3, 0.008]], 3, iron)]),
+      ...F.block(-0.2, 0.2, -0.2, -0.12, 7.15, 7.23, plain([0.2, 0.2, 0.2])),
+    ] : []),
+    ...F.bar([[0.05, at(0) + 0.02, -0.1, 0.028], [0.05, at(0.55) + 0.02, 5.2, 0.028], [0.12, at(0.6) + 0.05, 5.6, 0.028]], 6, coat([0.42, 0.42, 0.42], 'concrete')),
+    ...meter(F, -0.12, at(0.15), 1.35),
+  ];
+  return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z : v));
+};
+
+// The wires of a street from pole to pole: the bare conductors on the two crossarms and, below, the tangle of telephone and
+// internet cables, each with its own sag and thickness.
+const WIRES = [
+  // Height under the top of the pole, offset across the street, radius and sag.
+  ...[-0.76, -0.42, 0.42, 0.76].flatMap((o) => [[0.01, o, 0.007, 0.3], [1.16, o, 0.009, 0.42]]),
+  ...Array.from({ length: 9 }, (_, i) => [2.9 + 0.33 * (i % 3) + 0.2 * luck(i, 31), 0.34 * (luck(i, 32) - 0.5), 0.007 + 0.022 * luck(i, 33) ** 2, 0.22 + 0.5 * luck(i, 34)]),
+];
+const wiring = ({ path, tall = 9.6 }) => path.slice(1).flatMap((b, span) => {
+  const a = path[span];
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const across = [(b[1] - a[1]) / long, -(b[0] - a[0]) / long];
+  return WIRES.flatMap(([under, out, thick, sag], w) => {
+    const [from, to] = [leant(a, tall - under, tall), leant(b, tall - under, tall)];
+    const hang = sag * (0.75 + 0.5 * luck(w, span + 35));
+    return rod(Array.from({ length: 13 }, (_, k) => {
+      const t = k / 12;
+      return [from[0] + (to[0] - from[0]) * t + across[0] * out, tall - under - hang * 4 * t * (1 - t), from[1] + (to[1] - from[1]) * t + across[1] * out, thick];
+    }), 3, plain([0.06, 0.06, 0.065]));
+  });
+});
+
+// Cables sagging between two places each given with its height, of the thickness given: the drops to the houses.
+const cables = ({ path, lines }) => lines.flatMap(([from, up0, to, up1, thick = 0.012, sag = 0.25]) => {
+  const [a, b] = [path[from], path[to]];
+  return rod(Array.from({ length: 15 }, (_, k) => {
+    const t = k / 14;
+    return [a[0] + (b[0] - a[0]) * t, up0 + (up1 - up0) * t - sag * 4 * t * (1 - t), a[1] + (b[1] - a[1]) * t, thick];
+  }), 4, plain([0.06, 0.06, 0.065]));
+});
+
+// Planting as masses of leaves at the places given, and a hedge or undergrowth along a path.
+const shrubs = ({ path, every, wide, tall, cards, leaf, color, flower, box, light }) => {
+  const places = !every ? path : path.slice(1).flatMap((b, i) => {
+    const [a, n] = [path[i], Math.max(1, Math.round(Math.hypot(b[0] - path[i][0], b[1] - path[i][1]) / every))];
+    return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * (k + 0.5)) / n, a[1] + ((b[1] - a[1]) * (k + 0.5)) / n]);
+  });
+  return places.flatMap((p, i) => shrub(p, { wide, tall: tall * (box ? 1 : 0.75 + 0.5 * luck(i, 5)), cards, leaf, color, flower, box, light, seed: i + Math.round(tall * 13) }));
+};
+// Clumps of leaves held high, for the crowns that close over from the sides.
+const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light = false }) => path.flatMap(([x, z], k) => {
+  const [cards, leaf] = light ? [Math.ceil(many / 5), size * 2] : [many, size];
+  return [
+  ...rod([[x, -0.2, z, 0.12], [x + 0.2 * (luck(k, 6) - 0.5), up * 0.6, z + 0.2 * (luck(k, 7) - 0.5), 0.08], [x, up, z, 0.03]], 6, coat([0.36, 0.28, 0.2], 'timber')),
+  ...Array.from({ length: cards }, (_, i) => {
+    const n = k * 401 + i;
+    const [u, v, w] = [luck(n, 8) * 2 - 1, luck(n, 9) * 2 - 1, luck(n, 10) * 2 - 1];
+    return card([x + u * round, up + v * round * 0.6, z + w * round], leaf * (0.7 + 0.6 * luck(n, 13)), 0, shade(GREENS[n % GREENS.length], 0.8 + 0.25 * v), n);
+  }).flat(),
+  ];
+});
+
+// Tufts along a path, between two distances to the left of it.
+const grass = ({ path: [a, b], from = 0, to = 0.6, per = 9, light }) => (light ? [] : tufts(front(a, b), from, to, per));
+// Curb stones laid one by one, none quite level with the next.
+const kerb = ({ path: [a, b], color = [0.68, 0.66, 0.6] }) => {
+  const F = front(a, b);
+  return Array.from({ length: Math.floor(F.long / 0.62) }, (_, i) => F.block(i * 0.62 + 0.012, (i + 1) * 0.62, -0.08 + 0.012 * luck(i, 15), 0.08 + 0.012 * luck(i, 16), -0.2, 0.14 + 0.022 * luck(i, 17), coat(shade(color, 0.86 + 0.26 * luck(i, 18)), 'concrete'))).flat();
+};
+
+// The kinds that have a lighter shape, for when the eye is not near.
+export const LIGHTENS = new Set(['villa', 'palings', 'rendered', 'blockwork', 'boards', 'shrubs', 'crowns', 'grass']);
+export const DETAIL = { villa, villaShell, palings, rendered, blockwork, louvers, boards, pylon, wiring, cables, shrubs, crowns, grass, kerb };

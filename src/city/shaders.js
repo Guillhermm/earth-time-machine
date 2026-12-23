@@ -2118,6 +2118,8 @@ export const LANDMARK_FRAGMENT = `${COMMON}
 in vec3 spot;
 in vec3 facing;
 in vec4 dye;
+uniform mediump sampler2DArray sprigs;
+${DITHER}
 out vec4 color;
 // Small stones laid by hand: light ones, with dark ones in waves on the squares and in bands along the street.
 vec3 mosaic(vec2 q, bool street) {
@@ -2213,6 +2215,99 @@ vec3 surface(vec3 base, float kind, vec3 p, vec3 n) {
   vec3 wood = mix(base, vec3(dot(base, vec3(0.33))) * 1.1, 0.5 * smoothstep(0.55, 0.85, hash(vec2(board, 3.0))));
   return wood * (0.84 + 0.22 * hash(vec2(board, 1.0)) + 0.18 * noise(vec2(board * 7.3, p.y * 2.5)) - 0.4 * seam * smoothstep(0.08, 0.02, fine) - 0.3 * foot);
 }
+// The detailed pieces of a street, each job on its own: q is the place on the surface in meters (along and up a wall), and
+// near and mid fade what is a centimeter and a decimeter wide before it can shimmer.
+vec3 paved(vec3 base, vec2 q, float pixel, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+  // Hexagonal pavers, each its own tone and tilt, their edges worn round, with sand, moss and grass seed in the joints.
+  vec2 cell = vec2(0.26, 0.45), half_ = cell * 0.5, w = q + 0.004 * vec2(sin(q.y * 23.0), sin(q.x * 19.0));
+  vec2 a = mod(w, cell) - half_, b = mod(w - half_, cell) - half_;
+  vec2 g = dot(a, a) < dot(b, b) ? a : b;
+  float edge = 0.13 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)));
+  vec2 id = floor((w - g) * 9.0 + 0.5);
+  float tone = hash(id), worn = smoothstep(0.035, 0.0, edge);
+  // A block here and there was lifted and laid again, newer or sunk.
+  float relaid = step(0.982, hash(id + 11.0)), sunk = step(0.978, hash(id + 23.0));
+  vec2 slant = normalize(g + 1e-5) * worn * 0.6 + (vec2(hash(id + 3.0), hash(id + 7.0)) - 0.5) * 0.12;
+  vec2 grain = near > 0.0 ? vec2(noise(q * 38.0), noise(q * 38.0 + 9.0)) - 0.5 : vec2(0.0);
+  n = normalize(n + along * (slant.x + 0.7 * grain.x) * near + across * (slant.y + 0.7 * grain.y) * near);
+  vec3 c = base * (0.9 + 0.14 * tone * mid + 0.07 * (1.0 - mid) + 0.14 * noise(q * 0.7) + 0.14 * grain.x * near);
+  c = mix(c, c * vec3(1.04, 0.97, 0.93), relaid * mid);
+  c *= 1.0 - sunk * mid * (0.16 + 0.2 * worn);
+  float joint = smoothstep(0.012 + pixel, 0.003, edge) * mid * 0.8;
+  vec3 fill = mix(vec3(0.36, 0.32, 0.25), vec3(0.28, 0.33, 0.13), smoothstep(0.5, 0.68, noise(q * 1.3 + 5.0)));
+  fill = mix(fill, vec3(0.62, 0.55, 0.4), smoothstep(0.55, 0.75, noise(q * 0.8 + 29.0)));
+  c = mix(c, fill, joint);
+  c *= 1.0 - 0.16 * smoothstep(0.55, 0.8, noise(q * 0.45 + 2.0));
+  return c;
+}
+// Glass: a curtain here and there, and the sky mirrored more the more it is seen aslant.
+vec3 glazed(vec3 base, vec2 q, vec3 p, vec3 n) {
+  vec3 sight = normalize(p - eye), back = reflect(sight, n);
+  float fresnel = 0.3 + 0.55 * pow(1.0 - abs(dot(sight, n)), 3.0);
+  // Curtains drawn partway, their folds upright, and the dark of the room below them.
+  float curtain = smoothstep(0.42, 0.6, noise(vec2(q.x * 1.7, q.y * 0.35)));
+  vec3 inside = mix(base * 0.8, vec3(0.62, 0.6, 0.54) * (0.8 + 0.2 * sin(q.x * 70.0)), 0.7 * curtain);
+  vec3 sky = mix(haze, zenith, clamp(back.y * 1.6, 0.0, 1.0));
+  return mix(inside, sky, clamp(fresnel * (0.6 + 0.4 * smoothstep(-0.3, 0.6, back.y)), 0.0, 0.85));
+}
+// Smooth painted plaster: only the broad waves the trowel leaves, and a few hairline cracks.
+float trowelled(vec2 q, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+  if (mid <= 0.0) return 0.0;
+  vec2 r = q * vec2(3.0, 4.5);
+  float here = noise(r);
+  n = normalize(n - (along * (noise(r + vec2(0.3, 0.0)) - here) + across * (noise(r + vec2(0.0, 0.3)) - here)) * mid * 0.16);
+  if (near <= 0.0) return 0.0;
+  float line = noise(q * vec2(2.6, 1.1) + 17.0) - 0.5;
+  return -2.4 * near * smoothstep(0.008, 0.002, abs(line)) * smoothstep(0.62, 0.8, noise(q * 0.9 + 41.0));
+}
+// Turns the normal by the lumps of wood, clay or concrete and returns their grain.
+float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+  if (kind < 16.5) return trowelled(q, near, mid, along, across, n);
+  if (near <= 0.0) return 0.0;
+  // Wood runs upright on a wall: its grain is drawn out along the height.
+  vec2 r = q * (kind < 17.5 ? vec2(2.2, 0.12) * 30.0 : vec2(kind < 18.5 ? 24.0 : 34.0));
+  float fine = noise(r);
+  vec2 bump = vec2(noise(r + vec2(0.35, 0.0)), noise(r + vec2(0.0, 0.35))) - fine;
+  n = normalize(n - (along * bump.x + across * bump.y) * near * (kind > 18.5 ? 0.45 : 0.8));
+  return (fine - 0.5) * near;
+}
+// Damp, runs, chips and the shade of the corner with the ground on a wall; soot and lichen on clay.
+vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float mid, bool flat_) {
+  float h = p.y - heightAt(p.xz);
+  vec3 grime = vec3(0.24, 0.21, 0.15);
+  // Whitewash and pale paint give back more light than the sums below allow them on a face turned from the sun.
+  if (kind < 16.5) c *= 1.0 + 0.16 * smoothstep(0.7, 0.95, min(base.r, base.b));
+  if (kind > 17.5 && kind < 18.5) {
+    // Fired clay: soot and lichen in blots over the tone of each tile.
+    // Faded out with distance, or the soot of many tiles runs together into dark clouds.
+    c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 2.1 + p.y)) * noise(p.xz * 13.0));
+    return mix(c, vec3(0.52, 0.53, 0.42), 0.5 * smoothstep(0.7, 0.8, noise(p.xz * 6.0 + 4.0)) * mid);
+  }
+  if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
+  // Damp climbing from the foot, the darker the nearer the ground; thin runs under whatever juts above; chips in old paint.
+  float damp = h < 1.0 ? smoothstep(0.7, -0.05, h - 0.22 * noise(q * vec2(2.2, 1.0))) : 0.0;
+  c = mix(c, grime, 0.34 * damp);
+  if (damp > 0.0) c = mix(c, vec3(0.3, 0.33, 0.18), 0.35 * damp * smoothstep(0.55, 0.75, noise(q * 6.0 + 3.0)));
+  if (mid > 0.0) {
+    c *= 1.0 - 0.07 * mid * smoothstep(0.62, 0.9, noise(vec2(q.x * 11.0, q.y * 0.55)));
+    // Old paint chips near the ground, where it is knocked.
+    if (h < 1.0 && kind < 16.5) c = mix(c, c * 0.8, smoothstep(0.78, 0.83, noise(q * 9.0 + 31.0)) * smoothstep(1.0, 0.2, h) * mid);
+  }
+  // Less light reaches into the corner a wall makes with the ground.
+  return c * (0.62 + 0.38 * smoothstep(-0.02, 0.4, h));
+}
+vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
+  bool flat_ = abs(n.y) > 0.7;
+  vec3 along = flat_ ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.z, 0.0, n.x)), across = normalize(cross(n, along));
+  vec2 q = flat_ ? mod(p.xz, 512.0) : vec2(mod(dot(p.xz, along.xz), 512.0), p.y - heightAt(p.xz));
+  float pixel = max(fwidth(q.x), fwidth(q.y));
+  float near = smoothstep(0.024, 0.007, pixel), mid = smoothstep(0.11, 0.035, pixel);
+  if (kind > 20.5) return paved(base, q, pixel, near, mid, along, across, n);
+  if (kind > 19.5) return glazed(base, q, p, n);
+  float grain = relief(q, kind, near, mid, along, across, n);
+  vec3 c = base * (1.04 + 0.07 * grain + 0.04 * (noise(q * 2.3) - 0.5));
+  return weathered(c, base, kind, q, p, grain, mid, flat_);
+}
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
 vec3 parking(vec2 q) {
   float pixel = max(fwidth(q.x), fwidth(q.y));
@@ -2222,9 +2317,29 @@ vec3 parking(vec2 q) {
   return mix(c, vec3(0.82, 0.82, 0.80), line);
 }
 void main() {
+  if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
+  if (dye.a > 21.5) {
+    // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
+    // the drawing, so the light falls by the plane of the card.
+    vec4 drawn = texture(sprigs, vec3(facing.xy, floor(dye.a - 21.5)));
+    if (drawn.a < 0.45) discard;
+    if (thrown > 0.0) { color = dusk(spot); return; }
+    vec3 own = normalize(cross(dFdx(spot), dFdy(spot))), look = normalize(spot - eye);
+    if (dot(own, look) > 0.0) own = -own;
+    vec3 leaf = dye.rgb * drawn.rgb / max(drawn.a, 0.01) * 1.55;
+    vec3 c = leaf * (0.55 + 0.55 * max(dot(own, sun), 0.0) + 0.14 * own.y) + leaf * vec3(1.0, 0.95, 0.4) * 0.5 * max(dot(-own, sun), 0.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+  if (dye.a > 15.5) {
+    vec3 c = detailed(dye.rgb, dye.a, spot, n);
+    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 8.5) {
     vec3 c = surface(dye.rgb, dye.a, spot, n);
     c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);

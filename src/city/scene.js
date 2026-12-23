@@ -7,7 +7,8 @@ import { budgetFor } from './budget.js';
 import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
-import { AT_SEA, LAID, goneTable, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, reachOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { LEAF_CARD } from './detail.js';
+import { AT_SEA, LAID, goneTable, keptClear, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, palmFree, palmsOf, placeLandmarks, reachOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, SPRIG_LAYERS, lotPatches, sprigs, takenCells } from './trees.js';
 import { treeMeshes } from './tree-meshes.js';
@@ -97,7 +98,7 @@ const shapeLandmarks = (placed) => {
   const settle = placed.map(() => null);
   const shaped = placed.map((_, i) => new Promise((done) => { settle[i] = done; }));
   const left = new Set(placed.keys());
-  const byHand = () => { left.forEach((i) => settle[i](landmarkMesh(placed[i]))); left.clear(); };
+  const byHand = () => { left.forEach((i) => settle[i](landmarkShapes(placed[i]))); left.clear(); };
   try {
     const shaping = new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
     shaping.onmessage = ({ data: { i, parts } }) => {
@@ -238,7 +239,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
     tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
     leafy: build(gl, source.LEAFY_VERTEX, source.LEAFY_FRAGMENT),
-    landmark: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT),
+    landmark: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', '')),
+    // A shader that discards costs every surface drawn with it, so only leaf cards and meshes giving way to lighter ones use it.
+    cutout: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT),
     thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
     rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
     collar: build(gl, source.COLLAR_VERTEX, source.COLLAR_FRAGMENT),
@@ -521,10 +524,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const monuments = [];
   for (const [i, one] of placed.entries()) {
     await breathe(0.6 + (0.34 * i) / placed.length);
-    const parts = Object.fromEntries(Object.entries(await shaped[i]).map(([name, points]) => [name, woven(points, [3, 3, 4])]));
+    const meshes = Object.entries(await shaped[i]);
+    const leafy = meshes.some(([, list]) => list.some(({ points }) => points.some((v, k) => k % 10 === 9 && v >= LEAF_CARD)));
+    const parts = Object.fromEntries(meshes.map(([name, list]) => [name, list.map((points) => woven(points, [3, 3, 4]))]));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
-    monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
+    monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
   }
   await breathe(0.95);
   const pine = woven(pineMesh(), [3, 3]);
@@ -735,20 +740,37 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       scatter(bridge.count, city.bridges);
     }
 
+    // The bands of a mesh that stays, of the close one that gives way and of the lighter one that takes its place.
+    const stays = [-2, -1, 1e8, 2e8];
+    const gives = [-2, -1, LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND];
+    const takes = [LIGHT_BEYOND - LIGHT_BAND, LIGHT_BEYOND + LIGHT_BAND, 1e8, 2e8];
     const honor = (part, cast) => {
-      at = use(programs.landmark, cast);
-      monuments.forEach((one) => {
-        const { model, x, z, turn, from, to, lies, reach, [part]: shape } = one;
-        if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge'))) return;
+      let cutting = null;
+      drawOrder(monuments, eye).forEach((one) => {
+        const { model, x, z, turn, from, to, lies, reach } = one;
+        const lod = part === 'body' && one.far ? lodOf(one.box, eye, clearance) : 'body';
+        const shape = lod === 'far' ? one.far : one[part];
+        if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge' || one.place.shade === false))) return;
         const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
         const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
         // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
         if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
-        gl.uniform3f(at('place'), x, z, turn);
-        gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
-        gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
-        gl.bindVertexArray(shape.array);
-        gl.drawElements(gl.TRIANGLES, shape.count, gl.UNSIGNED_SHORT, 0);
+        const fading = lod === 'both' && !cast;
+        (fading ? [[one[part], gives], [one.far, takes]] : [[shape, stays]]).forEach(([chunks, band]) => {
+          const cut = one.leafy || fading;
+          if (cutting !== cut) {
+            cutting = cut;
+            at = use(cutting ? programs.cutout : programs.landmark, cast);
+          }
+          gl.uniform4f(at('band'), ...band);
+          gl.uniform3f(at('place'), x, z, turn);
+          gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
+          gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
+          chunks.forEach(({ array, count }) => {
+            gl.bindVertexArray(array);
+            gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+          });
+        });
       });
     };
     if (surveyed) honor('floor', 0);
