@@ -499,9 +499,9 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, light = 
   const F = front(a, b);
   const top = (s) => high + (rise * s) / F.long;
   const courses = Math.floor(Math.max(high, high + rise) / 0.2);
-  // Old whitewash comes off block by block and leaves the cement bare, and the wall blackens under its eaves in runs
-  // of uneven length.
-  const aged = (s, y) => (worn && Math.sin(s * 1.7 + y * 2.3) + Math.sin(s * 0.6 - y * 1.9) > 1.45 ? [0.8, 0.78, 0.72] : color);
+  // Old whitewash hides the joints. Where it has worn off, the blocks show in patches, and the wall blackens under its
+  // eaves in runs of uneven length.
+  const bare = (s, y, n) => Math.sin(s * 1.7 + y * 2.3) + Math.sin(s * 0.6 - y * 1.9) + 1.6 * (luck(n, 94) - 0.5) > 0.9;
   const face = worn ? 'plaster' : 'concrete';
   const stains = () => [[0.108, 1, [0.62, 0.62, 0.57]], [0.11, 0.45, [0.4, 0.41, 0.37]]].flatMap(([out, share, tint], layer) =>
     Array.from({ length: Math.floor(F.long / 0.07) }, (_, i) => {
@@ -514,14 +514,20 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, light = 
     }).flat());
   const backing = (out, paint) => quad(F.at(0, out, -0.3), F.at(F.long, out, -0.3), F.at(F.long, out, top(F.long) - 0.04), F.at(0, out, top(0) - 0.04), paint);
   return [
-    ...backing(0.085, coat(shade(color, worn ? 0.99 : 0.8), face)),
+    ...backing(worn ? 0.1 : 0.085, coat(shade(color, worn ? 1 : 0.8), face)),
     ...backing(-0.1, coat(color, 'concrete')),
     ...Array.from({ length: courses }, (_, j) => Array.from({ length: Math.ceil(F.long / 0.4) + 1 }, (__, i) => {
       const n = j * 131 + i;
       const [s0, s1] = [Math.max(0, i * 0.4 - (j % 2) * 0.2) + 0.007, Math.min(F.long, (i + 1) * 0.4 - (j % 2) * 0.2) - 0.007];
       if (s1 - s0 < 0.05 || (j + 1) * 0.2 > top((s0 + s1) / 2) + 0.01) return [];
-      const [y0, y1, o] = [j * 0.2 + 0.007, j * 0.2 + 0.193, 0.1 + (worn ? 0.004 : 0.014) * (luck(n, 91) - 0.5)];
-      const paint = coat(shade(aged((s0 + s1) / 2, y1), (worn ? 0.99 : 0.9) + (worn ? 0.02 : 0.15) * luck(n, 92)), face);
+      const [y0, y1, o] = [j * 0.2 + 0.007, j * 0.2 + 0.193, 0.1 + 0.014 * (luck(n, 91) - 0.5)];
+      if (worn) {
+        if (!bare((s0 + s1) / 2, y1, n)) return [];
+        const rough = coat(shade([0.8, 0.78, 0.71], 0.92 + 0.14 * luck(n, 92)), 'plaster');
+        const skew = (k) => 0.03 * (luck(n, k) - 0.5);
+        return quad(F.at(s0 + skew(95), 0.102, y0 + skew(96)), F.at(s1 + skew(97), 0.102, y0 + skew(98)), F.at(s1 + skew(99), 0.102, y1 + skew(100)), F.at(s0 + skew(101), 0.102, y1 + skew(102)), rough);
+      }
+      const paint = coat(shade(color, 0.9 + 0.15 * luck(n, 92)), 'concrete');
       const ring = (inset, out) => [F.at(s0 + inset, out, y0 + inset), F.at(s1 - inset, out, y0 + inset), F.at(s1 - inset, out, y1 - inset), F.at(s0 + inset, out, y1 - inset)];
       const [back, face_] = [ring(0, 0.085), ring(0.003, o)];
       return [...quad(...face_, paint), ...back.flatMap((p, k) => quad(p, back[(k + 1) % 4], face_[(k + 1) % 4], face_[k], paint))];

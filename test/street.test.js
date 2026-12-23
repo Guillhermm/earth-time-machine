@@ -1069,3 +1069,36 @@ test('no tree or shrub listed anywhere in Tabatinga stands on the asphalt of a r
     .filter(([x, z]) => onto([x, 0, z], 0)).map(([x, z]) => `${x.toFixed(1)},${z.toFixed(1)}`);
   assert.deepEqual(on, []);
 });
+
+test('a row with a step stands each house further back than the one before, up close and from afar', () => {
+  const along = [[0, 0], [18, 0]];
+  for (const kind of ['villa', 'villaShell']) {
+    const [flush, stepped] = [0, 0.5].map((step) => detail({ kind, path: along, count: 3, step }));
+    const depth = (body, from) => extent(body.filter((c) => c[0] > from && c[0] < from + 5.6), 2);
+    for (const [house, from] of [[0, 0.2], [2, 12.2]]) {
+      depth(stepped, from).forEach((z, end) => assert.ok(Math.abs(Math.abs(z - depth(flush, from)[end]) - 0.5 * house) < 0.01, `${kind} house ${house} ${z}`));
+    }
+  }
+});
+
+test('a gable wall carries a verge of tiles up its slope, and an old one shows its blocks only in patches, under runs of damp', () => {
+  const along = [[0, 0], [8, 0]];
+  const wall = { kind: 'blockwork', path: along, high: 2.4, rise: 2, color: [0.9, 0.9, 0.9] };
+  const slope = (x) => 2.4 + x / 4;
+  const tiled = detail(wall).filter((c) => c[9] === DETAIL_ROLE.tile);
+  assert.ok(tiled.every((c) => Math.abs(c[1] - slope(c[0])) < 0.3), 'the tiles climb with the wall');
+  assert.ok(extent(tiled, 2)[1] - extent(tiled, 2)[0] > 2, 'and run back over the roof behind');
+  const old = detail({ ...wall, worn: true });
+  const plaster = old.filter((c) => c[9] === DETAIL_ROLE.plaster);
+  const damp = plaster.filter((c) => c[6] < 0.65);
+  assert.ok(damp.length > 100 && damp.every((c) => c[1] > slope(c[0]) - 2), 'the damp comes down from the top');
+  const bare = plaster.filter((c) => c[6] > 0.65 && c[6] < 0.85).length / 6;
+  const blocks = (8 * 3.4) / 0.08;
+  assert.ok(bare > blocks * 0.1 && bare < blocks * 0.7, `${bare} of ${blocks} blocks show`);
+  assert.ok(detail(wall).every((c) => c[9] !== DETAIL_ROLE.plaster), 'a sound wall has neither');
+});
+
+test('a span of wires has as many strands as it is asked for', () => {
+  const of = (strands) => detail({ kind: 'wiring', path: [[0, 0, 0, 0], [20, 0]], strands }).length;
+  assert.ok(of(1) > 0 && of(3) === 3 * of(1) && of(5) === 5 * of(1) && of(undefined) > of(5));
+});
