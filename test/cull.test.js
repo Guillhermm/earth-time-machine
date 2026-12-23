@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
-import { blocksOf, lens, shareCorners } from '../src/city/cull.js';
+import { blocksOf, lens, shareChunks, shareCorners } from '../src/city/cull.js';
 
 test('the lens keeps what is ahead and drops what is behind or far aside', () => {
   const view = { x: 9000, z: 8000, distance: 1500, yaw: 0, pitch: 30 };
@@ -54,4 +54,12 @@ test('a mesh past what 16 bit indices tell apart is refused, not wrapped around'
   const corners = (count) => Float32Array.from({ length: count }, (_, i) => i);
   assert.equal(shareCorners(corners(65536), 1).points.length, 65536);
   assert.throws(() => shareCorners(corners(65537), 1), /65536/);
+});
+
+test('a mesh past what one can tell apart is cut between triangles, in one pass, and drawn again as it was', () => {
+  const points = Float32Array.from({ length: 200001 }, (_, i) => (i % 70000) / 8);
+  const chunks = shareChunks(points, 1);
+  assert.ok(chunks.length > 1);
+  chunks.forEach(({ order, points: kept }) => assert.ok(order.length % 3 === 0 && kept.length <= 65536));
+  assert.deepEqual(chunks.flatMap(({ order, points: kept }) => Array.from(order, (i) => kept[i])), Array.from(points));
 });

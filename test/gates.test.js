@@ -152,8 +152,16 @@ test('no wall of Costa Verde goes through a house', () => {
   });
 });
 
+test('from afar the beach gate is its masses: no wire, bars or single tiles, over the same ground and as high', () => {
+  const { body, far, caster } = landmarkMesh({ model: 'narrowGate' });
+  const extent = (mesh, k) => { const all = Array.from({ length: mesh.length / 10 }, (_, i) => mesh[i * 10 + k]); return [Math.min(...all), Math.max(...all)]; };
+  assert.ok(far.length < body.length / 20, `${far.length / 30} of ${body.length / 30}`);
+  assert.deepEqual(caster, far);
+  [0, 1, 2].forEach((k) => extent(far, k).forEach((v, side) => assert.ok(Math.abs(v - extent(body, k)[side]) < 0.45, `axis ${k}: ${v} ${extent(body, k)[side]}`)));
+});
+
 test('the beach gate of Costa Verde has a tiled roof, a yellow barrier and barred openings', () => {
   const { body } = landmarkMesh({ model: 'narrowGate' });
   const paints = Array.from({ length: body.length / 10 }, (_, i) => body.slice(i * 10 + 6, i * 10 + 9).map((v) => Math.round(v * 100)).join());
-  ['34,26,21', '90,62,10', '7,7,8', '17,23,19'].forEach((paint) => assert.ok(paints.includes(paint), paint));
+  ['34,26,21', '80,62,16', '7,7,8', '17,23,19'].forEach((paint) => assert.ok(paints.includes(paint), paint));
 });

@@ -1,4 +1,6 @@
 import { shareChunks } from './cull.js';
+import { barrierAt, splash } from './beach-pieces.js';
+import { DETAIL_ROLE, capping, doorIn, front, pierced as walled, tiles, windowIn } from './detail.js';
 import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
 import { SHRUB } from './grove.js';
 import { shrubbery, streetscape } from './street.js';
@@ -506,7 +508,8 @@ export const LIGHT_BAND = 3;
 // How far a street's pieces stand from the points of its paths.
 const AROUND = 8;
 export const boxOf = ({ x, z, items = [] }) => {
-  const points = items.flatMap((item) => item.path);
+  // A landmark of one piece stands at its own place.
+  const points = items.length ? items.flatMap((item) => item.path) : [[0, 0]];
   return [0, 1].flatMap((k) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))]).map((v, i) => v + (i < 2 ? x : z));
 };
 // Which of its meshes a street needs from the eye: the close one, the lighter one, or both, sharing the band between them.
@@ -722,25 +725,116 @@ const coiled = (from, to, y, at) => Array.from({ length: Math.round((to - from) 
   const ring = Array.from({ length: 11 }, (_, k) => [...at(from + i * 0.24 + k * 0.012, Math.cos((k / 10) * PI * 2) * 0.2), y + Math.sin((k / 10) * PI * 2) * 0.2]);
   return ring.slice(1).flatMap(([x, z, up], k) => rod([[ring[k][0], ring[k][2], ring[k][1], 0.008], [x, up, z, 0.008]], 3, STEEL));
 }).flat();
-const beachGate = () => ({ body: [
+// A tiled gable with its ridge along x: two slopes of clay tiles, the ridge, and the timber that shows under them.
+const tiledGable = (x0, x1, z, half, eave, ridge, seed) => {
+  const F = front([x0, z], [x1, z]);
+  const long = x1 - x0;
+  const wood = (k) => [0.3 * k, 0.21 * k, 0.13 * k, DETAIL_ROLE.timber];
+  return [
+    ...[-1, 1].flatMap((side) => [
+      ...tiles(F, 0, long, [0, ridge], [side * half, eave], OLD_TILE.slice(0, 3), seed + side),
+      // The boarding the tiles lie on, so that no sky shows between them.
+      ...quad(F.at(0, 0, ridge - 0.02), F.at(long, 0, ridge - 0.02), F.at(long, side * half, eave - 0.02), F.at(0, side * half, eave - 0.02), wood(0.7)),
+      // Rafters, and the board that closes the ends of the lowest tiles.
+      ...Array.from({ length: Math.floor(long / 0.45) + 1 }, (_, i) => {
+        const s = 0.03 + (i * (long - 0.12)) / Math.floor(long / 0.45);
+        return F.bar([[s + 0.03, 0, ridge - 0.07, 0.035], [s + 0.03, side * (half + 0.04), eave - 0.05, 0.032]], 4, wood(0.8 + 0.4 * abs(sin(i * 7.3 + seed))));
+      }).flat(),
+      ...F.block(0, long, side * half - 0.025, side * half + 0.025, eave - 0.1, eave, wood(0.75)),
+    ]),
+    ...capping(F, 0, long, 0, ridge + 0.03, OLD_TILE.slice(0, 3)),
+    ...F.bar([[0, 0, ridge - 0.12, 0.06], [long, 0, ridge - 0.12, 0.06]], 4, wood(0.9)),
+  ];
+};
+// The guard kiosk: rendered walls with barred windows and a door toward the street end, damp at the foot.
+const guardhouse = () => {
+  const coat = [...MOSS.slice(0, 3), DETAIL_ROLE.plaster];
+  const corners = [[-3.6, 0.5], [-0.4, 0.5], [-0.4, 2.7], [-3.6, 2.7]];
+  const [lane, end, back, west] = corners.map((c, i) => front(c, corners[(i + 1) % 4]));
+  const windows = [{ s: 0.4, wide: 1.0, low: 1.05, high: 2.15 }, { s: 1.85, wide: 1.0, low: 1.05, high: 2.15 }];
+  const door = { s: 0.65, wide: 0.86, low: 0.14, high: 2.2 };
+  return [
+    ...walled(lane, 0, lane.long, 0, -1, 2.6, windows, coat),
+    ...windows.flatMap((hole) => [
+      ...windowIn(lane, hole, 0, { frame: [0.72, 0.72, 0.68], wear: 1 }),
+      ...Array.from({ length: 6 }, (_, i) => lane.bar([[hole.s + 0.09 + i * 0.165, 0.05, hole.low, 0.012], [hole.s + 0.09 + i * 0.165, 0.05, hole.high, 0.012]], 4, DARK)).flat(),
+    ]),
+    ...walled(end, 0, end.long, 0, -1, 2.6, [door], coat), ...doorIn(end, door, 0, { color: [0.25, 0.2, 0.15], step: 0.2 }),
+    ...[back, west].flatMap((G) => G.face(0, G.long, 0, -1, 2.6, coat)),
+    ...[[lane, windows], [end, [door]], [back, []], [west, []]].flatMap(([G, holes], i) => blocked(G, 2.52, holes, 10 + i)),
+    ...[lane, end, back, west].flatMap((G) => G.block(-0.05, G.long + 0.05, -0.02, 0.05, 2.52, 2.66, [0.66, 0.65, 0.6, DETAIL_ROLE.concrete])),
+    // The gable ends under the tiles.
+    ...[-3.6, -0.4].flatMap((x) => tri([x, 2.6, 0.5], [x, 2.6, 2.7], [x, 3.42, 1.6], coat)),
+    ...tiledGable(-3.85, -0.15, 1.6, 1.4, 2.72, 3.5, 3),
+  ];
+};
+// Painted blocks laid in courses over a face, each a little off the plane and of its own tone, with dark joints between
+// them, darker and stained toward the foot. holes are left clear: s, wide, low, high.
+const blocked = (F, y1, holes, seed) => {
+  const tone = (k) => [...MOSS.slice(0, 3).map((c) => Math.min(1, c * k)), DETAIL_ROLE.concrete];
+  const rows = Math.round(y1 / 0.2);
+  return [
+    ...walled(F, 0, F.long, 0.002, 0.1, y1, holes, tone(0.62)),
+    ...Array.from({ length: rows }, (_, row) => {
+      const [low, high] = [0.1 + (row * (y1 - 0.1)) / rows, 0.1 + ((row + 1) * (y1 - 0.1)) / rows];
+      return Array.from({ length: Math.ceil(F.long / 0.4) + 1 }, (_, i) => {
+        const at = (i - (row % 2) * 0.5) * 0.4;
+        let spans = [[Math.max(0, at), Math.min(F.long, at + 0.4)]];
+        holes.filter((h) => high > h.low && low < h.high).forEach((h) => { spans = spans.flatMap(([a, b]) => [[a, Math.min(b, h.s)], [Math.max(a, h.s + h.wide), b]]); });
+        const own = abs(sin(seed + i * 12.9 + row * 78.2)) * 43758.5453 % 1;
+        return spans.filter(([a, b]) => b - a > 0.05).flatMap(([a, b]) => F.face(a + 0.006, b - 0.006, 0.006 + 0.007 * own, low + 0.006, high - 0.006, tone((0.82 + 0.34 * own) * (row < 2 ? 0.7 + 0.12 * row : 1))));
+      }).flat();
+    }).flat(),
+    // Rain throws the soil up onto the foot, between the openings that reach the ground.
+    ...holes.filter((h) => h.low < 0.2).sort((a, b) => a.s - b.s).reduce((spans, h) => [...spans.slice(0, -1), [spans.at(-1)[0], h.s], [h.s + h.wide, F.long]], [[0, F.long]])
+      .filter(([a, b]) => b - a > 0.05).flatMap(([a, b]) => splash(F, a, b, 0.016, 0.1, 0.6, MOSS, seed)),
+  ];
+};
+// Iron bars in a frame that sits within the thickness of the wall.
+const grille = (x0, x1, y0, y1, z) => [
+  ...[y0, 1.22, y1 - 0.045].flatMap((y) => box([x0, y, z - 0.02], [x1, y + 0.045, z + 0.02], DARK)),
+  ...[x0, x1 - 0.045].flatMap((x) => box([x, y0, z - 0.025], [x + 0.045, y1, z + 0.025], DARK)),
+  ...Array.from({ length: 7 }, (_, i) => rod([[x0 + 0.17 + i * 0.145, y0, z, 0.014], [x0 + 0.17 + i * 0.145, y1, z, 0.014]], 6, DARK)).flat(),
+];
+const beachGateBody = () => [
   ...box([-4.4, -1, -3.2], [0.6, 0.12, 3.0], CONCRETE),
   // The open wall on the street: a sill, a lintel and the piers between the bars.
   ...box([-4.4, -1, -2.7], [0.4, 0.8, -2.5], MOSS), ...box([-4.4, 2.2, -2.7], [0.4, 2.6, -2.5], MOSS),
   ...[-4.4, ...OPENINGS.flat(), 0.4].flatMap((x, i, all) => (i % 2 ? [] : box([x, 0.8, -2.7], [all[i + 1], 2.2, -2.5], MOSS))),
-  ...OPENINGS.flatMap(([x0, x1]) => Array.from({ length: 8 }, (_, i) => box([x0 + 0.06 + i * 0.15, 0.8, -2.62], [x0 + 0.09 + i * 0.15, 2.2, -2.59], DARK)).flat()),
+  ...OPENINGS.flatMap(([x0, x1]) => grille(x0, x1, 0.8, 2.2, -2.6)),
+  ...blocked(front([-4.4, -2.7], [0.4, -2.7]), 2.6, OPENINGS.map(([a, b]) => ({ s: a + 4.4, wide: b - a, low: 0.8, high: 2.2 })), 1),
+  ...blocked(front([0.4, -2.5], [-4.4, -2.5]), 2.6, OPENINGS.map(([a, b]) => ({ s: 0.4 - b, wide: b - a, low: 0.8, high: 2.2 })), 2),
   ...box([-1.4, 1.2, -2.76], [-1.16, 1.55, -2.7], STEEL),
   ...coiled(-4.3, 0.4, 2.82, (x, side) => [x, -2.6 + side]),
-  ...barrier(0.2, -2.15, 1, 2.4),
-  // The guard kiosk, and the wall that closes what is left beyond it up to the planting.
-  ...box([-3.6, -1, 0.5], [-0.4, 2.6, 2.7], MOSS), ...box([-3.7, 2.6, 0.4], [-0.3, 2.75, 2.8], MOSS),
-  ...[...barred(-3.2, -2.2, 1.0, 2.2, 0.5, -1), ...barred(-1.7, -0.7, 1.0, 2.2, 0.5, -1)],
-  ...turned(barred(-2.1, -1.1, 1.0, 2.2, 0, -1), 0, 1, -0.4, 3.2),
-  ...turned(hipped(1.9, 2.75, 3.6, OLD_TILE, 12), 1, 0, -2.0, 1.6),
+  ...barrierAt(0.2, -2.15, 2.4),
+  ...guardhouse(),
+  // The wall that closes what is left beyond the kiosk up to the planting.
   ...box([-1.67, -1, 2.7], [-1.47, 2.6, 5.1], MOSS),
+  ...blocked(front([-1.47, 2.7], [-1.47, 5.1]), 2.6, [], 3), ...blocked(front([-1.67, 5.1], [-1.67, 2.7]), 2.6, [], 4),
   ...coiled(2.8, 5.05, 2.82, (z, side) => [-1.57 + side, z]),
-  ...[[-0.2, -2.3], [2.4, -2.3], [-0.2, 0.3], [2.4, 0.3]].flatMap(([x, z]) => box([x - 0.08, -0.5, z - 0.08], [x + 0.08, 3.5, z + 0.08], BEAM)),
-  ...turned(hipped(1.7, 3.5, 4.3, OLD_TILE, 12), 1, 0, 1.1, -1.0),
-] });
+  // The second roof, over the lane, stands on posts from the top of the open wall and of the kiosk, tied by beams.
+  ...[...[-2.7, -1.3, 0.2].map((x) => [x, -2.6]), ...[-2.7, -1.6, -0.5].map((x) => [x, 0.62])].flatMap(([x, z], i) => rod([[x, 2.55, z, 0.07], [x, 3.4, z, 0.06]], 7, [0.33 + 0.02 * (i % 3), 0.25, 0.17, DETAIL_ROLE.timber])),
+  ...[-2.6, 0.62].flatMap((z) => box([-2.85, 3.3, z - 0.06], [0.45, 3.44, z + 0.06], BEAM)),
+  ...[-2.7, -1.45, -0.2, 0.35].flatMap((x) => box([x - 0.05, 3.27, -2.6], [x + 0.05, 3.37, 0.62], BEAM)),
+  ...tiledGable(-2.95, 0.55, -1.0, 1.95, 3.4, 4.1, 11),
+];
+// The same gate as masses, for when single tiles, bars and the wire are too small to see: the walls with their openings, the
+// kiosk, the two roofs on their posts and the barrier.
+const beachGateAfar = () => {
+  const roof = (x0, x1, z, half, eave, ridge) => [-1, 1].flatMap((side) => quad([x0, ridge, z], [x1, ridge, z], [x1, eave, z + side * half], [x0, eave, z + side * half], OLD_TILE));
+  return [
+    ...box([-4.4, -1, -3.2], [0.6, 0.12, 3.0], CONCRETE),
+    ...box([-4.4, -1, -2.7], [0.4, 0.8, -2.5], MOSS), ...box([-4.4, 2.2, -2.7], [0.4, 2.6, -2.5], MOSS),
+    ...[-4.4, ...OPENINGS.flat(), 0.4].flatMap((x, i, all) => (i % 2 ? [] : box([x, 0.8, -2.7], [all[i + 1], 2.2, -2.5], MOSS))),
+    ...box([-3.6, -1, 0.5], [-0.4, 2.66, 2.7], MOSS), ...roof(-3.85, -0.15, 1.6, 1.4, 2.72, 3.5),
+    ...box([-1.67, -1, 2.7], [-1.47, 2.6, 5.1], MOSS),
+    ...[-2.7, 0.2].flatMap((x) => [-2.6, 0.62].flatMap((z) => box([x - 0.07, 2.55, z - 0.07], [x + 0.07, 3.4, z + 0.07], BEAM))),
+    ...roof(-2.95, 0.55, -1.0, 1.95, 3.4, 4.1),
+    ...box([0.02, 0.12, -2.33], [0.38, 1.18, -1.97], plain([0.8, 0.62, 0.16])),
+    ...box([0.08, 1.0, -1.97], [0.14, 1.08, 0.45], plain([0.72, 0.4, 0.36])),
+  ];
+};
+const beachGate = () => ({ body: beachGateBody(), far: beachGateAfar(), caster: beachGateAfar() });
 
 // Role 3 is water with a tiled floor under it.
 const WATER = [0.16, 0.62, 0.66, 3];

@@ -93,21 +93,27 @@ const build = (gl, vertex, fragment) => {
   return { handle, at, check };
 };
 
-// One promise per landmark for its meshes, shaped in a worker; if the worker cannot start or fails, the rest are shaped here.
+// Workers that shape the landmarks, each its share: one alone held the city back by a second.
+const SHAPERS = 2;
+// One promise per landmark for its meshes, shaped in a worker; if a worker cannot start or fails, the rest are shaped here.
 const shapeLandmarks = (placed) => {
   const settle = placed.map(() => null);
   const shaped = placed.map((_, i) => new Promise((done) => { settle[i] = done; }));
   const left = new Set(placed.keys());
   const byHand = () => { left.forEach((i) => settle[i](landmarkShapes(placed[i]))); left.clear(); };
   try {
-    const shaping = new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
-    shaping.onmessage = ({ data: { i, parts } }) => {
-      left.delete(i);
-      settle[i](parts);
-      if (!left.size) shaping.terminate();
-    };
-    shaping.onerror = (error) => { console.warn('Landmark worker failed, shaping here:', error.message); shaping.terminate(); byHand(); };
-    shaping.postMessage({ placed });
+    Array.from({ length: SHAPERS }, (_, k) => {
+      const at = [...placed.keys()].filter((i) => i % SHAPERS === k);
+      const shaping = new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
+      let waiting = at.length;
+      shaping.onmessage = ({ data: { i, parts } }) => {
+        if (left.delete(i)) settle[i](parts);
+        waiting -= 1;
+        if (!waiting) shaping.terminate();
+      };
+      shaping.onerror = (error) => { console.warn('Landmark worker failed, shaping here:', error.message); shaping.terminate(); byHand(); };
+      shaping.postMessage({ placed: at.map((i) => placed[i]), at });
+    });
   } catch (error) {
     console.warn('Landmark worker could not start, shaping here:', error.message);
     byHand();
@@ -749,7 +755,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       drawOrder(monuments, eye).forEach((one) => {
         const { model, x, z, turn, from, to, lies, reach } = one;
         const lod = part === 'body' && one.far ? lodOf(one.box, eye, clearance) : 'body';
-        const shape = lod === 'far' ? one.far : one[part];
+        // What casts may be plainer than what is seen, where the shadow of its small parts cannot be told.
+        const shape = cast && part === 'body' && one.caster ? one.caster : lod === 'far' ? one.far : one[part];
         if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge' || one.place.shade === false))) return;
         const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
         const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);

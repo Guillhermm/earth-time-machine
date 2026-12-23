@@ -6,10 +6,10 @@ import { plain, quad, rod, tri } from './shapes.js';
 export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21 };
 export const LEAF_CARD = 22;
 
-const coat = (color, kind) => [...color, kind ? DETAIL_ROLE[kind] : 0];
-const shade = (color, k) => color.map((v) => Math.min(1, v * k));
+export const coat = (color, kind) => [...color, kind ? DETAIL_ROLE[kind] : 0];
+export const shade = (color, k) => color.map((v) => Math.min(1, v * k));
 // The same number for the same seed, from 0 to 1.
-const luck = (n, m = 0) => (Math.abs(Math.sin(n * 12.9898 + m * 78.233 + 0.5)) * 43758.5453) % 1;
+export const luck = (n, m = 0) => (Math.abs(Math.sin(n * 12.9898 + m * 78.233 + 0.5)) * 43758.5453) % 1;
 
 export const front = (a, b) => {
   const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -31,7 +31,7 @@ export const front = (a, b) => {
 };
 
 // A turned piece: rings of the radius and height of a profile about an upright axis.
-const lathe = ([cx, cy, cz], profile, sides, paint) => {
+export const lathe = ([cx, cy, cz], profile, sides, paint) => {
   const ring = ([r, y]) => Array.from({ length: sides + 1 }, (_, i) => {
     const a = (i / sides) * Math.PI * 2;
     return [cx + r * Math.cos(a), cy + y, cz + r * Math.sin(a)];
@@ -45,7 +45,7 @@ const lathe = ([cx, cy, cz], profile, sides, paint) => {
 export const BALUSTER = [[0.055, 0], [0.055, 0.05], [0.028, 0.09], [0.05, 0.14], [0.072, 0.26], [0.05, 0.4], [0.026, 0.55], [0.034, 0.66], [0.055, 0.7], [0.055, 0.75]];
 
 // A wall face with rectangular openings left out of it, as a grid of the pieces between their edges.
-const pierced = (F, s0, s1, out, y0, y1, holes, paint) => {
+export const pierced = (F, s0, s1, out, y0, y1, holes, paint) => {
   const cuts = (ends, pick) => [...new Set([...ends, ...holes.flatMap(pick)])].filter((v) => v >= ends[0] && v <= ends[1]).sort((p, q) => p - q);
   const along = cuts([s0, s1], (h) => [h.s, h.s + h.wide]);
   const high = cuts([y0, y1], (h) => [h.low, h.high]);
@@ -73,7 +73,7 @@ const shutter = (F, s, wide, out, low, high, color) => {
   ];
 };
 
-const windowIn = (F, hole, out, { frame, shutters, leaves, wear = 1 }) => {
+export const windowIn = (F, hole, out, { frame, shutters, leaves, wear = 1 }) => {
   const { s, wide, low, high } = hole;
   const back = out - 0.2;
   const paint = coat(frame, 'timber');
@@ -92,7 +92,7 @@ const windowIn = (F, hole, out, { frame, shutters, leaves, wear = 1 }) => {
   ];
 };
 
-const doorIn = (F, hole, out, { color }) => {
+export const doorIn = (F, hole, out, { color, step = 0.34 }) => {
   const { s, wide, low, high } = hole;
   const back = out - 0.16;
   const paint = coat(color, 'timber');
@@ -103,7 +103,7 @@ const doorIn = (F, hole, out, { color }) => {
     ...[s, s + wide - 0.05].flatMap((x) => F.block(x, x + 0.05, back, back + 0.07, low, high, coat(shade(color, 0.7), 'timber'))),
     ...[0.2, 0.95, 1.55].flatMap((y, row) => [0.13, wide / 2 + 0.05].flatMap((x) => F.block(s + x, s + x + wide / 2 - 0.18, back, back + 0.025, low + y, low + y + (row === 0 ? 0.6 : 0.45), raised))),
     ...F.bar([[s + wide - 0.14, back + 0.02, low + 1.02, 0.018], [s + wide - 0.14, back + 0.07, low + 1.02, 0.018], [s + wide - 0.24, back + 0.07, low + 1.0, 0.012]], 6, plain([0.62, 0.55, 0.32])),
-    ...F.block(s - 0.12, s + wide + 0.12, out - 0.16, out + 0.34, -0.1, low, coat([0.6, 0.58, 0.54], 'concrete')),
+    ...F.block(s - 0.12, s + wide + 0.12, out - 0.16, out + step, -0.1, low, coat([0.6, 0.58, 0.54], 'concrete')),
   ];
 };
 

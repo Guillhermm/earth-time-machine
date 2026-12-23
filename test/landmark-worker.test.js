@@ -13,6 +13,11 @@ test('the landmark worker sends back the meshes the page would make, each landma
   const placed = placeLandmarks(read('landmarks.json'), read('city.json')).slice(0, 6);
   globalThis.onmessage({ data: { placed: structuredClone(placed) } });
   assert.deepEqual(sent.map(({ data }) => data.i), placed.map((_, i) => i));
+  sent.length = 0;
+  globalThis.onmessage({ data: { placed: structuredClone([placed[1], placed[3]]), at: [1, 3] } });
+  assert.deepEqual(sent.map(({ data }) => data.i), [1, 3], 'a share of the list answers by the places in the whole of it');
+  sent.length = 0;
+  globalThis.onmessage({ data: { placed: structuredClone(placed) } });
   sent.forEach(({ data: { i, parts }, transfer }) => {
     assert.deepEqual(parts, landmarkShapes(placed[i]));
     assert.ok(Object.values(parts).flat().every(({ points, order }) => points instanceof Float32Array && order instanceof Uint16Array), 'already shared');

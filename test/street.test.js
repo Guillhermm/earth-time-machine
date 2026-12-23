@@ -274,7 +274,18 @@ const low = (points, under) => triangles(points).flatMap((t) => t.flatMap((a, i)
   const n = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.4) || 1;
   return Array.from({ length: n }, (_, k) => [0, 1, 2].map((j) => a[j] + ((b[j] - a[j]) * k) / n));
 })).filter((p) => p[1] < under);
-const onto = ([x, , z], margin) => roads.find((r) => away([x, z], r.a, r.b) < r.half + margin);
+// The roads by the squares of 20 m they come near, since a street of detailed pieces asks about millions of places.
+const CELL = 20;
+const near = new Map();
+roads.forEach((r) => {
+  const [columns, rows] = [0, 1].map((k) => [Math.floor((Math.min(r.a[k], r.b[k]) - r.half - 2) / CELL), Math.floor((Math.max(r.a[k], r.b[k]) + r.half + 2) / CELL)]);
+  for (let i = columns[0]; i <= columns[1]; i++) for (let j = rows[0]; j <= rows[1]; j++) {
+    const key = `${i} ${j}`;
+    if (!near.has(key)) near.set(key, []);
+    near.get(key).push(r);
+  }
+});
+const onto = ([x, , z], margin) => near.get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)?.find((r) => away([x, z], r.a, r.b) < r.half + margin);
 const BUILDINGS = ['shed', 'panel', 'lean', 'hut', 'tables', 'villa', 'villaShell'];
 
 test('no building of any street stands on a road of the map or on its sidewalk', () => {
@@ -894,4 +905,36 @@ test('the lamp and the pot of a house stand where its data says, or not at all',
   const usual = middle(pot(at({ pot: true })));
   assert.ok(Math.abs(moved[0] - usual[0] - 1.45) < 1e-6 && Math.abs(usual[1] - moved[1] - 0.5) < 1e-6, `${moved} ${usual}`);
   assert.equal(pot(at({ pot: false })).length, 0);
+});
+
+test('a boat on its trailer has no mooring line and no buoy, near or far', () => {
+  ['motorboat', 'inflatable'].forEach((make) => {
+    const { body, far } = streetscape({ items: [{ kind: 'boat', path: [[0, 0]], make }] });
+    [body, far].forEach((mesh) => {
+      assert.ok(mesh.length > 0);
+      for (let i = 0; i < mesh.length; i += 10) {
+        // The mooring line stays with the sea by a fraction on its role, and the buoy is its own orange.
+        assert.equal(mesh[i + 9] % 1, 0);
+        assert.ok(Math.hypot(mesh[i + 6] - 0.95, mesh[i + 7] - 0.42, mesh[i + 8] - 0.06) > 0.05, 'buoy orange');
+      }
+    });
+  });
+});
+
+test('a boat on its trailer stands on wheels and carries its engine over the stern, near and far', () => {
+  ['motorboat', 'inflatable'].forEach((make) => {
+    const { body, far } = streetscape({ items: [{ kind: 'boat', path: [[0, 0]], make }] });
+    [body, far].forEach((mesh) => {
+      const all = corners(mesh);
+      // The hull is lifted about a meter, so only the trailer reaches the ground.
+      assert.ok(Math.min(...all.map((c) => c[1])) < 0.1, `${make} has no trailer`);
+      // The dark gray of the cowl, which nothing else of a boat wears, stands high at the stern.
+      assert.ok(all.some((c) => Math.hypot(c[6] - 0.2, c[7] - 0.215, c[8] - 0.23) < 0.005 && c[1] > 1.6), `${make} has no engine`);
+    });
+  });
+});
+
+test('near the eye the tractor is the detailed one, several times the far one', () => {
+  const { body, far } = streetscape({ items: [{ kind: 'tractor', path: [[0, 0]] }] });
+  assert.ok(body.length / 30 > 4000 && far.length < body.length / 3, `${body.length / 30} near, ${far.length / 30} far`);
 });

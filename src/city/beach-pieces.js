@@ -1,0 +1,615 @@
+// The tractor, the boats on their trailers and the huts by the ramp, made to be looked at from a few meters. Each has a
+// lighter make for when the eye is far.
+import { MOTORBOAT_HULL, awning, tubeAt, vessel } from './boats.js';
+import { coat, front, lathe, luck, shade, windowIn, doorIn, pierced } from './detail.js';
+import { box, plain, quad, rod, skin, tri, turned } from './shapes.js';
+
+const mix = (a, b, t) => a + (b - a) * t;
+const list = (n, make) => Array.from({ length: n }, (_, i) => make(i)).flat();
+const facing = (parts, turn, [x, z]) => {
+  const a = (turn * Math.PI) / 180;
+  return turned(parts, Math.sin(a), -Math.cos(a), x, z);
+};
+
+const DARK = plain([0.07, 0.07, 0.07]);
+const RUBBER = coat([0.09, 0.085, 0.08], 'concrete');
+const IRON = coat([0.19, 0.17, 0.15], 'concrete');
+const STEEL = plain([0.55, 0.56, 0.57]);
+const GALVANIZED = coat([0.52, 0.54, 0.55], 'concrete');
+const MUD = coat([0.43, 0.34, 0.23], 'concrete');
+// Old red paint, bleached unevenly by the sun.
+const red = (seed) => coat(shade([0.62, 0.13, 0.08], 0.82 + 0.34 * luck(seed, 3)).map((v, i) => v + 0.09 * luck(seed, 5) * (i ? 1 : 0.4)), 'plaster');
+
+// A solid between two quadrilaterals given in the same order.
+const hexa = (low, high, paint) => [
+  ...quad(low[0], low[1], low[2], low[3], paint), ...quad(high[0], high[3], high[2], high[1], paint),
+  ...low.flatMap((p, i) => quad(p, high[i], high[(i + 1) % 4], low[(i + 1) % 4], paint)),
+];
+
+// A box with its edges and corners rounded, smooth all over: e goes from nearly square at 0 to an ellipsoid at 1. taper
+// narrows it toward the top.
+export const puff = ([x, y, z], [rx, ry, rz], paint, { e = 0.3, around = 24, up = 10, taper = 0 } = {}) => {
+  const bend = (v, k) => Math.sign(v) * Math.abs(v) ** k;
+  const at = (i, j) => {
+    const [u, v] = [(i / around) * Math.PI * 2, (j / up - 0.5) * Math.PI];
+    const [cu, su, cv, sv] = [Math.cos(u), Math.sin(u), Math.cos(v), Math.sin(v)];
+    const narrow = 1 - taper * (bend(sv, e) + 1) / 2;
+    const n = [bend(cv, 2 - e) * bend(cu, 2 - e) / rx, bend(sv, 2 - e) / ry, bend(cv, 2 - e) * bend(su, 2 - e) / rz];
+    const long = Math.hypot(...n) || 1;
+    return [x + rx * narrow * bend(cv, e) * bend(cu, e), y + ry * bend(sv, e), z + rz * narrow * bend(cv, e) * bend(su, e), ...n.map((c) => c / long), ...paint];
+  };
+  return list(around * up, (k) => {
+    const [i, j] = [k % around, Math.floor(k / around)];
+    return [at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)].flat();
+  });
+};
+
+// A wheel about an axle along z: the tire turned from its section, lugs in a chevron, and a dished rim with its bolts.
+export const tire = ([x, y, z], r, wide, { sides = 28, lugs = 0, rim, seed = 0 }) => {
+  const at = (a, radius, off) => [x + Math.cos(a) * radius, y + Math.sin(a) * radius, z + off];
+  const turn = (section, paint) => skin((u, v) => {
+    const k = Math.min(section.length - 1, Math.max(0, v * (section.length - 1)));
+    const i = Math.min(section.length - 2, Math.floor(k));
+    const [radius, off] = [0, 1].map((j) => mix(section[i][j], section[i + 1][j], k - i));
+    return at(u * Math.PI * 2, radius * r, off * wide);
+  }, sides, section.length - 1, paint);
+  const cleats = list(lugs, (i) => [-1, 1].flatMap((side) => {
+    const a = (i / lugs) * Math.PI * 2 + (side > 0 ? Math.PI / lugs : 0);
+    const bar = (radius) => [at(a, radius, side * 0.48 * wide), at(a + 0.07, radius, side * 0.48 * wide), at(a + 0.23, radius, side * 0.02 * wide), at(a + 0.16, radius, side * 0.02 * wide)];
+    return hexa(bar(r * 0.96), bar(r * 1.06), luck(i + seed, side) > 0.6 ? MUD : RUBBER);
+  }));
+  return [
+    ...turn([[0.62, -0.42], [0.82, -0.52], [0.95, -0.46], [1, -0.3], [1, 0.3], [0.95, 0.46], [0.82, 0.52], [0.62, 0.42]], RUBBER),
+    ...cleats,
+    ...[-1, 1].flatMap((side) => [
+      ...turn([[0.62, side * 0.42], [0.58, side * 0.2], [0.42, side * 0.14], [0.2, side * 0.26], [0.03, side * 0.34]], rim),
+      ...(lugs ? list(6, (i) => {
+        const [px, py] = at((i / 6) * Math.PI * 2, r * 0.3, 0);
+        return rod([[px, py, z + side * wide * 0.2, 0.018], [px, py, z + side * wide * 0.33, 0.016]], 5, IRON);
+      }) : []),
+    ]),
+  ];
+};
+
+// Cross sections along x joined into a hood with rounded shoulders: each is its place, half its width and its crown.
+const hooded = (sections, y0, paint, fine) => {
+  const n = sections.length - 1;
+  return skin((u, v) => {
+    const k = Math.min(n, Math.max(0, u * n));
+    const i = Math.min(n - 1, Math.floor(k));
+    const [x, half, crown] = [0, 1, 2].map((j) => mix(sections[i][j], sections[i + 1][j], k - i));
+    const a = Math.min(1, Math.max(0, v)) * Math.PI;
+    return [x, y0 + (crown - y0) * Math.sin(a) ** 0.35, -half * Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.35];
+  }, fine ? n * 4 : n, fine ? 24 : 6, paint);
+};
+
+const tractorParts = (light) => {
+  const sides = light ? 10 : 28;
+  const rim = coat([0.72, 0.66, 0.52], 'plaster');
+  const slim = light ? 4 : 8;
+  const seat = coat([0.13, 0.11, 0.09], 'plaster');
+  return [
+    // Engine block, sump and the pipes about it, under the hood.
+    ...box([0.35, 0.5, -0.2], [1.35, 0.95, 0.2], IRON), ...box([0.5, 0.4, -0.14], [1.2, 0.5, 0.14], MUD),
+    ...(light ? [] : [
+      ...[-0.23, 0.23].flatMap((z) => [
+        ...rod([[0.45, 0.82, z, 0.035], [0.8, 0.9, z, 0.035], [1.15, 0.78, z, 0.03], [1.5, 0.95, z * 0.6, 0.03]], 6, IRON),
+        ...list(4, (i) => box([0.5 + i * 0.17, 0.62, z - 0.03], [0.6 + i * 0.17, 0.86, z + 0.03], DARK)),
+      ]),
+      ...rod([[1.45, 1.05, 0.12, 0.09], [1.62, 1.05, 0.12, 0.09]], 10, DARK),
+    ]),
+    // Gearbox, rear axle and front axle.
+    ...box([-0.85, 0.52, -0.24], [0.4, 0.92, 0.24], red(1)), ...rod([[-0.65, 0.72, -0.8, 0.09], [-0.65, 0.72, 0.8, 0.09]], slim, IRON),
+    ...box([1.22, 0.36, -0.55], [1.38, 0.46, 0.55], IRON), ...box([1.2, 0.42, -0.09], [1.42, 0.62, 0.09], IRON),
+    ...hooded([[0.3, 0.33, 1.4], [0.9, 0.31, 1.38], [1.5, 0.29, 1.3], [1.74, 0.27, 1.24]], 0.93, red(2), !light),
+    // Nose, grille slats in their frame, and the vents of both sides.
+    ...box([1.74, 0.62, -0.28], [1.8, 1.22, 0.28], red(7)), ...box([1.8, 0.7, -0.21], [1.805, 1.12, 0.21], DARK),
+    ...(light ? [] : [
+      ...list(8, (i) => box([1.805, 0.72 + i * 0.05, -0.2], [1.825, 0.742 + i * 0.05, 0.2], STEEL)),
+      ...box([1.805, 0.7, -0.012], [1.83, 1.12, 0.012], red(9)),
+      ...[-1, 1].flatMap((s) => list(7, (i) => box([1.0 + i * 0.075, 0.97, s * 0.335 - 0.006], [1.035 + i * 0.075, 1.14, s * 0.335 + 0.006], DARK))),
+      // Headlights and the filler cap.
+      ...[-1, 1].flatMap((s) => [...rod([[1.68, 1.18, s * 0.38, 0.075], [1.79, 1.18, s * 0.38, 0.085]], 10, IRON), ...rod([[1.79, 1.18, s * 0.38, 0.07], [1.8, 1.18, s * 0.38, 0.03]], 10, coat([0.8, 0.82, 0.78], 'glass'))]),
+      ...rod([[1.35, 1.32, 0, 0.05], [1.35, 1.42, 0, 0.05]], 8, DARK),
+    ]),
+    // The exhaust stands through the hood, with its muffler and rain flap.
+    ...rod([[0.95, 1.2, 0.2, 0.04], [0.95, 1.55, 0.2, 0.045], [0.95, 1.6, 0.2, 0.085], [0.95, 1.95, 0.2, 0.085], [0.95, 2.0, 0.2, 0.04], [0.95, 2.28, 0.2, 0.038]], slim, coat([0.24, 0.17, 0.13], 'concrete')),
+    ...hexa([[0.9, 2.3, 0.16], [1.02, 2.34, 0.16], [1.02, 2.34, 0.24], [0.9, 2.3, 0.24]], [[0.9, 2.315, 0.16], [1.02, 2.355, 0.16], [1.02, 2.355, 0.24], [0.9, 2.315, 0.24]], IRON),
+    // Dash, column and the steering wheel with its spokes.
+    ...box([0.18, 0.92, -0.3], [0.32, 1.36, 0.3], red(11)), ...rod([[0.22, 1.25, 0, 0.028], [-0.04, 1.57, 0, 0.025]], 6, DARK),
+    ...rod(Array.from({ length: light ? 9 : 41 }, (_, i) => { const a = (i / (light ? 8 : 40)) * Math.PI * 2; return [-0.04 + Math.sin(a) * 0.15, 1.57 + Math.sin(a) * 0.12, Math.cos(a) * 0.2, 0.017]; }), light ? 3 : 10, DARK),
+    ...(light ? [] : list(3, (i) => { const a = (i / 3) * Math.PI * 2; return rod([[-0.04, 1.57, 0, 0.012], [-0.04 + Math.sin(a) * 0.15, 1.57 + Math.sin(a) * 0.12, Math.cos(a) * 0.2, 0.01]], 4, DARK); })),
+    // Deck, steps, the seat on its spring and its curved back.
+    ...[-1, 1].flatMap((s) => [...box([-0.35, 0.72, s * 0.395 - 0.155], [0.35, 0.76, s * 0.395 + 0.155], IRON), ...box([0.0, 0.42, s * 0.5 - 0.09], [0.24, 0.45, s * 0.5 + 0.09], MUD)]),
+    ...rod([[-0.55, 0.92, 0, 0.05], [-0.62, 1.12, 0, 0.04]], 6, IRON),
+    ...hexa([[-0.82, 1.12, -0.21], [-0.42, 1.14, -0.17], [-0.42, 1.14, 0.17], [-0.82, 1.12, 0.21]], [[-0.82, 1.18, -0.21], [-0.42, 1.19, -0.17], [-0.42, 1.19, 0.17], [-0.82, 1.18, 0.21]], seat),
+    ...hexa([[-0.82, 1.16, -0.21], [-0.76, 1.16, -0.21], [-0.76, 1.16, 0.21], [-0.82, 1.16, 0.21]], [[-0.95, 1.52, -0.17], [-0.9, 1.53, -0.17], [-0.9, 1.53, 0.17], [-0.95, 1.52, 0.17]], seat),
+    // Levers, the hitch with its drawbar and the arms behind.
+    ...(light ? [] : [-0.13, 0.13].flatMap((z) => [...rod([[-0.2, 0.9, z, 0.014], [-0.3, 1.34, z * 1.3, 0.012]], 4, DARK), ...rod([[-0.3, 1.33, z * 1.3, 0.028], [-0.31, 1.38, z * 1.3, 0.02]], 6, DARK)])),
+    ...box([-1.0, 0.5, -0.3], [-0.85, 0.9, 0.3], IRON), ...box([-1.42, 0.48, -0.04], [-1.0, 0.54, 0.04], IRON),
+    ...rod([[-1.45, 0.45, 0, 0.022], [-1.45, 0.62, 0, 0.022]], 6, STEEL),
+    ...(light ? [] : [-0.34, 0.34].flatMap((z) => rod([[-0.9, 0.6, z, 0.028], [-1.36, 0.42, z * 1.25, 0.024]], 5, IRON))),
+    // Fenders: an arc over each rear wheel with its inner side.
+    ...[-1, 1].flatMap((s) => {
+      const n = light ? 5 : 24;
+      const arc = (u, radius, z) => { const a = mix(0.12, 0.9, u) * Math.PI; return [-0.65 + Math.cos(a) * radius, 0.72 + Math.sin(a) * radius, s * z]; };
+      return [
+        // The plate, rolled down at its outer edge, and the flat side that closes it inward.
+        ...skin((u, v) => arc(u, 0.84 - 0.07 * Math.max(0, v - 0.75) * 4 * Math.max(0, v - 0.75) * 4, mix(0.6, 1.0, v)), n, light ? 1 : 8, red(20 + s)),
+        ...skin((u, v) => arc(u, mix(0.84, 0.44, v), 0.6 - 0.035 * v * (1 - v) * 4), n, light ? 1 : 3, red(40 + s)),
+        ...(light ? [] : rod(Array.from({ length: 25 }, (_, i) => [...arc(i / 24, 0.77, 1.0), 0.014]), 6, red(50))),
+      ];
+    }),
+    ...[-0.8, 0.8].flatMap((z) => tire([-0.65, 0.7, z], 0.67, 0.34, { sides, lugs: light ? 0 : 18, rim, seed: z > 0 ? 3 : 9 })),
+    ...[-0.62, 0.62].flatMap((z) => tire([1.3, 0.4, z], 0.39, 0.18, { sides: light ? 8 : 22, rim })),
+    // Mud thrown up on the gearbox.
+    ...(light ? [] : list(14, (i) => {
+      const [px, py, s] = [-0.8 + 1.0 * luck(i, 1), 0.55 + 0.25 * luck(i, 2), i % 2 ? 1 : -1];
+      return tri([px, py, s * 0.243], [px + 0.14 * luck(i, 3), py + 0.02, s * 0.243], [px + 0.05, py + 0.11 * luck(i, 4), s * 0.243], MUD);
+    })),
+  ];
+};
+
+// A road trailer under a hull: two beams drawn to a coupler, cross members, rollers and padded bunks, winch, lamps, two
+// wheels under mudguards, and the jack it stands on while uncoupled.
+const trailer = (light) => {
+  const sides = light ? 8 : 20;
+  const arm = (z) => [
+    ...box([-2.7, 0.4, z - 0.035], [1.9, 0.5, z + 0.035], GALVANIZED),
+    ...hexa([[1.9, 0.4, z - 0.035], [1.9, 0.4, z + 0.035], [3.55, 0.42, z * 0.1 + 0.035], [3.55, 0.42, z * 0.1 - 0.035]], [[1.9, 0.5, z - 0.035], [1.9, 0.5, z + 0.035], [3.55, 0.51, z * 0.1 + 0.035], [3.55, 0.51, z * 0.1 - 0.035]], GALVANIZED),
+  ];
+  return [
+    ...arm(-0.55), ...arm(0.55),
+    ...[-2.6, -1.4, -0.7, 0.5, 1.7].flatMap((x) => box([x - 0.04, 0.41, -0.55], [x + 0.04, 0.48, 0.55], GALVANIZED)),
+    // Coupler, winch post with its drum and handle, and the strap to the bow.
+    ...box([3.5, 0.44, -0.07], [3.95, 0.54, 0.07], IRON), ...rod([[3.9, 0.55, 0, 0.055], [3.98, 0.5, 0, 0.04]], 8, IRON),
+    ...box([2.95, 0.5, -0.05], [3.03, 1.3, 0.05], GALVANIZED), ...rod([[2.99, 1.22, -0.12, 0.07], [2.99, 1.22, 0.12, 0.07]], 8, IRON),
+    ...rod([[2.99, 1.22, 0.14, 0.014], [2.99, 1.22, 0.2, 0.014], [3.1, 1.08, 0.2, 0.012], [3.1, 1.08, 0.27, 0.016]], 5, DARK),
+    ...rod([[2.99, 1.28, 0, 0.012], [2.55, 1.25, 0, 0.012]], 4, coat([0.12, 0.2, 0.42], 'plaster')),
+    // Jack.
+    ...rod([[3.25, 0.62, 0.14, 0.032], [3.25, 0.1, 0.14, 0.03]], 8, STEEL), ...tire([3.25, 0.1, 0.14], 0.1, 0.07, { sides: 10, rim: IRON }),
+    // Keel rollers and the two bunks the hull lies on.
+    ...[-2.6, -1.4, 0.5, 1.7].flatMap((x) => [...rod([[x, 0.56, -0.14, 0.06], [x, 0.54, 0, 0.038], [x, 0.56, 0.14, 0.06]], light ? 5 : 10, RUBBER), ...box([x - 0.03, 0.47, -0.17], [x + 0.03, 0.56, -0.14], IRON), ...box([x - 0.03, 0.47, 0.14], [x + 0.03, 0.56, 0.17], IRON)]),
+    ...[-0.62, 0.62].flatMap((z) => [...box([-2.4, 0.66, z - 0.07], [0.9, 0.73, z + 0.07], coat([0.2, 0.24, 0.34], 'plaster')), ...[-2.0, 0.6].flatMap((x) => box([x - 0.03, 0.46, z * 0.92 - 0.03], [x + 0.03, 0.66, z * 0.92 + 0.03], GALVANIZED))]),
+    ...rod([[-0.7, 0.34, -1.2, 0.035], [-0.7, 0.34, 1.2, 0.035]], 6, IRON),
+    ...[-1, 1].flatMap((s) => {
+      const arc = (i, radius, z) => { const a = mix(0.1, 0.9, i / 8) * Math.PI; return [-0.7 + Math.cos(a) * radius, 0.34 + Math.sin(a) * radius, s * z]; };
+      return [
+        ...tire([-0.7, 0.34, s * 1.2], 0.33, 0.17, { sides, rim: GALVANIZED }),
+        ...list(8, (i) => quad(arc(i, 0.4, 1.08), arc(i + 1, 0.4, 1.08), arc(i + 1, 0.4, 1.33), arc(i, 0.4, 1.33), GALVANIZED)),
+        ...(light ? [] : list(3, (i) => box([-1.0 + i * 0.03, 0.36 + i * 0.022, s * 0.6 - 0.02], [-0.4 - i * 0.03, 0.378 + i * 0.022, s * 0.6 + 0.02], IRON))),
+        ...box([-2.78, 0.42, s * 0.62 - 0.09], [-2.7, 0.52, s * 0.62 + 0.09], coat([0.55, 0.07, 0.05], 'glass')),
+      ];
+    }),
+  ];
+};
+
+const GEL = plain([0.9, 0.9, 0.88]);
+const INNER = plain([0.82, 0.8, 0.73]);
+const VINYL = plain([0.76, 0.72, 0.62]);
+const PIPING = plain([0.33, 0.33, 0.34]);
+const STAIN = plain([0.55, 0.52, 0.4]);
+const CHROME = plain([0.72, 0.74, 0.76]);
+const LIFT = 0.99;
+
+// An outboard engine: a rounded cowl in two halves with the seam between them, a strip of decal, the leg with its plates and
+// skeg, three pitched blades, the clamp on the transom, the tilt handle and the fuel hose.
+const outboard = ([x, y], size, light, color) => {
+  const gray = plain([0.2, 0.215, 0.23]);
+  const lower = plain([0.15, 0.158, 0.172]);
+  const p = (dx, dy, dz = 0) => [x + dx * size, y + dy * size, dz * size];
+  const s = (v) => v.map((c) => c * size);
+  const fine = light ? { around: 8, up: 4 } : { around: 28, up: 12 };
+  return [
+    ...puff(p(-0.13, 0.62), s([0.3, 0.19, 0.17]), gray, { ...fine, e: 0.55, taper: 0.18 }),
+    ...puff(p(-0.11, 0.38), s([0.27, 0.085, 0.155]), lower, { ...fine, e: 0.45 }),
+    ...(light ? [] : [
+      ...puff(p(-0.12, 0.455), s([0.285, 0.008, 0.162]), coat([0.04, 0.04, 0.045], 'concrete'), { ...fine, e: 0.5 }),
+      // A plain stripe along each side.
+      ...[-1, 1].flatMap((side) => skin((u, v) => p(-0.33 + 0.38 * u, 0.6 + 0.045 * v + 0.03 * u, side * (0.158 - 0.02 * (2 * u - 1) ** 2)), 8, 1, color)),
+      // Vents at the back of the cowl.
+      ...list(4, (i) => box(p(-0.425, 0.55 + i * 0.03, -0.07), p(-0.395, 0.562 + i * 0.03, 0.07), DARK)),
+    ]),
+    ...puff(p(-0.1, 0.0), s([0.075, 0.36, 0.045]), lower, { ...fine, e: 0.4 }),
+    ...puff(p(-0.2, -0.38), s([0.2, 0.014, 0.13]), lower, { ...fine, e: 0.5 }),
+    ...puff(p(-0.13, -0.68), s([0.25, 0.075, 0.07]), lower, { ...fine, e: 0.85 }),
+    ...tri(p(-0.24, -0.73), p(-0.02, -0.73), p(-0.2, -0.95), lower),
+    // Hub and blades.
+    ...rod([[...p(-0.37, -0.68), 0.05 * size], [...p(-0.47, -0.68), 0.025 * size]], 10, IRON),
+    ...list(3, (i) => {
+      const a = (i / 3) * Math.PI * 2 + 0.4;
+      return skin((u, v) => {
+        const turn = a + (v - 0.5) * (0.5 + 1.4 * u * (1 - u));
+        const r = 0.04 + 0.15 * u;
+        return p(-0.42 + (v - 0.5) * 0.09, -0.68 + Math.sin(turn) * r, Math.cos(turn) * r);
+      }, light ? 2 : 6, light ? 1 : 3, CHROME);
+    }),
+    // Clamp bracket, tilt handle and the fuel hose down into the boat.
+    ...[-0.1, 0.1].flatMap((z) => [...box(p(0.06, -0.04, z - 0.025), p(0.17, 0.36, z + 0.025), IRON), ...box(p(0.17, 0.3, z - 0.025), p(0.27, 0.36, z + 0.025), IRON)]),
+    ...rod([[...p(0.11, 0.05, -0.13), 0.022], [...p(0.11, 0.05, 0.13), 0.022]], 8, CHROME),
+    ...(light ? [] : [
+      ...rod([[...p(0.12, 0.36, -0.14), 0.016], [...p(0.34, 0.42, -0.16), 0.016], [...p(0.42, 0.42, -0.16), 0.024]], 8, DARK),
+      ...rod([[...p(0.12, 0.4, 0.08), 0.02], [...p(0.3, 0.52, 0.14), 0.02], [...p(0.46, 0.44, 0.2), 0.02], [...p(0.55, 0.25, 0.22), 0.02], [...p(0.68, 0.16, 0.24), 0.02]], 8, RUBBER),
+    ]),
+  ];
+};
+
+// A seat cushion with the cord sewn round its top and two seams across.
+const cushion = (at, [rx, ry, rz], light) => [
+  ...puff(at, [rx, ry, rz], VINYL, light ? { around: 8, up: 4 } : { e: 0.35 }),
+  ...(light ? [] : [
+    ...puff([at[0], at[1] + ry * 0.68, at[2]], [rx * 1.004, 0.007, rz * 1.004], PIPING, { e: 0.3, up: 4 }),
+    ...[-1, 1].flatMap((k) => box([at[0] - rx * 0.86, at[1] + ry - 0.004, at[2] + k * rz * 0.33 - 0.004], [at[0] + rx * 0.86, at[1] + ry + 0.002, at[2] + k * rz * 0.33 + 0.004], PIPING)),
+  ]),
+];
+
+const cleat = ([x, y, z]) => [
+  ...[-0.035, 0.035].flatMap((dx) => rod([[x + dx, y - 0.01, z, 0.012], [x + dx, y + 0.045, z, 0.01]], 6, CHROME)),
+  ...rod([[x - 0.1, y + 0.05, z, 0.008], [x - 0.04, y + 0.055, z, 0.014], [x + 0.04, y + 0.055, z, 0.014], [x + 0.1, y + 0.05, z, 0.008]], 6, CHROME),
+];
+
+// What the sea and the sand leave on a hull: the line where it floats, and scrapes low on the sides.
+const worn = (hull, seed) => [-1, 1].flatMap((side) => {
+  const out = (t, level, lift = 0) => { const [x, y, z] = hull.at(t, level, side); return [x, y + lift, z + side * 0.004]; };
+  return [
+    ...list(30, (i) => {
+      const [a, b] = [i / 31, (i + 1) / 31];
+      const [p, q] = [0.9 + 0.1 * luck(seed + i, side), 0.9 + 0.1 * luck(seed + i + 1, side)];
+      return quad(out(a, p), out(b, q), out(b, q + 0.07), out(a, p + 0.07), STAIN);
+    }),
+    ...list(14, (i) => {
+      const [t, level] = [0.05 + 0.85 * luck(seed + i, 31 + side), 0.35 + 0.5 * luck(seed + i, 33 + side)];
+      return tri(out(t, level), out(t + 0.04 + 0.05 * luck(i, 35), level + 0.02), out(t + 0.01, level + 0.07), plain([0.6, 0.57, 0.5]));
+    }),
+  ];
+});
+
+const motorboat = (color, light) => {
+  const hull = vessel({ ...MOTORBOAT_HULL, fine: !light });
+  const sheerAt = (t, side, inset = 0.06) => { const [x, y, z] = hull.at(t, 2, side); return [x, y + 0.03, z - side * inset]; };
+  // The windscreen bends about the front of the console.
+  const screen = (u, v) => { const a = (u - 0.5) * 2.2; return [0.36 + Math.cos(a) * 0.17 - v * 0.16, 1.07 + v * 0.34, Math.sin(a) * 0.38]; };
+  return [
+    ...hull.band(0, 1, GEL), ...hull.band(1, 1.5, GEL), ...hull.band(1.5, 1.72, color), ...hull.band(1.72, 2, GEL), ...hull.transom(GEL),
+    ...hull.deck(0.8, 1, GEL), ...hull.well(0.05, 0.8, 0.2, 0.2, INNER), ...hull.deck(0, 0.05, GEL, 0),
+    ...hull.rim(0, 1, 0.036, RUBBER, -0.04, light ? 8 : 28),
+    ...puff([0.17, 0.64, 0], [0.37, 0.45, 0.36], GEL, light ? { around: 8, up: 4 } : { e: 0.28, taper: 0.14 }),
+    ...cushion([-0.82, 0.62, 0], [0.24, 0.09, 0.5], light), ...cushion([-1.07, 0.9, 0], [0.08, 0.2, 0.5], light),
+    ...cushion([-2.6, 0.56, 0], [0.26, 0.09, 0.82], light), ...cushion([-2.9, 0.82, 0], [0.08, 0.17, 0.82], light),
+    ...cushion([1.6, 0.5, 0], [0.32, 0.08, 0.48], light),
+    ...[-0.82, -2.6, 1.6].flatMap((x) => box([x - 0.2, 0.2, -0.42], [x + 0.2, 0.5, 0.42], INNER)),
+    ...awning(-1.75, 0.6, 0.98, 2.28, color, !light, [[0.02, -0.7, 0.75, 1.02], [0.5, -0.55, 0.75, 1.02], [0.98, -0.4, 0.75, 1.02]]),
+    ...outboard([-3.33, 0.44], 1.05, light, color),
+    ...(light ? [] : [
+      ...skin(screen, 16, 1, plain([0.3, 0.42, 0.46])),
+      ...rod(Array.from({ length: 17 }, (_, i) => [...screen(i / 16, 1), 0.012]), 6, CHROME),
+      ...[0, 0.5, 1].flatMap((u) => rod([[...screen(u, 0), 0.01], [...screen(u, 1), 0.01]], 5, CHROME)),
+      // Dials and the wheel on the console.
+      ...[-0.16, 0, 0.16].flatMap((z) => rod([[-0.2, 1.0, z, 0.045], [-0.21, 1.0, z, 0.042]], 12, DARK)),
+      ...rod(Array.from({ length: 33 }, (_, i) => { const a = (i / 32) * Math.PI * 2; return [-0.3 - Math.sin(a) * 0.05, 0.88 + Math.sin(a) * 0.17, Math.cos(a) * 0.17, 0.015]; }), 8, DARK),
+      ...[0.3, 2.4, 4.5].flatMap((a) => rod([[-0.24, 0.88, 0, 0.01], [-0.3 - Math.sin(a) * 0.05, 0.88 + Math.sin(a) * 0.17, Math.cos(a) * 0.17, 0.01]], 5, CHROME)),
+      ...[0.08, 0.55, 0.86].flatMap((t) => [-1, 1].flatMap((side) => cleat(sheerAt(t, side)))),
+      ...hull.rail(0.62, 0.99, 0.34, 5),
+      ...[[-1.6, 1], [0.4, -1]].flatMap(([x, side]) => [
+        ...rod([[x, 0.06, side * 1.25, 0.02], [x, 0.14, side * 1.25, 0.09], [x, 0.46, side * 1.25, 0.09], [x, 0.56, side * 1.25, 0.02]], 14, GEL),
+        ...rod([[x, 0.55, side * 1.25, 0.006], [x, 0.86, side * 1.17, 0.006]], 4, DARK),
+      ]),
+      ...worn(hull, 5),
+    ]),
+  ].map((v, i) => (i % 10 === 1 ? v + LIFT : v));
+};
+
+// An inflatable: one tube up a side, round the bow and down the other, ending aft in cones, over a rigid hull.
+const inflatable = (color, light) => {
+  const n = light ? 10 : 48;
+  const tube = Array.from({ length: n + 1 }, (_, i) => [...tubeAt((i / n) * 2 - 1), 0.25]);
+  const cone = (side) => [[-2.55, 0.25], [-2.7, 0.215], [-2.85, 0.15], [-2.95, 0.08], [-2.99, 0.02]].map(([x, r]) => [x, 0.4, side * 0.86, r]);
+  const skinColor = plain([0.72, 0.73, 0.72]);
+  // A place on the outer face of the tube, a radians round its section from level.
+  const on = (t, a, side, r = 0.256) => {
+    const [x, y, z] = tubeAt(side * (1 - t));
+    return [x + (Math.abs(z) < 0.4 ? Math.cos(a) * r : 0), y + Math.sin(a) * r, z + Math.sign(z || side) * Math.cos(a) * r * Math.min(1, Math.abs(z) / 0.6)];
+  };
+  return [
+    ...rod(tube, light ? 6 : 18, skinColor),
+    ...[-1, 1].flatMap((side) => rod(cone(side), light ? 6 : 18, color)),
+    // The rubbing strake round the outside.
+    ...rod(Array.from({ length: n + 1 }, (_, i) => { const [x, y, z] = tubeAt((i / n) * 2 - 1); return [x + (Math.abs(z) < 0.4 ? 0.25 : 0), y - 0.02, z + Math.sign(z) * 0.25 * Math.min(1, Math.abs(z) / 0.6), 0.04]; }), light ? 4 : 8, RUBBER),
+    ...(light ? [] : [-1, 1].flatMap((side) => [
+      // Grab lines sagging between their patches.
+      ...list(5, (i) => {
+        const t = 0.06 + i * 0.13;
+        return [
+          ...rod(Array.from({ length: 9 }, (_, k) => [...on(t + (k / 8) * 0.13, 0.95 - 0.35 * Math.sin((k / 8) * Math.PI), side, 0.268), 0.012]), 5, DARK),
+          ...skin((u, v) => on(t - 0.018 + u * 0.036, 0.75 + v * 0.4, side), 3, 4, RUBBER),
+        ];
+      }),
+      // A repair and a lifting patch.
+      ...skin((u, v) => on(0.22 + u * 0.07, -0.15 + v * 0.55, side), 4, 5, color),
+    ])),
+    ...box([-2.3, 0.18, -0.72], [1.5, 0.24, 0.72], INNER), ...quad([1.5, 0.24, -0.72], [2.35, 0.4, -0.1], [2.35, 0.4, 0.1], [1.5, 0.24, 0.72], INNER),
+    ...[-1, 1].flatMap((side) => skin((u, v) => [mix(-2.4, mix(1.9, 1.7, v), u), mix(0.2, -0.28, v) + 0.4 * v * u ** 3, side * mix(0.8, 0.02, v ** 1.6) * (1 - 0.3 * u ** 3)], light ? 3 : 10, light ? 1 : 5, GEL)),
+    ...box([-2.45, -0.2, -0.65], [-2.35, 0.62, 0.65], GEL),
+    ...puff([0.08, 0.6, 0], [0.3, 0.38, 0.27], GEL, light ? { around: 8, up: 4 } : { e: 0.3, taper: 0.16 }),
+    ...cushion([-0.95, 0.62, 0], [0.3, 0.11, 0.4], light), ...box([-1.15, 0.24, -0.3], [-0.75, 0.52, 0.3], INNER),
+    ...outboard([-2.66, 0.3], 0.9, light, color),
+    ...awning(-1.7, 0.2, 0.84, 2.05, color, !light, [[0.03, -0.9, 0.5, 0.9], [0.97, -0.7, 0.5, 0.9]]),
+    ...(light ? [] : [
+      ...skin((u, v) => { const a = (u - 0.5) * 1.8; return [0.2 + Math.cos(a) * 0.12 - v * 0.1, 0.96 + v * 0.24, Math.sin(a) * 0.27]; }, 10, 1, plain([0.3, 0.42, 0.46])),
+      ...rod(Array.from({ length: 33 }, (_, i) => { const a = (i / 32) * Math.PI * 2; return [-0.28 - Math.sin(a) * 0.05, 0.84 + Math.sin(a) * 0.15, Math.cos(a) * 0.15, 0.014]; }), 8, DARK),
+      ...cleat([-2.3, 0.63, 0.55]), ...cleat([-2.3, 0.63, -0.55]),
+    ]),
+  ].map((v, i) => (i % 10 === 1 ? v + LIFT : v));
+};
+
+const HULLS = { motorboat, inflatable };
+const TINTS = { motorboat: [0.78, 0.55, 0.12], inflatable: [0.45, 0.08, 0.08] };
+export const boat = ({ path: [p], turn = 0, make = 'motorboat', color, light }) => facing([
+  ...HULLS[make](coat(color ?? TINTS[make], 'plaster'), light),
+  ...trailer(light),
+], turn, p);
+
+export const tractor = ({ path: [p], turn = 0, light }) => facing(tractorParts(light), turn, p);
+
+const WHITE_WALL = [0.9, 0.9, 0.87];
+const WEATHERED = [0.45, 0.31, 0.18];
+
+// Boards side by side from s0 to s1, no two of a tone, a length or a depth, with the dark of the inside between them.
+const boarded = (F, s0, s1, low, high, color, seed, light) => {
+  if (light) return F.face(s0, s1, 0, low, high, coat(color, 'timber'));
+  const n = Math.max(1, Math.round((s1 - s0) / 0.16));
+  const wide = (s1 - s0) / n;
+  return [
+    ...F.face(s0, s1, -0.03, low, high - 0.06, DARK),
+    ...list(n, (i) => {
+      const tone = coat(shade(color, 0.76 + 0.5 * luck(seed + i, 2)), 'timber');
+      const [a, top, out] = [s0 + i * wide, high - 0.05 * luck(seed + i, 4), 0.012 * luck(seed + i, 6)];
+      const foot = low + 0.04 * luck(seed + i, 8);
+      return [
+        ...F.block(a + 0.006, a + wide - 0.006, out - 0.022, out, foot, top, tone),
+        // Damp climbing from the sand.
+        ...F.face(a + 0.006, a + wide - 0.006, out + 0.002, foot, Math.min(top, foot + 0.1 + 0.28 * luck(seed + i, 9)), coat(shade(color, 0.45), 'timber')),
+      ];
+    }),
+  ];
+};
+
+// A sheet of corrugated roofing from one eave to the other, its waves running down the slope.
+// Soil thrown up by the rain onto the foot of a wall: ragged and soft, in three washes that fade from the dirt toward the
+// wall's own color as they rise.
+export const splash = (F, s0, s1, out, low, rise, wall, seed) => {
+  const n = Math.max(2, Math.round((s1 - s0) / 0.03));
+  const wave = (s, long, k) => { const i = Math.floor(s / long); const t = s / long - i; return mix(luck(seed + i, k), luck(seed + i + 1, k), t * t * (3 - 2 * t)); };
+  return [[1, 0.22], [0.62, 0.48], [0.3, 0.8]].flatMap(([share, much], layer) => {
+    const paint = coat([0.33, 0.28, 0.19].map((c, j) => mix(wall[j], c, much)), 'concrete');
+    const top = (s) => low + rise * share * (0.15 + 0.6 * wave(s, 0.31, 81 + layer) ** 2 + 0.2 * wave(s, 0.09, 84 + layer) + 0.1 * wave(s, 0.037, 87));
+    return list(n, (i) => {
+      const [a, b] = [s0 + ((s1 - s0) * i) / n, s0 + ((s1 - s0) * (i + 1)) / n];
+      return quad(F.at(a, out + layer * 0.001, low), F.at(b, out + layer * 0.001, low), F.at(b, out + layer * 0.001, top(b)), F.at(a, out + layer * 0.001, top(a)), paint);
+    });
+  });
+};
+
+const corrugated = (F, s0, s1, [out0, y0], [out1, y1], color, seed, light) => {
+  const n = light ? 1 : Math.round((s1 - s0) / 0.045);
+  const step = (s1 - s0) / n;
+  const rise = (i) => (light ? 0 : 0.022 * Math.sin((i / 4) * Math.PI * 2));
+  return list(n, (i) => {
+    const [a, b] = [s0 + i * step, s0 + (i + 1) * step];
+    const paint = coat(shade(color, 0.85 + 0.28 * luck(seed + Math.floor(i / 20), 12)), 'concrete');
+    return quad(F.at(a, out0, y0 + rise(i)), F.at(b, out0, y0 + rise(i + 1)), F.at(b, out1, y1 + rise(i + 1)), F.at(a, out1, y1 + rise(i)), paint);
+  });
+};
+
+const roofOver = (F, long, deep, tall, color, seed, light) => [
+  ...corrugated(F, -0.3, long + 0.3, [0.55, tall + 0.1], [-deep - 0.3, tall + 0.42], color, seed, light),
+  ...F.block(-0.22, long + 0.22, 0.4, 0.45, tall, tall + 0.1, coat(shade(WEATHERED, 0.7), 'timber')),
+  ...(light ? [] : list(Math.floor(long / 0.7) + 1, (i) => {
+    const s = 0.08 + i * ((long - 0.22) / Math.floor(long / 0.7));
+    return quad(F.at(s, 0.5, tall + 0.03), F.at(s + 0.07, 0.5, tall + 0.03), F.at(s + 0.07, -0.05, tall + 0.11), F.at(s, -0.05, tall + 0.11), coat(shade(WEATHERED, 0.8), 'timber'));
+  })),
+];
+
+// The four walls of a hut as walks that have the outside to their left.
+const walls = (a, b, deep) => {
+  const F = front(a, b);
+  const [c, d] = [F.at(F.long, -deep, 0), F.at(0, -deep, 0)].map(([x, , z]) => [x, z]);
+  return [F, front(b, c), front(c, d), front(d, a)];
+};
+
+// A blank board in a frame.
+const board = (F, s0, s1, low, high, color) => [
+  ...F.block(s0, s1, 0.03, 0.065, low, high, plain(color)),
+  ...[low - 0.035, high].flatMap((y) => F.block(s0 - 0.035, s1 + 0.035, 0.03, 0.085, y, y + 0.035, coat(shade(WEATHERED, 0.7), 'timber'))),
+  ...[s0 - 0.035, s1].flatMap((s) => F.block(s, s + 0.035, 0.03, 0.085, low, high, coat(shade(WEATHERED, 0.7), 'timber'))),
+];
+
+const closed = ({ a, b, deep, tall, color, look, sign, seed, light }) => {
+  const [F, ...others] = walls(a, b, deep);
+  const white = look === 'white';
+  const door = { s: F.long * 0.09, wide: 0.86, low: 0.12, high: 2.12 };
+  const pane = { s: F.long * 0.5, wide: Math.min(1.1, F.long * 0.3), low: 1.0, high: 1.9 };
+  const holes = sign ? [door] : [door, pane];
+  const plaster = coat(color, 'plaster');
+  const face = () => {
+    if (light) return F.face(0, F.long, 0, -1, tall, coat(color, white ? 'plaster' : 'timber'));
+    if (white) return pierced(F, 0, F.long, 0, -1, tall, holes, plaster);
+    // The boards stop at each opening and go on under and over it.
+    const cuts = [0, ...holes.flatMap((h) => [h.s, h.s + h.wide]), F.long];
+    return cuts.slice(1).flatMap((right, i) => {
+      const hole = holes.find((h) => h.s === cuts[i]);
+      return hole
+        ? [...boarded(F, cuts[i], right, -0.2, hole.low, color, seed + i * 40), ...boarded(F, cuts[i], right, hole.high, tall, color, seed + i * 40)]
+        : boarded(F, cuts[i], right, -0.2, tall, color, seed + i * 40);
+    });
+  };
+  const posts = [F, ...others].flatMap((G) => G.block(-0.04, 0.06, -0.06, 0.04, -0.3, tall + 0.05, coat(white ? shade(color, 0.92) : shade(WEATHERED, 0.8), white ? 'plaster' : 'timber')));
+  return [
+    ...face(),
+    ...others.flatMap((G, i) => (white || light ? G.face(0, G.long, 0, -1, tall, coat(color, white ? 'plaster' : 'timber')) : boarded(G, 0, G.long, -0.2, tall, color, seed + 200 + i * 60))),
+    ...posts,
+    ...(light ? [] : [
+      // A shallow step: the huts stand right by the sidewalk.
+      ...doorIn(F, door, 0, { color: white ? [0.16, 0.3, 0.38] : [0.3, 0.19, 0.1], step: 0.08 }),
+      ...(holes.length > 1 ? windowIn(F, pane, 0, { frame: [0.85, 0.84, 0.8], shutters: white ? null : [0.2, 0.33, 0.3], leaves: 0.3, wear: 1 }) : []),
+      // Dirt splashed up by the rain.
+      ...(white ? [[0, door.s], [door.s + door.wide, F.long]].flatMap(([p, q]) => splash(F, p, q, 0.003, 0, 0.55, color, seed + 7)) : []),
+    ]),
+    ...(sign ? board(F, F.long * 0.42, F.long * 0.92, 1.35, 2.2, sign) : []),
+    ...roofOver(F, F.long, deep, tall, [0.55, 0.53, 0.5], seed, light),
+  ];
+};
+
+// The open kiosk: round posts, a deck of boards, rails, a counter with shelves and stools, and glass in frames at its ends.
+const kiosk = ({ a, b, deep, tall, color, seed, light }) => {
+  const [F, side, back, other] = walls(a, b, deep);
+  const wood = (k) => coat(shade(color, k), 'timber');
+  const slim = light ? 4 : 9;
+  const posts = [0, 1, 2, 3, 4].flatMap((i) => [-0.07, -deep + 0.07].flatMap((out) => F.bar([[0.07 + (i * (F.long - 0.14)) / 4, out, -0.2, 0.078], [0.07 + (i * (F.long - 0.14)) / 4, out, tall + 0.05, 0.062]], slim, wood(0.82 + 0.3 * luck(seed + i, out)))));
+  const deck = light ? F.block(0, F.long, -deep, 0, -0.1, 0.16, wood(0.75))
+    : list(Math.floor(F.long / 0.14), (i) => F.block(i * 0.14 + 0.006, i * 0.14 + 0.134, -deep, 0.05, 0.1, 0.16, wood(0.62 + 0.35 * luck(seed + i, 21))));
+  const rails = [F, side, back, other].flatMap((G) => [
+    ...G.block(0, G.long, -0.09, -0.02, 0.98, 1.05, wood(1.05)), ...G.block(0, G.long, -0.07, -0.03, 0.45, 0.5, wood(0.9)),
+    // Below the rail it is boarded up, but for the way in at the front.
+    ...(light ? [] : list(Math.floor((G.long - 0.15) / 0.13), (i) => (G === F && i > 14 && i < 23 ? [] : G.block(0.1 + i * 0.13, 0.222 + i * 0.13, -0.07, -0.045, 0.16 + 0.02 * luck(seed + i, 25), 0.98, wood(0.62 + 0.4 * luck(seed + i, 23)))))),
+  ]);
+  const counter = [
+    ...F.block(0.5, F.long * 0.62, -deep + 0.75, -deep + 1.15, 0.16, 1.05, wood(1)),
+    ...F.block(0.42, F.long * 0.64, -deep + 0.68, -deep + 1.28, 1.05, 1.11, wood(1.12)),
+  ];
+  const wares = light ? [] : [
+    // The shelves stand on two posts from the deck, so that the sea still shows between the bottles.
+    ...[0.46, F.long * 0.62].flatMap((s) => F.block(s, s + 0.08, -deep + 0.06, -deep + 0.16, 0.16, 2.25, wood(0.7))),
+    ...[1.45, 1.85].flatMap((y) => [
+      ...F.block(0.5, F.long * 0.62, -deep + 0.12, -deep + 0.34, y, y + 0.03, wood(0.9)),
+      ...list(Math.floor((F.long * 0.62 - 0.6) / 0.17), (i) => {
+        const [x, , z] = F.at(0.6 + i * 0.17 + 0.04 * luck(i, y), -deep + 0.23, 0);
+        const tone = [[0.15, 0.32, 0.18], [0.45, 0.24, 0.08], [0.75, 0.76, 0.72], [0.55, 0.1, 0.08]][Math.floor(luck(seed + i, y) * 4)];
+        return lathe([x, y + 0.03, z], [[0.035, 0], [0.035, 0.15], [0.012, 0.2], [0.012, 0.25]], 8, coat(tone, 'glass'));
+      }),
+    ]),
+    ...[0.28, 0.46].flatMap((t) => {
+      const [x, , z] = F.at(F.long * t, -deep + 1.6, 0);
+      return [
+        ...lathe([x, 0.78, z], [[0, 0], [0.17, 0], [0.17, 0.05], [0, 0.05]], 12, wood(0.95)),
+        ...[0, 1, 2, 3].flatMap((k) => { const [u, v] = [Math.cos(k * 1.57 + 0.6), Math.sin(k * 1.57 + 0.6)]; return rod([[x + u * 0.17, 0.16, z + v * 0.17, 0.018], [x + u * 0.08, 0.79, z + v * 0.08, 0.018]], 5, DARK); }),
+      ];
+    }),
+  ];
+  // Glazing to the roof on the end that faces the ramp and beside the way in: slim frames, and of the glass only the glints
+  // on it, since what is behind must show.
+  const glazing = (G, s0, s1, bays) => {
+    const wide = (s1 - s0) / bays;
+    const frame = plain([0.34, 0.35, 0.34]);
+    return [
+      ...[1.06, 2.12, tall - 0.18].flatMap((y) => G.block(s0, s1, -0.03, -0.005, y, y + 0.035, frame)),
+      ...list(bays + 1, (i) => G.block(s0 + i * wide - 0.016, s0 + i * wide + 0.016, -0.03, -0.005, 0.18, tall - 0.14, frame)),
+      ...(light ? [] : list(bays, (i) => [[0.18, 0.62, 0.016], [0.34, 0.72, 0.006]].flatMap(([u, v, thick]) => {
+        const at = (du, y) => G.at(s0 + (i + du) * wide, -0.012, y);
+        return quad(at(u, 1.15), at(u + thick / wide, 1.15), at(v + thick / wide, 2.05), at(v, 2.05), coat([0.78, 0.86, 0.9], 'glass'));
+      }))),
+    ];
+  };
+  const glazed = [
+    ...glazing(other, 0.1, other.long - 0.1, 3), ...glazing(side, 0.1, side.long - 0.1, 3),
+    ...glazing(F, 0.1, F.long * 0.3, 2), ...glazing(F, F.long * 0.62, F.long - 0.1, 3),
+  ];
+  // Blank plates: one over the way in and a round one stuck to the glass.
+  const plates = light ? [] : [
+    ...F.block(F.long * 0.4, F.long * 0.52, -0.02, 0.0, tall - 0.34, tall - 0.14, coat([0.86, 0.84, 0.78], 'plaster')),
+    ...other.bar([[other.long * 0.5, -0.008, 1.55, 0.17], [other.long * 0.5, 0.006, 1.55, 0.17]], 20, coat([0.9, 0.89, 0.85], 'plaster')),
+    ...other.bar([[other.long * 0.5, 0.006, 1.55, 0.17], [other.long * 0.5, 0.008, 1.55, 0.002]], 20, coat([0.9, 0.89, 0.85], 'plaster')),
+  ];
+  // What is left about: a traffic cone by the way in, an ice box and bottle crates on the deck.
+  const about = light ? [] : [
+    ...((x, z) => [
+      ...box([x - 0.16, 0, z - 0.16], [x + 0.16, 0.04, z + 0.16], coat([0.45, 0.2, 0.08], 'concrete')),
+      ...rod([[x, 0.04, z, 0.11], [x, 0.3, z, 0.072]], 14, coat([0.78, 0.33, 0.07], 'plaster')), ...rod([[x, 0.3, z, 0.072], [x, 0.4, z, 0.056]], 14, coat([0.82, 0.8, 0.74], 'plaster')),
+      ...rod([[x, 0.4, z, 0.056], [x, 0.62, z, 0.022]], 14, coat([0.78, 0.33, 0.07], 'plaster')),
+    ])(F.at(F.long * 0.36, -0.35, 0)[0], F.at(F.long * 0.36, -0.35, 0)[2]),
+    ...puff(F.at(F.long - 0.7, -deep + 0.55, 0.45), [0.32, 0.29, 0.32], coat([0.82, 0.84, 0.86], 'plaster'), { e: 0.2 }),
+    ...puff(F.at(F.long - 0.7, -deep + 0.55, 0.77), [0.34, 0.045, 0.34], coat([0.18, 0.3, 0.55], 'plaster'), { e: 0.25 }),
+    ...[[0.55, 0.16], [0.55, 0.46], [0.98, 0.16]].flatMap(([s, y], k) => {
+      const tone = coat([[0.65, 0.12, 0.1], [0.72, 0.55, 0.1], [0.65, 0.12, 0.1]][k], 'plaster');
+      return [...[y, y + 0.12, y + 0.24].flatMap((h) => F.block(s, s + 0.38, -deep + 1.75, -deep + 2.05, h, h + 0.05, tone)), ...[s, s + 0.34].flatMap((u) => F.block(u, u + 0.04, -deep + 1.75, -deep + 2.05, y, y + 0.29, tone))];
+    }),
+  ];
+  return [
+    ...posts, ...deck, ...rails, ...counter, ...wares, ...glazed, ...plates, ...about,
+    ...[F, back].flatMap((G) => G.block(0, G.long, -0.12, -0.02, tall - 0.12, tall + 0.03, wood(0.8))),
+    ...roofOver(F, F.long, deep, tall, [0.47, 0.44, 0.4], seed, light),
+  ];
+};
+
+// A hut with its front from a to b, the back to the right of that walk. plank and white are closed, kiosk is open.
+export const hut = ({ path: [a, b], deep, tall, color, look, sign, light }) => {
+  const seed = Math.round(Math.abs(a[0] * 7 + a[1] * 13)) % 97;
+  const made = { a, b, deep, tall, color: color ?? (look === 'white' ? WHITE_WALL : WEATHERED), look, sign, seed, light };
+  return look === 'kiosk' ? kiosk(made) : closed(made);
+};
+
+// A square post of concrete painted white: corners cut and chipped unevenly, soiled at the foot, set in a lump of footing.
+const post = (x, z, seed, color) => {
+  const ring = (y, half, k) => [[-1, -0.7], [-0.7, -1], [0.7, -1], [1, -0.7], [1, 0.7], [0.7, 1], [-0.7, 1], [-1, 0.7]]
+    .map(([u, v], i) => { const nick = half * (1 - 0.2 * Math.max(0, luck(seed + i, k) - 0.55) * 2.2); return [x + u * nick, y, z + v * nick]; });
+  const levels = [[-0.2, 0.092], [0.03, 0.092], [0.13 + 0.06 * luck(seed, 51), 0.09], [0.5, 0.09], [0.78, 0.088], [0.83, 0.078], [0.86, 0.04]];
+  const paint = color ? coat(color, 'plaster') : coat([0.88, 0.87, 0.82], 'plaster');
+  return [
+    ...levels.slice(1).flatMap(([y, half], k) => {
+      const [low, high] = [ring(levels[k][0], levels[k][1], k), ring(y, half, k + 1)];
+      return list(8, (i) => quad(low[i], low[(i + 1) % 8], high[(i + 1) % 8], high[i], k < 2 ? coat([0.5, 0.42, 0.3], 'concrete') : paint));
+    }),
+    ...list(8, (i) => { const top = ring(0.86, 0.04, 6); return tri([x, 0.868, z], top[(i + 1) % 8], top[i], paint); }),
+    ...rod([[x, -0.06, z, 0.17 + 0.03 * luck(seed, 53)], [x, 0.015, z, 0.14], [x, 0.035, z, 0.1]], 7, coat([0.55, 0.5, 0.42], 'concrete')),
+  ];
+};
+export const posts = ({ path, every = 1.4, color }) => path.slice(1).flatMap((b, i) => {
+  const a = path[i];
+  const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / every));
+  return list(n + 1, (k) => post(mix(a[0], b[0], k / n), mix(a[1], b[1], k / n), i * 31 + k, color));
+});
+
+// A notice board on two steel legs: a framed blank panel with its paint chipped at the edges, the legs footed and soiled.
+export const noticeBoard = ({ path: [p], turn = 0, wide = 2.4, tall = 1.7, low = 1.0, color = [0.10, 0.27, 0.62], face = [0.88, 0.88, 0.85] }) => facing([
+  ...box([-0.05, low, -wide / 2], [0.05, low + tall, wide / 2], coat(color, 'plaster')),
+  ...box([0.05, low + 0.12, -wide / 2 + 0.12], [0.062, low + tall - 0.45, wide / 2 - 0.12], plain(face)),
+  ...[low, low + tall - 0.035].flatMap((y) => box([0.05, y, -wide / 2], [0.075, y + 0.035, wide / 2], coat(shade(color, 0.7), 'plaster'))),
+  ...[-wide / 2, wide / 2 - 0.035].flatMap((z) => box([0.05, low, z], [0.075, low + tall, z + 0.035], coat(shade(color, 0.7), 'plaster'))),
+  ...list(18, (i) => {
+    const [z, y] = [(luck(i, 61) - 0.5) * (wide - 0.14), i % 2 ? low + 0.035 : low + tall - 0.035];
+    const [w, h] = [0.02 + 0.06 * luck(i, 63), (i % 2 ? 1 : -1) * (0.012 + 0.04 * luck(i, 65))];
+    return tri([0.0765, y, z - w], [0.0765, y, z + w], [0.0765, y + h, z + w * (luck(i, 67) - 0.5)], coat([0.42, 0.36, 0.3], 'concrete'));
+  }),
+  ...[-1, 1].flatMap((side) => {
+    const z = side * (wide / 2 - 0.15);
+    return [
+      ...rod([[-0.02, -0.2, z, 0.042], [-0.02, low + 0.05, z, 0.04]], 10, GALVANIZED),
+      ...rod([[-0.02, -0.02, z, 0.046], [-0.02, 0.24 + 0.1 * luck(side, 69), z, 0.045]], 10, MUD),
+      ...rod([[-0.02, -0.05, z, 0.16], [-0.02, 0.02, z, 0.13], [-0.02, 0.045, z, 0.07]], 7, coat([0.55, 0.5, 0.42], 'concrete')),
+    ];
+  }),
+], turn, p);
+
+// The barrier of the beach gate: a housing on a bolted base plate with its door, lock and hinge, and the arm in faded bands,
+// its post at x, z and the arm reaching toward greater z.
+export const barrierAt = (x, z, long) => {
+  const yellow = coat([0.8, 0.62, 0.16], 'plaster');
+  const n = Math.round(long / 0.3);
+  return [
+    ...box([x - 0.27, 0.12, z - 0.27], [x + 0.27, 0.145, z + 0.27], IRON),
+    ...[-0.22, 0.22].flatMap((dx) => [-0.22, 0.22].flatMap((dz) => rod([[x + dx, 0.14, z + dz, 0.022], [x + dx, 0.175, z + dz, 0.018]], 6, STEEL))),
+    ...puff([x, 0.66, z], [0.18, 0.52, 0.18], yellow, { e: 0.12, around: 32, up: 16 }),
+    // Splashed mud about the foot.
+    ...puff([x, 0.2, z], [0.183, 0.065, 0.183], coat([0.5, 0.42, 0.26], 'concrete'), { e: 0.14, around: 32, up: 6 }),
+    // The door on the side toward the lane, sunk in a dark gap, with two hinges and a lock.
+    ...box([x + 0.176, 0.28, z - 0.125], [x + 0.182, 0.98, z + 0.125], coat([0.2, 0.16, 0.08], 'concrete')),
+    ...box([x + 0.182, 0.295, z - 0.11], [x + 0.19, 0.965, z + 0.11], coat([0.74, 0.58, 0.17], 'plaster')),
+    ...[0.38, 0.86].flatMap((y) => rod([[x + 0.192, y, z - 0.118, 0.016], [x + 0.192, y + 0.08, z - 0.118, 0.016]], 8, STEEL)),
+    ...rod([[x + 0.19, 0.64, z + 0.075, 0.018], [x + 0.2, 0.64, z + 0.075, 0.016]], 10, STEEL),
+    ...puff([x, 1.2, z], [0.2, 0.035, 0.2], coat([0.25, 0.22, 0.18], 'concrete'), { e: 0.25 }),
+    ...rod([[x - 0.09, 1.04, z + 0.14, 0.06], [x - 0.09, 1.04, z + 0.23, 0.055]], 12, IRON),
+    ...list(n, (i) => rod([[x - 0.09, 1.04 - 0.012 * (i / n), z + 0.2 + (i * long) / n, 0.04], [x - 0.09, 1.04 - 0.012 * ((i + 1) / n), z + 0.2 + ((i + 1) * long) / n, 0.04]], 10,
+      coat(shade(i % 2 ? [0.86, 0.85, 0.8] : [0.66, 0.14, 0.1], 0.86 + 0.22 * luck(i, 71)), 'plaster'))),
+    ...puff([x - 0.09, 1.028, z + 0.22 + long], [0.05, 0.05, 0.035], RUBBER, { e: 0.5, around: 12, up: 6 }),
+  ];
+};

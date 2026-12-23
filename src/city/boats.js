@@ -24,7 +24,7 @@ const read = (list, t) => {
 };
 
 // t goes from the stern, 0, to the bow, 1. level goes from the keel, 0, by the chine, 1, to the rim, 2.
-const vessel = ({ long, beam, stern = 0.9, full = 0.5, sheer, chine, keel, rake = 0.5, flare = 0.5, fine }) => {
+export const vessel = ({ long, beam, stern = 0.9, full = 0.5, sheer, chine, keel, rake = 0.5, flare = 0.5, fine }) => {
   const steps = fine ? 22 : 8;
   // The corners of the stern are rounded.
   const half = (t) => (beam / 2) * (0.88 + 0.12 * Math.sqrt(Math.min(1, t / 0.05))) * (t < full ? mix(stern, 1, Math.sin((t / full) * Math.PI / 2)) : Math.max(0.012, (1 - ((t - full) / (1 - full)) ** 2.3) ** 0.85));
@@ -103,7 +103,7 @@ const cabin = (stations, round, fine) => {
 };
 
 // Cloth over bent tubes, thin enough to be seen from below.
-const awning = (x0, x1, wide, y, paint, fine, legs = []) => {
+export const awning = (x0, x1, wide, y, paint, fine, legs = []) => {
   const shape = (u, v) => { const k = v * 2 - 1; return [mix(x0, x1, u), y - 0.16 * Math.abs(k) ** 2.6 - 0.07 * (u * 2 - 1) ** 2, k * wide]; };
   return [
     ...skin(shape, fine ? 5 : 2, fine ? 10 : 4, paint),
@@ -140,8 +140,17 @@ const mooring = ([x, y], out) => {
   ];
 };
 
+// The hull and the tube are also those of the boats drawn up close on their trailers. Their fittings are not shared: those
+// are made to be seen from a few meters, these from the beach.
+export const MOTORBOAT_HULL = { long: 6.6, beam: 2.35, sheer: (t) => 0.72 + 0.3 * t * t, chine: (t) => 0.06 + 0.42 * t ** 3, keel: (t) => -0.32 + 0.45 * t ** 4, rake: 1.0, flare: 0.55 };
+// The middle of the inflatable's tube, a going from -1, the end of one side, by 0, the bow, to 1, the end of the other.
+export const tubeAt = (a) => {
+  const k = Math.min(1, (1 - Math.abs(a)) / 0.55);
+  return [-2.55 + 5.2 * Math.sin(k * Math.PI / 2) ** 0.8, 0.40 + 0.24 * Math.max(0, 1 - Math.abs(a) * 1.9), Math.sign(a) * 0.86 * Math.min(1, (Math.abs(a) / 0.45) ** 0.7)];
+};
+
 const motorboat = (fine) => {
-  const v = vessel({ long: 6.6, beam: 2.35, sheer: (t) => 0.72 + 0.3 * t * t, chine: (t) => 0.06 + 0.42 * t ** 3, keel: (t) => -0.32 + 0.45 * t ** 4, rake: 1.0, flare: 0.55, fine });
+  const v = vessel({ ...MOTORBOAT_HULL, fine });
   const console_ = cabin([[-0.15, 0.36, 0.34, 0.2, 1.02], [0.3, 0.36, 0.32, 0.2, 1.08], [0.52, 0.34, 0.26, 0.2, 0.8]], 0.06, fine);
   return [
     ...v.band(0, 1, WHITE), ...v.band(1, 1.5, WHITE), ...v.band(1.5, 1.72, role(1)), ...v.band(1.72, 2, WHITE), ...v.transom(WHITE),
@@ -273,11 +282,7 @@ const sailboat = (fine) => {
 const inflatable = (fine) => {
   // One tube runs up one side, around the bow and down the other.
   const n = fine ? 18 : 8;
-  const tube = Array.from({ length: n + 1 }, (_, i) => {
-    const a = (i / n) * 2 - 1;
-    const k = Math.min(1, (1 - Math.abs(a)) / 0.55);
-    return [-2.55 + 5.2 * Math.sin(k * Math.PI / 2) ** 0.8, 0.40 + 0.24 * Math.max(0, 1 - Math.abs(a) * 1.9), Math.sign(a) * 0.86 * Math.min(1, (Math.abs(a) / 0.45) ** 0.7), i === 0 || i === n ? 0.1 : 0.25];
-  });
+  const tube = Array.from({ length: n + 1 }, (_, i) => [...tubeAt((i / n) * 2 - 1), i === 0 || i === n ? 0.1 : 0.25]);
   return [
     ...rod(tube, fine ? 9 : 5, role(5)), ...(fine ? rod(tube.map(([x, y, z]) => [x + (Math.abs(z) < 0.4 ? 0.23 : 0), y, z + Math.sign(z) * 0.23 * Math.min(1, Math.abs(z) / 0.6), 0.04]), 4, RUBBER) : []),
     ...box([-2.3, 0.18, -0.72], [1.5, 0.24, 0.72], SHADE), ...quad([1.5, 0.24, -0.72], [2.35, 0.4, -0.1], [2.35, 0.4, 0.1], [1.5, 0.24, 0.72], SHADE),

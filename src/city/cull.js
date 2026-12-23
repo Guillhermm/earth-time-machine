@@ -49,22 +49,54 @@ export const blocksOf = (table, { width, depth }, size = 800) => {
   return { sorted, blocks, radius: size * 0.75 };
 };
 
+// The distinct corners from one corner on, up to as many as 16 bits can tell apart, and the order that draws them again.
+// Corners are the same when they agree to a ten-thousandth. It stops after a whole triangle, and end says where. The table
+// of numbers, and not of texts, is what keeps a city of millions of corners from taking seconds.
+const LIMIT = 65536;
+const gather = (points, each, from) => {
+  const total = points.length / each;
+  const slots = new Int32Array(2 * LIMIT);
+  const keys = new Int32Array(Math.min(total - from, LIMIT) * each);
+  const kept = new Float32Array(keys.length);
+  const order = new Uint16Array(total - from);
+  const key = new Int32Array(each);
+  let [known, end, fit] = [0, from, 0];
+  for (let i = from; i < total; i++) {
+    let hash = -2128831035;
+    for (let k = 0; k < each; k++) {
+      key[k] = Math.round(points[i * each + k] * 1e4);
+      hash = Math.imul(hash ^ key[k], 16777619);
+    }
+    let slot = (hash ^ (hash >>> 15)) & (2 * LIMIT - 1);
+    let found = -1;
+    while (slots[slot] && found < 0) {
+      const at = slots[slot] - 1;
+      let k = 0;
+      while (k < each && keys[at * each + k] === key[k]) k++;
+      if (k === each) found = at;
+      else slot = (slot + 1) & (2 * LIMIT - 1);
+    }
+    if (found < 0) {
+      if (known === LIMIT) break;
+      found = known++;
+      slots[slot] = found + 1;
+      for (let k = 0; k < each; k++) {
+        keys[found * each + k] = key[k];
+        kept[found * each + k] = points[i * each + k];
+      }
+    }
+    order[i - from] = found;
+    if ((i - from) % 3 === 2 || i === total - 1) [end, fit] = [i + 1, known];
+  }
+  return { points: kept.slice(0, fit * each), order: order.slice(0, end - from), end };
+};
+
 // Corners that repeat are kept once, so each is placed a single time per tree or building.
 export const shareCorners = (points, each) => {
-  const known = new Map();
-  const kept = [];
-  const order = Uint16Array.from({ length: points.length / each }, (_, i) => {
-    const corner = points.subarray(i * each, (i + 1) * each);
-    const key = corner.reduce((text, v) => `${text}${Math.round(v * 1e4)},`, '');
-    if (!known.has(key)) {
-      // The corners are told apart by 16 bits, which would wrap around in silence.
-      if (known.size === 65536) throw new Error('A mesh of more than 65536 distinct corners: split it');
-      known.set(key, known.size);
-      kept.push(...corner);
-    }
-    return known.get(key);
-  });
-  return { points: new Float32Array(kept), order };
+  const { end, ...mesh } = gather(points, each, 0);
+  // The corners are told apart by 16 bits, which would wrap around in silence.
+  if (end < points.length / each) throw new Error('A mesh of more than 65536 distinct corners: split it');
+  return mesh;
 };
 
 // Puts meshes on the card, their corners shared: parts are the sizes of the attributes of a corner.
@@ -94,11 +126,12 @@ export const weaver = (gl) => {
 
 // Meshes of no more corners than one can tell apart, cut between triangles, so that no builder has to count them.
 export const shareChunks = (points, each) => {
-  try {
-    return [shareCorners(points, each)];
-  } catch (error) {
-    if (!error.message.includes('65536')) throw error;
-    const half = Math.floor(points.length / each / 6) * 3 * each;
-    return [points.subarray(0, half), points.subarray(half)].flatMap((piece) => shareChunks(piece, each));
-  }
+  const chunks = [];
+  let from = 0;
+  do {
+    const { end, ...mesh } = gather(points, each, from);
+    chunks.push(mesh);
+    from = end;
+  } while (from < points.length / each);
+  return chunks;
 };
