@@ -661,22 +661,38 @@ const mainGate = () => ({ body: [
   ...[-1, 1].flatMap((s) => [...box([-0.12, -1, min(s * 9.45, s * 11.2)], [0.12, 2.6, max(s * 9.45, s * 11.2)], WHITE), ...box([-0.2, -1, s * 10.4 - 0.2], [0.2, 2.8, s * 10.4 + 0.2], WHITE)]),
 ] });
 
-// The gate of Costa Verde at the beach end of Rua João Manoel de Oliveira, after a street photo of 2021 on Mapillary: a guard
-// kiosk built into the green wall, two openings with iron bars toward the street, a roof of clay tiles over it and a barrier
-// across the lane beside it. The street is toward x and the east wall meets the kiosk at z = -2.6.
+// The gate of Costa Verde at the beach end of Rua João Manoel de Oliveira, after a street photo of 2021 on Mapillary and
+// corrected from local knowledge: along the street an open wall with barred openings and coiled wire, behind it the lane with
+// its barrier, a guard kiosk under clay tiles on the far side of the lane and a second tiled cover over the lane itself.
+// The street is toward -z, the beach toward x, and the green wall of the community meets the open wall at x = -4.4.
 const MOSS = plain([0.17, 0.23, 0.19]);
 const barred = (x0, x1, y0, y1, z, out) => [
   ...box([x0, y0, z + min(0, out * 0.01)], [x1, y1, z + max(0, out * 0.01)], DARK),
   ...Array.from({ length: Math.round((x1 - x0) / 0.12) }, (_, i) => box([x0 + 0.05 + i * 0.12, y0, z + out * 0.02], [x0 + 0.08 + i * 0.12, y1, z + out * 0.05], DARK)).flat(),
 ];
+const OPENINGS = [[-4.15, -2.95], [-2.7, -1.5], [-1.05, 0.15]];
+const coiled = (from, to, y, at) => Array.from({ length: Math.round((to - from) / 0.24) }, (_, i) => {
+  const ring = Array.from({ length: 11 }, (_, k) => [...at(from + i * 0.24 + k * 0.012, Math.cos((k / 10) * PI * 2) * 0.2), y + Math.sin((k / 10) * PI * 2) * 0.2]);
+  return ring.slice(1).flatMap(([x, z, up], k) => rod([[ring[k][0], ring[k][2], ring[k][1], 0.008], [x, up, z, 0.008]], 3, STEEL));
+}).flat();
 const beachGate = () => ({ body: [
-  ...box([-4.4, -1, -3.4], [0.6, 0.12, 3.0], CONCRETE),
-  ...box([-3.6, -1, -2.6], [-0.2, 2.6, -0.4], MOSS), ...box([-3.7, 2.6, -2.7], [-0.1, 2.75, -0.3], MOSS),
-  ...[[-2.6, -1], [-0.4, 1]].flatMap(([z, out]) => [...barred(-3.2, -2.2, 1.0, 2.2, z, out), ...barred(-1.7, -0.7, 1.0, 2.2, z, out)]),
-  ...turned(barred(-2.1, -0.9, 1.0, 2.2, 0, -1), 0, 1, -0.2, 0),
-  ...turned(hipped(2.3, 2.75, 3.75, OLD_TILE, 14), 1, 0, -1.9, -1.5),
-  ...box([-0.25, -1, 2.3], [0.25, 2.7, 2.9], MOSS),
-  ...barrier(0.3, -0.15, 1, 2.6),
+  ...box([-4.4, -1, -3.2], [0.6, 0.12, 3.0], CONCRETE),
+  // The open wall on the street: a sill, a lintel and the piers between the bars.
+  ...box([-4.4, -1, -2.7], [0.4, 0.8, -2.5], MOSS), ...box([-4.4, 2.2, -2.7], [0.4, 2.6, -2.5], MOSS),
+  ...[-4.4, ...OPENINGS.flat(), 0.4].flatMap((x, i, all) => (i % 2 ? [] : box([x, 0.8, -2.7], [all[i + 1], 2.2, -2.5], MOSS))),
+  ...OPENINGS.flatMap(([x0, x1]) => Array.from({ length: 8 }, (_, i) => box([x0 + 0.06 + i * 0.15, 0.8, -2.62], [x0 + 0.09 + i * 0.15, 2.2, -2.59], DARK)).flat()),
+  ...box([-1.4, 1.2, -2.76], [-1.16, 1.55, -2.7], STEEL),
+  ...coiled(-4.3, 0.4, 2.82, (x, side) => [x, -2.6 + side]),
+  ...barrier(0.2, -2.15, 1, 2.4),
+  // The guard kiosk, and the wall that closes what is left beyond it up to the planting.
+  ...box([-3.6, -1, 0.5], [-0.4, 2.6, 2.7], MOSS), ...box([-3.7, 2.6, 0.4], [-0.3, 2.75, 2.8], MOSS),
+  ...[...barred(-3.2, -2.2, 1.0, 2.2, 0.5, -1), ...barred(-1.7, -0.7, 1.0, 2.2, 0.5, -1)],
+  ...turned(barred(-2.1, -1.1, 1.0, 2.2, 0, -1), 0, 1, -0.4, 3.2),
+  ...turned(hipped(1.9, 2.75, 3.6, OLD_TILE, 12), 1, 0, -2.0, 1.6),
+  ...box([-1.67, -1, 2.7], [-1.47, 2.6, 5.1], MOSS),
+  ...coiled(2.8, 5.05, 2.82, (z, side) => [-1.57 + side, z]),
+  ...[[-0.2, -2.3], [2.4, -2.3], [-0.2, 0.3], [2.4, 0.3]].flatMap(([x, z]) => box([x - 0.08, -0.5, z - 0.08], [x + 0.08, 3.5, z + 0.08], BEAM)),
+  ...turned(hipped(1.7, 3.5, 4.3, OLD_TILE, 12), 1, 0, 1.1, -1.0),
 ] });
 
 // Role 3 is water with a tiled floor under it.

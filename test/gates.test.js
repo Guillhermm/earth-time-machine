@@ -85,7 +85,7 @@ test('the green wall stands where PAINTED in the build script puts it', () => {
   const path = placeLandmarks([...list.matchAll(/\((-[\d.]+), (-[\d.]+)\)/g)].map(([, lon, lat]) => ({ lon: +lon, lat: +lat })), city)
     .map(({ x, z }) => [x, z]);
   const ends = walls.filter(({ kind }) => kind === 2).flatMap(({ a: from, b }) => [from, b]);
-  // The first vertex is moved to the post of the beach gate.
+  // The first vertex may be a few meters from the gate.
   path.slice(1).forEach((p) => assert.ok(ends.some((e) => Math.hypot(e[0] - p[0], e[1] - p[1]) < 1), `no wall at ${p}`));
   ends.forEach((e) => assert.ok(path.slice(1).some((p, i) => away(e, path[i], p) < 3), `wall off the path at ${e}`));
 });

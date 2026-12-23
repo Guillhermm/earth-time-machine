@@ -31,8 +31,9 @@ SEEN, UNSEEN = 1980, 2001
 # People who know Costa Verde tell of a wall painted green, between 2 and 3 m tall, along its east side from the beach to the highway.
 # Street photos show it from the beach gate north and at the end of Rua Dezesseis. From there up it is inferred from satellite imagery:
 # behind the lots that open to the public streets, along the east side of the trees beside the inner street. The highway end is a guess.
+# The first point is where the open wall of the beach gate ends, so the painted blocks start there.
 PAINTED = {'costaVerde': [
-    (-45.276742, -23.575404), (-45.276374, -23.574789), (-45.276087, -23.574301), (-45.275689, -23.573733), (-45.27544, -23.573256), (-45.275491, -23.573277),
+    (-45.276722, -23.575393), (-45.276374, -23.574789), (-45.276087, -23.574301), (-45.275689, -23.573733), (-45.27544, -23.573256), (-45.275491, -23.573277),
     (-45.274628, -23.571795), (-45.274508, -23.571510), (-45.274279, -23.571228), (-45.274279, -23.570945), (-45.273868, -23.570399), (-45.273868, -23.570071),
     (-45.274470, -23.570066), (-45.274669, -23.569992), (-45.274665, -23.569781), (-45.274583, -23.569429), (-45.274513, -23.569199), (-45.274360, -23.569064),
     (-45.273995, -23.568412), (-45.273794, -23.567995), (-45.273736, -23.567891), (-45.273596, -23.567847), (-45.273542, -23.567675), (-45.273408, -23.567429),
@@ -57,8 +58,6 @@ def repaint(city):
     assert last - first == len(green), 'the green rows are expected in one run'
     lonlat = np.array(PAINTED['costaVerde'])
     path = (lonlat - [meta['west'], meta['north']]) / [meta['east'] - meta['west'], meta['south'] - meta['north']] * size
-    # The full run moved the first point to the post of the beach gate, so it is kept.
-    path[0] = table[first, :2] / 65535 * size
     rows = np.round(np.array(painted_rows(path, table[first, 5], table[first, 7], size))).astype('<u2')
     np.vstack([table[:first], rows, table[last:]]).tofile(city / 'walls.bin')
     meta['walls'] = len(table) - len(green) + len(rows)
@@ -250,11 +249,6 @@ for number, (name, ring, year) in enumerate(communities):
     replaced = np.zeros(len(middles), bool)
     if name in PAINTED:
         path = np.array([local(*q) for q in PAINTED[name]])
-        # It starts at the post of the beach gate.
-        for d in doors:
-            if d['model'] == 'narrowGate' and np.hypot(*(d['spot'] - path[0])) < 8:
-                side = np.array([-d['out'][1], d['out'][0]]) * ROOM['narrowGate']
-                path[0] = min((d['spot'] + side, d['spot'] - side), key=lambda q: np.hypot(*(q - path[1])))
         start, end = sorted(int(np.argmin(np.hypot(*(middles - q).T))) for q in (path[0], path[-1]))
         run = np.arange(len(middles))
         replaced = (run >= start) & (run <= end)
