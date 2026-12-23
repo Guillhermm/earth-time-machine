@@ -27,9 +27,9 @@ const BUILTINS = {
   eq: scalars, ne: (a, b) => !scalars(a, b), dot, length, normalize: (a) => a.map((v) => v / length(a)), vec2: vec(2), vec3: vec(3),
   swizzle: (v, names) => {
     const picked = [...names].map((n) => {
-      const at = 'xyzrgb'.indexOf(n);
-      if (at < 0 || !(at % 3 < v.length)) throw new Error(`no component ${n} in ${v.length ?? 'a scalar'}`);
-      return v[at % 3];
+      const at = 'xyzw'.indexOf(n) < 0 ? 'rgba'.indexOf(n) : 'xyzw'.indexOf(n);
+      if (at < 0 || !(at < v.length)) throw new Error(`no component ${n} in ${v.length ?? 'a scalar'}`);
+      return v[at];
     });
     return picked.length === 1 ? picked[0] : picked;
   },

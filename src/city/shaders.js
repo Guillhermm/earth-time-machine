@@ -1527,7 +1527,7 @@ void main() {
   if (species < 2.5) tint = mix(t.c, tint, 0.7);
   if (shrub) tint *= 0.75 + 0.6 * fract(dot(place.xy, vec2(1.7, 2.3)));
   tint *= (0.82 + 0.36 * fract(t.luck.x * 7.3 + t.luck.y * 3.1)) * (0.9 + 0.22 * smoothstep(0.25, 0.8, blow)) * (1.0 - 0.2 * under);
-  // Flowers are pink but for one tree in four of the forest's, which bloom yellow as the ipes do.
+  // Flowers are pink but for one tree in four of the forest's, which bloom yellow.
   float yellow = species > 5.5 && species < 6.5 && place.w > ${(PICKED - 0.5).toFixed(1)} && fract(t.luck.y * 19.0) < 0.25 ? 1.0 : 0.0;
   leaf = vec3(card.yz, isCard > 0.5 ? card.x : 0.0);
   // Depth inside the crown, and whether the flowers of this tree turn yellow.
@@ -1832,9 +1832,13 @@ void main() {
       c = mix(c, mix(vec3(0.30, 0.43, 0.16), vec3(0.40, 0.52, 0.22), stain), step(top - 1.9, t));
     }
     if (slim > 0.0) {
-      // Rings a hand apart on smooth gray, under a shaft of green sheaths.
-      float band = abs(fract(t * 6.5 + 0.08 * stain) - 0.5) * 2.0, blur = fwidth(t * 6.5);
-      c = mix(vec3(0.55, 0.54, 0.49), vec3(0.43, 0.41, 0.37), stain) * (1.0 - 0.34 * smoothstep(0.55, 0.9, band) * (1.0 - smoothstep(0.3, 1.0, blur)));
+      // Thin leaf scars on smooth gray, none alike in spacing or strength and worn away near the ground, with pale lichen,
+      // under a shaft of green sheaths.
+      float scars = t * 6.5 + 0.9 * noise(vec2(t * 2.3, luck * 40.0)), blur = fwidth(scars);
+      float band = abs(fract(scars) - 0.5) * 2.0;
+      float worn = (0.3 + 0.7 * hash(vec2(floor(scars + 0.5), floor(luck * 900.0)))) * smoothstep(0.2, 2.4, t);
+      c = mix(vec3(0.55, 0.54, 0.49), vec3(0.45, 0.43, 0.39), stain) * (1.0 - 0.26 * worn * smoothstep(0.72, 0.95, band) * (1.0 - smoothstep(0.3, 1.0, blur)));
+      c = mix(c, vec3(0.62, 0.64, 0.54), 0.65 * smoothstep(0.58, 0.78, noise(vec2(atan(n.z, n.x) * 2.5, t * 4.0) + luck * 30.0)));
       c = mix(c, mix(vec3(0.27, 0.41, 0.13), vec3(0.45, 0.55, 0.21), stain), smoothstep(0.79, 0.81, t / slim));
     }
     c *= 0.62 + 0.5 * max(dot(n, sun), 0.0);

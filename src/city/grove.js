@@ -1,7 +1,7 @@
 // Which trees and shrubs near the viewer are drawn, with which mesh. Picking them here, not in the shader, spares the near
 // meshes, which are heavy, every tree that stands elsewhere.
 import { hash, standing } from './palms.js';
-import { SPECIES } from './trees.js';
+import { FAR_SPRIGS, SPECIES } from './trees.js';
 
 // Read from the last of the four numbers of a place, beside those of treesOf() in landmarks.js.
 export const FLOWERING = -20;
@@ -35,6 +35,12 @@ export const takenBy = ({ cols, rows }, lots, surveyed, year) => (i, j) => Boole
 export const drawnWith = (draw, close, distant) => {
   const fine = draw.near ? close(draw.species) : undefined;
   return { shape: fine ?? distant(draw.species), fine: Boolean(fine) };
+};
+// The drawings on the cards of a mesh, for its leaves and its flowers. The cards of a far mesh are several times larger, so
+// they carry a drawing of their own, of fine grain; the hands of the cecropia keep theirs.
+export const layersOf = ({ layer, second }, fine) => {
+  const leaves = fine || layer === 2 ? layer : FAR_SPRIGS;
+  return [leaves, second ?? leaves];
 };
 // The `band` of the dither for a draw: where the near meshes give way to the far ones, and where the far ones of the
 // planting grid give way to the plain trees.

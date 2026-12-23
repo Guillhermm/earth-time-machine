@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { SLIM, palmMesh, plantPalms } from '../src/city/palms.js';
+import { PALM_VERTEX } from '../src/city/shaders.js';
+import { compile } from './glsl.js';
 
 const size = { cols: 100, rows: 60, width: 2800, depth: 1800 };
 const ground = Float32Array.from({ length: 6000 }, (_, i) => (Math.floor(i / 100) < 40 ? 3 : -2));
@@ -77,6 +78,13 @@ test('a slim palm of a garden carries its height past the marks of the other pal
   const { palms } = plantPalms({ ground, ...size, buildings: none, roads: none, lined });
   const planted = each(palms).filter(([, z]) => z === 100).map(([x, , , lean]) => [x, lean - SLIM]).sort((a, b) => a[0] - b[0]);
   assert.deepEqual(planted, [[100, 4.25], [110, 4.75]]);
-  const shaders = readFileSync(new URL('../src/city/shaders.js', import.meta.url), 'utf8');
-  assert.ok(shaders.includes(`slim = palm.w > 150.0 ? palm.w - ${SLIM}.0 : 0.0;`));
+});
+
+test('the shader gives a slim palm the height its number holds, and the others their own', () => {
+  const lines = [/slim = palm\.w > [^\n]*;/, /royal = step[^\n]*;/, /float upright = [^\n]*;/, /float tall = mix[^\n]*;/, /if \(upright > 0\.5\) \{ tall = slim;[^\n]*\}/]
+    .map((find) => PALM_VERTEX.match(find)[0]).join('\n').replaceAll('palm.w', 'w');
+  const grown = (w) => compile(PALM_VERTEX, [], {}).run(lines, { slim: null, royal: null, w, lucky: [0.5, 0.5, 0.5, 0.5], luck: 0.5 }, ['tall', 'big', 'royal', 'upright']);
+  assert.deepEqual(grown(SLIM + 4.25), { tall: 4.25, big: 0.5, royal: 0, upright: 1 });
+  assert.deepEqual([grown(120).tall, grown(120).royal, grown(120).upright], [12, 1, 0]);
+  assert.deepEqual([grown(3).tall, grown(3).royal, grown(3).upright], [8.75, 0, 0]);
 });

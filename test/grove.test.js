@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HANDOVER, LAST, PICKED, SHRUB, SHRUB_NEAR, bandOf, drawnWith, heldBack, listedSpecies, plantedSpecies, shaderHash, sightOf, sorter, speciesOf, takenBy } from '../src/city/grove.js';
-import { SPECIES, treeShape } from '../src/city/trees.js';
+import { HANDOVER, LAST, PICKED, SHRUB, SHRUB_NEAR, bandOf, drawnWith, heldBack, layersOf, listedSpecies, nearOf, plantedSpecies, shaderHash, sightOf, sorter, speciesOf, takenBy } from '../src/city/grove.js';
+import { FAR_SPRIGS, SPECIES, SPRIG_LAYERS, lotPatches, sprigs, treeShape } from '../src/city/trees.js';
 import { inBlocks, standing } from '../src/city/palms.js';
 import { shrubsOf } from '../src/city/landmarks.js';
+import { compile } from './glsl.js';
 import { LEAFY_FRAGMENT, LEAFY_VERTEX, TREE_FRAGMENT, TREE_VERTEX } from '../src/city/shaders.js';
 
 const scene = { eye: [1000, 1.8, 1000], sees: () => true, height: () => 0, year: 2026, natural: 0, near: 40, far: 165, taken: () => false };
@@ -108,10 +109,19 @@ test('a near mesh ends where its far one begins, and the far trees of the grid g
   assert.deepEqual(bandOf(false, 0, 0), [-2, -1, 1e8, 2e8]);
 });
 
-test('a listed tree stands however close, and only the leaves in the face of the viewer give way', () => {
-  assert.match(LEAFY_VERTEX, /if \(set_\) \{[^}]*return t\.grow > 0\.5 && \(surveyed <= 0\.0 \|\| ashore\(t\.p\) > 1\.0\); \}/);
-  assert.match(LEAFY_FRAGMENT, /if \(thrown <= 0\.0 && distance\(eye, spot\) < 1\.2\) discard;/);
-  assert.match(LEAFY_VERTEX, /above < 3\.6\) spot\.y = mix\(spot\.y, t\.h \+ 2\.7 \+ 0\.25 \* above, pliant\);/, 'and none hang at head height');
+test('leaves give way only right at the eye, low ones are drawn up, and no shadow dithers', () => {
+  const gone = LEAFY_FRAGMENT.match(/if \((thrown <= 0\.0 && distance\(eye, spot\) < [\d.]+)\) discard;/)?.[1];
+  const given = (thrown, far) => compile(LEAFY_FRAGMENT, [], { distance: (a, b) => Math.hypot(...a.map((v, i) => v - b[i])) }).run(`float out_ = ${gone} ? 1.0 : 0.0;`, { thrown, eye: [0, 0, 0], spot: [far, 0, 0] }, ['out_']).out_;
+  assert.deepEqual([given(0, 1), given(0, 1.3), given(200, 1)], [1, 0, 0]);
+  const lift = LEAFY_VERTEX.match(/if \((!shrub && under[^)]*)\) spot\.y = (mix\(spot\.y[^;]*);/);
+  const high = (above, shrub) => compile(LEAFY_VERTEX, [], {}).run(`float y = ${lift[1]} ? ${lift[2].replaceAll('spot.y', 'was')} : was;`.replaceAll('t.h', 'ground'),
+    { was: above, above, ground: 0, pliant: 1, shrub, under: 0, tall: 9 }, ['y']).y;
+  assert.deepEqual([high(1, false), high(3.5, false), high(4, false), high(1, true)], [2.95, 3.575, 4, 1]);
+  [LEAFY_FRAGMENT, TREE_FRAGMENT].forEach((shader) => {
+    const test_ = shader.match(/if \((thrown <= 0\.0 && dithered\(remote\))\) discard;/)?.[1];
+    const out = (thrown) => compile(shader, [], { dithered: () => true }).run(`float gone = ${test_} ? 1.0 : 0.0;`, { thrown, remote: 50 }, ['gone']).gone;
+    assert.deepEqual([out(0), out(100)], [1, 0]);
+  });
 });
 
 test('the corners of the bed of a tree are told from bark by a negative radius, each part by its own', () => {
@@ -119,21 +129,20 @@ test('the corners of the bed of a tree are told from bark by a negative radius, 
   const codes = new Set();
   for (let i = 0; i < made.length; i += 9) if (made[i + 6] < 1 && made[i + 7] < 0) codes.add(made[i + 7] >= -2 ? 'earth' : made[i + 7]);
   assert.deepEqual([...codes].map(String).sort(), ['-3', '-4', 'earth']);
-  assert.ok(LEAFY_VERTEX.includes('card.y < 0.0 ? vec3(-card.y - 1.0, card.z, card.y) : vec3(card.x * 15.708 * card.y, card.z, card.y)'));
-  assert.ok(LEAFY_VERTEX.includes('if (isCard < 0.5 && card.y < 0.0 && !coded) gl_Position'), 'no bed in the forest');
   const shrub = treeShape(speciesOf('shrub'), true);
   for (let i = 0; i < shrub.length; i += 9) assert.ok(shrub[i + 6] >= 1 || shrub[i + 7] >= 0);
 });
 
 test('the shrubs of hedges and planters are planted with the trees, and drawn a few steps away with their near mesh', () => {
-  assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /shading: \[\.\.\.treesOf\(placed\), \.\.\.shrubsOf\(placed\)\]/);
+  const code = source('scene.js');
+  const line = code.slice(code.indexOf('const shore = plantPalms('), code.indexOf('\n', code.indexOf('const shore = plantPalms(')));
+  const names = ['measured', 'cols', 'rows', 'buildings', 'roads', 'coast', 'streams', 'placed', 'garden', 'covers'];
+  const given = { ...Object.fromEntries(names.map((n) => [n, []])), city: {}, plantPalms: (all) => all, treesOf: () => ['tree'], shrubsOf: () => ['shrub'], palmsOf: () => [], keptClear: () => [], palmFree: () => [], offRock: () => [] };
+  assert.deepEqual(new Function(...Object.keys(given), `${line}\nreturn shore;`)(...Object.values(given)).shading, ['tree', 'shrub']);
   const found = drawn(sorter()({ ...scene, far: 0, listed: places([[1005, 1000, 1.9, SHRUB], [1000 + SHRUB_NEAR + 20, 1000, 1.9, SHRUB]]) }));
   assert.deepEqual(found.map((t) => [t.near, t.species, t.place[0]]), [[true, speciesOf('shrub'), 1005], [false, speciesOf('shrub'), 1000 + SHRUB_NEAR + 20]]);
 });
 
-test('every mesh of a tree gives way by the dither, and no shadow does', () => {
-  [LEAFY_FRAGMENT, TREE_FRAGMENT].forEach((shader) => assert.match(shader, /if \(thrown <= 0\.0 && dithered\(remote\)\) discard;/));
-});
 
 test('from high up no listed tree is drawn past its reach, measured from the eye', () => {
   const listed = places([[1500, 1000, 0.5, -10], [1200, 1000, 0.5, -10]]);
@@ -142,22 +151,113 @@ test('from high up no listed tree is drawn past its reach, measured from the eye
 });
 
 const source = (name) => readFileSync(new URL(`../src/city/${name}`, import.meta.url), 'utf8');
+const part = (from, to) => {
+  const code = source('scene.js');
+  const start = code.indexOf(from);
+  const end = code.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, `${from} ... ${to}`);
+  return code.slice(start, end);
+};
+const run = (code, given) => new Function(...Object.keys(given), code)(...Object.values(given));
+const named = (calls) => new Proxy(calls, { get: (own, name) => own[name] ?? (/^[A-Z_0-9]+$/.test(name) ? name : () => {}) });
 
 test('the cecropias stand in the cells the shader picks, and grow to their own height there', () => {
-  assert.ok(TREE_VERTEX.includes('vec3 q = fract(vec3(p.xyx) * 0.1031);\n  q += dot(q, q.yzx + 33.33);\n  return fract((q.x + q.y) * q.z);'), 'shaderHash mirrors this');
+  const { hash } = compile(TREE_VERTEX, ['hash'], {});
+  [[14, 13], [17, 13], [23, 14], [2, 9]].forEach(([x, y]) => {
+    // Both are a fraction, so just under one and just over none are close.
+    const apart = Math.abs(hash([x, y]) - shaderHash(x, y));
+    assert.ok(Math.min(apart, 1 - apart) < 0.01, `${x} ${y}`);
+  });
   const cells = [];
   for (let j = 0; j < 20; j++) for (let i = 0; i < 20; i++) if (plantedSpecies(i, j, 0, 0) === speciesOf('cecropia')) cells.push([i, j]);
   assert.ok(cells.length > 10);
   cells.forEach(([i, j]) => assert.ok(shaderHash(i + 13, j + 13) < 0.06, `${i} ${j}`));
   assert.deepEqual(cells.slice(0, 4), [[1, 0], [4, 0], [7, 0], [10, 1]]);
-  assert.ok(LEAFY_VERTEX.includes('bool pale = place.w > 2999.5 && hash(t.cell + 13.0) < 0.06 && moment.w < 0.5;'));
-  assert.ok(LEAFY_VERTEX.includes('float tall = (pale ? 12.0 + 6.0 * t.luck.x : coded ? 6.0 + 3.0 * t.luck.x : 9.0 + 7.0 * t.luck.x) * t.grow;'));
-  assert.ok(LEAFY_VERTEX.includes('float size = (pale ? 2.8 + 1.0 * t.luck.y : coded ? 3.6 + 2.2 * t.luck.y : 3.6 + 3.2 * t.luck.y) * t.grow;'));
+  const lines = LEAFY_VERTEX.match(/bool pale = [^\n]*\n\s*float size = [^\n]*\n\s*float tall = [^\n]*/)[0]
+    .replaceAll('place.w', 'code').replaceAll('moment.w', 'cool').replaceAll('t.cell', 'cell').replaceAll('t.luck', 'luck').replaceAll('t.grow', 'grow');
+  const grown = (cell, cool, coded) => compile(LEAFY_VERTEX, [], { hash: (v) => shaderHash(...v) }).run(lines, { code: 3000, cool, coded, cell, luck: [0.5, 0.5], grow: 1 }, ['pale', 'tall', 'size']);
+  assert.deepEqual(grown([1, 0], 0, false), { pale: true, tall: 15, size: 3.3 });
+  assert.deepEqual(grown([1, 0], 1, false), { pale: false, tall: 12.5, size: 5.2 });
+  assert.deepEqual(grown([2, 0], 0, false), { pale: false, tall: 12.5, size: 5.2 });
 });
 
-test('the sorter is told the year, how natural the land is and how cold', () => {
-  assert.deepEqual(sightOf({ year: 1500, natural: 1, cool: 0.4, sea: 3 }), { year: 1500, natural: 1, cool: 0.4 });
-  assert.ok(source('scene.js').includes('eye, sees, cast, near, far, ...sightOf(moment),'));
+test('bark takes its length round the wood from the radius, a bed its code, a card its sky', () => {
+  const line = LEAFY_VERTEX.match(/bark = [^\n]*;/)[0];
+  const told = (isCard, card) => compile(LEAFY_VERTEX, [], {}).run(line, { bark: null, isCard, card, open: 0.7, yellow: 1 }, ['bark']).bark;
+  const [round, along, radius] = told(0, [0.4, 0.25, 3]);
+  assert.ok(Math.abs(round - 2 * Math.PI * 0.25) < 1e-3, `once round the limb: ${round}`);
+  assert.deepEqual([along, radius], [3, 0.25]);
+  assert.deepEqual(told(0, [0.4, -3, 2]), [2, 2, -3]);
+  assert.deepEqual(told(1, [0.4, 0.25, 3]), [0.7, 1, 0]);
+});
+
+// The scene's own loop over the picks, with a card that keeps what each draw was given.
+const leafDraws = ({ listed = [], natural = 0, cool = 0, year = 2026, far = 0, lots = 0, ready = true }) => {
+  const draws = [];
+  const set = {};
+  const keep = (name, ...values) => { set[name] = values; };
+  const gl = named({ uniform1f: keep, uniform2f: keep, uniform4f: keep });
+  const given = {
+    gl, picks: sorter(), eye: [1000, 1.8, 1000], sees: () => true, moment: { natural, cool, year, sea: 0 }, heightAt: () => 0, surveyed: true,
+    held: { cols: 200, rows: 200 }, lotsHeld: new Uint8Array(40000).fill(lots), shore: { shade: places(listed) }, programs: {}, use: () => (name) => name,
+    chosen: {}, closeMesh: (species) => (ready ? { count: `near ${species}` } : undefined), distant: (species) => ({ count: `far ${species}` }),
+    scatter: (mesh) => draws.push({ mesh: mesh.split(' ')[0], species: set.species[0], layers: set.layers }),
+    sightOf, takenBy, drawnWith, layersOf, nearOf, bandOf, SPECIES,
+  };
+  run(`let at; ${part('const leaves = (cast, near, far) => {', 'const grow = (cast) => {')} leaves(0, 40, ${far});`, given);
+  return draws;
+};
+const kinds = (draws) => new Set(draws.map((d) => SPECIES[d.species].name));
+
+test('a tree close by wears its near mesh and drawing, and until that has come the far mesh and the drawing of fine grain', () => {
+  const listed = [[1010, 1000, 0.5, -10]];
+  const [with_] = leafDraws({ listed });
+  const [without] = leafDraws({ listed, ready: false });
+  const { layer, second = layer } = SPECIES[with_.species];
+  assert.deepEqual([with_.mesh, with_.layers], ['near', [layer, second]]);
+  assert.deepEqual([without.mesh, without.species, without.layers], ['far', with_.species, [FAR_SPRIGS, SPECIES[with_.species].second ?? FAR_SPRIGS]]);
+});
+
+test('each mesh takes its drawings: the far one of fine grain, but for the hands of the cecropia; flowers keep theirs', () => {
+  const of = (name, fine) => layersOf(SPECIES[speciesOf(name)], fine);
+  assert.deepEqual([of('forest', true), of('forest', false)], [[3, 3], [FAR_SPRIGS, FAR_SPRIGS]]);
+  assert.deepEqual([of('flowering', true), of('flowering', false)], [[3, 4], [FAR_SPRIGS, 4]]);
+  assert.deepEqual([of('cecropia', true), of('cecropia', false)], [[2, 2], [2, 2]]);
+});
+
+test('the card holds every drawing a mesh asks for', () => {
+  const pen = new Proxy({}, { get: (own, key) => own[key] ?? (() => ({ addColorStop: () => {} })) });
+  globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+  const uploads = [];
+  let depth;
+  const gl = named({ texStorage3D: (...args) => { depth = args.at(-1); }, texSubImage3D: (...args) => uploads.push(args[4]) });
+  const code = part('gl.activeTexture(gl.TEXTURE10);', 'gl.generateMipmap').replace('await breathe(0.11);', '');
+  run(code, { gl, sprigs, SPRIG_LAYERS });
+  delete globalThis.document;
+  const asked = SPECIES.flatMap((kind) => [...layersOf(kind, true), ...layersOf(kind, false)]);
+  assert.equal(depth, Math.max(...asked) + 1);
+  assert.deepEqual(uploads, Array.from({ length: depth }, (_, i) => i));
+});
+
+test('the loop draws by the year, by how cold it is and by the lots built over', () => {
+  const grove = Array.from({ length: 40 }, (_, i) => [1004 + (i % 8), 1000 + Math.floor(i / 8), 0.5, 7]);
+  const almonds = (year) => [...kinds(leafDraws({ listed: grove, year }))].filter((name) => /almond/i.test(name)).length;
+  assert.ok(almonds(2026) > 0);
+  assert.equal(almonds(1500), 0);
+  const wild = (cool) => kinds(leafDraws({ natural: 1, cool, far: 165 }));
+  assert.ok(wild(0).has('cecropia') && wild(0).size > 2);
+  assert.ok(!wild(1).has('cecropia') && wild(1).size > 1);
+  assert.equal(leafDraws({ natural: 1, far: 165, lots: 255 }).length, 0);
+  assert.ok(leafDraws({ natural: 1, far: 165, lots: 128, year: 1900 }).length > 0);
+  assert.equal(leafDraws({ natural: 1, far: 165, lots: 128, year: 2000 }).length, 0);
+});
+
+test('the lot of a street is taken from the year of its street, in the cells the loop reads', () => {
+  const held = { cells: new Uint8Array(400), cols: 20, rows: 20 };
+  const lots = lotPatches(held, [{ x: 44, z: 44, clear: 10, from: 2021 }]);
+  const { clearLots, lotsHeld } = run(`${part('let lotsShown = 0;', 'gl.activeTexture(gl.TEXTURE10);')} return { clearLots, lotsHeld };`, { gl: named({}), held, lots });
+  const taken = (year) => { clearLots(year); return takenBy(held, lotsHeld, true, year)(5, 5); };
+  assert.deepEqual([taken(2000), taken(2026), taken(2000)], [false, true, false]);
 });
 
 test('a cell is taken where its byte says so in that year, on a measured city and inside its grid', () => {
@@ -169,20 +269,4 @@ test('a cell is taken where its byte says so in that year, on a measured city an
   assert.deepEqual(cells(true, 2000), [false, true, true, true, false, false, false]);
   assert.deepEqual(cells(true, 1900), [false, true, false, true, false, false, false]);
   assert.deepEqual(cells(false, 2000), [false, false, false, false, false, false, false]);
-  assert.ok(source('scene.js').includes('taken: takenBy(held, lotsHeld, surveyed, moment.year),'));
-});
-
-test('bark takes its radius and length from the wood, a bed its code, a card its sky', () => {
-  assert.ok(LEAFY_VERTEX.includes('bark = isCard > 0.5 ? vec3(open, yellow, 0.0) : card.y < 0.0 ? vec3(-card.y - 1.0, card.z, card.y) : vec3(card.x * 15.708 * card.y, card.z, card.y);'));
-});
-
-test('a tree close by wears its near mesh, and the far one only until that has come', () => {
-  const distant = (species) => `far ${species}`;
-  assert.deepEqual(drawnWith({ near: true, species: 3 }, (species) => `near ${species}`, distant), { shape: 'near 3', fine: true });
-  assert.deepEqual(drawnWith({ near: false, species: 3 }, (species) => `near ${species}`, distant), { shape: 'far 3', fine: false });
-  assert.deepEqual(drawnWith({ near: true, species: 3 }, () => undefined, distant), { shape: 'far 3', fine: false });
-  const scene = source('scene.js');
-  assert.ok(scene.includes('drawnWith(draw, closeMesh, (species) => distant[species])'));
-  assert.ok(scene.includes('woven(treeShape(i, false), [3, 3, 3])') && !scene.includes('treeShape(i, true)'), 'no near mesh is shaped on the page');
-  assert.match(source('tree-worker.js'), /shareCorners\(new Float32Array\(treeShape\(species, true\)\), 9\)/);
 });

@@ -66,3 +66,27 @@ export const shareCorners = (points, each) => {
   });
   return { points: new Float32Array(kept), order };
 };
+
+// Puts meshes on the card, their corners shared: parts are the sizes of the attributes of a corner.
+export const weaver = (gl) => {
+  const buffered = ({ points: corners, order }) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
+    return order.length;
+  };
+  const woven = (points, parts) => wovenFrom(shareCorners(points, parts.reduce((a, b) => a + b)), parts);
+  const wovenFrom = (shared, parts) => {
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    const each = parts.reduce((a, b) => a + b);
+    const count = buffered(shared);
+    parts.forEach((size, i) => {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, each * 4, parts.slice(0, i).reduce((a, b) => a + b, 0) * 4);
+    });
+    return { array, count };
+  };
+  return { buffered, wovenFrom, woven };
+};

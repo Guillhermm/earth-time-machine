@@ -34,6 +34,7 @@ export const limb = (path, sides, knot) => {
 // 3 a twig of small glossy leaves, 4 flowers.
 // The drawing of sprigs() that the far meshes carry.
 export const FAR_SPRIGS = 5;
+export const SPRIG_LAYERS = 6;
 
 export const SPECIES = [
   { name: 'forest', radius: 4.8, tall: 12, trunk: 0.25, fork: 0.3, boughs: 5, clumps: 21, from: 0.5, leaf: 0.36, cards: 46, layer: 3 },
