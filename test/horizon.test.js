@@ -107,3 +107,62 @@ test('on the city ground, nothing called hidden is in sight by exact rays, from 
   }
   assert.ok(hidden > 4000, `only ${hidden} of 20000 hidden`);
 });
+
+// Flat ground of 4 m cells with walls running north to south: [first cell, cells wide, height].
+const walls = (list, { cut = [], cutDepth = 0 } = {}) => {
+  const cols = 1100, rows = 200;
+  const ground = new Float32Array(cols * rows);
+  list.forEach(([first, wide, high]) => {
+    for (let j = 0; j < rows; j++) for (let i = first; i < first + wide; i++) ground[j * cols + i] = high;
+  });
+  return occluderGrid({ ground, cols, rows, width: cols * 4, depth: rows * 4, cut, cutDepth });
+};
+const POST = [102.4, 3, 400];
+const behind = (from, high) => [from, 399, from + 40, 401, high];
+
+test('the highest box called hidden keeps the margins of the eye, along the ground and up', () => {
+  // The wall is read from 60 m out, three cells in from its face, for the walk of the eye and the width of a bearing.
+  const { hides } = horizonAt(walls([[37, 40, 100]]), POST);
+  const x = 702.4;
+  let low = 0, high = 2000;
+  while (high - low > 0.01) {
+    const mid = (low + high) / 2;
+    if (hides(...behind(x, mid))) low = mid; else high = mid;
+  }
+  const over = 100 - (POST[1] + CLIMBED);
+  const expected = POST[1] - CLIMBED + (over * (x - WALKED - POST[0])) / 60;
+  assert.ok(Math.abs(low - expected) < 0.05, `${low.toFixed(2)} against ${expected.toFixed(2)}`);
+});
+
+test('a wall narrower than the coarse triangles far off can draw hides nothing there', () => {
+  const box = behind(2600, 5);
+  assert.ok(!horizonAt(walls([[525, 12, 100]]), POST).hides(...box));
+  assert.ok(horizonAt(walls([[525, 40, 100]]), POST).hides(...box));
+});
+
+test('under a high eye the ground near by is coarse too', () => {
+  const grid = walls([[100, 9, 100]]);
+  assert.ok(horizonAt(grid, POST).hides(...behind(700, 5)));
+  assert.ok(!horizonAt(grid, POST, { clearance: 2000 }).hides(...behind(700, 5)));
+});
+
+test('ground the terrain cuts away hides nothing', () => {
+  const cut = Array.from({ length: 200 * 42 }, (_, k) => ({ i: 36 + (k % 42), j: Math.floor(k / 42) })).filter(({ j }) => j < 199);
+  assert.ok(horizonAt(walls([[37, 40, 100]]), POST).hides(...behind(700, 5)));
+  assert.ok(!horizonAt(walls([[37, 40, 100]], { cut, cutDepth: 100 }), POST).hides(...behind(700, 5)));
+});
+
+test('ground the near plane cuts away hides nothing', () => {
+  const grid = walls([[37, 9, 100]]);
+  assert.ok(horizonAt(grid, POST).hides(...behind(700, 5)));
+  assert.ok(!horizonAt(grid, POST, { near: 60 }).hides(...behind(700, 5)));
+});
+
+test('a map is made again once the near plane or the height over the ground outgrow it', () => {
+  const at = createHorizon(flat());
+  const first = at(EYE, { clearance: 10, near: 4 });
+  assert.equal(at(EYE, { clearance: 10 + CLIMBED, near: 5.25 }), first);
+  const second = at(EYE, { clearance: 10, near: 5.3 });
+  assert.notEqual(second, first);
+  assert.notEqual(at(EYE, { clearance: 10.1 + CLIMBED, near: 5.3 }), second);
+});

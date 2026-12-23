@@ -829,8 +829,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         // Trees stand in the ring of distances this mesh is for; a part all beyond it has none to draw.
         if (shape !== pine && Math.hypot(px - eye[0], pz - eye[2]) - reach >= ring[1]) continue;
         if (cast && Math.hypot(px - eye[0], pz - eye[2], clearance) - reach > cast) continue;
-        // The eye's picture takes the ball the part's own ground fills; shadows, and ground that is changing, a wide margin.
-        const met = !cast && surveyed && moment.sea <= 0 ? sees(...partBall(px, pz, (part * step) / 2)) : sees(px, heightAt(px, pz, moment.sea), pz, reach + 120);
+        // The eye's picture takes the ball the part's own ground fills; shadows, and a sea away from today's, a wide margin.
+        const met = !cast && surveyed && moment.sea === 0 ? sees(...partBall(px, pz, (part * step) / 2)) : sees(px, heightAt(px, pz, moment.sea), pz, reach + 120);
         if (!met) continue;
         if (kind !== programs.beast && !dry(px, pz, part * step, moment.sea)) continue;
         gl.uniform3f(at('part'), i, j, part);

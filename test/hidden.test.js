@@ -96,3 +96,56 @@ test('the ball of a grove part holds its ground and trees, on the steepest slope
   });
   assert.ok(steepest > 150, `slopes of ${steepest.toFixed(0)} m were met`);
 });
+
+// Parts of the scene's draw, run as written with stand-ins for what they reach.
+const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+const run = (from, to, given, then = '') => {
+  const start = scene.indexOf(from), end = scene.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, from);
+  return new Function(...Object.keys(given), `${scene.slice(start, end)}\n${then}`)(...Object.values(given));
+};
+const block = { box: [0, 0, 1, 1, 1, 0], ball: [0, 0, 0, 1] };
+
+test('on ground not surveyed no map is made and every block is shown', () => {
+  const measured = {};
+  const eyesPass = (ground) => {
+    let maps = 0;
+    const shown = run('const surveyed = [moment.from', 'gl.disable(gl.DEPTH_TEST);\n    let at', {
+      moment: { from: 1, to: 2 }, groundOf: () => ground, measured, eye: [0, 0, 0], clearance: 2, nearPlane: () => 1,
+      horizon: () => { maps++; return { hides: () => true }; }, sees: () => true, covered,
+    }, `return shown(${JSON.stringify(block)});`);
+    return [shown, maps];
+  };
+  assert.deepEqual(eyesPass(measured), [false, 1]);
+  assert.deepEqual(eyesPass({}), [true, 0]);
+});
+
+test('the shadow pass draws what the eye’s pass leaves out', () => {
+  const draws = (cast) => {
+    let count = 0;
+    const gl = { ARRAY_BUFFER: 1, UNSIGNED_SHORT: 2, bindVertexArray() {}, bindBuffer() {}, vertexAttribPointer() {} };
+    run('const build3d = (cast) => {', 'const ahead =', {
+      gl, use() {}, programs: {}, city3d: { blocks: [{ ...block, first: 0, count: 1, x: 0, z: 0 }], radius: 1 }, eye: [0, 0, 0], clearance: 2,
+      surveyed: true, shown: () => false, sees: () => true, heightAt: () => 0, within: { rich: 10 }, rich: {}, box: {}, gone: null, scatter: () => count++,
+    }, `build3d(${cast});`);
+    return count;
+  };
+  assert.deepEqual([draws(0), draws(500)], [0, 1]);
+});
+
+test('only today’s sea takes the tight ball of a grove part: at the ice age the bay is dry ground far below it', () => {
+  const asked = (sea, cast = 0) => {
+    const radii = [];
+    run('const plant = (cast', 'const visit =', {
+      view: { distance: 1, x: 0, z: 0 }, ahead: 1, back: 0, a: 0, GROVE: {}, LAST: 1, programs: {}, pine: {}, tree: {}, roughTree: {}, understory: {},
+      gl: { uniform4f() {}, uniform1f() {}, uniform2f() {}, uniform3f() {}, bindVertexArray() {} }, use: () => () => {}, SPECIES: [{}],
+      eye: [0, 0, 0], clearance: 2, surveyed: true, moment: { sea }, heightAt: (x, z, level) => level, partBall: () => ['ball'],
+      sees: (...args) => (radii.push(args.length === 1 ? 'tight' : 'wide'), false), dry: () => true, scatter() {}, COARSE: 1,
+    }, `plant(${cast}, 'kind', {}, { step: 8, side: 2, part: 2 });`);
+    return [...new Set(radii)];
+  };
+  assert.deepEqual(asked(0), ['tight']);
+  assert.deepEqual(asked(-120), ['wide']);
+  assert.deepEqual(asked(5), ['wide']);
+  assert.deepEqual(asked(0, 1e6), ['wide']);
+});
