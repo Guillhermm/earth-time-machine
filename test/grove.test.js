@@ -110,7 +110,8 @@ test('a near mesh ends where its far one begins, and the far trees of the grid g
 
 test('a listed tree stands however close, and only the leaves in the face of the viewer give way', () => {
   assert.match(LEAFY_VERTEX, /if \(set_\) \{[^}]*return t\.grow > 0\.5 && \(surveyed <= 0\.0 \|\| ashore\(t\.p\) > 1\.0\); \}/);
-  assert.match(LEAFY_FRAGMENT, /if \(thrown <= 0\.0\) solid \*= .*smoothstep\(0\.7, 2\.2, distance\(eye, spot\)\);/);
+  assert.match(LEAFY_FRAGMENT, /if \(thrown <= 0\.0 && distance\(eye, spot\) < 1\.2\) discard;/);
+  assert.match(LEAFY_VERTEX, /above < 3\.6\) spot\.y = mix\(spot\.y, t\.h \+ 2\.7 \+ 0\.25 \* above, pliant\);/, 'and none hang at head height');
 });
 
 test('the corners of the bed of a tree are told from bark by a negative radius, each part by its own', () => {
@@ -133,4 +134,10 @@ test('the shrubs of hedges and planters are planted with the trees, and drawn a 
 
 test('every mesh of a tree gives way by the dither, and no shadow does', () => {
   [LEAFY_FRAGMENT, TREE_FRAGMENT].forEach((shader) => assert.match(shader, /if \(thrown <= 0\.0 && dithered\(remote\)\) discard;/));
+});
+
+test('from high up no listed tree is drawn past its reach, measured from the eye', () => {
+  const listed = places([[1500, 1000, 0.5, -10], [1200, 1000, 0.5, -10]]);
+  const found = drawn(sorter()({ ...scene, eye: [1000, 500, 1000], far: 0, listed }));
+  assert.deepEqual(found.map((t) => t.place[0]), [1200]);
 });

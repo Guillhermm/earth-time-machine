@@ -1532,6 +1532,10 @@ void main() {
   leaf = vec3(card.yz, isCard > 0.5 ? card.x : 0.0);
   // Depth inside the crown, and whether the flowers of this tree turn yellow.
   bark = isCard > 0.5 ? vec3(open, yellow, 0.0) : card.y < 0.0 ? vec3(-card.y - 1.0, card.z, card.y) : vec3(card.x * 15.708 * card.y, card.z, card.y);
+  // Nothing green hangs where people walk: the low leaves and thin limbs of a tree are drawn up under its crown.
+  float above = spot.y - t.h;
+  float pliant = isCard > 0.5 ? 1.0 : step(1.0, above) * (1.0 - smoothstep(0.07, 0.14, card.y)) * step(0.0, card.y);
+  if (!shrub && under < 0.5 && tall > 4.5 && above < 3.6) spot.y = mix(spot.y, t.h + 2.7 + 0.25 * above, pliant);
   // Those listed one by one never give way to the plain trees of far off.
   remote = place.w > ${(PICKED - 0.5).toFixed(1)} || under > 0.5 ? away : min(away, 100.0);
   if (thrown > 0.0) spot = fallen(spot);
@@ -1562,11 +1566,13 @@ void main() {
   if (leaf.z > 1.5) layer = layers.y;
   drawn = texture(sprigs, vec3(g, layer));
   if (card) {
+    // What still comes right up to the eye goes whole: a half faded leaf as large as the screen is a stippled fan.
+    if (thrown <= 0.0 && distance(eye, spot) < 1.2) discard;
     // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
     solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
     // Flat cards give themselves away when seen from the side.
     // Leaves in the face of the viewer give way, so that nobody walks through them.
-    if (thrown <= 0.0) solid *= smoothstep(0.08, 0.34, abs(dot(own, look))) * smoothstep(0.7, 2.2, distance(eye, spot));
+    if (thrown <= 0.0) solid *= smoothstep(0.08, 0.34, abs(dot(own, look)));
     if (solid < (thrown > 0.0 ? 0.5 : 0.18)) discard;
     drawn.rgb /= max(drawn.a, 0.01);
   }
@@ -1638,6 +1644,8 @@ void main() {
     c += green * vec3(1.15, 1.25, 0.4) * shade * (behind * (0.35 + 0.9 * pow(max(dot(-look, sun), 0.0), 2.0)));
     // The top of a sea almond leaf is glossy.
     c += vec3(0.9, 0.95, 1.0) * shade * (1.0 - behind) * (0.16 * pow(max(dot(reflect(-sun, own), look), 0.0), 16.0) + 0.035 * pow(1.0 - abs(dot(own, look)), 3.0));
+    // A crown seen from above shows the leaves the sky lights, and reads as mid green, not as a dark blot.
+    c *= 1.0 + 0.55 * smoothstep(0.1, 0.8, look.y);
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;

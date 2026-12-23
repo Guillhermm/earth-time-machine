@@ -103,9 +103,10 @@ export const sorter = () => {
         const end = first + standing(block, year);
         for (let k = first * 4; k < end * 4; k += 4) {
           const [a, b, c, d] = [places[k], places[k + 1], places[k + 2], places[k + 3]];
-          const away = Math.hypot(a - eye[0], b - eye[2]);
-          if (away > to || (d === SHRUB && away > SHRUB_REACH)) continue;
           const y = height(a, b);
+          // Measured from the eye and not along the ground, or a viewer high up would see leaves farther than the plain trees stop.
+          const away = Math.hypot(a - eye[0], y - eye[1], b - eye[2]);
+          if ((!cast && away > to) || (cast && Math.hypot(a - eye[0], b - eye[2]) > to) || (d === SHRUB && away > SHRUB_REACH)) continue;
           if (sees(a, y + 6, b, 14)) put(listedSpecies(a, b, d, year), a, y, b, a, b, c, d);
         }
       });
