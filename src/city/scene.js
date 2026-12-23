@@ -4,11 +4,12 @@ import { shapeGround } from './relief.js';
 import { createPace } from '../pace.js';
 import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
+import { shapeLandmarks, shapersFor } from './shapers.js';
 import { eyeOf, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { LEAF_CARD } from './detail.js';
-import { AT_SEA, LAID, goneTable, keptClear, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, lodOf, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, SPRIG_LAYERS, lotPatches, sprigs, takenCells } from './trees.js';
 import { treeMeshes } from './tree-meshes.js';
@@ -91,34 +92,6 @@ const build = (gl, vertex, fragment) => {
     throw new Error(broken ? gl.getShaderInfoLog(broken) : gl.getProgramInfoLog(handle));
   };
   return { handle, at, check };
-};
-
-// Workers that shape the landmarks, each its share: one alone held the city back by a second.
-const SHAPERS = 2;
-// One promise per landmark for its meshes, shaped in a worker; if a worker cannot start or fails, the rest are shaped here.
-const shapeLandmarks = (placed) => {
-  const settle = placed.map(() => null);
-  const shaped = placed.map((_, i) => new Promise((done) => { settle[i] = done; }));
-  const left = new Set(placed.keys());
-  const byHand = () => { left.forEach((i) => settle[i](landmarkShapes(placed[i]))); left.clear(); };
-  try {
-    Array.from({ length: SHAPERS }, (_, k) => {
-      const at = [...placed.keys()].filter((i) => i % SHAPERS === k);
-      const shaping = new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
-      let waiting = at.length;
-      shaping.onmessage = ({ data: { i, parts } }) => {
-        if (left.delete(i)) settle[i](parts);
-        waiting -= 1;
-        if (!waiting) shaping.terminate();
-      };
-      shaping.onerror = (error) => { console.warn('Landmark worker failed, shaping here:', error.message); shaping.terminate(); byHand(); };
-      shaping.postMessage({ placed: at.map((i) => placed[i]), at });
-    });
-  } catch (error) {
-    console.warn('Landmark worker could not start, shaping here:', error.message);
-    byHand();
-  }
-  return shaped;
 };
 
 // Lets the page breathe while the scene is built: at most every 50 ms it waits for a frame, so the cover can show progress.
@@ -310,7 +283,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   await breathe(0.08);
   const placed = placeLandmarks(landmarks, city);
-  const shaped = shapeLandmarks(placed);
+  const shaped = shapeLandmarks(placed, { workers: shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches) });
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
   const lots = lotPatches(held, keptClear(placed).filter((c) => c.from > -Infinity));

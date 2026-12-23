@@ -152,7 +152,7 @@ const tractorParts = (light) => {
 
 // A road trailer under a hull: two beams drawn to a coupler, cross members, rollers and padded bunks, winch, lamps, two
 // wheels under mudguards, and the jack it stands on while uncoupled.
-const trailer = (light) => {
+export const trailer = (light) => {
   const sides = light ? 8 : 20;
   const arm = (z) => [
     ...box([-2.7, 0.4, z - 0.035], [1.9, 0.5, z + 0.035], GALVANIZED),

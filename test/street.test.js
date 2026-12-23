@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BAND, LIGHT_BEYOND, boxOf, drawOrder, landmarkShapes, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { BALUSTER, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
+import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { blocksOf, shareCorners, weaver } from '../src/city/cull.js';
@@ -1012,4 +1013,28 @@ test('every card of a crown sits on one of its boughs, and a picket fence may st
   }
   const fence = (pier) => Math.min(...detail({ kind: 'palings', path: [[0, 0], [3, 0]], high: 1.2, pier }).map((c) => c[0]));
   assert.ok(fence(true) < -0.4 && fence(false) > -0.1);
+});
+
+test('every boat, tractor and hut fills the same room far off as near', () => {
+  const pieces = [{ kind: 'tractor' }, { kind: 'boat', make: 'motorboat' }, { kind: 'boat', make: 'inflatable' },
+    ...['white', 'plank', 'kiosk'].map((look) => ({ kind: 'hut', look, deep: 4, tall: 3, color: [0.3, 0.2, 0.1] }))];
+  pieces.forEach((piece) => {
+    const { body, far } = streetscape({ items: [{ ...piece, path: piece.kind === 'hut' ? [[0, 0], [4, 0]] : [[0, 0]] }] });
+    const [near, afar] = [body, far].map((mesh) => [0, 1, 2].map((axis) => corners(mesh).reduce(([low, high], c) => [Math.min(low, c[axis]), Math.max(high, c[axis])], [Infinity, -Infinity])));
+    const name = piece.make ?? piece.look ?? piece.kind;
+    [0, 2].forEach((axis) => [0, 1].forEach((end) => assert.ok(Math.abs(near[axis][end] - afar[axis][end]) < 0.1, `${name} axis ${axis}: ${near[axis][end]} near, ${afar[axis][end]} far`)));
+    // The far hut leaves out what stands thin above its roof.
+    assert.ok(afar[1][1] < near[1][1] + 0.1 && afar[1][1] > near[1][1] - 0.8 && near[1][0] < 0.1 && afar[1][0] < 0.1, `${name}: ${near[1]} near, ${afar[1]} far`);
+  });
+});
+
+test('the hull of a boat rests on the bunks of its trailer, near and far', () => {
+  ['motorboat', 'inflatable'].forEach((make) => [false, true].forEach((light) => {
+    const all = boat({ path: [[0, 0]], make, light });
+    const under = trailer(light);
+    const along = (mesh) => corners(mesh).filter(([x, , z]) => x >= -2.4 && x <= 0.9 && Math.abs(z) < 0.8);
+    const keel = Math.min(...along(all.slice(0, all.length - under.length)).map((c) => c[1]));
+    const bunks = Math.max(...along(under).filter((c) => Math.abs(c[2]) > 0.54 && Math.abs(c[2]) < 0.7).map((c) => c[1]));
+    assert.ok(keel - bunks > -0.2 && keel - bunks < 0.15, `${make}: keel at ${keel}, bunks at ${bunks}`);
+  }));
 });

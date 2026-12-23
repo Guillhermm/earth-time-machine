@@ -1,0 +1,39 @@
+import { landmarkShapes } from './landmarks.js';
+
+// Two workers hold some 800 MB between them at their peak, more than a small device has to spare: one does there, a second later.
+export const shapersFor = (memory = 8, handheld = false) => (memory <= 4 || handheld ? 1 : 2);
+
+const start = () => new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
+
+// One promise per landmark for its meshes, shaped in workers, each its share; if one cannot start or fails, all are stopped and
+// what is left is shaped here.
+export const shapeLandmarks = (placed, { workers = 2, make = start, shape = landmarkShapes } = {}) => {
+  const settle = placed.map(() => null);
+  const shaped = placed.map((_, i) => new Promise((done) => { settle[i] = done; }));
+  const left = new Set(placed.keys());
+  const running = [];
+  const byHand = (why, error) => {
+    console.warn(why, error.message);
+    running.forEach((one) => one.terminate());
+    left.forEach((i) => settle[i](shape(placed[i])));
+    left.clear();
+  };
+  try {
+    Array.from({ length: workers }, (_, k) => {
+      const at = [...placed.keys()].filter((i) => i % workers === k);
+      const shaping = make();
+      running.push(shaping);
+      let waiting = at.length;
+      shaping.onmessage = ({ data: { i, parts } }) => {
+        if (left.delete(i)) settle[i](parts);
+        waiting -= 1;
+        if (!waiting) shaping.terminate();
+      };
+      shaping.onerror = (error) => byHand('Landmark worker failed, shaping here:', error);
+      shaping.postMessage({ placed: at.map((i) => placed[i]), at });
+    });
+  } catch (error) {
+    byHand('Landmark worker could not start, shaping here:', error);
+  }
+  return shaped;
+};
