@@ -223,7 +223,7 @@ const bollards = ({ path, every = 1.3 }) => spots(path, every).flatMap(({ x, z }
 export const shrubbery = (items) => items.flatMap(({ kind, path, wide = 1.6, tall = 1.9 }) => {
   if (kind === 'tires') return path.map(([x, z], i) => [x, z, 0.55, (2 + (i % 2)) * 0.24]);
   if (kind !== 'hedge') return [];
-  return spots(path, wide * 0.5).map(({ x, z }, i) => {
+  return spots(path, wide * 0.62).map(({ x, z }, i) => {
     const luck = (k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
     return [x + wide * 0.3 * (luck(3) - 0.5), z + wide * 0.3 * (luck(4) - 0.5), tall * (0.78 + 0.22 * luck(2)), 0];
   });

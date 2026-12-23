@@ -968,12 +968,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (clearance >= GROVE.reach) return;
       if (moment.sand + moment.ice + moment.lava < 0.05) {
         const [near, far] = [clearance < within.leaves ? within.leaves : 0, clearance < within.sprigs ? within.sprigs : 0];
+        // The nearest first, so that the forest they hide is not shaded.
+        if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+        leaves(cast, near, far);
+        if (!cast && clearance < within.understory) plant(0, programs.leafy, meshes[0][1], understory, [eye[0], eye[2]], [0, within.understory]);
+        gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         plant(cast, programs.tree, tree, GROVE, undefined, [far ? far - LAST : 0, 1e5]);
         if (moment.cool > 0.5) plant(cast, programs.tree, pine, PINES);
-        if (!cast) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-        if (!cast && clearance < within.understory) plant(0, programs.leafy, meshes[0][1], understory, [eye[0], eye[2]], [0, within.understory]);
-        leaves(cast, near, far);
-        gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       }
       if (moment.natural < 1) line(cast);
       if (moment.beasts > 0.6 && !cast) plant(0, programs.beast, beast, HERD);

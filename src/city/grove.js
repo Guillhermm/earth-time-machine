@@ -21,7 +21,7 @@ export const speciesOf = (name) => SPECIES.findIndex((kind) => kind.name === nam
 const [FOREST, UPRIGHT, DENSE, ALMOND, BROAD, OPEN, BLOSSOM, CECROPIA, BUSH] = ['forest', 'upright', 'dense', 'almond', 'broadAlmond', 'openAlmond', 'flowering', 'cecropia', 'shrub'].map(speciesOf);
 
 // Shrubs are low and many: their near mesh is for those a few steps away.
-export const SHRUB_NEAR = 18;
+export const SHRUB_NEAR = 13;
 export const nearOf = (species, near) => (species === BUSH ? Math.min(near, SHRUB_NEAR) : near);
 const common = (luck) => (luck < 0.4 ? DENSE : luck < 0.7 ? FOREST : UPRIGHT);
 
@@ -48,12 +48,12 @@ export const sorter = () => {
   // shadows, which the far meshes throw alone.
   return ({ eye, sees, height, year, natural, near, far, cast = 0, taken, listed }) => {
     groups.forEach((meshes) => meshes.forEach((group) => { group.length = 0; }));
+    // Five numbers an instance, the distance first.
     const put = (species, x, y, z, a, b, c, d) => {
       const away = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
-      if (cast) { groups[1][species].push(a, b, c, d); return; }
-      const close = nearOf(species, near);
-      if (away < close + HANDOVER + 1) groups[0][species].push(a, b, c, d);
-      if (away > close - HANDOVER - 1 || !close) groups[1][species].push(a, b, c, d);
+      const close = cast ? 0 : nearOf(species, near);
+      if (!cast && away < close + HANDOVER + 1) groups[0][species].push(away, a, b, c, d);
+      if (cast || away > close - HANDOVER - 1 || !close) groups[1][species].push(away, a, b, c, d);
     };
     const reach = cast || far;
     if (reach) {
@@ -87,9 +87,12 @@ export const sorter = () => {
     let used = 0;
     const draws = [];
     groups.forEach((meshes, lod) => meshes.forEach((group, species) => {
-      const count = Math.min(group.length / 4, ROOM - used);
+      const count = Math.min(group.length / 5, ROOM - used);
       if (!count) return;
-      list.set(count * 4 === group.length ? group : group.slice(0, count * 4), used * 4);
+      const order = Array.from({ length: count }, (_, k) => k * 5);
+      // The near ones front to back, so that what a near crown hides costs nothing.
+      if (lod === 0) order.sort((m, n) => group[m] - group[n]);
+      order.forEach((from, k) => { for (let v = 0; v < 4; v++) list[(used + k) * 4 + v] = group[from + v + 1]; });
       draws.push({ near: lod === 0, species, first: used, count });
       used += count;
     }));

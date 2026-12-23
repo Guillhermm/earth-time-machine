@@ -39,10 +39,10 @@ export const SPECIES = [
   { name: 'almond', radius: 4.7, tall: 7.5, trunk: 0.23, tiers: 4, low: 0.34, leaf: 0.42, cards: 22, layer: 1 },
   { name: 'broadAlmond', radius: 4.7, tall: 7.5, trunk: 0.26, tiers: 3, low: 0.36, leaf: 0.44, cards: 28, layer: 1 },
   // The almonds along the seafront: a deep dome that comes down to some two or three meters and meets its neighbors.
-  { name: 'openAlmond', radius: 4.9, tall: 11.5, trunk: 0.24, fork: 0.2, boughs: 6, clumps: 34, from: 0.27, flat: 0.95, leaf: 0.42, cards: 28, layer: 1 },
+  { name: 'openAlmond', radius: 4.9, tall: 11.5, trunk: 0.24, fork: 0.2, boughs: 6, clumps: 34, from: 0.27, flat: 0.95, leaf: 0.42, cards: 22, layer: 1 },
   { name: 'flowering', radius: 4, tall: 9, trunk: 0.18, fork: 0.28, boughs: 5, clumps: 17, from: 0.48, leaf: 0.3, cards: 44, layer: 3, second: 4, share: 0.45 },
   { name: 'cecropia', radius: 3.3, tall: 15, trunk: 0.17, fork: 0.62, boughs: 5, clumps: 8, from: 0.8, leaf: 0.62, cards: 7, layer: 2, pale: true },
-  { name: 'shrub', radius: 0.95, tall: 1.75, trunk: 0.028, stems: 8, clumps: 24, leaf: 0.17, cards: 22, layer: 3 },
+  { name: 'shrub', radius: 0.95, tall: 1.75, trunk: 0.028, stems: 8, clumps: 20, leaf: 0.19, cards: 10, layer: 3 },
 ];
 
 const drawsFrom = (seed) => {
@@ -164,7 +164,7 @@ const card = (middle, facing, half, layer, open, draw) => {
 
 const leavesOf = (kind, clumps, draw, fine) => {
   const middle = [0, kind.stems ? kind.tall * 0.3 : kind.tiers ? kind.tall * 0.6 : kind.tall * (kind.from + 0.08), 0];
-  const count = fine ? kind.cards : Math.max(kind.tiers ? 1 : 2, Math.round(kind.cards / (kind.layer === 2 ? 2 : 15)));
+  const count = fine ? kind.cards : Math.max(kind.tiers || kind.stems ? 1 : 2, Math.round(kind.cards / (kind.layer === 2 ? 2 : 15)));
   return clumps.flatMap(({ at, half, inner }, c) => {
     const flowers = kind.second !== undefined && hash(c, kind.clumps, 5) < kind.share;
     return Array.from({ length: inner ? Math.ceil(count * 0.6) : count }, (_, i) => {
