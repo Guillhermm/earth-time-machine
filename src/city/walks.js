@@ -138,3 +138,30 @@ export const cutWalks = (roads, { width, depth }, triangles) => {
   });
   return { rows: [...cuts.keys()].map((k) => k / 6), pieces: new Float32Array(out) };
 };
+
+const standing = (laid, year) => laid.filter(({ from, to }) => year >= from && year < to);
+const keyOf = (streets) => [...new Set(streets.map(({ from, to }) => `${from} ${to}`))].join();
+
+// Every set of streets that stands in some year, with the ground it lays. It can only change where one appears or goes.
+export const walkSets = (laid) => [...new Map(laid.flatMap(({ from, to }) => [from, to])
+  .map((year) => standing(laid, year))
+  .filter((streets) => streets.length)
+  .map((streets) => [keyOf(streets), streets.flatMap(({ triangles }) => triangles)]))];
+
+// Holds the cuts as they are made, and hands each to the GPU the first time a year asks for it. A year with no street,
+// or whose cut is not made yet, has none.
+export const walkShelf = (laid, upload) => {
+  const made = new Map();
+  const held = new Map();
+  return {
+    add: (key, cut) => made.set(key, cut),
+    in: (year) => {
+      const key = keyOf(standing(laid, year));
+      if (!held.has(key)) {
+        if (!made.has(key)) return null;
+        held.set(key, upload(made.get(key)));
+      }
+      return held.get(key);
+    },
+  };
+};

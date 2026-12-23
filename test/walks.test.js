@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { coverage, cutWalks } from '../src/city/walks.js';
+import { coverage, cutWalks, walkSets, walkShelf } from '../src/city/walks.js';
 import { placeLandmarks } from '../src/city/landmarks.js';
 import { streetscape } from '../src/city/street.js';
 import { TERRAIN_FRAGMENT } from '../src/city/shaders.js';
@@ -78,6 +78,30 @@ test('a cut sidewalk ends square in a short ramp into the soil, and leaves no lo
 test('only the rows near the ground are cut, and none with no ground at all', () => {
   assert.ok(rows.length < 200);
   assert.deepEqual(cutWalks(roads, city, []), { rows: [], pieces: new Float32Array() });
+});
+
+test('each year gets the cut of the streets standing in it, once the worker has made it', () => {
+  const laid = [{ from: 2016, to: Infinity, triangles: [1] }, { from: 2021.15, to: Infinity, triangles: [2] }, { from: 2021.15, to: Infinity, triangles: [3] }];
+  const sets = walkSets(laid);
+  assert.deepEqual(sets.map(([, ground]) => ground), [[1], [1, 2, 3]]);
+  const uploaded = [];
+  const shelf = walkShelf(laid, (cut) => { uploaded.push(cut); return `held ${cut}`; });
+  assert.equal(shelf.in(2026), null, 'not made yet');
+  sets.forEach(([key, ground]) => shelf.add(key, ground.join()));
+  assert.deepEqual([2000, 2018, 2026, 2018].map(shelf.in), [null, 'held 1', 'held 1,2,3', 'held 1']);
+  assert.deepEqual(uploaded, ['1', '1,2,3']);
+});
+
+test('the sidewalk worker answers each set with its own cut', async () => {
+  const posted = [];
+  globalThis.postMessage = (message) => posted.push(message);
+  globalThis.onmessage = null;
+  await import('../src/city/walk-worker.js');
+  const laid = [{ from: 2016, to: Infinity, triangles }];
+  globalThis.onmessage({ data: { roads: roads.slice(), size: city, sets: walkSets(laid) } });
+  delete globalThis.onmessage;
+  delete globalThis.postMessage;
+  assert.deepEqual(posted.map(({ key, rows: cut, pieces: drawn }) => [key, cut, drawn]), [['2016 Infinity', rows, pieces]]);
 });
 
 test('the lots the ground shader paves and leaves green do not end along ruled lines', () => {

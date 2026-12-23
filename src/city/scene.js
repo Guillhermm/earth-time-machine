@@ -9,7 +9,7 @@ import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard } from './detail.js';
-import { coverage, cutWalks } from './walks.js';
+import { coverage, cutWalks, walkSets, walkShelf } from './walks.js';
 import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, SPRIG_LAYERS, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
@@ -538,16 +538,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
   }
   await breathe(0.95);
-  // One cut for each set of streets standing, made the first time a year asks for it.
-  const walkCuts = new Map();
-  const walksIn = (year) => {
-    const standing = laid.filter(({ from, to }) => year >= from && year < to);
-    const key = [...new Set(standing.map(({ from, to }) => `${from} ${to}`))].join();
-    if (!walkCuts.has(key)) walkCuts.set(key, standing.length ? cutWalk(standing.flatMap(({ triangles }) => triangles)) : null);
-    return walkCuts.get(key);
-  };
-  const cutWalk = (triangles) => {
-    const { rows, pieces } = cutWalks(roadCells.sorted, city, triangles);
+  const walks = walkShelf(laid, ({ rows, pieces }) => {
     // A copy of the roads for the sidewalk pass, in which the rows that were cut never open.
     const kept = roadCells.sorted.slice();
     rows.forEach((row) => { kept[row * 6 + 5] = 65535; });
@@ -563,7 +554,22 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.vertexAttribDivisor(i + 1, 1);
     });
     return { held, pieces: { array, count, many: pieces.length / 8 } };
+  });
+  const walksIn = walks.in;
+  const sets = walkSets(laid);
+  // Made off the main thread and not awaited, so the cover does not wait for it.
+  const cutter = new Worker(new URL('./walk-worker.js', import.meta.url), { type: 'module' });
+  let cutsLeft = sets.length;
+  cutter.onmessage = ({ data: { key, ...cut } }) => {
+    walks.add(key, cut);
+    if (--cutsLeft === 0) cutter.terminate();
   };
+  cutter.onerror = (error) => {
+    console.warn('Sidewalk worker failed, cutting here:', error.message);
+    cutter.terminate();
+    sets.forEach(([key, triangles]) => walks.add(key, cutWalks(roadCells.sorted, city, triangles)));
+  };
+  cutter.postMessage({ roads: roadCells.sorted, size: { width: city.width, depth: city.depth }, sets });
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
 

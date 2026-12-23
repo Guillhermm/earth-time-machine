@@ -22,7 +22,7 @@
 | `src/city/notch.js` | The cut at the foot of the Tabatinga headland: the finer ground tiles and the height of the cut ground |
 | `src/city/rocks.js` | Where the rocks of the shore lie, how they vary on the stretches listed in `rocky.json`, and the ball they are cut from |
 | `data/city/caraguatatuba/water.webp`, `streams.bin`, `bridges.bin` | The waterline at 8 m, the rivers and their bridges, made by `tools/build_water.py` |
-| `src/city/walks.js` | Cuts the map's sidewalks where a modeled street lays its own ground, from the entry's `from` year on: what is left ends square, in a short ramp into the soil, and stubs under 6 m are dropped |
+| `src/city/walks.js`, `src/city/walk-worker.js` | Cuts the map's sidewalks where a modeled street lays its own ground, from the entry's `from` year on: what is left ends square, in a short ramp into the soil, and stubs under 6 m are dropped. The cut is made in a worker, outside the opening; until it arrives the map's sidewalks are drawn whole |
 | `src/city/cull.js` | Leaves out what the camera cannot see and draws shared corners once |
 | `src/city/horizon.js` | Tells which boxes the ground hides from the eye, from a map of the horizon by bearing and distance |
 | `src/city/hidden.js` | The boxes around houses, rocks, roads, rivers and grove parts that are asked about |
