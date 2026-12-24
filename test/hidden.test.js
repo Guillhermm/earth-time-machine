@@ -110,7 +110,7 @@ test('on ground not surveyed no map is made and every block is shown', () => {
   const measured = {};
   const eyesPass = (ground) => {
     let maps = 0;
-    const shown = run('const surveyed = [moment.from', 'gl.disable(gl.DEPTH_TEST);\n    let at', {
+    const shown = run('const surveyed = [moment.from', 'let at;', {
       moment: { from: 1, to: 2 }, groundOf: () => ground, measured, eye: [0, 0, 0], clearance: 2, nearPlane: () => 1,
       horizon: () => { maps++; return { hides: () => true }; }, sees: () => true, covered,
     }, `return shown(${JSON.stringify(block)});`);

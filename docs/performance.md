@@ -14,8 +14,8 @@ and detail steps) and `src/city/budget.js` (how far near detail reaches).
 | Today and the land before the city | WebP, full size, 3264 × 2328 (about 10 m per pixel) | ETC2 at full size where the GPU takes it, otherwise WebP at half size | As Light 1 |
 | 1975 and 2000 | Full size, 1632 × 1164 | Full size, ETC2 or WebP | As Light 1 |
 | Water map | Full size | Half size | Half size |
-| Near detail (`src/city/budget.js`) | Detailed trees to 64 m, leafy trees to 165 m, fine rocks to 130 m, rich buildings to 500 m, shadows from 900 m down | Every distance at 70% | At 50%, and no shadows |
-| Giving up detail while the camera moves | Three steps, once the resolution is at 0.9 and frames still average over 45 ms: distances at 70%, then at 50%, then no shadows. All back at rest | One step, to the Light 2 detail, and it does not come back | None left to give up |
+| Near detail (`src/city/budget.js`) | Detailed trees to 64 m, leafy trees to 165 m, fine rocks to 130 m, rich buildings to 500 m, sun shadows from 900 m down, from five 2048 maps (40 MB) and two ground pictures (18 MB); light 1 two 1024 maps (4 MB) and smaller pictures (4.5 MB) | Every distance at 70% | At 50%, and no sun shadows |
+| Giving up detail while the camera moves | Three steps, once the resolution is at 0.9 and frames still average over 45 ms: distances at 70%, then at 50%, then no sun shadows. All back at rest | One step, to the Light 2 detail, and it does not come back | None left to give up |
 | Past grounds load | All while the city opens | When the timeline heads for them; it waits until they are on the GPU | As Light 1 |
 | Ground pictures on the GPU | About 100 MB | About 5 MB opening on today with ETC2, 13 MB with every time; 10 to 40 MB with WebP | As Light 1 |
 | Data downloaded to open on today | 6.2 MB | 9.2 MB with ETC2 (today.ktx alone is 5.1 MB), 5.1 MB with WebP | As Light 1 |
@@ -107,12 +107,13 @@ From the saved baseline, normal mode. The CPU spends 1 to 4 ms on a frame, so th
 | Headland forest 14 m | 246 | 2.84 M | trees and palms 1.63 M, shadows 0.69 M |
 
 The light modes draw the same triangles near the ground, which is why a lower resolution does not make them faster there.
-The shadows draw the buildings, trees and things a second time.
+The table above predates the sun maps, so its shadow step no longer exists. The maps are cached: a still view draws nothing for them, and a moving one redraws at most one a frame (four together are about 330 calls and 3 M triangles).
 
 ## Changes and what they bought
 
 | Date | Change | Picture | Effect |
 |---|---|---|---|
+| 2026-12-23 | Cached sun depth maps replace the flattened shadow pass | Shadows on walls and objects, dappled under leaves | Six eye-height views: 341 to 654 calls → 256 to 568, 2.80 to 3.94 M triangles → 1.86 to 2.76 M |
 | 2026-12-21 | The fine rock mesh is drawn only for the rocks within reach, picked out of their blocks each frame, instead of for every rock of a block within reach | Identical, pixel by pixel, in all four views | Tabatinga 14 m: rocks 0.72 M → 0.37 M triangles |
 | 2026-12-21 | The light modes bring the coarser near things in sooner, with tree grids sized to their rings; the second drops the shadows | Normal mode identical; in the light modes trees past about 45 m (light 1) or 32 m (light 2) are the coarser ones | Tabatinga 14 m: 3.25 M → 2.86 M (light 1), 2.22 M (light 2); forest 14 m: 2.74 M → 2.16 M, 1.67 M |
 | 2026-12-21 | Any device, not only those in a light mode, gives up near detail while running, once the resolution is at its floor and frames still average over 45 ms | Unchanged on a device that keeps above about 22 frames a second | Forest 14 m with frames held at 60 ms: 2.74 M → 1.67 M |

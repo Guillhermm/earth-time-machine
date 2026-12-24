@@ -1,6 +1,6 @@
 // Street pieces made to be looked at from a few meters: openings with depth, roof tiles one by one, turned balusters, leaves
 // as cutout cards. Each is set out along a front from a to b, "out" being meters to the left of that walk and "up" the height.
-import { plain, quad, rod, tri } from './shapes.js';
+import { WIRE, plain, quad, rod, tri } from './shapes.js';
 import { limb } from './trees.js';
 
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
@@ -935,7 +935,7 @@ const wiring = ({ path, tall = 9.6, strands = WIRES.length }) => path.slice(1).f
     return rod(Array.from({ length: 13 }, (_, k) => {
       const t = k / 12;
       return [from[0] + (to[0] - from[0]) * t + across[0] * out, tall - under - hang * 4 * t * (1 - t), from[1] + (to[1] - from[1]) * t + across[1] * out, thick];
-    }), 3, plain([0.06, 0.06, 0.065]));
+    }), 3, WIRE);
   });
 });
 
@@ -945,7 +945,7 @@ const cables = ({ path, lines }) => lines.flatMap(([from, up0, to, up1, thick = 
   return rod(Array.from({ length: 15 }, (_, k) => {
     const t = k / 14;
     return [a[0] + (b[0] - a[0]) * t, up0 + (up1 - up0) * t - sag * 4 * t * (1 - t), a[1] + (b[1] - a[1]) * t, thick];
-  }), 4, plain([0.06, 0.06, 0.065]));
+  }), 4, WIRE);
 });
 
 // Planting as masses of leaves at the places given, and a hedge or undergrowth along a path.

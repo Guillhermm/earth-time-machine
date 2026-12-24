@@ -4,7 +4,9 @@
 import { boat, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
 import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, front, luck, litter, tufts } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
-import { blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
+import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
+
+export { WIRE };
 
 export const LAWN_ROLE = 8;
 export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.concrete };
@@ -277,7 +279,7 @@ const poles = ({ path, concrete = false }) => {
     return (concrete ? WIRES.slice(4) : WIRES).flatMap(([y, s], w) => rod(Array.from({ length: 9 }, (_, k) => {
       const t = k / 8;
       return [ax + n[0] * s + (bx + m[0] * s - ax - n[0] * s) * t, y - (0.25 + 0.04 * w) * 4 * t * (1 - t), az + n[1] * s + (bz + m[1] * s - az - n[1] * s) * t, 0.012];
-    }), 3, DARK));
+    }), 3, WIRE));
   });
   return [...stands, ...wires];
 };

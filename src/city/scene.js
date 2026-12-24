@@ -12,18 +12,20 @@ import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js'
 import { isLeafCard } from './detail.js';
 import { coverage, cutWalks, walkSets, walkShelf } from './walks.js';
 import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { createLamps, lampStamp, MOVERS, planLamps, SUN } from './light.js';
+import { createGroundMask } from './groundmask.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
 import { SPECIES, SPRIG_LAYERS, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
 import { treeMeshes } from './tree-meshes.js';
 import { HANDOVER, LAST, bandOf, drawnWith, layersOf, nearOf, sightOf, sorter, takenBy } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
-import { MOUTH, SHOALS, STRIDE, chained, nearby } from './streams.js';
+import { MOUTH, SHOALS, STRIDE, chained } from './streams.js';
 import { NOTCH_DEPTH, UNCUT, notchMask, notchTile, readNotch, groundHeight, tileFor } from './notch.js';
 import { BAR, unswept } from './swell.js';
 import { createHorizon, occluderGrid } from './horizon.js';
 import { boxCells, boxHouses, boxRocks, cellsOf, covered, partBalls, runsOf } from './hidden.js';
 import { MOUTH_FLAT } from './sand.js';
-import { createFinish } from './grain.js';
+import { FINISH_UNIT, createFinish } from './grain.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -47,8 +49,6 @@ const SPRAY = 450;
 const WAKES = 420;
 const DROPS = 54;
 const SHADOWS = 900;
-// How far the eye moves before the stretches that give light back over their shadows are picked again.
-const LIFT_STEP = 50;
 const PEOPLE = 260;
 const UMBRELLAS = 1400;
 const UMBRELLA_NEAR = 160;
@@ -63,7 +63,6 @@ const POOLS = 900;
 const WEDGES = 8;
 const SEA_FROM = 200;
 const PAVED = 2600;
-const SUN = [0.52, 0.66, -0.54];
 
 const invert = (m) => {
   const n = [0, 1, 2, 3].map((r) => [...[0, 1, 2, 3].map((c) => m[c * 4 + r]), ...[0, 1, 2, 3].map((c) => +(c === r))]);
@@ -204,6 +203,9 @@ const beastMesh = () => new Float32Array([
   ...[[-2, 0.85], [1.9, 0.8], [-1.5, -0.85], [2.4, -0.8]].flatMap(([x, z]) => tube([[x, 3.6, z, 0.62], [x + 0.1, 1.8, z, 0.46], [x, 0, z, 0.48]], 7)),
 ]);
 
+// The kind of people that walk back and forth along the water.
+const STROLLING = KINDS.indexOf('walking');
+
 export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, rocky = [], notch = new Uint16Array(0), streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
   const bar = toWorld(city, BAR);
   const plain = toWorld(city, MOUTH_FLAT);
@@ -234,6 +236,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     spray: build(gl, source.SPRAY_VERTEX, source.SPRAY_FRAGMENT),
     palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
     beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
+    mask: build(gl, source.MASK_VERTEX, source.MASK_FRAGMENT),
   };
   const { cols, rows } = city.ground;
   const smooth = gl.getExtension('OES_texture_float_linear');
@@ -331,6 +334,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(12, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, lawn), true);
   const finishShown = createFinish(gl, new Worker(new URL('./grain-worker.js', import.meta.url), { type: 'module' }), wide);
   let swellSince = null;
+  // pinned: the warm-up is under way and the street it swapped in stays, or each frame would upload it and take it out again.
+  let warming = false, pinned = false;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
   // Sent whole, the swell is a tenth of a second of uploading in one frame; a band of rows per frame keeps the arrival flight smooth.
   let crestsDue = null;
@@ -444,9 +449,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const streamCells = cellsOf(chained(streams), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
-  // Drawing every river again for the shadows would cost tens of thousands of triangles, so only those close by are kept here.
-  const lifted = mesh(flat, stretches, reaches, STRIDE * 2);
-  let liftedAt = [Infinity, Infinity], liftedReach = 0, liftedCount = 0;
   const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const [tree, roughTree] = [false, true].map((coarse) => mesh(treeMesh(coarse)));
   const empty = gl.createVertexArray();
@@ -667,6 +669,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // While a frame is profiled, where each step of draw() ended, with the draws counted so far.
   let laps = null;
   const lapPixel = new Uint8Array(4);
+  const sunMaps = createLamps(gl, light);
+  const groundMask = createGroundMask(gl, light);
+  // Counts the swaps of modeled streets, after which the maps are drawn again.
+  let swaps = 0;
   const lap = (name) => {
     if (laps) laps.push({ name, at: performance.now(), ...laps.counted });
   };
@@ -678,9 +684,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
-    const sees = lens(camera);
+    let sees = lens(camera);
+    // The camera in use, and whether it is a lamp's, drawing what casts onto a sun map.
+    let seeing = camera, casting = false, texel = 0;
     clearLots(moment.year);
-    const streets = swap(eye, clearance);
+    // A descent in the middle of the warm-up takes over: the maps it left are partial.
+    if (pinned && !warming && clearance < within.shadows) { pinned = false; sunMaps.forget(); }
+    const streets = pinned && !warming ? { shown: modeled, changed: false } : swap(eye, clearance);
     modeled = streets.shown;
     const taken = streets.changed && retake(modeled);
     if (taken) {
@@ -688,13 +698,14 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.bufferSubData(gl.ARRAY_BUFFER, taken.first * 2, taken.years, taken.first, taken.length);
     }
     const peak = Math.max(peakOf(groundOf(moment.from)), peakOf(groundOf(moment.to)));
-    gl.viewport(0, 0, w, h);
-    gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    if (streets.changed) swaps += 1;
     lap('start');
 
     const use = ({ handle, at }, cast = 0) => {
       gl.useProgram(handle);
-      gl.uniformMatrix4fv(at('camera'), false, camera);
+      gl.uniformMatrix4fv(at('camera'), false, seeing);
+      sunMaps.upload(at, casting);
+      groundMask.upload(at);
       gl.uniform3fv(at('eye'), eye);
       gl.uniform3fv(at('sun'), SUN);
       gl.uniform2f(at('span'), city.width, city.depth);
@@ -706,6 +717,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('beasts'), moment.beasts);
       gl.uniform1fv(at('shares'), growthWeights(moment.year, city.growth.years));
       gl.uniform1f(at('thrown'), cast);
+      // Meters to a texel of the sun map being drawn.
+      gl.uniform1f(at('lampGrain'), texel);
       gl.uniform1f(at('surveyed'), surveyed ? 1 - Math.min(1, Math.abs(moment.sea)) : 0);
       gl.uniform4f(at('bar'), bar.x, bar.z, ...BAR.seaward);
       gl.uniform2f(at('barSize'), BAR.along, BAR.across);
@@ -716,7 +729,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
       gl.uniform1f(at('finishShown'), finishShown());
-      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass', 'caps', 'finishMap'].forEach((name, i) => gl.uniform1i(at(name), i));
+      ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass', 'caps'].forEach((name, i) => gl.uniform1i(at(name), i));
+      gl.uniform1i(at('finishMap'), FINISH_UNIT);
       return at;
     };
 
@@ -724,14 +738,18 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // For the eye's own picture only: what hides a house from it may not hide the shadow the house casts.
     const map = surveyed ? horizon(eye, { clearance, near: nearPlane(clearance) }) : null;
     const shown = map ? (block) => sees(...block.ball) && !covered(map, block) : () => true;
+    let at;
+    const paintSky = () => {
+    gl.viewport(0, 0, w, h);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);
-    let at = use(programs.sky);
+    at = use(programs.sky);
     gl.uniformMatrix4fv(at('unproject'), false, invert(camera));
     gl.uniform2f(at('screen'), w, h);
     gl.bindVertexArray(empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
-    lap('sky');
+    };
 
     // The bands of a mesh that stays, of the one that gives way and of the one that takes its place when a change of shape
     // has gone as far as kept, from 0 to 1. A band this wide is the same at every distance.
@@ -745,7 +763,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const { model, x, z, turn, from, to, lies, reach } = one;
         const lod = part === 'body' && one.far && !cast ? lodAt(one, eye, clearance, now) : { shape: 'body', kept: 1 };
         const shape = cast ? shadowOf(one, part) : lod.shape === 'far' ? one.far : one[part];
-        if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge' || one.place.shade === false))) return;
+        if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge'))) return;
         const limit = cast || (model !== 'street' && (lies || part === 'floor') ? PAVED : model === 'street' ? GATES : model === 'pool' ? POOLS : /gate/i.test(model) ? GATES : MONUMENTS);
         const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
         // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
@@ -763,6 +781,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
             if (cutting !== discards) {
               cutting = discards;
               at = use(cutting ? programs.cutout : programs.landmark, cast);
+              // Laid for its depth alone, a wall is shaded as for a sun map: not at all.
+              if (solidOnly) gl.uniform1f(at('thrown'), 1);
             }
             gl.uniform4f(at('band'), ...band);
             gl.uniform3f(at('place'), x, z, turn);
@@ -778,12 +798,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
     // The walls lay their depth first: ground, shadows and trees behind them are then never shaded, which on a street of
     // walls is most of the ground. They are painted later in their turn.
-    if (surveyed) {
+    const layWalls = () => {
+      if (!surveyed) return;
       gl.colorMask(false, false, false, false);
       honor('body', 0, true);
       gl.colorMask(true, true, true, true);
-    }
-    lap('wall depth');
+    };
 
     const clearing = placed.find((l) => l.model === 'summit' && moment.year >= l.from);
     const useGround = (program) => {
@@ -791,8 +811,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform3f(at('lawn'), clearing?.x ?? 0, clearing?.z ?? 0, clearing?.clear ?? 0);
       gl.uniform4fv(at('field'), city.lawn);
     };
+    const paintGround = () => {
     // First the raised sea, so the flat one under it is never painted.
-    if (surveyed && clearance < SEA_FROM && swellSince !== null && Math.abs(moment.sea) < 0.5 && moment.sand + moment.ice + moment.lava < 0.05) {
+    if (surveyed && clearance < SEA_FROM && (swellSince !== null || warming) && Math.abs(moment.sea) < 0.5 && moment.sand + moment.ice + moment.lava < 0.05) {
       useGround(programs.sea);
       gl.uniform1f(at('first'), Math.max(1.2, clearance * 0.5));
       gl.bindVertexArray(sea.array);
@@ -811,7 +832,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.bindVertexArray(drawn.array);
       gl.drawElements(gl.TRIANGLES, drawn.count, gl.UNSIGNED_SHORT, 0);
     });
-    lap('sea and ground');
+    };
     const blend = (paint) => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -820,6 +841,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     };
+    const paintWays = () => {
     if (surveyed && moment.sea > -5) {
       at = use(programs.stream);
       gl.bindVertexArray(stream.array);
@@ -841,9 +863,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       blend(() => pass(1));
       gl.colorMask(false, false, false, false);
       gl.depthFunc(gl.ALWAYS);
-      // What the river covers is left marked by the high bit, for the shadows that fall on it.
-      gl.stencilFunc(gl.LESS, 0x80, 0x7f);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      // Where the river was painted, the depth goes back to the ground under it.
+      gl.stencilFunc(gl.LESS, 0, 255);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
       pass(2);
       gl.colorMask(true, true, true, true);
       gl.depthFunc(gl.LESS);
@@ -876,8 +898,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       scatter(bridge.count, city.bridges);
     }
 
-    if (surveyed) honor('floor', 0);
-    lap('bridges and floors');
+    };
 
     const build3d = (cast) => {
       use(programs.box, cast);
@@ -888,7 +909,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         // A shadow may reach into the view from a block outside it or out of sight, so the casters keep a wide margin.
         if (cast && away > cast) return;
         if (cast || !surveyed ? !sees(x, heightAt(x, z), z, city3d.radius + 150) : !shown(block)) return;
-        const wanted = !cast && away < within.rich ? rich : box;
+        // What casts is never the plainer shape, whose flat lid would lie over a recessed roof; the plain roof stands above that one.
+        const wanted = cast || away < within.rich ? rich : box;
         if (wanted !== shape) {
           shape = wanted;
           gl.bindVertexArray(shape.array);
@@ -945,9 +967,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         scatter(drawn.count, part ** 2);
       }
     };
-    const visit = (cast) => {
+    // Onto a sun map go either the things that stay put or those that move.
+    const visit = (cast, moving = false) => {
       at = use(programs.thing, cast);
       things.forEach(({ blocks, radius, where, makes }, kind) => makes.forEach(({ array, count, from, within }) => {
+        if (cast && moving !== (kind === STROLLING || kind >= AFLOAT)) return;
         // The boats are those of one morning of 2026.
         if (kind >= AFLOAT ? (cast && from > 0) || moment.year < 2015 : moment.year < PEOPLE_SINCE) return;
         const reach = Math.min(within, cast || within);
@@ -985,7 +1009,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       });
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     };
-    const pile = () => {
+    const pile = (cast) => {
       at = use(programs.rock);
       gl.uniform1f(at('close'), within.rocks);
       gl.uniform1f(at('detail'), 0);
@@ -995,7 +1019,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       cliffs.blocks.forEach((block) => {
         const { first, slabs, count, x, z } = block;
         const away = Math.hypot(x - eye[0], z - eye[2], clearance) - cliffs.radius;
-        if (!shown(block)) return;
+        // A rock the eye does not see may still throw its shadow into the view.
+        if (cast ? !sees(x, 0, z, cliffs.radius + 20) : !shown(block)) return;
         [1, 2].forEach((i) => gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, first * 32 + (i - 1) * 16));
         scatter(rock.count, away > BOULDERS ? slabs : count);
         if (away > within.rocks) return;
@@ -1086,49 +1111,57 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (moment.beasts > 0.6 && !cast) plant(0, programs.beast, beast, HERD);
     };
 
+    // What casts: the same geometry, seen from a lamp. Trees stay off the town map, where they would not be told apart.
+    const paintCasters = (lamp) => {
+      const view3d = sees;
+      seeing = lamp.matrix;
+      casting = true;
+      texel = (lamp.half * 2) / lamp.size;
+      sees = lens(lamp.matrix);
+      if (lamp.layer === MOVERS) {
+        if (surveyed) visit(lamp.reach, true);
+        [seeing, casting, sees] = [camera, false, view3d];
+        return;
+      }
+      if (moment.year > 1900) build3d(lamp.reach);
+      if (lamp.layer !== 2) grow(lamp.reach);
+      if (surveyed) {
+        visit(lamp.reach);
+        honor('body', lamp.reach);
+        if (moment.year > 1975) enclose(lamp.reach);
+        if (lamp.layer === 0) pile(lamp.reach);
+      }
+      [seeing, casting, sees] = [camera, false, view3d];
+    };
+    const sunny = within.shadows > 0 && clearance < within.shadows && moment.sand + moment.ice + moment.lava < 0.05;
+    const casts = sunny ? planLamps({ eye, target: [view.x, view.z], clearance, ground: (x, z) => heightAt(x, z, moment.sea), light }) : [];
+    sunMaps.update(casts, lampStamp(moment, surveyed), paintCasters, `${swaps} ${monuments.length}`, warming ? undefined : performance.now());
+    lap('sun maps');
+    // A warming draw is of another time and is never seen.
+    if (!warming) {
+      const mark = sunMaps.mark();
+      groundMask.update(eye, lampStamp(moment, surveyed), mark === null ? null : `${mark} ${swaps} ${monuments.length}`, casts.length > 0, (region) => {
+        const at = use(programs.mask);
+        gl.uniform3f(at('region'), ...region);
+        gl.bindVertexArray(empty);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }, performance.now());
+      lap('ground mask');
+    }
+    paintSky();
+    lap('sky');
+    layWalls();
+    lap('wall depth');
+    paintGround();
+    lap('sea and ground');
+    paintWays();
+    if (surveyed) honor('floor', 0);
+    lap('bridges and floors');
     if (surveyed) pile();
     lap('rocks');
     const breaking = surveyed && Math.abs(moment.sea) < 0.5 && moment.sand + moment.ice + moment.lava < 0.05;
     if (breaking) splash(programs.collar, collar, strewn, cliffs, COLLARS, [1, 2]);
     lap('surf on rocks');
-
-    // Shadows are everything again, flattened on the ground. The stencil darkens each spot only once.
-    if (clearance < within.shadows && moment.sand + moment.ice + moment.lava < 0.05) {
-      blend(() => {
-        gl.enable(gl.STENCIL_TEST);
-        gl.stencilFunc(gl.EQUAL, 0, 0x7f);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-        if (moment.year > 1900) build3d(within.shadows);
-        grow(within.shadows / 4);
-        if (surveyed) visit(within.shadows / 4);
-        // Armor stone runs under the water, and its shadow would be laid on the surface there.
-        if (surveyed) honor('body', within.shadows);
-        if (surveyed && moment.year > 1975) enclose(within.shadows / 2);
-        if (surveyed && moment.sea > -5) {
-          // The trees are what shades the water, and their shadows are the shortest lived: the light comes back as far as they go.
-          const reach = within.shadows / 4;
-          at = use(programs.stream, reach);
-          gl.bindVertexArray(lifted.array);
-          if (reach !== liftedReach || Math.hypot(eye[0] - liftedAt[0], eye[2] - liftedAt[1]) > LIFT_STEP) {
-            const close = nearby(stretches, eye[0], eye[2], reach + LIFT_STEP, city.width, city.depth);
-            liftedAt = [eye[0], eye[2]];
-            liftedReach = reach;
-            liftedCount = close.length / STRIDE;
-            gl.bindBuffer(gl.ARRAY_BUFFER, lifted.held);
-            gl.bufferData(gl.ARRAY_BUFFER, close, gl.DYNAMIC_DRAW);
-          }
-          gl.uniform1f(at('step'), 3);
-          gl.stencilFunc(gl.EQUAL, 0x81, 255);
-          gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
-          gl.blendFunc(gl.DST_COLOR, gl.ONE);
-          gl.depthFunc(gl.LEQUAL);
-          if (liftedCount) scatter(lifted.count, liftedCount);
-          gl.depthFunc(gl.LESS);
-        }
-        gl.disable(gl.STENCIL_TEST);
-      });
-    }
-    lap('shadows');
     if (moment.year > 1900) build3d(0);
     lap('buildings');
     grow(0);
@@ -1151,7 +1184,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       fencedAt = performance.now();
       gl.flush();
     }
-    return { camera, eye };
+    return { camera, eye, sunny };
   };
 
   const parallel = gl.getExtension('KHR_parallel_shader_compile');
@@ -1220,5 +1253,56 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
     for (let tries = 0; tries < 4 && pace.judge(time); tries++);
   };
-  return { draw, heightAt, prepare, calibrate, ready, watchSpeed: pace.watch, picture, profile };
+  // The driver sets up a kind of draw the first time it meets it, a tenth of a second or so each, and a street has dozens that the
+  // view from high up does not. Once the cover has lifted, a street is drawn once a frame with only one kind not met before let
+  // through, ahead of the frame that is shown, which covers it. Says whether any is left. The light modes, taken by phones that
+  // already lost their context once, leave each to the first time it is needed.
+  const met = new Set();
+  const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'];
+  const kindOf = () => {
+    const program = Object.values(programs).findIndex(({ handle }) => handle === gl.getParameter(gl.CURRENT_PROGRAM));
+    // The driver's work depends on how the corners are laid out too, so one program may meet it more than once.
+    const layout = [0, 1, 2, 3, 4, 5].map((at) => (gl.getVertexAttrib(at, gl.VERTEX_ATTRIB_ARRAY_ENABLED) ? `${gl.getVertexAttrib(at, gl.VERTEX_ATTRIB_ARRAY_SIZE)}:${gl.getVertexAttrib(at, gl.VERTEX_ATTRIB_ARRAY_STRIDE)}` : '-'));
+    return `${program} ${gl.getParameter(gl.FRAMEBUFFER_BINDING) ? 'map' : 'screen'} ${gl.isEnabled(gl.BLEND)} ${layout}`;
+  };
+  // One map is drawn again each frame, in turn, so the casters' kinds are met without drawing all the maps every time.
+  let turn = 0, clean = 0;
+  // A frame drawn with only the draws that are allowed, to be covered by the one that is shown.
+  const only = (view, moment, time, allows) => {
+    const real = DRAWS.map((name) => gl[name]);
+    DRAWS.forEach((name, i) => {
+      gl[name] = (...args) => { if (allows(kindOf())) real[i].apply(gl, args); };
+    });
+    warming = true;
+    draw(view, moment, time);
+    warming = false;
+    DRAWS.forEach((name, i) => { gl[name] = real[i]; });
+  };
+  const warm = (view, moment, time) => {
+    if (light) return false;
+    sunMaps.forget(turn);
+    turn = (turn + 1) % 5;
+    let spent = false, left = false;
+    only(view, moment, time, (kind) => {
+      if (met.has(kind)) return false;
+      if (spent) { left = true; return false; }
+      spent = true;
+      met.add(kind);
+      return true;
+    });
+    // Done once every map has had its turn with nothing left out.
+    clean = left ? 0 : clean + 1;
+    pinned = clean < 5;
+    if (!pinned) sunMaps.forget();
+    return pinned;
+  };
+  // The sea's program takes the driver longest, about half a second, so it alone is set up under the loading cover.
+  const prime = (view, moment) => {
+    if (light) return;
+    const sea = `${Object.keys(programs).indexOf('sea')} screen `;
+    only(view, moment, 0, (kind) => kind.startsWith(sea) && Boolean(met.add(kind)));
+    sunMaps.forget();
+  };
+
+  return { draw, prime, warm, heightAt, prepare, calibrate, ready, watchSpeed: pace.watch, picture, profile };
 };

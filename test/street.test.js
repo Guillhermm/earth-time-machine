@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
-import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
+import { LAWN_ROLE, SURFACE, WIRE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
 import { BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
@@ -57,7 +57,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
   streets.forEach((s) => {
     const { floor, body } = landmarkMesh(s);
     corners([...floor]).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
+    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
   });
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -135,6 +135,16 @@ test('wires hang from pole to pole', () => {
   const middle = corners(body).filter((c) => Math.abs(c[0] - 10) < 0.1);
   assert.ok(middle.length > 0);
   assert.ok(middle.every((c) => c[1] > 5 && c[1] < 10));
+});
+
+test('a wire casts no shadow, which would come out as dashes', () => {
+  const { body } = streetscape({ items: [{ kind: 'poles', path: [[0, 0], [20, 0]] }] });
+  const marks = Array.from({ length: body.length / 10 }, (_, i) => [body[i * 10], body[i * 10 + 9]]);
+  assert.ok(marks.filter(([x]) => Math.abs(x - 10) < 0.1).every(([, mark]) => mark === WIRE[3]), 'mid span there is only wire');
+  assert.ok(marks.some(([, mark]) => mark === 0), 'the poles still cast');
+  // The mark that the shader drops while casting, and no other use of the last channel falls inside it.
+  const [, low, high] = LANDMARK_FRAGMENT.match(/if \(thrown > 0\.0\) \{[\s\S]*?if \(dye\.a > ([\d.]+) && dye\.a < ([\d.]+)\) discard;/);
+  assert.ok(WIRE[3] > Number(low) && WIRE[3] < Number(high));
 });
 
 test('the open almonds stand taller than the tropical kind and show their old leaves', () => {
@@ -465,12 +475,12 @@ test('the buildings are drawn reading, from attribute 5, the years of the street
   const mesh = () => ({ array: gl.createVertexArray(), held: gl.createBuffer(), count: 36 });
   const given = {
     gl, mesh, scatter, blocksOf, streetBlocks, goneTable, streetSwap, placed, city, buildings: rows, landing: { has: () => true },
-    boxMesh: () => null, richMesh: () => null, programs: {}, use: () => () => {}, sees: () => true, heightAt: () => 0, within: { rich: 1000 }, surveyed: true, shown: () => true,
+    boxMesh: () => null, richMesh: () => null, pinned: false, warming: false, programs: {}, use: () => () => {}, sees: () => true, heightAt: () => 0, within: { rich: 1000 }, surveyed: true, shown: () => true,
   };
   const made = run(`${part('const city3d = blocksOf(', 'await breathe(0.22)')}
     return {
       sorted: city3d.sorted,
-      frame: (eye, clearance) => { ${part('const streets = swap(eye, clearance);', 'const peak =')} },
+      frame: (eye, clearance) => { ${part('const streets =', 'const peak =')} },
       paint: (eye, clearance) => { ${part('const build3d = (cast) => {', 'const ahead =')} build3d(0); },
     };`, given);
   const ramp = modeled.find((s) => s.id === 'tabatingaRampa');
@@ -512,7 +522,7 @@ test('palms, people and boats are drawn only as many as stand in the year', () =
     planted: gl.createBuffer(), palm: shape(), nearPalm: shape(), shore: { blocks: [block], radius: 10 },
     things: [{ blocks: [block], radius: 10, where: gl.createBuffer(), makes: [{ ...shape(), from: 0, within: 100 }] }], AFLOAT, PEOPLE_SINCE,
   };
-  [['const line = (cast) => {', 'const pile = () => {', 'line', 2], ['const visit = (cast) => {', 'const line = (cast) => {', 'visit', 1]].forEach(([from, to, name, passes]) => {
+  [['const line = (cast) => {', 'const pile = (cast) => {', 'line', 2], ['const visit = (cast, moving = false) => {', 'const line = (cast) => {', 'visit', 1]].forEach(([from, to, name, passes]) => {
     [[2020, 10], [2026, 8], [2031, 7]].forEach(([year, count]) => {
       draws.length = 0;
       run(`let at; ${part(from, to)} ${name}(0);`, { ...given, moment: { year } });
@@ -710,7 +720,7 @@ test('the row seen from afar is its shell, drawn inside the detailed walls, and 
 });
 
 test('the landmark shader cuts the leaves out of their cards, in their shadows too', () => {
-  const [, before] = /\n {2}if \(dye\.a > 21\.5\) \{([\s\S]*?)if \(thrown > 0\.0\) \{ color = dusk/.exec(LANDMARK_FRAGMENT);
+  const [, before] = /\n {2}if \(dye\.a > 21\.5\) \{([\s\S]*?)if \(thrown > 0\.0\) \{ color = vec4\(0\.0\)/.exec(LANDMARK_FRAGMENT);
   assert.match(before, /if \(drawn\.a < 0\.45\) discard;/);
 });
 
@@ -728,14 +738,13 @@ test('a pole of timber leans as its path says, and the wires follow it from pole
   assert.ok(new Set(across.map((d) => d.toFixed(3))).size > 6, 'and its own thickness');
 });
 
-test('only meshes with leaf cards pay for a shader that discards, and the close pieces leave shadows to the shell', () => {
+test('only meshes with leaf cards pay for a shader that discards, and every piece casts its own shadow', () => {
   const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
   assert.match(scene, /LANDMARK_FRAGMENT\.replace\('if \(drawn\.a < 0\.45\) discard;', ''\)/);
   assert.ok(LANDMARK_FRAGMENT.includes('if (drawn.a < 0.45) discard;'), 'the text the solid program takes out');
   assert.deepEqual([21.9, 22, 23].map((role) => isLeafCard([0, 0, 0, 0, 0, 0, 0, 0, 0, role], 0)), [false, true, true]);
-  assert.match(scene, /one\.place\.shade === false/);
-  const bend = streets.filter((s) => s.id.startsWith('tabatingaMunizPiloto'));
-  assert.ok(bend.some((s) => s.shade === false) && bend.find((s) => s.id.endsWith('Shell')).shade !== false);
+  // What casts is what is drawn: no piece is left out of the sun maps by its row.
+  assert.ok(!scene.includes('place.shade') && streets.every((s) => !('shade' in s)));
 });
 
 test('a row is its data: openings, colors, heights, balcony, roof and wear all change what is built', () => {
@@ -889,7 +898,7 @@ test('before the ground the walls lay their depth alone: no color, nothing that 
   const laid = (surveyed, eyes = [[200, 0, 0]]) => {
     const masks = [];
     const gl = { colorMask: (red) => masks.push(red) };
-    const draws = honored(eyes, true, 0, part('// The walls lay their depth first', "lap('wall depth');"), { surveyed, mask: gl }).at(-1);
+    const draws = honored(eyes, true, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed, mask: gl }).at(-1);
     return [draws.map((d) => [d.array, d.program, d.count]), masks.slice(-2)];
   };
   assert.deepEqual(laid(true), [[['light', 'solid', 3]], [false, true]]);
@@ -1217,7 +1226,7 @@ test('the role a stem carries is painted as bark by the shader of the street, cr
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     compile(LANDMARK_FRAGMENT, [], {
       noise3: () => noise3, noise: () => 0.5, hash: () => 0, fwidth: () => 0.001, dFdx: slope([1, 0, 0]), dFdy: slope([0, 0, -1]), sign: Math.sign,
-      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], shaded: (c) => c, hazed: (c) => c, vec4: (c) => painted.push(c),
+      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], shaded: (c) => c, hazed: (c) => c, lightOn: () => [1, 1, 1], sunAt: () => 1, vec4: (c) => painted.push(c),
     }).run(branches, { color: null, dye: [1, 0.5, 0.02, role], n: [0, 1, 0], sun: [0, 1, 0], spot: [0, 0, 0], ray: [0, 0, 0], local: [0, 1, 0] }, []);
     return painted[0];
   };
@@ -1473,4 +1482,11 @@ test('loose and strewn ground are each drawn by their own branch of the shader',
   strewn.forEach((role) => assert.equal(branch(role), gates[0], `${role}`));
   // Multisampling reads a role a little past its corners, so a full cover keeps clear of the next gate.
   assert.ok(gates[0] - (LOOSE + 0.98) > 0.4);
+});
+
+test('loose ground takes the light of the sun maps, once, and casts no painted shadow of its own', () => {
+  const block = LANDMARK_FRAGMENT.slice(LANDMARK_FRAGMENT.indexOf(`if (dye.a > ${LOOSE - 0.5}) {`), LANDMARK_FRAGMENT.indexOf('if (dye.a > 21.5) {'));
+  assert.equal(block.match(/daylight\(/g).length, 1);
+  assert.match(block, /if \(thrown > 0\.0\) \{ color = vec4\(0\.0\); return; \}/);
+  assert.ok(!block.includes('dot(n, sun)'), 'no sun of its own on top of daylight');
 });

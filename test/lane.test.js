@@ -180,3 +180,19 @@ test('the worker hands the tile over', async () => {
   delete globalThis.onmessage;
   delete globalThis.postMessage;
 });
+
+test('the open holes of pierced blocks go right through the wall, so the sun reaches the ground behind', () => {
+  const [low, high, long] = [1, 1.8, 4];
+  const made = ALLEY.limewall({ path: [[0, 0], [long, 0]], high: 2.1, color: [0.8, 0.8, 0.8], holes: { low, high }, seed: 3 });
+  const corner = (i) => [made[i * 10], made[i * 10 + 1]];
+  const triangles = Array.from({ length: made.length / 30 }, (_, i) => [0, 1, 2].map((k) => corner(i * 3 + k)));
+  const covers = ([a, b, c], p) => {
+    const side = (u, v) => (v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0]);
+    const signs = [side(a, b), side(b, c), side(c, a)];
+    return signs.every((v) => v > 1e-9) || signs.every((v) => v < -1e-9);
+  };
+  // The middle of each hole, seen square on to the wall.
+  const holes = [0, 1].flatMap((row) => Array.from({ length: 10 }, (_, i) => [0.2 + (row % 2) * 0.17 + i * 0.34 + 0.083, low + row * 0.34 + 0.087]));
+  const through = holes.filter((p) => !triangles.some((t) => covers(t, p)));
+  assert.ok(through.length > holes.length / 2 && through.length < holes.length, `${through.length} of ${holes.length}`);
+});

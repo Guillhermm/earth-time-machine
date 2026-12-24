@@ -136,7 +136,7 @@ test('no band lies where the sea is not near', () => {
 test('only the shallowest water over a beach shows the wet sand', () => {
   const line = TERRAIN_FRAGMENT.match(/\n  (water = mix\(water, SAND_SOAKED[^\n]+;)/)[1];
   const sea = [0.1, 0.3, 0.3];
-  const at = (depth, sandy = 1) => sandAt().run(line, { water: sea, light: 1, sandy, depth }, ['water']).water;
+  const at = (depth, sandy = 1) => sandAt().run(line, { water: sea, lamp: [1, 1, 1], sandy, depth }, ['water']).water;
   assert.ok(at(0)[0] > 0.35, 'sand at the edge');
   assert.ok(near(at(0.35), sea, 1e-9), 'the sea from 35 cm down');
   assert.ok(near(at(0, 0), sea, 1e-9), 'rock');

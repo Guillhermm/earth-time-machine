@@ -224,7 +224,7 @@ test('the stretched part is anchored where the drawing starts, at the bottom lef
 // The head of the frame loop of the city, run over names the test can change between frames.
 const main = readFileSync(new URL('../src/city/main.js', import.meta.url), 'utf8');
 const loop = (state) => {
-  const [from, to] = [main.indexOf('  let [drawnView, drawnPosition]'), main.indexOf('    const moment = momentAt(position);\n    ({ camera }')];
+  const [from, to] = [main.indexOf('  let [drawnView, drawnPosition]'), main.indexOf('    const moment = momentAt(position);\n')];
   assert.ok(from > 0 && to > from);
   return new Function('state', `with (state) { ${main.slice(from, to)} }; return frame; }`)(state);
 };
@@ -233,7 +233,7 @@ test('a drag, a flight and a turn of the time slider count as movement, and a ca
   const seen = [];
   let ready = true;
   const state = {
-    view: {}, position: 3, goal: 3, trip: null, last: 0, city: {}, shell: { follow: () => {} }, mark: () => {}, settle: (v) => v,
+    view: {}, position: 3, goal: 3, trip: null, last: 0, warmed: false, city: {}, shell: { follow: () => {} }, mark: () => {}, settle: (v) => v,
     want: () => true, picturesAlong: () => [], approach: (from, to) => to, requestAnimationFrame: () => {},
     scene: { ready: () => ready, watchSpeed: (ms, moving) => seen.push(moving) },
   };

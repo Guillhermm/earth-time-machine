@@ -4,6 +4,7 @@ import { startAnalytics } from '../analytics.js';
 import { startOffline } from '../offline.js';
 import { createLoading } from '../loading.js';
 import { STOPS, approach, momentAt, picturesAlong, picturesFor } from './timeline.js';
+import { createQueue } from './warmup.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
 import { graphicsName, takesEtc, watchContext } from '../context.js';
 import { strings } from './strings.js';
@@ -26,7 +27,8 @@ graphicsName();
 // frame. A second loss before opening goes one step lower.
 const LIGHT = 'earth-time-machine-light';
 const light = Math.max(Number(sessionStorage.getItem(LIGHT)) || 0, (navigator.deviceMemory ?? 8) < 4 ? 1 : 0);
-let opened = false;
+// The last frame that set up a piece of the street, or the opening itself.
+let opened = false, warmedAt = -Infinity;
 // Where the opening was when the context went, for the small print: downloading, building at some share, the first frames.
 let stage = 'download';
 const building = (part) => { stage = `build ${Math.round(part * 100)}%`; loading.building(part); };
@@ -59,6 +61,8 @@ const opensAt = arrivedAt < 0 ? STOPS.length - 1 : arrivedAt;
 const firstPictures = light ? picturesFor(momentAt(opensAt)) : ['before', 'y1975', 'y2000'];
 const past = (name) => (firstPictures.includes(name) ? picture(name) : null);
 
+// A street by the beach, with walls, rocks and surf beside the houses and trees: drawing it draws with every program.
+const WARMUP = { lon: -45.27593, lat: -23.57711, distance: 12, yaw: 192, pitch: 2 };
 const start = async () => {
   const [city, views, landmarks, ground, growth, buildings, roads, shore, rocky, notch, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
     json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].map(json)).then((lists) => lists.flat()),
@@ -67,7 +71,8 @@ const start = async () => {
   // Watched from before the scene is built: a phone that runs out of graphics memory loses the context while textures load.
   watchContext($('scene'), {
     lost: () => {
-      if (!opened && light < 2) { sessionStorage.setItem(LIGHT, String(light + 1)); location.reload(); return; }
+      // The warm-up is still part of the opening: a context lost in it is tried again lighter too.
+      if ((!opened || performance.now() - warmedAt < 5000) && light < 2) { sessionStorage.setItem(LIGHT, String(light + 1)); location.reload(); return; }
       loading.fail(strings[lang].broken, `WebGL context lost at ${opened ? 'run' : stage}${light ? ` (light ${light})` : ''} · ${graphicsName()}`);
     },
   });
@@ -246,6 +251,12 @@ const start = async () => {
     e.preventDefault();
   });
 
+  // The city opens from too high for sun maps. A street is set up for them a program at a time while nothing else is going on, so
+  // the first descent does not wait on the driver. warmed marks a frame that did some of that and so says nothing of the pace.
+  const street = settle({ ...landing, ...WARMUP, ...toWorld(city, WARMUP) }, city);
+  let cold = true, warmed = false, shadowed = false, seen = '';
+  const queue = createQueue();
+  ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'keydown', 'keyup', 'blur'].forEach((type) => addEventListener(type, (event) => queue.input(event, performance.now()), { passive: true }));
   let last = performance.now();
   let [drawnView, drawnPosition] = [view, position];
   const frame = (now) => {
@@ -262,10 +273,19 @@ const start = async () => {
     }
     if (position !== goal && want(picturesAlong(position, goal))) position = approach(position, goal, step);
     shell.follow(position);
-    scene.watchSpeed(gap, trip !== null || view !== drawnView || position !== drawnPosition);
+    if (!warmed) scene.watchSpeed(gap, trip !== null || view !== drawnView || position !== drawnPosition);
     [drawnView, drawnPosition] = [view, position];
     const moment = momentAt(position);
-    ({ camera } = scene.draw(view, moment, still.matches ? 0 : now / 1000));
+    const time = still.matches ? 0 : now / 1000;
+    const at = JSON.stringify(view);
+    if (at !== seen) { seen = at; queue.stir(now); }
+    const calm = queue.ready(now, gap);
+    warmed = cold && !trip && !shadowed && calm;
+    // Today's houses and trees on the ground of the time shown: the times with neither sand, ice nor lava cast these shadows.
+    if (warmed) warmedAt = now;
+    if (warmed) queue.ran();
+    if (warmed) cold = scene.warm(street, { ...momentAt(STOPS.length - 1), from: moment.from, to: moment.to, blend: moment.blend }, time);
+    ({ camera, sunny: shadowed } = scene.draw(view, moment, time));
     labels.forEach(({ spot, node }) => {
       const p = view.distance > 2500 && project(camera, [spot.x, scene.heightAt(spot.x, spot.z, moment.sea) + 60, spot.z]);
       const seen = p && Math.abs(p.y) < 1 && p.x > -1 && ((p.x + 1) / 2) * canvas.clientWidth < canvas.clientWidth;
@@ -284,12 +304,14 @@ const start = async () => {
   // along the way while the cover is still up moves those stalls out of the flight.
   const moment = momentAt(position);
   stage = 'first frames';
-  (trip ? [0, 0.4, 0.75, 1].map((t) => settle(trip.at(t), city)) : [view]).forEach((v) => scene.draw(v, moment, 0));
+  scene.prime(street, { ...momentAt(STOPS.length - 1), from: moment.from, to: moment.to, blend: moment.blend });
+  (trip ? [0, 0.4, 0.75, 1].map((t) => settle(trip.at(t), city)) : [view]).forEach((v) => ({ sunny: shadowed } = scene.draw(v, moment, 0)));
   scene.calibrate(trip ? settle(trip.at(0.75), city) : view, moment);
   if (trip) trip.began = performance.now();
   requestAnimationFrame(frame);
   loading.done();
   opened = true;
+  warmedAt = performance.now();
   scene.prepare(STOPS.toReversed().map(({ relief }) => relief).filter(Boolean));
 };
 

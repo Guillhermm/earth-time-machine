@@ -84,7 +84,8 @@ export const finishTile = ({ size, meters } = FINISH) => {
   return out;
 };
 
-export const FINISH_UNIT = 14;
+// Units 0 to 13 hold the pictures of the city, 14 the sun maps and 15 and 16 the ground pictures of light.
+export const FINISH_UNIT = 17;
 // How long the relief takes to come in once the tile has arrived, in milliseconds.
 export const FINISH_FADE = 600;
 

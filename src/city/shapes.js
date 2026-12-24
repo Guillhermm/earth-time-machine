@@ -107,3 +107,6 @@ export const pierced = (outline, hole) => {
   const inner = [...hole.slice(j), ...hole.slice(0, j + 1)].reverse();
   return [...outline.slice(0, i + 1), ...inner, ...outline.slice(i)];
 };
+
+// A wire is finer than a texel of every sun map, which would draw its shadow as dashes, so what carries this mark casts none.
+export const WIRE = [0.07, 0.07, 0.08, 0.25];

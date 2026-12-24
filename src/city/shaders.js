@@ -4,6 +4,8 @@ import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
 import { DETAIL_ROLE, LOOSE, STREWN } from './detail.js';
+import { LIGHT } from './light.js';
+import { groundLight, maskLight } from './groundmask.js';
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -224,21 +226,17 @@ float puffs(vec2 p) {
   vec2 q = (p - WIND * time * 27.0) / CEILING;
   return noise(q * 1.6) * 0.55 + noise(q * 3.7 + time * 0.012) * 0.3 + noise(q * 8.0 - time * 0.02) * 0.15;
 }
-// Where a point throws its shadow on the ground, and how dark it is there.
-vec3 fallen(vec3 p) {
-  vec2 q = p.xz - sun.xz / sun.y * max(p.y - surfaceAt(p.xz), 0.0);
-  return vec3(q.x, surfaceAt(q) + 0.12, q.y);
-}
-vec4 dusk(vec3 p) { return vec4(0.03, 0.05, 0.09, 0.42 * (1.0 - smoothstep(0.4, 1.0, distance(p, eye) / thrown))); }
 vec3 shaded(vec3 c, vec3 p, float dark) {
   return c * (1.0 - dark * smoothstep(0.50, 0.72, puffs(p.xz + sun.xz / sun.y * (CEILING - p.y))) * (1.0 - step(0.05, cover.w)));
 }
+vec3 toned(vec3 c);
 vec3 hazed(vec3 c, vec3 p) {
   float far = distance(p, eye);
   vec2 edge = min(p.xz, span - p.xz);
   float rim = 1.0 - smoothstep(0.0, 1100.0, min(edge.x, edge.y));
-  return mix(c, haze, max(1.0 - exp(-pow(far / 26000.0, 1.6)), rim));
-}`;
+  return mix(toned(c), haze, max(1.0 - exp(-pow(far / 26000.0, 1.6)), rim));
+}
+${LIGHT}`;
 
 const SWELL = `
 const float OMEGA = 6.2831853 / float(${PERIOD});
@@ -305,6 +303,29 @@ float seaLift(vec2 p) {
 }
 `;
 
+// One strip of the ground's light seen from above: each texel stands on the ground, or on the sea over it, and reads the
+// sun and the darkening there as the ground's shader would.
+export const MASK_VERTEX = `#version 300 es
+void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
+
+export const MASK_FRAGMENT = `${COMMON.replace(LIGHT, () => maskLight(LIGHT))}
+uniform vec3 region;
+out vec4 color;
+void main() {
+  vec2 p = clamp(region.xy + gl_FragCoord.xy * region.z, vec2(1.0), span - 1.0);
+  vec3 spot = vec3(p.x, max(surfaceAt(p), moment.z), p.y);
+  // The sun skims a slope turned from it and draws the flecks of every crown out into stripes, so there the shadows are
+  // read over a wider round. The slope is the drawn ground's over a few meters: the height map's misses the cut of the
+  // headland.
+  vec2 e = vec2(span.x / cells.x, 0.0);
+  vec3 n = normalize(vec3(heightAt(p - e.xy) - heightAt(p + e.xy), 2.0 * e.x, heightAt(p - e.yx) - heightAt(p + e.yx)));
+  vec2 d = vec2(3.5, 0.0);
+  vec3 lie = normalize(vec3(surfaceAt(p - d) - surfaceAt(p + d), 7.0, surfaceAt(p - d.yx) - surfaceAt(p + d.yx)));
+  smear = 1.0 - smoothstep(0.6, 0.97, dot(lie, sun) / sun.y);
+  soil = true;
+  color = vec4(sunAt(spot, n), contact(spot, n), 0.0, 1.0);
+}`;
+
 export const TERRAIN_VERTEX = `${COMMON}
 // x and y in cells of the tile, whether the point hangs as the skirt, and the height it may reach where the ground is cut.
 layout(location = 0) in vec4 corner;
@@ -350,7 +371,7 @@ void main() {
 }`;
 
 // A program that may drop a pixel keeps the graphics card from skipping what is hidden, so only the sea does it.
-const surface = (dry) => `${COMMON}${SWELL}${SAND}
+const surface = (dry) => `${COMMON.replace(LIGHT, () => groundLight(LIGHT))}${SWELL}${SAND}
 uniform vec4 field;
 uniform vec3 lawn;
 in vec3 spot;
@@ -367,7 +388,11 @@ void main() {
   float far = distance(spot, eye);
   vec2 e = vec2(span.x / cells.x, 0.0);
   vec3 n = normalize(vec3(heightAt(spot.xz - e.xy) - heightAt(spot.xz + e.xy), 2.0 * e.x, heightAt(spot.xz - e.yx) - heightAt(spot.xz + e.yx)));
-  float light = 0.62 + 0.55 * max(dot(n, sun), 0.0);
+  float facing_ = smoothstep(0.05, 0.45, dot(n, sun));
+  float sunlit = facing_ > 0.0 ? mix(0.55, sunAt(spot, n), facing_) : 0.55;
+  soil = true;
+  vec3 lamp = lightOn(spot, n, sunlit);
+  float light = dot(lamp, vec3(0.3333));
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   vec3 now = moment.y < 1.0 ? groundNow(uv, dx, dy) : vec3(0.0);
   vec3 land = moment.y > 0.0 ? mix(now, textureGrad(before, uv, dx, dy).rgb, moment.y) : now;
@@ -472,7 +497,7 @@ void main() {
     rock = mix(rock, vec3(0.50, 0.33, 0.22), 0.6 * smoothstep(0.66, 0.8, grain3(spot * 0.3)));
     rock *= 0.9 + 0.2 * grain3(spot * 2.0);
     rock *= mix(0.45, 1.0, smoothstep(0.2, 1.6, spot.y - sea + 1.2 * (noise(spot.xz * 0.3 + spot.y * 0.2) - 0.5)));
-    rock *= (0.78 + 0.45 * max(dot(n3, sun), 0.0)) / light;
+    rock *= dot(lightOn(spot, n3, sunlit), vec3(0.3333)) / max(light, 0.05);
     float patchy = max(overgrown(spot.xz), smoothstep(0.42, 0.56, grain3(spot * 0.1)));
     float green = faceGreen(cliff + 4.0 * (noise(spot.xz * 0.23) - 0.5), patchy, spot.y - sea + 2.0 * (noise(spot.xz * 0.21) - 0.5));
     rock = mix(rock, jungle(spot.xz) * (0.5 + 0.7 * grain3(spot * 0.9)), green);
@@ -530,7 +555,8 @@ void main() {
     vec3 crust = mix(vec3(0.13, 0.10, 0.10), vec3(0.24, 0.19, 0.17), patches) * (0.8 + 0.4 * grain);
     land = mix(land, crust, smoothstep(0.0, 0.4, cover.w));
   }
-  land *= light * vec3(1.03, 1.0, 0.96);
+  // The satellite picture is a shade warm.
+  land *= lamp * mix(vec3(1.0), vec3(1.03, 1.0, 0.96), aloft());
   float top = max(land.r, max(land.g, land.b));
   land *= top > 0.62 ? (0.62 + (top - 0.62) * mix(0.35, 0.85, max(cover.z, pale))) / top : 1.0;
   if (gloss > 0.0) {
@@ -549,7 +575,7 @@ void main() {
   }
 
   if (bank.y < 3.0 && bare <= 0.0 && sea - raw < 0.0) {
-    vec3 mud = vec3(0.36, 0.30, 0.21) * light;
+    vec3 mud = vec3(0.36, 0.30, 0.21) * lamp;
     land = mix(land, mud, smoothstep(3.0, 0.5, bank.y) * 0.8);
     land = mix(land, brook(spot, vec2(0.6, 0.8), vec2(dot(spot.xz, vec2(0.6, 0.8)), dot(spot.xz, vec2(-0.8, 0.6))), 0.05, clamp(-bank.y * 0.15, 0.0, 2.0), vec3(0.0, 0.0, -1.0)), smoothstep(0.4, -0.4, bank.y));
     ${dry ? 'if (bank.y < 0.0) discard;' : ''}
@@ -679,10 +705,13 @@ void main() {
   // swell is a few centimeters high and the water looks still, as in the drone videos of Tabatinga.
   water *= 1.0 + 0.11 * crisp * min(sets, 1.0) * smoothstep(0.04, 0.3, tall) * smoothstep(0.8, 2.5, depth) * cos(turns * 6.2831853);
   // At the edge of a beach the water is a few centimeters deep and shows the wet sand, not the gold of the shallows.
-  water = mix(water, SAND_SOAKED * light * vec3(1.03, 1.0, 0.96), 0.8 * sandy * (1.0 - smoothstep(0.05, 0.35, depth)));
+  water = mix(water, SAND_SOAKED * lamp, 0.8 * sandy * (1.0 - smoothstep(0.05, 0.35, depth)));
   water = mix(water, haze * 0.96, rim * 0.65);
   vec3 spark = normalize(vec3(tilt.x + 0.30 * fine * dust.x, 1.0, tilt.y + 0.30 * fine * dust.y));
-  water += pow(max(dot(reflect(look, spark), sun), 0.0), 220.0) * mix(0.10, 0.75, smoothstep(0.1, 0.6, fine));
+  // What floats or stands over the water shades it where the ripples put it, not where the seabed below would be.
+  float shade = depth > 0.0 ? sunAt(spot + vec3(spark.x, 0.0, spark.z) * 0.6, vec3(0.0, 1.0, 0.0)) : sunlit;
+  water *= mix(vec3(0.52, 0.62, 0.72), vec3(1.0), shade);
+  water += shade * pow(max(dot(reflect(look, spark), sun), 0.0), 220.0) * mix(0.10, 0.75, smoothstep(0.1, 0.6, fine));
   // Foam is a thick line at the front that thins out into a net of threads behind it.
   float lace = 1.0 - 2.4 * abs(noise(w * 0.8 + noise(w * 0.35) * 3.0) - 0.5) - 1.2 * abs(noise(w * 2.3 + 7.0) - 0.5);
   float ragged = since + 0.05 * (noise(w * 1.3) - 0.5);
@@ -803,9 +832,7 @@ void main() {
   vec2 inside = abs(vec2(off.x * cos(a) + off.y * sin(a), -off.x * sin(a) + off.y * cos(a))) - s * 0.5;
   if (max(inside.x, inside.y) < 2.0 && eye.y < base + tall + 1.0) rise = 0.0;
   if (gone > 0.0 && moment.x >= gone / 16.0) rise = 0.0;
-  if (thrown > 0.0) spot = fallen(spot);
   gl_Position = rise <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : camera * vec4(spot, 1.0);
-  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
 }`;
 
 export const BUILDING_FRAGMENT = `${COMMON}
@@ -819,13 +846,13 @@ out vec4 color;
 vec3 turned(vec3 v) { return vec3(v.x * plan.x + v.z * plan.y, v.y, -v.x * plan.y + v.z * plan.x); }
 
 // Doors, windows, shops and balconies are holes the view goes into, worked out here instead of built from triangles.
-vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
+vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine, float shade, float bright) {
   float luck = trait.x, tall = trait.z;
   bool house = trait.y > 0.5 && trait.y < 1.5, across = abs(n.x) > abs(n.z);
   float face = across ? (n.x > 0.0 ? 0.0 : 1.0) : (n.z > 0.0 ? 2.0 : 3.0);
   float wide = across ? plan.w : plan.z;
   vec3 side = across ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-  float ambient = 0.69, direct = 0.46 * max(dot(n, light), 0.0);
+  float ambient = shade, direct = bright - shade;
 
   float v = local.y, roofline = trait.y > 0.5 ? tall : tall - 0.7;
   float bays = max(1.0, floor(wide / 3.1)), bay = wide / bays;
@@ -944,7 +971,7 @@ vec3 front(vec3 wall, vec3 n, vec3 ray, vec3 light, float fine) {
 }
 
 void main() {
-  if (thrown > 0.0) { color = dusk(spot); return; }
+  if (thrown > 0.0) { color = vec4(0.0); return; }
   vec3 n = normalize(cross(dFdx(local), dFdy(local)));
   vec3 look = normalize(spot - eye), ray = turned(look), light = turned(sun);
   if (dot(n, ray) > 0.0) n = -n;
@@ -961,10 +988,14 @@ void main() {
   if (trait.y > 4.5 || (trait.y > 0.3 && trait.y < 0.5)) wall = pick < 0.62 ? vec3(0.95, 0.94, 0.91) : pick < 0.85 ? vec3(0.87, 0.82, 0.73) : vec3(0.62, 0.60, 0.57);
   // Towers are seldom painted in strong colors.
   else if (trait.z > 12.0) wall = mix(wall, vec3(0.90, 0.88, 0.83), 0.7);
+  vec3 out3 = vec3(n.x * plan.x - n.z * plan.y, n.y, n.x * plan.y + n.z * plan.x);
+  float sunlit = dot(out3, sun) > 0.0 ? sunAt(spot, out3) : 0.0;
+  vec3 day = lightOn(spot, out3, sunlit), dull = lightOn(spot, out3, 0.0);
+  float bright = dot(day, vec3(0.3333)), shade = dot(dull, vec3(0.3333));
   vec3 c;
   if (level > 7.5) {
     bool tower = trait.z > 12.0;
-    c = (tower ? wall * 0.95 : vec3(0.30, 0.44, 0.58)) * (0.69 + 0.46 * max(dot(n, light), 0.0));
+    c = (tower ? wall * 0.95 : vec3(0.30, 0.44, 0.58)) * day;
   } else if (n.y > 0.5) {
     vec3 clay = mix(vec3(0.70, 0.40, 0.28), vec3(0.58, 0.34, 0.26), pick);
     clay = mix(clay, vec3(0.66, 0.65, 0.62), trait.y > 1.5 ? 0.0 : step(0.72, fract(luck * 5.1)));
@@ -981,12 +1012,12 @@ void main() {
       gain = 1.0 + ridges * (0.26 * sin(tile.x * 6.2831853) - 0.30 * smoothstep(0.80, 1.0, fract(tile.y)));
       clay *= 1.0 + 0.22 * (hash(floor(tile) + luck * 99.0) - 0.5) * ridges;
     }
-    c = (house ? clay : slab) * (1.0 - 0.20 * (mix(mold, 0.5, smoothstep(0.15, 0.7, grain)) - 0.2)) * gain * (0.69 + 0.46 * max(dot(n, light), 0.0));
+    c = (house ? clay : slab) * (1.0 - 0.20 * (mix(mold, 0.5, smoothstep(0.15, 0.7, grain)) - 0.2)) * gain * day;
   } else if (n.y < -0.5) c = wall * 0.45;
-  else if (level > 1.5) c = (house ? mix(vec3(0.50, 0.34, 0.25), wall, step(local.y, trait.z) * 0.3) : wall) * (0.66 + 0.42 * max(dot(n, light), 0.0));
+  else if (level > 1.5) c = (house ? mix(vec3(0.50, 0.34, 0.25), wall, step(local.y, trait.z) * 0.3) : wall) * day;
   else {
-    c = wall * 0.83 * (0.69 + 0.46 * max(dot(n, light), 0.0));
-    if (grain < 1.6) c = mix(c, front(wall, n, ray, light, fine), 1.0 - smoothstep(0.7, 1.6, grain));
+    c = wall * 0.88 * day;
+    if (grain < 1.6) c = mix(c, front(wall, n, ray, light, fine, shade, bright) * (day / max(bright, 0.01)), 1.0 - smoothstep(0.7, 1.6, grain));
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
@@ -1018,7 +1049,7 @@ void main() {
   gl_Position.z -= 0.0006 * gl_Position.w;
 }`;
 
-export const ROAD_FRAGMENT = `${COMMON}
+export const ROAD_FRAGMENT = `${COMMON.replace(LIGHT, () => groundLight(LIGHT))}
 in vec3 spot;
 in float alpha;
 in vec3 lane;
@@ -1043,6 +1074,7 @@ void main() {
     // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.
     c = mix(c, oneWay > 0.5 ? vec3(0.86, 0.86, 0.84) : vec3(0.86, 0.72, 0.30), dash * close * 0.8);
   }
+  c *= daylight(spot, vec3(0.0, 1.0, 0.0));
   color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * mix(0.9, close * 0.95, walk) * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
 }`;
 
@@ -1106,7 +1138,7 @@ void main() {
   if ((dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
-export const STREAM_FRAGMENT = `${COMMON}${SAND}
+export const STREAM_FRAGMENT = `${COMMON.replace(LIGHT, () => groundLight(LIGHT))}${SAND}
 in vec3 spot, drawn;
 flat in vec4 back, middle, ahead;
 flat in vec3 lowBack, lowAhead, lopBack;
@@ -1209,20 +1241,12 @@ void main() {
   // It waves a little over some meters.
   if (sandy > 0.0) deep += sandy * 0.45 * (noise(vec2(along / 6.0, north * 5.0)) - 0.5);
   if (deep < -1.8 - 4.0 * spread - 2.4 * sandy) discard;
-  // Step 3 comes after the shadows, which were laid on the bed as on dry ground: water gives some light back over them,
-  // unevenly with its ripples.
-  if (step > 2.5 && deep <= 0.0) discard;
   if (step > 1.5) {
     // The water stands in depth only where it is drawn: past its edge a rock lower than the water's level would be hidden behind
     // water nobody sees.
     vec4 ground = camera * vec4(p.x, deep > 0.0 ? min(heightAt(p.xz), p.y) : heightAt(p.xz), p.z, 1.0);
     gl_FragDepth = clamp(ground.z / ground.w * 0.5 + 0.5, 0.0, 1.0);
     color = vec4(0.0);
-    if (step > 2.5) {
-      // Faded as the shadow it answers is, or water with a shadow too faint to see would come out brighter than the rest.
-      float back = 0.6 * noise(vec2(along * 0.5 - time * 0.4, across * 2.0)) * (1.0 - smoothstep(0.4, 1.0, distance(p, eye) / thrown));
-      color = vec4(vec3(back), 1.0);
-    }
     return;
   }
   // The ground is drawn in triangles 28 m wide, which bridge a narrow bed. The water is pulled halfway to the eye to stand above them,
@@ -1281,10 +1305,12 @@ void main() {
   float water = smoothstep(edge - soft, edge + soft, deep) * mix(smoothstep(-11.0, 0.0, bank.x), 1.0, atMouth);
   // Out of the water the bar is sand like that of the banks, damp at its edges and a little drier along its back.
   // The flat is lit as level ground is, so sand laid over the river takes the same light and meets it without a seam.
-  vec3 lit = (0.62 + 0.55 * max(sun.y, 0.0)) * vec3(1.03, 1.0, 0.96);
+  float sunlit = sunAt(p, vec3(0.0, 1.0, 0.0));
+  vec3 lit = lightOn(p, vec3(0.0, 1.0, 0.0), sunlit);
+  c *= mix(vec3(0.74, 0.80, 0.86), vec3(1.0), sunlit);
   c = mix(c, mix(SAND_SOAKED, SAND_DAMP, smoothstep(0.6, 1.0, bars[0])) * lit * (0.95 + 0.1 * grit(p.xz * 3.0)), smoothstep(0.08, 0.75, bars[0]) * water);
   // The face of the step: wet sand standing up, lit or not by the sun.
-  vec3 wall = SAND_SOAKED * (0.85 + 0.3 * grit(p.xz * vec2(3.0, 0.7))) * (0.45 + 0.5 * max(dot(normalize(vec3(-outward.x, 0.25, -outward.y)), sun), 0.0));
+  vec3 wall = SAND_SOAKED * (0.85 + 0.3 * grit(p.xz * vec2(3.0, 0.7))) * lightOn(p, normalize(vec3(-outward.x, 0.25, -outward.y)), sunlit);
   float cut = smoothstep(-seen - pixel, -seen + pixel, deep) * (1.0 - water) * float(seen > 0.01);
   if (sandy > 0.0) {
     // A scarp is a low wall of wet sand, dark in the shade of its own lip, crumbled in streaks. It sinks into the slope at both ends.
@@ -1338,7 +1364,7 @@ void main() {
   bool road = n.y > 0.7 && part.y < 0.1;
   vec3 c = road ? vec3(0.43, 0.42, 0.41) : vec3(0.72, 0.70, 0.66);
   c *= 0.9 + 0.2 * noise(spot.xz * 2.0 + spot.y);
-  color = vec4(hazed(shaded(c * (0.55 + 0.5 * max(dot(n, sun), 0.0)), spot, 0.26), spot), 1.0);
+  color = vec4(hazed(shaded(c * daylight(spot, n), spot, 0.26), spot), 1.0);
 }`;
 
 // Where a tree of the grid, or one of the list that shades the beach, stands and how it grows. ring: the distances this mesh is for.
@@ -1434,6 +1460,8 @@ out vec3 tint;
 out vec3 facing;
 out float up;
 flat out float remote;
+// Leaves read the sun at their corners: a card is small, and overdrawn many times.
+out float shining;
 void main() {
   Tree t;
   if (!rooted(vec4(0.0), t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -1451,9 +1479,8 @@ void main() {
   float give = corner.y * corner.y * (1.0 - 0.6 * pine);
   spot.xz += WIND * give * (1.5 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
   tint = mix(t.c, vec3(0.20, 0.34, 0.15), 0.45) * (0.8 + 0.5 * t.luck.y) * (0.84 + 0.32 * smoothstep(0.25, 0.8, blow)) * mix(vec3(1.0), vec3(0.62, 0.78, 0.86), pine);
-  if (thrown > 0.0) spot = fallen(spot);
+  shining = thrown > 0.0 ? 1.0 : sunAt(spot, vec3(0.0, 1.0, 0.0));
   gl_Position = camera * vec4(spot, 1.0);
-  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
 }`;
 
 export const TREE_FRAGMENT = `${COMMON}
@@ -1465,17 +1492,18 @@ flat in float remote;
 uniform float pine;
 ${DITHER}
 out vec4 color;
+in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(remote)) discard;
-  if (thrown > 0.0) { color = dusk(spot) * vec4(1.0, 1.0, 1.0, 0.6); return; }
+  if (thrown > 0.0) { color = vec4(0.0); return; }
   bool bark = pine > 0.5 && up < 0.79;
   // Ragged edges, so a crown reads as leaves.
   if (!bark && abs(dot(normalize(facing), normalize(eye - spot))) < 0.6 * noise(spot.xz * 1.7 + spot.y * 2.0)) discard;
   vec3 bump = vec3(noise(spot.xy * 1.9), noise(spot.yz * 1.9 + 7.0), noise(spot.xz * 1.9 + 3.0)) - 0.5;
   vec3 n = normalize(normalize(facing) + bump * 1.5);
   float leaf = noise(spot.xz * 2.3 + spot.y * 1.7) * 0.6 + noise(spot.zy * 5.0 + spot.x) * 0.4;
-  vec3 c = tint * (0.45 + 0.6 * up) * (0.65 + 0.5 * max(dot(n, sun), 0.0)) * (0.7 + 0.6 * leaf);
-  if (bark) c = vec3(0.34, 0.28, 0.21) * (0.55 + 0.5 * max(dot(n, sun), 0.0));
+  vec3 c = tint * (0.45 + 0.6 * up) * lightOn(spot, n, dot(n, sun) > 0.0 ? shining : 0.0) * (0.7 + 0.6 * leaf);
+  if (bark) c = vec3(0.34, 0.28, 0.21) * lightOn(spot, n, dot(n, sun) > 0.0 ? shining : 0.0);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 
@@ -1523,6 +1551,8 @@ out vec3 facing;
 out vec3 leaf;
 out vec3 bark;
 flat out float remote;
+// Leaves read the sun at their corners: a card is small, and overdrawn many times.
+out float shining;
 void main() {
   Tree t;
   if (!rooted(place, t)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -1593,10 +1623,10 @@ void main() {
   remote = place.w > ${(PICKED - 0.5).toFixed(1)} || under > 0.5 ? away : min(away, 100.0);
   // From the eye, in numbers small enough that the difference between two pixels is not lost, as it is city-wide.
   ray = spot - eye;
-  if (thrown > 0.0) spot = fallen(spot);
+  shining = thrown > 0.0 || isCard < 0.5 ? 1.0 : sunAt(spot, vec3(0.0, 1.0, 0.0));
   gl_Position = camera * vec4(spot, 1.0);
-  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
-  if (isCard < 0.5 && card.y < 0.0 && !coded) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // The bed of earth casts nothing: the map looking down would read it as a thing standing on the ground.
+  if (isCard < 0.5 && card.y < 0.0 && (!coded || thrown > 0.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 export const LEAFY_FRAGMENT = `${COMMON}
@@ -1614,6 +1644,7 @@ ${BARK}
 ${CARD_AT_EYE}
 ${DITHER}
 out vec4 color;
+in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(remote)) discard;
   float solid = 1.0, layer = layers.x;
@@ -1633,16 +1664,15 @@ void main() {
     // Smaller copies of a drawing average its leaves with the gaps, and crowns would thin out with distance.
     solid = clamp(drawn.a * (1.0 + 0.3 * max(0.0, log2(max(pixel.x, pixel.y)))), 0.0, 1.0);
     solid *= mix(1.0, facet, afar);
-    if (solid < (thrown > 0.0 ? 0.5 : 0.18)) discard;
+    // Onto a sun map the leaves go as drawn, not thickened as they are for the eye.
+    if (thrown > 0.0 ? drawn.a < 0.5 || sunFleck(spot) : solid < 0.18) discard;
     drawn.rgb /= max(drawn.a, 0.01);
   }
-  if (thrown > 0.0) { color = dusk(spot) * vec4(1.0, 1.0, 1.0, 0.8); return; }
+  if (thrown > 0.0) { color = vec4(0.0); return; }
   vec3 n = normalize(facing);
   vec3 c;
   if (!card && bark.z < 0.0) {
     float grain = noise(spot.xz * 23.0), clod = noise(spot.xz * 7.0 + 5.0);
-    // Shade of the crown over it, with spots of sun.
-    float dapple = mix(0.62, 1.0, smoothstep(0.45, 0.65, noise(spot.xz * 2.1 + 31.0)));
     if (bark.z > -2.5) {
       // Toward the edge the earth breaks into crumbs over the paving.
       float crumb = noise(spot.xz * 9.0 + 17.0) * 0.55 + noise(spot.xz * 31.0) * 0.45;
@@ -1658,7 +1688,7 @@ void main() {
     } else {
       c = mix(mix(vec3(0.60, 0.48, 0.17), vec3(0.47, 0.19, 0.08), step(0.3, bark.y)), vec3(0.40, 0.31, 0.19), step(0.55, bark.y)) * (0.8 + 0.4 * grain);
     }
-    c *= (0.55 + 0.6 * max(sun.y, 0.0)) * dapple;
+    c *= daylight(spot, bark.z > -3.5 && bark.z <= -2.5 ? normalize(facing) : vec3(0.0, 1.0, 0.0));
   } else if (!card) {
     // Furrows run up the trunk, broken here and there, deeper on the thick wood; far off they average out.
     vec2 at_ = vec2(bark.x, bark.y);
@@ -1674,12 +1704,14 @@ void main() {
     c = wood;
     if (species > 6.5 && species < 7.5) c = vec3(0.64, 0.63, 0.58) * (0.8 + 0.25 * flake) * (1.0 - 0.35 * smoothstep(0.8, 1.0, fract(at_.y * 2.6)) * fine);
     // The sky and the ground light the undersides too.
-    c *= (0.54 + 0.68 * max(dot(lit, sun), 0.0) + 0.08 * lit.y) * mix(0.62, 1.0, smoothstep(-0.05, 0.5, at_.y));
+    // The maps are read with the smooth normal, so the bumps do not speckle the shadow.
+    float sunlit = dot(lit, sun) > 0.0 ? sunAt(spot, round_) : 0.0;
+    c *= lightOn(spot, lit, sunlit);
   } else {
     own *= sign(dot(own, look) + 0.0001);
     float shade = bark.x;
     vec3 lit = normalize(n * 1.6 + own * 0.35);
-    float day = dot(lit, sun);
+    float sunlit = shining;
     float vary = fract(leaf.z * 17.0);
     vec3 green = tint * (0.9 + 0.22 * vary) * drawn.g * 1.35;
     // Some sprays are of young leaves, lighter and yellower.
@@ -1693,14 +1725,14 @@ void main() {
     green = mix(green, tint * 1.1, warm * (1.0 - aged));
     warm *= aged;
     green = mix(green, layer > 3.5 ? mix(drawn.rgb * 0.82, drawn.rgb.rrg * vec3(0.95, 0.85, 0.3), bark.y) : vec3(0.55, 0.20, 0.07), warm);
-    c = green * (0.3 + 0.7 * shade) * (0.56 + 0.7 * max(day, 0.0));
+    c = green * (0.3 + 0.7 * shade) * lightOn(spot, lit, sunlit);
     // Seen from the side the sun does not reach, a leaf glows with what comes through it, brightest toward the sun.
     float behind = step(dot(own, sun), 0.0);
-    c += green * vec3(1.15, 1.25, 0.4) * shade * (behind * (0.35 + 0.9 * pow(max(dot(-look, sun), 0.0), 2.0)));
+    c += sunlit * green * vec3(1.15, 1.25, 0.4) * shade * (behind * (0.35 + 0.9 * pow(max(dot(-look, sun), 0.0), 2.0)));
     // The top of a sea almond leaf is glossy.
-    c += vec3(0.9, 0.95, 1.0) * shade * (1.0 - behind) * (0.16 * pow(max(dot(reflect(-sun, own), look), 0.0), 16.0) + 0.035 * pow(1.0 - abs(dot(own, look)), 3.0));
+    c += vec3(0.9, 0.95, 1.0) * shade * (1.0 - behind) * (0.16 * sunlit * pow(max(dot(reflect(-sun, own), look), 0.0), 16.0) + 0.035 * pow(1.0 - abs(dot(own, look)), 3.0));
     // A crown seen from above shows the leaves the sky lights, and reads as mid green, not as a dark blot.
-    c *= 1.0 + 0.55 * smoothstep(0.1, 0.8, look.y);
+    c *= 1.0 + 0.3 * smoothstep(0.1, 0.8, look.y);
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;
@@ -1763,7 +1795,7 @@ void main() {
   float wet = smoothstep(1.5, 0.5, spot.y - moment.z + 0.9 * (noise(spot.xz * 0.7) - 0.5));
   vec3 algae = mix(vec3(0.15, 0.14, 0.11), vec3(0.25, 0.28, 0.11), smoothstep(0.5, 0.75, noise(spot.xz * 1.1 + 4.0)));
   c = mix(c, algae, wet * 0.82);
-  c *= (0.50 + 0.16 * n.y + 0.56 * max(dot(n, sun), 0.0));
+  c *= daylight(spot, n);
   vec3 look = normalize(spot - eye);
   if (swell > 0.0 && grain < 1.5 && spot.y - moment.z < 2.8) {
     // Each crest climbs the rock in a second and drains off it until the next one.
@@ -1796,6 +1828,8 @@ out float luck;
 out float royal;
 flat out float slim;
 flat out float remote;
+// Leaves read the sun at their corners: a card is small, and overdrawn many times.
+out float shining;
 void main() {
   vec2 p = palm.xy;
   luck = palm.z;
@@ -1841,9 +1875,8 @@ void main() {
     if (upright > 0.5 && part < 2.5) c.y -= (0.45 * abs(blade.y) + 0.25 * loose) * blade.x * big;
     spot = vec3(axis.x, h - 0.35 + tall, axis.y) + c;
   }
-  if (thrown > 0.0) spot = fallen(spot);
+  shining = thrown > 0.0 || part < 0.5 || part > 2.5 ? 1.0 : sunAt(spot, vec3(0.0, 1.0, 0.0));
   gl_Position = camera * vec4(spot, 1.0);
-  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
 }`;
 
 export const PALM_FRAGMENT = `${COMMON}
@@ -1856,6 +1889,7 @@ flat in float slim;
 flat in float remote;
 ${DITHER}
 out vec4 color;
+in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(remote)) discard;
   float part = leaf.z, t = leaf.x, s = abs(leaf.y), solid = 1.0, one = 0.5;
@@ -1868,9 +1902,9 @@ void main() {
     float teeth = clamp((fill - abs(fract(x) - 0.5 - 0.5 * s * (fract(one * 7.0) - 0.5)) * 2.0) / max(2.0 * fine, 0.001) + 0.5, 0.0, 1.0);
     solid = mix(teeth, mix(0.75, 0.08, s * s), smoothstep(0.35, 0.9, fine));
     solid = max(solid, 1.0 - smoothstep(0.03, 0.05 + fwidth(s), s));
-    if (solid < (thrown > 0.0 ? 0.5 : 0.12)) discard;
+    if (solid < (thrown > 0.0 ? 0.3 : 0.12)) discard;
   }
-  if (thrown > 0.0) { color = dusk(spot); return; }
+  if (thrown > 0.0) { color = vec4(0.0); return; }
   vec3 look = normalize(eye - spot), n = normalize(facing);
   vec3 c;
   if (part < 0.5) {
@@ -1895,7 +1929,7 @@ void main() {
       c = mix(c, vec3(0.62, 0.64, 0.54), 0.65 * smoothstep(0.58, 0.78, noise(vec2(atan(n.z, n.x) * 2.5, t * 4.0) + luck * 30.0)));
       c = mix(c, mix(vec3(0.27, 0.41, 0.13), vec3(0.45, 0.55, 0.21), stain), smoothstep(0.79, 0.81, t / slim));
     }
-    c *= 0.62 + 0.5 * max(dot(n, sun), 0.0);
+    c *= daylight(spot, n);
   } else if (part < 2.5) {
     float side = dot(n, look) < 0.0 ? -1.0 : 1.0, lit = dot(n, sun) * side;
     vec3 green = mix(vec3(0.15, 0.27, 0.08), vec3(0.30, 0.39, 0.13), 0.45 * s + 0.35 * one + 0.3 * fract(luck * 53.0));
@@ -1905,12 +1939,13 @@ void main() {
     if (slim > 0.0) green *= vec3(1.12, 1.18, 0.95);
     green = mix(vec3(0.46, 0.45, 0.22), green, smoothstep(0.02, 0.06, s));
     float inner = 0.6 + 0.4 * smoothstep(0.0, 0.5, t);
-    c = green * inner * (0.62 + 0.62 * max(lit, 0.0));
+    float sunlit = shining;
+    c = green * inner * lightOn(spot, n * side, sunlit);
     // Seen against the sun, a blade lets the light through.
-    c += green * vec3(1.0, 0.95, 0.35) * 0.55 * max(-lit, 0.0) * inner;
-    c += 0.16 * pow(max(dot(reflect(-sun, n * side), look), 0.0), 18.0) * step(part, 1.5) * step(0.0, lit);
+    c += green * vec3(1.0, 0.95, 0.35) * 0.55 * max(-lit, 0.0) * inner * sunlit;
+    c += 0.16 * pow(max(dot(reflect(-sun, n * side), look), 0.0), 18.0) * step(part, 1.5) * step(0.0, lit) * sunlit;
   } else {
-    c = mix(vec3(0.42, 0.52, 0.18), vec3(0.76, 0.60, 0.20), step(0.6, fract(luck * 17.0))) * (0.6 + 0.6 * max(dot(n, sun), 0.0));
+    c = mix(vec3(0.42, 0.52, 0.18), vec3(0.76, 0.60, 0.20), step(0.6, fract(luck * 17.0))) * daylight(spot, n);
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;
@@ -1949,7 +1984,7 @@ in vec3 skin;
 out vec4 color;
 void main() {
   float hide = 0.88 + 0.24 * noise(spot.xz * 3.0 + spot.y * 4.0);
-  color = vec4(hazed(skin * hide * (0.55 + 0.6 * max(dot(normalize(facing), sun), 0.0)), spot), 1.0);
+  color = vec4(hazed(skin * hide * daylight(spot, normalize(facing)), spot), 1.0);
 }`;
 
 export const SKY_VERTEX = `#version 300 es
@@ -2096,10 +2131,7 @@ void main() {
   vec3 hair = lucky.x < 0.75 ? vec3(0.07, 0.05, 0.04) : lucky.x < 0.9 ? vec3(0.24, 0.15, 0.08) : vec3(0.52, 0.50, 0.47);
   vec3 canvas = lucky.z < 0.3 ? vec3(0.12, 0.27, 0.52) : lucky.z < 0.55 ? vec3(0.66, 0.16, 0.13) : lucky.z < 0.75 ? vec3(0.13, 0.45, 0.44) : lucky.z < 0.9 ? vec3(0.86, 0.62, 0.16) : vec3(0.16, 0.36, 0.22);
   dye = part < 0.5 ? paint.rgb : part < 1.5 ? one : part < 2.5 ? skin : part < 3.5 ? two * 0.8 : part < 4.5 ? hair : part < 5.5 ? two : mix(vec3(0.86, 0.85, 0.80), canvas, step(0.8, paint.r));
-  // On the sea the shadow rides the same wave as the boat.
-  if (thrown > 0.0) spot = kind > 5.5 ? fallen(spot - vec3(0.0, lifted, 0.0)) + vec3(0.0, lifted + 0.06, 0.0) : fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
-  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
   if (distance(vec3(p.x, h, p.y), eye) > within || distance(vec3(p.x, h, p.y), eye) <= from) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
@@ -2110,7 +2142,7 @@ in vec3 dye;
 uniform float kind;
 out vec4 color;
 void main() {
-  if (thrown > 0.0) { color = dusk(spot); return; }
+  if (thrown > 0.0) { color = vec4(0.0); return; }
   vec3 look = normalize(eye - spot), n = normalize(facing);
   float lit = dot(n, sun);
   vec3 c;
@@ -2119,9 +2151,11 @@ void main() {
     c = dye * (0.25 + 0.55 * dye) * (0.55 + 0.8 * abs(lit));
   } else {
     if (dot(n, look) < 0.0) { n = -n; lit = -lit; }
-    c = dye * (0.58 + 0.55 * max(lit, 0.0));
+    float sunlit = sunAt(spot, n);
+    // A hull throws light back into its own shade, which would else take the blue of the sky alone.
+    c = dye * lightOn(spot, n, mix(kind > 5.5 ? 0.25 : 0.0, 1.0, sunlit));
     // Aluminum and resin take a soft gleam of the sun; cloth only a sheen.
-    c += (kind < 1.5 ? 0.10 : 0.03) * pow(max(dot(reflect(-sun, n), look), 0.0), 18.0);
+    c += (kind < 1.5 ? 0.10 : 0.03) * pow(max(dot(reflect(-sun, n), look), 0.0), 18.0) * sunlit;
   }
   if (kind > 5.5) {
     if (dot(n, look) < 0.0) n = -n;
@@ -2149,6 +2183,8 @@ out vec3 ray;
 out vec3 local;
 out vec3 facing;
 out vec4 dye;
+// Leaves read the sun at their corners: a card is small, and overdrawn many times.
+out float shining;
 void main() {
   mat2 spin = mat2(cos(place.z), sin(place.z), -sin(place.z), cos(place.z));
   vec2 p = place.xy + spin * corner.xz;
@@ -2163,9 +2199,9 @@ void main() {
   ray = spot - eye;
   local = corner;
   dye = paint;
-  if (thrown > 0.0) spot = fallen(spot);
+  shining = thrown <= 0.0 && dye.a > 21.5 ? sunAt(spot, vec3(0.0, 1.0, 0.0)) : 1.0;
   gl_Position = camera * vec4(spot, 1.0);
-  if (thrown > 0.0 || floored > 0.5) gl_Position.z -= (floored > 0.5 ? 0.0003 : 0.0010) * gl_Position.w;
+  if (floored > 0.5) gl_Position.z -= 0.0003 * gl_Position.w;
   // Bank rock: the ground's 28 m triangles stand above heightAt by the river and would bite straight notches out of its foot,
   // so its depth is taken half a meter nearer the eye.
   if (bank) {
@@ -2357,7 +2393,8 @@ vec3 flaked(vec3 c, vec2 q, float pixel) {
 // The soft gray clouds of damp in old whitewash, and the brown that rain splashes up its foot.
 vec3 clouded(vec3 c, vec2 q) {
   float gray = smoothstep(0.46, 0.74, noise(q * vec2(0.55, 0.85) + 71.0) * 0.66 + noise(q * 2.3) * 0.24 + noise(q * 8.0) * 0.1);
-  c *= 1.0 - gray * vec3(0.3, 0.27, 0.23);
+  // Faint: any darker and they read as shadows beside the real ones.
+  c *= 1.0 - gray * vec3(0.15, 0.135, 0.115);
   float splash = smoothstep(0.85, 0.05, q.y - 0.45 * noise(q * vec2(1.7, 3.0) + 13.0) - 0.16 * noise(q * 11.0));
   return mix(c, c * vec3(0.68, 0.56, 0.41), splash * 0.85);
 }
@@ -2409,7 +2446,8 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     if (h < 1.0 && kind < 16.2) c = mix(c, c * 0.8, smoothstep(0.78, 0.83, noise(q * 9.0 + 31.0)) * smoothstep(1.0, 0.2, h) * mid);
   }
   // Less light reaches into the corner a wall makes with the ground.
-  return c * (0.62 + 0.38 * smoothstep(-0.02, 0.4, h));
+  // Where the foot map is read, it darkens that corner instead.
+  return c * mix(0.62 + 0.38 * smoothstep(-0.02, 0.4, h), 1.0, lampOn[3]);
 }
 // Ribbed sheet: the ribs run down the slope, a third of a meter apart, and give way to their mean before they can shimmer.
 // Drawn here and not in the mesh, the roof is the same from any distance.
@@ -2466,6 +2504,21 @@ vec3 parking(vec2 q) {
   vec3 c = vec3(0.30, 0.30, 0.31) * (0.9 + 0.2 * noise(q * 0.4));
   return mix(c, vec3(0.82, 0.82, 0.80), line);
 }
+// How far a spot of the bank's granite stands above the water, negative where it is not drawn: below the ground or under the
+// river. Heights come from the ground rather than the corners, so the waterline is a smooth curve, and the water level is guessed
+// as the stream guesses it, from the lowest ground nearby.
+float emerged(vec3 p) {
+  if (p.y - heightAt(p.xz) < -0.08) return -1.0;
+  float level = heightAt(p.xz);
+  for (int k = 0; k < 4; k++) {
+    vec2 d = vec2(k == 0 ? 5.0 : k == 1 ? -5.0 : 0.0, k == 2 ? 5.0 : k == 3 ? -5.0 : 0.0);
+    level = min(level, heightAt(p.xz + d));
+  }
+  level = max(level, moment.z - 0.6) + 0.2;
+  // Noise wants small numbers: at city coordinates its finest octaves turn to speckle.
+  return p.y - level + 0.05 * (noise(mod(p.xz, 512.0) * 0.9 + time * 0.3) - 0.5);
+}
+in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
   if (dye.a > ${STREWN.soil - 0.5}) {
@@ -2484,10 +2537,10 @@ void main() {
       held = smoothstep(0.03, 0.008, 0.13 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)))) * step(0.04, cover);
     }
     if (cover * 1.5 - 0.22 + 0.45 * held < grain) discard;
-    if (thrown > 0.0) { color = dusk(spot); return; }
+    if (thrown > 0.0) { color = vec4(0.0); return; }
     vec3 n = vec3(0.0, 1.0, 0.0);
     vec3 c = detailed(dye.rgb, ${DETAIL_ROLE.earth.toFixed(2)}, spot, n);
-    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    c *= daylight(spot, n);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
@@ -2497,7 +2550,7 @@ void main() {
     vec2 q = mod(spot.xz, 512.0);
     float cover = fract(dye.a), crumb = noise(q * 9.0) * 0.6 + noise(q * 27.0) * 0.4;
     if (cover < 0.95 && cover < crumb * 1.1 - 0.05 + 0.12 * (hash(floor(q * 80.0)) - 0.5)) discard;
-    if (thrown > 0.0) { color = dusk(spot); return; }
+    if (thrown > 0.0) { color = vec4(0.0); return; }
     float near = smoothstep(0.08, 0.015, max(fwidth(q.x), fwidth(q.y)));
     vec3 c = dye.rgb * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5));
     c *= 1.0 - 0.28 * smoothstep(0.52, 0.72, noise(q * 0.8 + 9.0));
@@ -2509,8 +2562,17 @@ void main() {
       c = mix(c, vec3(0.64, 0.61, 0.55) * (0.6 + 0.6 * hash(cell + 3.0)), stone * near);
     }
     vec3 n = vec3(0.0, 1.0, 0.0);
-    c *= 0.56 + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    c *= daylight(spot, n);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
+  bool granite = dye.a > 5.5 && dye.a <= 7.5;
+  // A caster has the shape that is drawn.
+  if (thrown > 0.0) {
+    if (granite && emerged(spot) < 0.0) discard;
+    // Overhead wires.
+    if (dye.a > 0.1 && dye.a < 0.4) discard;
+    color = vec4(0.0);
     return;
   }
   if (dye.a > 21.5) {
@@ -2518,15 +2580,15 @@ void main() {
     // the drawing, so the light falls by the plane of the card.
     vec4 drawn = shrunkCard(facing.xy, floor(dye.a - 21.5), thrown > 0.0 ? 1.0 : eyeRoom(distance(eye, spot)));
     if (drawn.a < 0.45) discard;
-    if (thrown > 0.0) { color = dusk(spot); return; }
+    if (thrown > 0.0) { color = vec4(0.0); return; }
     vec3 own = normalize(cross(dFdx(ray), dFdy(ray))), look = normalize(spot - eye);
     if (dot(own, look) > 0.0) own = -own;
     vec3 leaf = dye.rgb * drawn.rgb / max(drawn.a, 0.01) * 1.55;
-    vec3 c = leaf * (0.55 + 0.55 * max(dot(own, sun), 0.0) + 0.14 * own.y) + leaf * vec3(1.0, 0.95, 0.4) * 0.5 * max(dot(-own, sun), 0.0);
+    float sunlit = shining;
+    vec3 c = leaf * lightOn(spot, own, sunlit) + leaf * vec3(1.0, 0.95, 0.4) * 0.5 * sunlit * max(dot(-own, sun), 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
-  if (thrown > 0.0) { color = dusk(spot); return; }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
   if (dye.a > 21.1) {
@@ -2569,14 +2631,16 @@ void main() {
     return;
   }
   if (dye.a > 15.5) {
+    vec3 smooth_ = n;
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
-    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    // The maps are read with the face's own normal, so the grain does not speckle the shadow.
+    c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
   if (dye.a > 8.5) {
     vec3 c = surface(dye.rgb, dye.a, spot, n);
-    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    c *= daylight(spot, n);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
@@ -2586,29 +2650,18 @@ void main() {
     vec3 green = mix(vec3(0.27, 0.38, 0.13), vec3(0.40, 0.49, 0.20), 0.6 * noise(spot.xz / 19.0) + 0.4 * grain);
     green = mix(green, vec3(0.50, 0.47, 0.25), 0.25 + 0.5 * smoothstep(0.45, 0.85, noise(spot.xz / 23.0 + 40.0)));
     green *= 1.0 + 0.35 * exp(-far / 25.0) * (noise(spot.xz * vec2(31.0, 23.0)) - 0.5);
-    green *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    green *= daylight(spot, n);
     color = vec4(hazed(shaded(green, spot, 0.26), spot), 1.0);
     return;
   }
   if (dye.a > 5.5) {
     // Granite of the river bank, after photos of the mouth of the Tabatinga: gray brown, stained dark where rain runs down,
-    // broken by long cracks along the bank, with a pale band of salt above a dark wet line. Heights come from the ground here
-    // rather than the corners, so the waterline is a smooth curve; the water level is guessed as the stream guesses it, from the
-    // lowest ground nearby.
-    float h = spot.y - heightAt(spot.xz);
-    if (h < -0.08) discard;
-    float level = heightAt(spot.xz);
-    for (int k = 0; k < 4; k++) {
-      vec2 d = vec2(k == 0 ? 5.0 : k == 1 ? -5.0 : 0.0, k == 2 ? 5.0 : k == 3 ? -5.0 : 0.0);
-      level = min(level, heightAt(spot.xz + d));
-    }
-    level = max(level, moment.z - 0.6) + 0.2;
-    // Noise wants small numbers: at city coordinates its finest octaves turn to speckle.
-    vec2 q = mod(spot.xz, 512.0);
-    float above = spot.y - level + 0.05 * (noise(q * 0.9 + time * 0.3) - 0.5);
+    // broken by long cracks along the bank, with a pale band of salt above a dark wet line.
+    float above = emerged(spot);
     // Under the water the river is drawn instead: its own surface stands in depth there, and a rock deeper than it would show
     // only where that surface happens to stop.
     if (above < 0.0) discard;
+    vec2 q = mod(spot.xz, 512.0);
     vec2 bq = q * 1.6;
     float e = 0.15;
     vec2 bump = vec2(noise(bq + vec2(e, 0.0)) - noise(bq - vec2(e, 0.0)), noise(bq + vec2(0.0, e)) - noise(bq - vec2(0.0, e))) / (2.0 * e);
@@ -2653,7 +2706,7 @@ void main() {
     // Ferns and seedlings in patches on the earth, kept off the low cut the river scours.
     vec3 leaves = mix(vec3(0.09, 0.13, 0.05), vec3(0.20, 0.26, 0.11), smoothstep(0.3, 0.75, noise(q * 0.9 + 7.0))) * (0.8 + 0.4 * grain);
     c = mix(c, leaves, soil * smoothstep(0.55, 0.72, noise(q * 0.45 + 17.0)) * smoothstep(0.6, 1.3, above));
-    float light = 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    vec3 light = daylight(spot, n);
     vec3 look = normalize(spot - eye);
     // Wet rock shines.
     c = c * light + wet * 0.2 * pow(max(dot(reflect(look, n), sun), 0.0), 40.0);
@@ -2662,7 +2715,7 @@ void main() {
   }
   if (dye.a > 3.5) {
     vec3 c = dye.a > 4.5 ? parking(dye.xy) : seafront(dye.xy, dye.z);
-    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    c *= daylight(spot, n);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
@@ -2680,13 +2733,14 @@ void main() {
     float net = pow(1.0 - abs(noise(q * 1.6 + time * 0.22) - noise(q * 1.6 + 5.0 - time * 0.19)), 12.0);
     vec3 look = normalize(spot - eye), up = normalize(vec3(t.x, 1.0, t.y));
     vec3 pool = dye.rgb * (0.80 + 0.30 * net) * (1.0 - 0.16 * tiles) * (0.90 + 0.16 * noise(sunk * 0.45));
+    pool *= mix(0.72, 1.0, sunAt(spot, vec3(0.0, 1.0, 0.0)));
     pool = mix(pool, haze, 0.7 * pow(1.0 - max(dot(-look, up), 0.0), 4.0)) + 0.5 * pow(max(dot(reflect(look, up), sun), 0.0), 160.0);
     color = vec4(hazed(shaded(pool, spot, 0.26), spot), 1.0);
     return;
   }
   vec3 c = dye.a > 0.5 ? mosaic(dye.xy, dye.a > 1.5) : dye.rgb * (0.97 + 0.04 * noise(vec2(spot.x + spot.z, spot.y) * 1.7));
   // Less sky reaches what looks down, and the ground gives some light back.
-  c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+  c *= daylight(spot, n);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 
@@ -2861,9 +2915,7 @@ void main() {
   facing = vec3(across.x, 0.0, across.y);
   face = vec2(at, up);
   kind = vec3(trait.x, trait.w, tall);
-  if (thrown > 0.0) spot = fallen(spot);
   gl_Position = camera * vec4(spot, 1.0);
-  if (thrown > 0.0) gl_Position.z -= 0.0004 * gl_Position.w;
 }`;
 
 export const WALL_FRAGMENT = `${COMMON}
@@ -2873,8 +2925,13 @@ in vec2 face;
 flat in vec3 kind;
 out vec4 color;
 void main() {
-  if (thrown > 0.0) { color = dusk(spot); return; }
   float above = face.y - kind.z;
+  // The razor wire is too thin to shade anything.
+  if (thrown > 0.0) {
+    if (above > 0.06) discard;
+    color = vec4(0.0);
+    return;
+  }
   if (above > 0.06) {
     // Razor wire in coils some 50 cm across, a loop every 13 cm, as on the photos of the east side. Each wire is too thin
     // for a pixel past a few meters, so a pixel keeps it by chance, as often as the wire would cover it.
@@ -2912,5 +2969,5 @@ void main() {
     c *= 1.0 - 0.26 * smoothstep(0.45, 0.9, drip) - 0.22 * smoothstep(0.55, 0.0, face.y + 0.3 * noise(spot.xz * 1.5));
     c *= 0.95 + 0.10 * noise(spot.xz * 6.0 + spot.y * 6.0) * fine;
   }
-  color = vec4(hazed(shaded(c * (0.58 + 0.52 * max(dot(n, sun), 0.0)), spot, 0.26), spot), 1.0);
+  color = vec4(hazed(shaded(c * daylight(spot, n), spot, 0.26), spot), 1.0);
 }`;

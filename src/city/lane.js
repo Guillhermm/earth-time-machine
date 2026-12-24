@@ -11,6 +11,8 @@ const through = (F, { s, wide, low, high }, out, back, color, deep = 0.45) => [
 ].flatMap(([[a, b], [c, d]]) => tinted([F.at(a, out, b), F.at(c, out, d), F.at(c, back, d), F.at(a, back, b)], [color, color, shade(color, deep), shade(color, deep)], 'concrete'));
 // How dark it is behind each hole: some are open to the yard, some choked with mortar and leaves.
 const behind = (i, seed) => shade([0.07, 0.07, 0.085], 0.25 + 1.05 * luck(seed + i, 35) ** 2);
+// Most holes are open to the yard; the rest are choked with mortar and leaves.
+const open = (i, seed) => luck(seed + i, 35) < 0.7;
 
 // The openings of a wall of pierced blocks: rows of square holes, every other row moved half a step.
 const lattice = ({ from, to, low, high, step = 0.34, wide = 0.17 }) => many(Math.floor((high - low) / step), (row) => {
@@ -201,10 +203,10 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
     : [...coursed(F, half, 1, 0, F.long, -0.3, low, tone, seed), ...(band ? [...washed(F, half, () => top, tone, { holes, low, step: 0.6 }), ...coursed(F, half, 1, 0, F.long, top, high, tone, seed + 7)] : [])];
   return [
     ...front_,
-    ...washed(F, -half, () => high, tone, { step: 0.5, rise: 0.4, kind }),
+    ...washed(F, -half, () => high, tone, { holes: holes.filter((h, i) => open(i, seed)), step: 0.5, rise: 0.4, kind }),
     ...holes.flatMap((hole, i) => [
-      ...through(F, hole, half, -half + 0.03, shade(color, 0.56), 0.12 + 0.2 * luck(seed + i, 36)),
-      ...F.face(hole.s, hole.s + hole.wide, -half + 0.03, hole.low, hole.high, coat(behind(i, seed), 'concrete')),
+      ...through(F, hole, half, open(i, seed) ? -half : -half + 0.03, shade(color, 0.56), open(i, seed) ? 0.7 : 0.12 + 0.2 * luck(seed + i, 36)),
+      ...(open(i, seed) ? [] : F.face(hole.s, hole.s + hole.wide, -half + 0.03, hole.low, hole.high, coat(behind(i, seed), 'concrete'))),
       // The lip of mortar the sill of each block leaves, which catches the light and throws a line of shade.
       ...F.block(hole.s, hole.s + hole.wide, half - 0.004, half + 0.008 + 0.006 * luck(seed + i, 37), hole.low - 0.018, hole.low, coat(shade(tone(hole.s, hole.low), 0.82), 'concrete')),
     ]),
