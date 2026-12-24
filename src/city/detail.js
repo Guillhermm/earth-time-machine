@@ -4,7 +4,9 @@ import { plain, quad, rod, tri } from './shapes.js';
 import { limb } from './trees.js';
 
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
-export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25 };
+export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
+  // Walls of lane.js, which carry their own dirt, old and freshly painted; and beaten sand.
+  paint: 16.25, clean: 16.375, earth: 19.25 };
 export const LEAF_CARD = 22;
 // Ground with a broken edge. It discards, so it goes with the leaf cards to the program that may.
 export const LOOSE = 40;
@@ -743,7 +745,7 @@ const verge = (F, top, light) => {
 
 // A wall of concrete blocks under whitewash, each block its own, a little proud or sunk, with chamfered edges. With a
 // rise it is the gable end of a roof: it climbs that much from its first end to its last.
-const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, light = false }) => {
+const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, coping = true, light = false }) => {
   const F = front(a, b);
   const top = (s) => high + (rise * s) / F.long;
   const courses = Math.floor(Math.max(high, high + rise) / 0.2);
@@ -781,7 +783,7 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, light = 
       return [...quad(...face_, paint), ...back.flatMap((p, k) => quad(p, back[(k + 1) % 4], face_[(k + 1) % 4], face_[k], paint))];
     }).flat()).flat(),
     ...(worn && !light ? stains() : []),
-    ...(rise ? verge(F, top, light) : [
+    ...(rise ? verge(F, top, light) : !coping ? F.block(0, F.long, -0.12, 0.12, courses * 0.2, courses * 0.2 + 0.07, coat(shade(color, 0.72), 'concrete')) : [
     ...capping(F, 0, F.long, 0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
     ...capping(F, 0.1, F.long, -0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
     ...capping(F, 0, F.long, 0, courses * 0.2 + 0.12, [0.64, 0.31, 0.2], 0.08, light),

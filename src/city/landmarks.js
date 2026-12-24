@@ -1250,7 +1250,7 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
     const path = one.path?.map(at);
     const [x, z] = path ? [0, 1].map((k) => (path[0][k] + path.at(-1)[k]) / 2) : at([one.lon, one.lat]);
     const own = (line) => line?.map(at).map(([a, b, ...rest]) => [a - x, b - z, ...rest]);
-    const items = one.items?.map((item) => ({ ...item, path: own(item.path) }));
+    const items = one.items?.map((item) => ({ ...item, path: own(item.path), ...(item.way && { way: own(item.way) }), ...(item.walls && { walls: item.walls.map(own) }) }));
     return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: own(one.path), items, rings: one.rings?.map((ring) => ring.map(at)) };
   });
 };

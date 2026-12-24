@@ -2333,7 +2333,11 @@ float trowelled(vec2 q, float near, float mid, vec3 along, vec3 across, inout ve
 }
 // Turns the normal by the lumps of wood, clay or concrete and returns their grain.
 float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
-  if (kind < 16.5) return trowelled(q, near, mid, along, across, n);
+  if (kind < 16.2) return trowelled(q, near, mid, along, across, n);
+  if (kind < 16.5) {
+    trowelled(q, near, mid, along, across, n);
+    return (noise(q * 37.0) - 0.5) * 2.0 * mid;
+  }
   if (near <= 0.0) return 0.0;
   // Wood runs upright on a wall: its grain is drawn out along the height.
   vec2 r = q * (kind < 17.5 ? vec2(2.2, 0.12) * 30.0 : vec2(kind < 18.5 ? 24.0 : 34.0));
@@ -2354,15 +2358,18 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 2.1 + p.y)) * noise(p.xz * 13.0));
     return mix(c, vec3(0.52, 0.53, 0.42), 0.5 * smoothstep(0.7, 0.8, noise(p.xz * 6.0 + 4.0)) * mid);
   }
+  // Beaten sand (lane.js) has its damp and its tracks in its own colors.
+  if (flat_ && kind > 19.1) return c * (1.0 + 0.2 * (noise(q * 47.0) - 0.5) * mid);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
   // Damp climbing from the foot, the darker the nearer the ground; thin runs under whatever juts above; chips in old paint.
   float damp = h < 1.0 ? smoothstep(0.7, -0.05, h - 0.22 * noise(q * vec2(2.2, 1.0))) : 0.0;
   c = mix(c, grime, 0.34 * damp);
   if (damp > 0.0) c = mix(c, vec3(0.3, 0.33, 0.18), 0.35 * damp * smoothstep(0.55, 0.75, noise(q * 6.0 + 3.0)));
   if (mid > 0.0) {
-    c *= 1.0 - 0.07 * mid * smoothstep(0.62, 0.9, noise(vec2(q.x * 11.0, q.y * 0.55)));
+    // A wall painted not long ago (lane.js, 16.375) has no runs.
+    if (kind < 16.3 || kind > 16.5) c *= 1.0 - 0.07 * mid * smoothstep(0.62, 0.9, noise(vec2(q.x * 11.0, q.y * 0.55)));
     // Old paint chips near the ground, where it is knocked.
-    if (h < 1.0 && kind < 16.5) c = mix(c, c * 0.8, smoothstep(0.78, 0.83, noise(q * 9.0 + 31.0)) * smoothstep(1.0, 0.2, h) * mid);
+    if (h < 1.0 && kind < 16.2) c = mix(c, c * 0.8, smoothstep(0.78, 0.83, noise(q * 9.0 + 31.0)) * smoothstep(1.0, 0.2, h) * mid);
   }
   // Less light reaches into the corner a wall makes with the ground.
   return c * (0.62 + 0.38 * smoothstep(-0.02, 0.4, h));

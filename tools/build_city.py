@@ -14,6 +14,7 @@ from PIL import Image
 from scipy import ndimage as nd
 
 from flatten_spikes import level
+from lower_blocks import lower
 from places import utm
 
 Image.MAX_IMAGE_PIXELS = None
@@ -180,7 +181,9 @@ born = np.empty(len(boxes))
 for i in range(len(boxes)):
     born[i] = np.interp(luck[i], np.maximum.accumulate(curve[:, i]) + np.arange(5) * 1e-9, YEARS, left=1970)
 table = np.column_stack([boxes[:, 0] / WIDTH * 65535, boxes[:, 1] / DEPTH * 65535, boxes[:, 2] * 100, boxes[:, 3] * 100, (boxes[:, 4] % math.pi) / math.pi * 65535, tall * 100, born, rng.integers(0, 65535, len(boxes))])
-np.clip(table, 0, 65535).astype('<u2').tofile(out / 'buildings.bin')
+table = np.clip(table, 0, 65535).astype('<u2')
+lower(table, WEST, EAST, SOUTH, NORTH)
+table.tofile(out / 'buildings.bin')
 
 WIDE = {'motorway': 14, 'trunk': 12, 'primary': 11, 'secondary': 10, 'tertiary': 9, 'residential': 7, 'unclassified': 6, 'service': 4}
 ways = json.loads((src / 'roads.json').read_text())['elements']

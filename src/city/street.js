@@ -3,6 +3,7 @@
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
 import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, front, luck, litter, tufts } from './detail.js';
+import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export const LAWN_ROLE = 8;
@@ -494,9 +495,10 @@ const lotSpots = ({ path, width, count = 30, seed = 1 }) => {
 const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loose(heap(at, wide, 0.8, dir, (item.seed ?? 1) + j), (item.y ?? 0.124) + 0.001 * (j % 4), [LAWN, DRY, DAMP, BARE, DEEP, LAWN][j % 6]));
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, 'verge', 'foot', 'lot', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, verge: vergeGrass, foot: footGrass, lot: lotGrass, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, 'verge', 'foot', 'lot', 'hut', 'boat', 'tractor']);
+const BODY = { ...DETAIL, ...ALLEY, verge: vergeGrass, foot: footGrass, lot: lotGrass, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
+  ...ALLEY_FLOOR,
   verge: vergeFloor,
   foot: footFloor,
   lot: lotFloor,

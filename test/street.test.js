@@ -19,7 +19,12 @@ const numbers = (name) => { const file = readFileSync(new URL(name, folder)); re
 const city = json('city.json');
 const placed = placeLandmarks(json('landmarks.json'), city);
 const streets = placed.filter((l) => l.model === 'street');
-const items = (kind) => streets.flatMap((s) => s.items.filter((i) => i.kind === kind).map((i) => ({ ...i, path: i.path.map(([x, z, ...rest]) => [s.x + x, s.z + z, ...rest]) })));
+// An item of a street as it stands over the city, with every path it lists.
+const over = (s, item) => {
+  const moved = (path) => path.map(([a, b, ...rest]) => [s.x + a, s.z + b, ...rest]);
+  return { ...item, path: moved(item.path), ...(item.way && { way: moved(item.way) }), ...(item.walls && { walls: item.walls.map(moved) }) };
+};
+const items = (kind) => streets.flatMap((s) => s.items.filter((i) => i.kind === kind).map((i) => over(s, i)));
 const of = (id, kind) => {
   const { x, z, items: own } = streets.find((s) => s.id === id);
   return own.filter((i) => i.kind === kind).map((i) => ({ ...i, path: i.path.map(([a, b]) => [x + a, z + b]) }));
@@ -91,10 +96,11 @@ test('the estimated blocks give way to the modeled sheds, from 2021 on, and noth
   assert.ok(yards.length > 0);
   yards.forEach(({ from }) => assert.ok(from > 2000 && from <= 2026));
   const sheds = items('shed').map((s) => s.path);
+  const built = ['tinshed', 'skillion'].flatMap(items).map((s) => s.path);
   const years = goneYears(rows, city, yards);
   const gone = spots.filter((_, i) => years[i]);
   assert.ok(gone.length >= 4);
-  const taken = footprints(sheds, items('villa'));
+  const taken = [...footprints(sheds, items('villa')), ...built];
   gone.forEach((p) => assert.ok(taken.some((ring) => inside(p, ring) || distance(p, [...ring, ring[0]]) < 6), `${p}`));
   spots.filter((p) => sheds.some((ring) => inside(p, ring))).forEach((p) => assert.ok(gone.includes(p), `${p} stands inside a shed`));
 });
@@ -168,8 +174,9 @@ test('a street that stands where blocks were is swapped with them by distance, t
 test('each swapped street hides the blocks under its own sheds, so it never leaves them to another', () => {
   modeled.forEach((s) => {
     const sheds = of(s.id, 'shed').map((i) => i.path);
+    const built = ['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path);
     const own = new Set(hidden([s]));
-    own.forEach((i) => assert.ok(footprints(sheds, of(s.id, 'villa')).some((ring) => inside(spots[i], ring) || distance(spots[i], [...ring, ring[0]]) < 6), `${s.id} hides ${spots[i]}`));
+    own.forEach((i) => assert.ok([...footprints(sheds, of(s.id, 'villa')), ...built].some((ring) => inside(spots[i], ring) || distance(spots[i], [...ring, ring[0]]) < 6), `${s.id} hides ${spots[i]}`));
     spots.forEach((p, i) => { if (sheds.some((ring) => inside(p, ring))) assert.ok(own.has(i), `${s.id} stands on ${p}`); });
   });
 });
@@ -307,8 +314,9 @@ test('no building of any street stands on a road of the map or on its sidewalk',
 
 test('no furniture of any street stands on the asphalt, and no sidewalk of its own covers it', () => {
   streets.forEach((s) => s.items.forEach((item) => {
-    if (BUILDINGS.includes(item.kind) || item.kind === 'gable') return;
-    const at = { ...item, path: item.path.map(([a, b, ...rest]) => [s.x + a, s.z + b, ...rest]) };
+    // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
+    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth') return;
+    const at = over(s, item);
     const { body, floor } = streetscape({ items: [at] });
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
@@ -347,8 +355,9 @@ test('every part of a street is made of corners of ten numbers that stay beside 
     const { body, floor } = streetscape({ items: [item] });
     const points = [...floor, ...body];
     assert.equal(points.length % 30, 0, `${s.id} ${item.kind}`);
-    const xs = item.path.map(([x]) => x);
-    const zs = item.path.map(([, z]) => z);
+    const listed = [...item.path, ...(item.way ?? [])];
+    const xs = listed.map(([x]) => x);
+    const zs = listed.map(([, z]) => z);
     // Poles carry a lamp arm and the roofs and canopies jut out; nothing reaches farther than that.
     const margin = 10;
     corners(points).forEach((c) => {

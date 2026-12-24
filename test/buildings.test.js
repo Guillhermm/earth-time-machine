@@ -83,3 +83,10 @@ test('no building covers another', () => {
   }));
   assert.equal(covered, 0);
 });
+
+test('behind Rua Serafim no block stands taller than its street photos show', () => {
+  const [x, z] = [((-45.275225 - city.west) / (city.east - city.west)) * city.width, ((city.north - -23.574382) / (city.north - city.south)) * city.depth];
+  const near = boxes.map((box, i) => [box, b[i * 8 + 5] / 100]).filter(([box]) => Math.hypot(box.x - x, box.z - z) < 60);
+  assert.ok(near.length >= 6);
+  assert.ok(near.every(([, tall]) => tall < 16), `${Math.max(...near.map(([, tall]) => tall))} m`);
+});

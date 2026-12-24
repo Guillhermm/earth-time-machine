@@ -1,0 +1,471 @@
+// The pieces of a back lane seen from arm's length: walls with their thickness, holes, cracks and dirt, ribbed sheet, a tin
+// shed with its sliding door, a low house under one slope of tiles, and what lies about. Set out along fronts as detail.js does.
+import { DETAIL_ROLE, coat, front, luck, pierced, shade, tiles } from './detail.js';
+import { quad, rod, tri } from './shapes.js';
+
+const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
+
+// The faces inside a hole, from one depth to the other, darker the deeper.
+const through = (F, { s, wide, low, high }, out, back, color) => [
+  [[s, low], [s + wide, low]], [[s + wide, low], [s + wide, high]], [[s + wide, high], [s, high]], [[s, high], [s, low]],
+].flatMap(([[a, b], [c, d]]) => tinted([F.at(a, out, b), F.at(c, out, d), F.at(c, back, d), F.at(a, back, b)], [color, color, shade(color, 0.45), shade(color, 0.45)], 'concrete'));
+
+// The openings of a wall of pierced blocks: rows of square holes, every other row moved half a step.
+const lattice = ({ from, to, low, high, step = 0.34, wide = 0.17 }) => many(Math.floor((high - low) / step), (row) => {
+  const off = row % 2 ? step / 2 : 0;
+  return Array.from({ length: Math.floor((to - from - off - wide) / step) + 1 }, (_, i) => ({ s: from + off + i * step, wide, low: low + row * step, high: low + row * step + wide }));
+});
+
+const ramp = (from, to, v) => Math.max(0, Math.min(1, (v - from) / (to - from)));
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+// Noise that changes smoothly, about once for each unit.
+export const drift = (x, y = 0) => {
+  const [i, j] = [Math.floor(x), Math.floor(y)];
+  const [u, v] = [x - i, y - j].map((t) => t * t * (3 - 2 * t));
+  const at = (di, dj) => luck(i + di, (j + dj) * 1.37);
+  return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
+};
+// A triangle or a quad whose corners each have their own color.
+const tinted = (corners, colors, kind) => {
+  const role = DETAIL_ROLE[kind] ?? 0;
+  const order = corners.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]];
+  return order.flatMap((three) => {
+    const flat = tri(corners[three[0]], corners[three[1]], corners[three[2]], [...colors[three[0]], role]);
+    three.forEach((corner, k) => {
+      for (let c = 0; c < 3; c++) flat[k * 10 + 6 + c] = colors[corner][c];
+    });
+    return flat;
+  });
+};
+
+const SOIL = [0.47, 0.4, 0.29];
+const MOLD = [0.3, 0.31, 0.27];
+// The color of a painted wall s meters along and y up: splashed with soil at the foot, darkened in runs from the top, and
+// never quite even between. A clean wall keeps only a little of the first.
+export const toneOf = (color, { high, seed = 3, foot = 1, top = 1, bare = 0 }) => (s, y) => {
+  const splash = 0.15 + 0.55 * drift(s * 1.4, seed) + 0.15 * drift(s * 3, seed + 9);
+  const run = 0.1 + 1.6 * drift(s * 2.3, seed + 4) ** 3 + 0.5 * drift(s * 7, seed + 2) ** 2;
+  const even = 0.95 + 0.07 * drift(s * 0.8, y * 0.9 + seed) + 0.03 * drift(s * 3.3, y * 2.7);
+  const painted = mix(mix(shade(color, even), SOIL, Math.min(1, foot * 0.6 * ramp(splash, -0.1, y) ** 1.5)), MOLD, top * 0.55 * ramp(high(s) - run, high(s), y) * drift(s * 3.1, y * 0.4 + seed));
+  // Along the top the rain has taken the paint off, deeper in some places than in others.
+  const deep = 0.04 + 0.5 * drift(s * 1.1, seed + 21) ** 3;
+  return mix(painted, [0.56, 0.55, 0.51], bare * ramp(high(s) - deep - 0.2, high(s) - deep + 0.1, y) * (0.5 + drift(s * 9, y * 9)));
+};
+
+const steps = (from, to, step, also = []) => {
+  const n = Math.max(1, Math.round((to - from) / step));
+  return [...new Set([...Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n), ...also.filter((v) => v > from && v < to)])].sort((p, q) => p - q);
+};
+
+// One face of a wall as a grid fine enough to carry its weather, with the holes left out. high(s) is its top.
+const washed = (F, out, high, tone, { holes = [], from = 0, to = F.long, low = -0.3, step = 0.3, rise = 0.25, kind = 'paint' } = {}) => {
+  const along = steps(from, to, step, holes.flatMap((h) => [h.s, h.s + h.wide]));
+  const edges = holes.flatMap((h) => [h.low, h.high]);
+  const tallest = Math.max(...along.map(high));
+  const up = steps(low, tallest, rise, edges);
+  return along.slice(1).flatMap((s1, i) => up.slice(1).flatMap((y1, j) => {
+    const [s0, y0] = [along[i], up[j]];
+    if (y0 >= high(s0) && y0 >= high(s1)) return [];
+    if (holes.some((h) => s0 >= h.s - 1e-6 && s1 <= h.s + h.wide + 1e-6 && y0 >= h.low - 1e-6 && y1 <= h.high + 1e-6)) return [];
+    const at = [[s0, Math.min(y0, high(s0))], [s1, Math.min(y0, high(s1))], [s1, Math.min(y1, high(s1))], [s0, Math.min(y1, high(s0))]];
+    return tinted(at.map(([s, y]) => F.at(s, out, y)), at.map(([s, y]) => tone(s, y)), kind);
+  }));
+};
+
+// Blocks under many coats of paint: the joints are shallow grooves, a little darker, and no two faces lie quite flush.
+const coursed = (F, out, side, from, to, low, high, tone, seed) => {
+  const backing = washed(F, out - 0.004 * side, () => high, (s, y) => shade(tone(s, y), 0.965), { from, to, low, step: 0.6, rise: 0.4 });
+  const blocks = many(Math.ceil((high - Math.max(0, low)) / 0.2), (j) => many(Math.ceil((to - from) / 0.4) + 1, (i) => {
+    const n = seed + j * 131 + i;
+    const shift = from + i * 0.4 - (j % 2) * 0.2;
+    const [s0, s1] = [Math.max(from, shift) + 0.004, Math.min(to, shift + 0.4) - 0.004];
+    const [y0, y1] = [Math.max(low, j * 0.2) + 0.004, Math.min(high, j * 0.2 + 0.2) - 0.004];
+    if (s1 - s0 < 0.04 || y1 - y0 < 0.04) return [];
+    const at = [[s0, y0], [s1, y0], [s1, y1], [s0, y1]];
+    const own = 0.98 + 0.03 * luck(n, 92);
+    return tinted(at.map(([s, y]) => F.at(s, out, y)), at.map(([s, y]) => shade(tone(s, y), own)), 'paint');
+  }));
+  return [...backing, ...blocks, ...washed(F, out, () => 0, tone, { from, to, low, step: 0.4 })];
+};
+
+// Where the paint has come away: an uneven patch with a thin raised rim, the paint of years before inside it and, in the
+// middle of some, the wall itself.
+const peel = (F, out, side, [s, up], radius, tone, seed) => {
+  const around = 26;
+  const ring = (k, lift) => Array.from({ length: around }, (_, i) => {
+    const a = (i / around) * Math.PI * 2;
+    const r = radius * k * (0.45 + 0.8 * drift(Math.cos(a) * 2.2 + seed, Math.sin(a) * 2.2) + 0.25 * luck(seed + i, 8));
+    return [s + Math.cos(a) * r * 1.5, Math.max(0.02, up + Math.sin(a) * r * 0.75), out + side * lift];
+  });
+  const [skirt, rim, inner, core] = [ring(1.16, 0.004), ring(1, 0.009), ring(0.9, 0.006), ring(0.45, 0.007)];
+  const old = (p) => mix(tone(p[0], p[1]), [0.55, 0.63, 0.61], 0.75 + 0.25 * drift(p[0] * 9, p[1] * 9));
+  const bare = (p) => mix(old(p), [0.56, 0.54, 0.48], luck(seed, 61) > 0.5 ? 0.8 : 0.1);
+  const band = (a, b, ca, cb) => many(around, (i) => {
+    const j = (i + 1) % around;
+    const at = [a[i], a[j], b[j], b[i]];
+    return tinted(at.map((p) => F.at(p[0], p[2], p[1])), [ca(a[i]), ca(a[j]), cb(b[j]), cb(b[i])], 'plaster');
+  });
+  const lit = (p) => shade(tone(p[0], p[1]), 1.06);
+  const under = (p) => shade(old(p), 0.82);
+  return [...band(skirt, rim, (p) => tone(p[0], p[1]), lit), ...band(rim, inner, lit, under), ...band(inner, core, under, old),
+    ...many(around, (i) => {
+      const at = [core[i], core[(i + 1) % around], [s, Math.max(0.02, up), out + side * 0.007]];
+      return tinted(at.map((p) => F.at(p[0], p[2], p[1])), at.map(bare), 'concrete');
+    })];
+};
+
+// A hair of a crack that wanders down and along.
+const crack = (F, out, side, [from, height], tone, seed) => {
+  let [s, up] = [from, height];
+  return many(12, (j) => {
+    const [s1, up1] = [s + 0.07 + 0.07 * luck(seed + j, 15), Math.max(0.05, up + 0.16 * (luck(seed + j, 16) - 0.64))];
+    const thick = 0.009 * (1 - j / 14);
+    const at = [[s, up], [s1, up1], [s1, up1 + thick * 0.8], [s, up + thick]];
+    [s, up] = [s1, up1];
+    return s1 > F.long ? [] : tinted(at.map(([x, y]) => F.at(x, out + side * 0.008, y)), at.map(([x, y]) => shade(tone(x, y), 0.55)), 'concrete');
+  });
+};
+
+// Damage gathered low on a wall, a place every few meters.
+const harm = (F, out, side, tone, seed, every = 5.5) => many(Math.floor(F.long / every), (i) => {
+  const k = seed + 37 * i;
+  const [s, up] = [i * every + 0.8 + (every - 1.6) * luck(k, 9), 0.25 + 0.8 * luck(k, 10) ** 2];
+  return [...peel(F, out, side, [s, up], 0.14 + 0.22 * luck(k, 11) ** 2, tone, k),
+    ...(luck(k, 12) > 0.4 ? crack(F, out, side, [s + 0.1, up + 0.5 + luck(k, 14)], tone, k + 5) : [])];
+});
+
+// Loose stones and crumbs of mortar, each its own.
+const pebble = ([x, y, z], r, color, seed) => {
+  const at = (i) => {
+    const a = (i / 5) * Math.PI * 2 + 6 * luck(seed, 17);
+    const reach = r * (0.65 + 0.7 * luck(seed + i, 18));
+    return [x + Math.cos(a) * reach, y + r * 0.1 * luck(seed + i, 19), z + Math.sin(a) * reach];
+  };
+  const top = [x + r * 0.4 * (luck(seed, 20) - 0.5), y + r * (0.6 + 0.6 * luck(seed, 21)), z + r * 0.4 * (luck(seed, 22) - 0.5)];
+  const paint = coat(shade(color, 0.7 + 0.55 * luck(seed, 23)), 'concrete');
+  return many(5, (i) => tri(at(i), top, at((i + 1) % 5), paint));
+};
+
+// A painted wall with its thickness. holes gives it a band of openings, dark behind; blocks lets the courses show through
+// the paint; clean leaves it nearly untouched and worn breaks its paint low down.
+const limewall = ({ path: [a, b], high, color, thick = 0.22, holes: band, blocks = false, clean = false, worn = false, seed = 3, light = false }) => {
+  const F = front(a, b);
+  const half = thick / 2;
+  const kind = clean ? 'clean' : 'paint';
+  const tone = toneOf(color, { high: () => high, seed, ...(clean ? { foot: 0.4, top: 0.05 } : blocks && { foot: 1.5, bare: 0.8, ...(worn && { top: 1.6 }) }) });
+  const holes = band ? lattice({ from: 0.2, to: F.long - 0.2, ...band }) : [];
+  const caps = [0, F.long].flatMap((s) => quad(F.at(s, -half, -0.3), F.at(s, half, -0.3), F.at(s, half, high), F.at(s, -half, high), coat(shade(color, 0.92), 'plaster')));
+  const n = Math.max(1, Math.round(F.long / 0.55));
+  // The mortar along the top, laid by hand.
+  const coping = many(n, (i) => F.block((i * F.long) / n, ((i + 1) * F.long) / n, -half - 0.015 - 0.02 * luck(seed + i, 24), half + 0.015 + 0.02 * luck(seed + i, 25), high, high + 0.03 + 0.04 * luck(seed + i, 26), coat(shade(color, (clean ? 0.82 : 0.66) + 0.16 * luck(seed + i, 27)), 'concrete')));
+  if (light) return [...[half, -half].flatMap((out) => washed(F, out, () => high, tone, { step: 4, rise: 1.4 })), ...caps, ...coping];
+  const [low, top] = band ? [band.low, band.high] : [high, high];
+  const front_ = !blocks ? washed(F, half, () => high, tone, { holes, kind })
+    : [...coursed(F, half, 1, 0, F.long, -0.3, low, tone, seed), ...(band ? [...washed(F, half, () => top, tone, { holes, low, step: 0.6 }), ...coursed(F, half, 1, 0, F.long, top, high, tone, seed + 7)] : [])];
+  return [
+    ...front_,
+    ...washed(F, -half, () => high, tone, { step: 0.5, rise: 0.4, kind }),
+    ...holes.flatMap((hole) => through(F, hole, half, -half + 0.03, shade(color, 0.62))),
+    ...(band ? F.face(0.1, F.long - 0.1, -half + 0.03, low, top, coat([0.07, 0.07, 0.08], 'concrete')) : []),
+    ...caps,
+    ...coping,
+    ...(clean ? [] : worn ? [half, -half].flatMap((out, k) => harm(F, out, Math.sign(out), tone, seed + 211 * k, 3)) : []),
+    ...many(Math.round(F.long * 7), (i) => pebble(F.at(luck(seed + i, 28) * F.long, (i % 2 ? 1 : -1) * (half + 0.03 + 0.22 * luck(seed + i, 29) ** 2), 0.11), 0.012 + 0.03 * luck(seed + i, 30) ** 3, [0.66, 0.58, 0.45], seed * 7 + i)),
+  ];
+};
+
+// Sheet rolled in ribs, standing along a wall: each sheet its own color and cut a little high or low.
+export const sheeting = (F, s0, s1, out, low, high, colors, { sheet = 0.65, seed = 5, light = false, top = () => high } = {}) => {
+  const step = light ? sheet : sheet / 8;
+  const n = Math.max(1, Math.round((s1 - s0) / step));
+  return many(n, (i) => {
+    const [p, q] = [s0 + (i * (s1 - s0)) / n, s0 + ((i + 1) * (s1 - s0)) / n];
+    const k = Math.floor((p - s0 + 1e-6) / sheet);
+    const depth = (j) => out + (light ? 0 : [0, 0.028, 0.028, 0][j % 4]);
+    const lip = 0.035 * (luck(seed + k, 31) - 0.5);
+    const paint = coat(shade(colors[k % colors.length], 0.93 + 0.12 * luck(seed + k, 32)), 'concrete');
+    return quad(F.at(p, depth(i), low), F.at(q, depth(i + 1), low), F.at(q, depth(i + 1), top(q) + lip), F.at(p, depth(i), top(p) + lip), paint);
+  });
+};
+
+// One slope of ribbed sheet from a ridge (out, up) down to an eave, between s0 and s1: each sheet its own tone, soot drawn
+// down it toward the eave, and a darker face under it.
+const sheetSlope = (F, s0, s1, [out0, up0], [out1, up1], color, seed, light) => {
+  const n = light ? 1 : Math.max(1, Math.round((s1 - s0) / 0.09));
+  const rows = light ? 1 : 5;
+  const tone = (s, t) => mix(shade(color, 0.93 + 0.12 * luck(seed + Math.floor(s / 0.85), 33)), [0.4, 0.37, 0.32], 0.45 * t ** 2 * drift(s * 2.6, seed) + 0.15 * drift(s * 0.9, t * 3 + seed));
+  const top = many(n, (i) => {
+    const [p, q] = [s0 + (i * (s1 - s0)) / n, s0 + ((i + 1) * (s1 - s0)) / n];
+    const lift = (j) => (light ? 0 : [0, 0.035, 0.035, 0][j % 4]);
+    return many(rows, (r) => {
+      const at = [[p, r, lift(i)], [q, r, lift(i + 1)], [q, r + 1, lift(i + 1)], [p, r + 1, lift(i)]];
+      return tinted(at.map(([s, k, y]) => F.at(s, out0 + ((out1 - out0) * k) / rows, up0 + ((up1 - up0) * k) / rows + y)), at.map(([s, k]) => tone(s, k / rows)), undefined);
+    });
+  });
+  return light ? top : [...top, ...quad(F.at(s1, out0, up0 - 0.05), F.at(s0, out0, up0 - 0.05), F.at(s0, out1, up1 - 0.05), F.at(s1, out1, up1 - 0.05), coat(shade(color, 0.6), 'concrete'))];
+};
+
+const IRON = coat([0.24, 0.25, 0.26], 'concrete');
+
+// A shed of sheet on a plastered base. path holds its corners: the first two are the side on the lane, the next closes the
+// end with the sliding door.
+const tinshed = ({ path: [a, b, c, d], tall, rise = 1.1, base = 5.2, color, sheets, roof, door, light = false }) => {
+  const tone = toneOf(color, { high: () => base, seed: 11, top: 1.8 });
+  const centroid = [0, 1].map((k) => (a[k] + b[k] + c[k] + d[k]) / 4);
+  // Each side as a front whose out looks away from the middle.
+  const outward = (p, q) => {
+    const F = front(p, q);
+    const [x, z] = [F.at(0, 1, 0)[0] - F.at(0, 0, 0)[0], F.at(0, 1, 0)[2] - F.at(0, 0, 0)[2]];
+    return (centroid[0] - p[0]) * x + (centroid[1] - p[1]) * z < 0 ? F : front(q, p);
+  };
+  const side = outward(a, b);
+  const end = outward(b, c);
+  const lane = [
+    ...washed(side, 0, () => base, tone, light ? { step: 4, rise: 1.4 } : {}),
+    ...(light ? [] : harm(side, 0, 1, tone, 11, 4.5)),
+    ...side.block(0, side.long, -0.02, 0.07, base, base + 0.07, coat(shade(color, 0.7), 'concrete')),
+    ...sheeting(side, 0, side.long, 0.02, base + 0.05, tall, sheets, { seed: 12, light }),
+  ];
+  const opening = { s: (end.long - door.wide) / 2, wide: door.wide, low: -0.3, high: door.high };
+  const leaf = (s0, s1, out, seed) => [
+    ...sheeting(end, s0, s1, out, 0.06, door.high - 0.04, [door.color], { sheet: 1.1, seed, light }),
+    ...[s0, s1 - 0.05].flatMap((s) => end.block(s, s + 0.05, out - 0.02, out + 0.05, 0.05, door.high - 0.03, IRON)),
+    ...[0.06, 1.1, door.high - 0.1].flatMap((y) => end.block(s0, s1, out + 0.02, out + 0.055, y, y + 0.06, IRON)),
+  ];
+  const mouth = [
+    ...washed(end, 0, () => base, tone, { holes: [opening], ...(light && { step: 4, rise: 1.4 }) }),
+    // The jambs and the head of the opening, and the dark inside behind the two leaves.
+    ...[opening.s, opening.s + opening.wide].flatMap((s) => quad(end.at(s, 0, -0.3), end.at(s, -0.5, -0.3), end.at(s, -0.5, door.high), end.at(s, 0, door.high), coat(shade(color, 0.7), 'plaster'))),
+    ...quad(end.at(opening.s, 0, door.high), end.at(opening.s + opening.wide, 0, door.high), end.at(opening.s + opening.wide, -0.5, door.high), end.at(opening.s, -0.5, door.high), coat(shade(color, 0.55), 'plaster')),
+    ...end.face(opening.s, opening.s + opening.wide, -0.5, -0.3, door.high, coat([0.05, 0.05, 0.06], 'concrete')),
+    ...leaf(opening.s, opening.s + door.wide * 0.53, -0.2, 14),
+    ...leaf(opening.s + door.wide * 0.49, opening.s + door.wide, -0.12, 15),
+    ...end.block(opening.s - 0.2, opening.s + opening.wide + 0.2, -0.02, 0.1, door.high, door.high + 0.12, IRON),
+    ...[0.3, 0.9].flatMap((t) => end.bar([[opening.s + door.wide * t, -0.04, door.high - 0.02, 0.05], [opening.s + door.wide * t, -0.04, door.high + 0.06, 0.05]], 8, IRON)),
+    ...end.block(opening.s, opening.s + opening.wide, -0.24, -0.08, -0.05, 0.05, IRON),
+    ...sheeting(end, 0, end.long, 0.02, base, tall, [[0.86, 0.87, 0.86]], { sheet: 0.9, seed: 16, light, top: (s) => tall + rise * Math.max(0, 1 - Math.abs((2 * s) / end.long - 1)) }),
+    ...end.block(0, end.long, -0.02, 0.06, base - 0.06, base + 0.02, coat([0.7, 0.72, 0.72], 'concrete')),
+  ];
+  const others = [[c, d, 17], [d, a, 18]].flatMap(([p, q, seed]) => {
+    const F = outward(p, q);
+    const ridge = seed === 18 ? (s) => tall + rise * Math.max(0, 1 - Math.abs((2 * s) / F.long - 1)) : undefined;
+    return [...F.face(0, F.long, 0, -0.3, 1.0, coat(color, 'plaster')), ...sheeting(F, 0, F.long, 0.02, 0.95, tall, [color], { sheet: 0.9, seed, light, ...(ridge && { top: ridge }) })];
+  });
+  // The two slopes lie along the lane side, their ridge halfway across the shed.
+  const deep = (d[0] - a[0]) * (side.at(0, 1, 0)[0] - side.at(0, 0, 0)[0]) + (d[1] - a[1]) * (side.at(0, 1, 0)[2] - side.at(0, 0, 0)[2]);
+  const eave = 0.22 * -Math.sign(deep);
+  const slopes = [
+    ...sheetSlope(side, -0.15, side.long + 0.15, [deep / 2, tall + rise], [eave, tall], roof, 19, light),
+    ...sheetSlope(side, -0.15, side.long + 0.15, [deep / 2, tall + rise], [deep - eave, tall], roof, 20, light),
+    ...side.bar([[-0.17, deep / 2, tall + rise + 0.05, 0.09], [side.long + 0.17, deep / 2, tall + rise + 0.05, 0.09]], 8, coat(shade(roof, 0.8), 'concrete')),
+    ...[eave, deep - eave].flatMap((out) => side.bar([[-0.15, out, tall - 0.03, 0.07], [side.long + 0.15, out, tall - 0.03, 0.07]], 8, coat(shade(roof, 0.65), 'concrete'))),
+    // The verge at each end and the board under each eave.
+    ...[-0.16, side.long + 0.16].flatMap((s) => [eave, deep - eave].flatMap((out) => side.bar([[s, deep / 2, tall + rise, 0.07], [s, out, tall, 0.07]], 6, coat([0.55, 0.56, 0.56], 'concrete')))),
+    ...[eave, deep - eave].flatMap((out) => side.block(-0.16, side.long + 0.16, out - 0.02, out + 0.02, tall - 0.2, tall - 0.01, coat([0.62, 0.63, 0.63], 'concrete'))),
+    ...side.bar([[0.3, 0.09, -0.1, 0.05], [0.3, 0.09, tall - 0.1, 0.05]], 8, coat([0.75, 0.77, 0.78], 'concrete')),
+  ];
+  return [...lane, ...mouth, ...others, ...slopes];
+};
+
+// A light roof of sheet hung out from a wall that runs from a to b, to the left of that walk: rafters and two purlins under
+// the sheet, a beam along its edge and iron struts back to the wall.
+const awning = ({ path: [a, b], out, tall, rise = 0.35, color, light = false }) => {
+  const F = front(a, b);
+  const rafters = Math.max(2, Math.round(F.long / 1.1) + 1);
+  const under = (k) => tall + rise * (1 - k) - 0.1;
+  return [
+    ...sheetSlope(F, 0, F.long, [0, tall + rise], [out, tall], color, 41, light),
+    ...F.block(0, F.long, out - 0.04, out + 0.04, tall - 0.16, tall - 0.02, IRON),
+    ...[0.08, 0.55].flatMap((k) => F.bar([[0, out * k, under(k), 0.035], [F.long, out * k, under(k), 0.035]], 4, IRON)),
+    ...many(rafters, (i) => {
+      const s = 0.04 + (i * (F.long - 0.08)) / (rafters - 1);
+      return [...F.bar([[s, 0, under(0) - 0.05, 0.05], [s, out + 0.08, under(1) - 0.04, 0.05]], 5, IRON),
+        ...F.bar([[s, 0.02, tall - 1.05, 0.03], [s, out * 0.82, under(0.82) - 0.08, 0.03]], 5, IRON),
+        ...F.block(s - 0.06, s + 0.06, 0, 0.04, tall - 1.15, tall - 0.95, IRON)];
+    }),
+  ];
+};
+
+// A low house under a single slope of tiles. path holds the four corners, the first two on the side seen from the lane, and
+// heights says how tall the walls stand at each of those two. The panel of pierced blocks is at the lower end. Its paint is
+// recent: only the ground has soiled it.
+const skillion = ({ path: [a, b, c, d], heights: [ha, hb], color, roof = [0.66, 0.31, 0.19], light = false }) => {
+  const F = front(a, b);
+  const [low, high] = [Math.min(ha, hb), Math.max(ha, hb)];
+  const at = (s) => (ha < hb ? s : F.long - s);
+  const holes = lattice({ from: Math.min(at(0.25), at(2.4)), to: Math.max(at(0.25), at(2.4)), low: low - 1.25, high: low - 0.1, step: 0.22, wide: 0.12 });
+  const top = (s) => ha + ((hb - ha) * s) / F.long;
+  const D = front(a, d);
+  const run = Math.sign((D.at(0, 1, 0)[0] - a[0]) * (b[0] - a[0]) + (D.at(0, 1, 0)[2] - a[1]) * (b[1] - a[1])) * F.long;
+  const past = (s) => (s - F.long / 2) * Math.sign(run) + run / 2;
+  const wall = (W, roofline, seed, openings = []) => washed(W, 0, roofline, toneOf(color, { high: roofline, seed, foot: 0.4, top: 0.05 }), { holes: openings, kind: 'clean', ...(light && { step: 2, rise: 1.4 }) });
+  const side = (p, q, from, to, seed) => {
+    const S = front(p, q);
+    return wall(S, (s) => from + ((to - from) * s) / S.long, seed);
+  };
+  return [
+    ...wall(F, top, 43, holes),
+    ...(light ? [] : holes.flatMap((hole) => through(F, hole, 0, -0.12, shade(color, 0.62)))),
+    ...F.face(Math.min(at(0.2), at(2.5)), Math.max(at(0.2), at(2.5)), -0.12, low - 1.3, low - 0.05, coat([0.08, 0.08, 0.08], 'concrete')),
+    ...side(b, c, hb, hb, 47),
+    ...side(c, d, hb, ha, 53),
+    ...side(d, a, ha, ha, 59),
+    // The boards along the edges, which give the roof its thickness.
+    ...[0.12, -D.long - 0.12].flatMap((out) => F.bar([[-0.22, out * Math.sign(run), top(0) - 0.03, 0.08], [F.long + 0.22, out * Math.sign(run), top(F.long) - 0.03, 0.08]], 4, coat(shade(color, 0.8), 'timber'))),
+    ...[-0.22, F.long + 0.22].flatMap((s) => F.bar([[s, 0.12 * Math.sign(run), top(Math.max(0, Math.min(F.long, s))) - 0.05, 0.09], [s, -(D.long + 0.12) * Math.sign(run), top(Math.max(0, Math.min(F.long, s))) - 0.05, 0.09]], 4, coat([0.5, 0.36, 0.27], 'timber'))),
+    ...tiles(D, -0.12, D.long + 0.12, [past(ha > hb ? -0.1 : F.long + 0.1), high + 0.03], [past(ha > hb ? F.long + 0.25 : -0.25), low - 0.01], roof, 9, light),
+    // The row of cap tiles along each edge of the slope.
+    ...[0.02, -D.long].flatMap((out) => {
+      const n = light ? 1 : Math.round(F.long / 0.34);
+      return many(n, (i) => {
+        const [s0, s1] = [(i * F.long) / n, Math.min(F.long, ((i + 1.12) * F.long) / n)];
+        const edge = Math.sign(run) * (out > 0 ? 1 : 1);
+        return F.bar([[s0, out * edge, top(s0) + 0.08, 0.07], [s1, out * edge, top(s1) + 0.1, 0.085]], light ? 4 : 7, coat(shade(roof, 0.82 + 0.3 * luck(i, 49)), 'tile'));
+      });
+    }),
+  ];
+};
+
+// A heap of broken stone, with what has rolled away from it.
+const heap = ([x, z], radius, tall, color, seed) => {
+  const at = (i, j) => {
+    const a = (i / 18) * Math.PI * 2;
+    const far = radius * (j / 4) * (0.82 + 0.3 * drift((i % 18) * 0.7 + seed, j));
+    const up = 0.06 + tall * 0.92 * (1 - j / 4) ** 0.85 * (j ? 0.85 + 0.3 * luck(seed + (i % 18), j) : 1);
+    return [x + Math.cos(a) * far, up, z + Math.sin(a) * far * 0.8];
+  };
+  const tone = (i, j) => shade(color, 0.82 + 0.2 * drift((i % 18) * 1.3, j * 2.1 + seed));
+  return many(18, (i) => many(4, (j) => tinted([at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)], [tone(i, j), tone(i, j + 1), tone(i + 1, j + 1), tone(i + 1, j)], 'concrete')));
+};
+const gravel = ({ path, radius = 1.4, tall = 0.7, color = [0.62, 0.6, 0.56], light = false }) => path.flatMap(([x, z], k) => heap([x, z], radius, tall, color, k + radius).concat(many(light ? 90 : 1300, (i) => {
+  const n = k * 997 + i;
+  const loose = i % 9 === 0;
+  const [turn, far] = [luck(n, 51) * Math.PI * 2, radius * (loose ? 1 + 0.8 * luck(n, 52) : Math.sqrt(luck(n, 52)))];
+  const up = loose ? 0.1 : 0.08 + tall * Math.max(0, 1 - far / radius) * (0.75 + 0.25 * luck(n, 53));
+  return pebble([x + Math.cos(turn) * far, up, z + Math.sin(turn) * far * 0.8], (light ? 0.14 : 0.03) + 0.05 * luck(n, 54) ** 2, color, n);
+})));
+
+// What is fixed to a wall that runs from a to b, facing left of that walk: louvered vents, meter boxes and lamps.
+const fittings = ({ path: [a, b], proud = 0.11, list = [] }) => {
+  const G = front(a, b);
+  const d = proud - 0.11;
+  const F = { block: (s0, s1, o0, o1, ...rest) => G.block(s0, s1, o0 + d, o1 + d, ...rest), bar: (path, ...rest) => G.bar(path.map(([s, out, up, r]) => [s, out + d, up, r]), ...rest) };
+  const grey = coat([0.72, 0.73, 0.7], 'concrete');
+  const dark = coat([0.12, 0.12, 0.12], 'concrete');
+  const made = {
+    vent: ({ s, up, wide = 0.45, tall = 0.7 }) => [
+      ...F.block(s, s + wide, 0.11, 0.15, up, up + tall, grey),
+      ...many(Math.floor(tall / 0.08), (i) => F.block(s + 0.04, s + wide - 0.04, 0.15, 0.175, up + 0.03 + i * 0.08, up + 0.065 + i * 0.08, coat([0.55, 0.56, 0.54], 'concrete'))),
+    ],
+    meter: ({ s, up }) => [...F.block(s, s + 0.32, 0.11, 0.23, up, up + 0.44, grey), ...F.block(s + 0.05, s + 0.27, 0.23, 0.245, up + 0.2, up + 0.38, dark),
+      ...F.bar([[s + 0.16, 0.14, up + 0.44, 0.02], [s + 0.16, 0.14, up + 2.3, 0.02]], 6, dark)],
+    lamp: ({ s, up }) => [...F.block(s, s + 0.26, 0.11, 0.17, up, up + 0.2, dark), ...F.block(s + 0.03, s + 0.23, 0.17, 0.19, up + 0.03, up + 0.17, coat([0.85, 0.86, 0.8], 'glass'))],
+  };
+  return list.flatMap((one) => made[one.type](one));
+};
+
+// A plastic chair as sold everywhere here.
+const chair = ({ path: [[x, z]], turn = 0, color = [0.7, 0.07, 0.05] }) => {
+  const a = (turn * Math.PI) / 180;
+  const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
+  const paint = coat(color, 'timber');
+  return [
+    ...F.block(-0.24, 0.24, -0.23, 0.23, 0.53, 0.56, paint),
+    ...[[-0.23, -0.22], [0.23, -0.22], [-0.23, 0.22], [0.23, 0.22]].flatMap(([s, o]) => F.bar([[s * 1.15, o * 1.15, 0.1, 0.018], [s, o, 0.54, 0.028]], 6, paint)),
+    ...[-0.22, 0.22].flatMap((s) => F.bar([[s, -0.22, 0.55, 0.026], [s * 0.95, -0.3, 1.0, 0.022]], 6, paint)),
+    ...[0.72, 0.84, 0.96].flatMap((y) => F.block(-0.22, 0.22, -0.25 - (y - 0.55) * 0.18, -0.235 - (y - 0.55) * 0.18, y, y + 0.07, paint)),
+  ];
+};
+
+const apart = (x, z, path) => path.slice(1).reduce((best, [bx, bz], i) => {
+  const [ax, az] = path[i];
+  const k = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 || 1)));
+  return Math.min(best, Math.hypot(x - ax - (bx - ax) * k, z - az - (bz - az) * k));
+}, Infinity);
+const within = (x, z, ring) => ring.reduce((inside, [ax, az], i) => {
+  const [bx, bz] = ring[(i + 1) % ring.length];
+  return az > z !== bz > z && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !inside : inside;
+}, false);
+
+// What the two layers of a beaten yard share: the ground it covers, and how near a wall each place is.
+const sand = ({ path, way, half = 2.4, walls = [], y = 0.11, color = [0.72, 0.63, 0.48] }) => {
+  const cell = 0.4;
+  const xs = [...path, ...way].map(([x]) => x), zs = [...path, ...way].map(([, z]) => z);
+  const [x0, z0] = [Math.min(...xs) - half, Math.min(...zs) - half];
+  const [across, down] = [Math.ceil((Math.max(...xs) + half - x0) / cell), Math.ceil((Math.max(...zs) + half - z0) / cell)];
+  const lies = (x, z) => within(x, z, path) || apart(x, z, way) < half;
+  const beside = (x, z) => walls.reduce((best, wall) => Math.min(best, apart(x, z, wall)), Infinity);
+  const tone = (x, z) => {
+    const d = apart(x, z, way);
+    const packed = ramp(2, 0.4, d + 1.4 * (drift(x * 0.5, z * 0.5) - 0.5));
+    const damp = ramp(0.4, 0.95, drift(x * 0.21 + 7, z * 0.21)) * packed;
+    const base = mix(mix(shade(color, 0.97 + 0.06 * drift(x * 0.9, z * 0.9)), [0.6, 0.5, 0.37], 0.55 * packed), [0.46, 0.39, 0.29], 0.55 * damp);
+    return mix(base, [0.8, 0.73, 0.58], ramp(1.1, 0.15, beside(x, z) + 0.7 * (drift(x * 2.3, z * 2.3) - 0.5)));
+  };
+  return { lies, beside, tone, x0, z0, across, down, cell, y, way, color };
+};
+
+// Sand beaten by cars over the ground inside path and within `half` of the way: packed and damp along the middle, two wheel
+// tracks with the print of the tread, loose and pale against the walls, and small stones everywhere.
+const earth = (item) => {
+  const { lies, tone, x0, z0, across, down, cell, y, way } = sand(item);
+  // The corners are shared between cells, so the colors run on without an edge.
+  const made = new Map();
+  const corner = (i, j) => {
+    const key = j * (across + 1) + i;
+    if (!made.has(key)) {
+      const [x, z] = [x0 + i * cell, z0 + j * cell];
+      made.set(key, [[x, y, z], tone(x, z)]);
+    }
+    return made.get(key);
+  };
+  const ground = many(down, (j) => many(across, (i) => {
+    if (!lies(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell)) return [];
+    const four = [corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j)];
+    return tinted(four.map(([p]) => p), four.map(([, c]) => c), 'earth');
+  }));
+  // Two ruts, soft at their sides, that fade where the ground is hard, with the bars of the tread pressed into them.
+  const tracks = way.slice(1).flatMap((end, k) => {
+    const F = front(way[k], end);
+    return [-0.75, 0.75].flatMap((out) => many(Math.ceil(F.long / 0.15), (i) => {
+      const s = i * 0.15;
+      const spot = (t, o) => F.at(t, out + 0.22 * (drift(t * 0.22, out) - 0.5) + o, y + 0.012);
+      const [x, , z] = spot(s, 0);
+      if (!lies(x, z) || s >= F.long) return [];
+      const strength = (t) => ramp(0.25, 0.6, drift(t * 0.35, out * 3 + k));
+      const paint = (t, o, deep) => {
+        const [px, , pz] = spot(t, o);
+        return shade(tone(px, pz), 1 - deep * strength(t));
+      };
+      const t1 = Math.min(F.long, s + 0.15);
+      const strip = [[-0.24, 0], [-0.13, 0.2], [0.13, 0.2], [0.24, 0]];
+      const band = strip.slice(1).flatMap(([o1, d1], j) => {
+        const [o0, d0] = strip[j];
+        return tinted([spot(s, o0), spot(t1, o0), spot(t1, o1), spot(s, o1)], [paint(s, o0, d0), paint(t1, o0, d0), paint(t1, o1, d1), paint(s, o1, d1)], 'earth');
+      });
+      // One bar of the tread, pointed like the letter it leaves.
+      const bar = strength(s) < 0.6 ? [] : [-1, 1].flatMap((half_) => {
+        const at = [[s, 0], [s + 0.05, half_ * 0.12], [s + 0.11, half_ * 0.12], [s + 0.06, 0]];
+        const dark = paint(s, 0, 0.33);
+        return tinted((half_ > 0 ? at.reverse() : at).map(([t, o]) => [spot(t, o)[0], y + 0.016, spot(t, o)[2]]), [dark, dark, dark, dark], 'earth');
+      });
+      return [...band, ...bar];
+    }));
+  });
+  return [...ground, ...tracks];
+};
+
+// Small stones loose on that ground, thickest along the walls.
+const crumbs = (item) => {
+  const { lies, beside, tone, x0, z0, across, down, cell, y } = sand(item);
+  const stones = many(2600, (i) => {
+    const [x, z] = [x0 + luck(i, 64) * across * cell, z0 + luck(i, 65) * down * cell];
+    if (!lies(x, z) || (beside(x, z) > 1.2 && luck(i, 66) < 0.4)) return [];
+    return pebble([x, y, z], 0.008 + 0.028 * luck(i, 67) ** 4, shade(tone(x, z), luck(i, 68) > 0.5 ? 1.25 : 0.95), i);
+  });
+  return stones;
+};
+
+export const ALLEY = { earth: crumbs, limewall, tinshed, awning, skillion, gravel, fittings, chair };
+export const ALLEY_LIGHTENS = ['limewall', 'tinshed', 'awning', 'skillion', 'gravel'];
+export const ALLEY_FLOOR = { earth };
