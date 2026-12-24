@@ -5,6 +5,7 @@ import { startOffline } from '../offline.js';
 import { createLoading } from '../loading.js';
 import { STOPS, approach, momentAt, picturesAlong, picturesFor } from './timeline.js';
 import { createQueue } from './warmup.js';
+import { openingLight } from './budget.js';
 import { LIMITS, castRay, eyeOf, flight, levelHit, project, rayThrough, settle, toWorld, zoomAbout } from './camera.js';
 import { graphicsName, takesEtc, watchContext } from '../context.js';
 import { strings } from './strings.js';
@@ -26,7 +27,10 @@ graphicsName();
 // page opens in a light mode: the large pictures at half their size, no antialiasing, and the lowest resolution from the first
 // frame. A second loss before opening goes one step lower.
 const LIGHT = 'earth-time-machine-light';
-const light = Math.max(Number(sessionStorage.getItem(LIGHT)) || 0, (navigator.deviceMemory ?? 8) < 4 ? 1 : 0);
+const { light, lean } = openingLight({
+  stored: Number(sessionStorage.getItem(LIGHT)) || 0, memory: navigator.deviceMemory, touches: navigator.maxTouchPoints,
+  coarse: matchMedia('(pointer: coarse)').matches, width: screen.width, height: screen.height,
+});
 // The last frame that set up a piece of the street, or the opening itself.
 let opened = false, warmedAt = -Infinity;
 // Where the opening was when the context went, for the small print: downloading, building at some share, the first frames.
@@ -42,23 +46,23 @@ const later = (name) => fetch(ROOT + name).then((reply) => {
 }).then((buffer) => new Uint8Array(buffer));
 const image = async (name, halve = false, from = read) => {
   const full = await createImageBitmap(new Blob([await from(name)], { type: 'image/webp' }));
-  if (!light || !halve) return full;
+  if (!halve) return full;
   const half = await createImageBitmap(full, { resizeWidth: Math.round(full.width / 2), resizeHeight: Math.round(full.height / 2), resizeQuality: 'high' });
   full.close();
   return half;
 };
-// A picture of the ground. In the light mode, where the GPU takes ETC2 as it is, the whole picture in an eighth of the memory;
+// A picture of the ground. Where memory is saved and the GPU takes ETC2 as it is, the whole picture in an eighth of the memory;
 // otherwise WebP, at half size in the light mode.
-const compact = light > 0 && takesEtc();
+const compact = lean && takesEtc();
 const picture = (name, from = read) => (compact
   ? from(`${name}.ktx`).then((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))
-  : image(`${name}.webp`, name === 'today' || name === 'before', from));
+  : image(`${name}.webp`, light > 0 && (name === 'today' || name === 'before'), from));
 // The pictures of past grounds go up while the cover is on: once the city runs, an upload stalls a few frames and the pace
-// would take that for a slow GPU and lower the resolution for good. The light mode, already at its lowest resolution, takes
-// only those its opening time draws and the others when the timeline heads for them.
+// would take that for a slow GPU and lower the resolution for good. Where memory is saved, only those the opening time draws
+// are taken, and the others when the timeline heads for them.
 const arrivedAt = STOPS.findIndex((s) => s.id === address.time);
 const opensAt = arrivedAt < 0 ? STOPS.length - 1 : arrivedAt;
-const firstPictures = light ? picturesFor(momentAt(opensAt)) : ['before', 'y1975', 'y2000'];
+const firstPictures = lean ? picturesFor(momentAt(opensAt)) : ['before', 'y1975', 'y2000'];
 const past = (name) => (firstPictures.includes(name) ? picture(name) : null);
 
 // A street by the beach, with walls, rocks and surf beside the houses and trees: drawing it draws with every program.
@@ -66,7 +70,7 @@ const WARMUP = { lon: -45.27593, lat: -23.57711, distance: 12, yaw: 192, pitch: 
 const start = async () => {
   const [city, views, landmarks, ground, growth, buildings, roads, shore, rocky, notch, streams, bridges, beach, walls, garden, banks, today, before, y1975, y2000, lawn] = await Promise.all([
     json('city.json'), json('views.json'), Promise.all(['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].map(json)).then((lists) => lists.flat()),
-    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), json('rocky.json'), bytes('notch.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp', true), picture('today'), past('before'), past('y1975'), past('y2000'), image('lawn.webp'),
+    bytes('ground.bin'), bytes('growth.bin'), bytes('buildings.bin'), bytes('roads.bin'), bytes('shore.bin'), json('rocky.json'), bytes('notch.bin'), bytes('streams.bin'), bytes('bridges.bin'), bytes('beach.bin'), bytes('walls.bin'), bytes('palms.bin'), image('water.webp', lean), picture('today'), past('before'), past('y1975'), past('y2000'), image('lawn.webp'),
   ]);
   // Watched from before the scene is built: a phone that runs out of graphics memory loses the context while textures load.
   watchContext($('scene'), {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { budgetFor } from '../src/city/budget.js';
+import { budgetFor, openingLight } from '../src/city/budget.js';
 
 const full = { within: { leaves: 64, sprigs: 165, shadows: 900, rocks: 130, rich: 500, palms: 160, understory: 36 }, understory: { step: 3, side: 24, part: 6 } };
 
@@ -33,4 +33,27 @@ test('a slow machine in the normal mode brings distances in first and gives up i
   assert.equal(two.rocks, 65);
   assert.equal(three.rocks, 65);
   assert.equal(budgetFor(1, full, 1).within.shadows, 0);
+});
+
+const iphone = { touches: 5, coarse: true, width: 390, height: 844 };
+
+test('an iPhone, which does not report its memory, saves it in the pictures and keeps the full mode, held either way', () => {
+  assert.deepEqual(openingLight(iphone), { light: 0, lean: true });
+  assert.deepEqual(openingLight({ ...iphone, width: 932, height: 430 }), { light: 0, lean: true });
+});
+
+test('an iPad, a touch laptop and a computer save nothing', () => {
+  [{ ...iphone, width: 744, height: 1133 }, { touches: 10, coarse: false, width: 1366, height: 768 }, { width: 1440, height: 900 },
+    // A small window on a computer is not a small screen held in the hand.
+    { width: 480, height: 800 }].forEach((device) => assert.deepEqual(openingLight(device), { light: 0, lean: false }));
+});
+
+test('a device that reports its memory goes by it, whatever its screen', () => {
+  assert.deepEqual(openingLight({ ...iphone, memory: 8 }), { light: 0, lean: false });
+  assert.deepEqual(openingLight({ memory: 2, width: 1280, height: 800 }), { light: 1, lean: true });
+});
+
+test('a lost context still sends any device to the light mode it left, which saves memory too', () => {
+  assert.deepEqual(openingLight({ stored: 2, ...iphone }), { light: 2, lean: true });
+  assert.deepEqual(openingLight({ stored: 1, width: 1440, height: 900 }), { light: 1, lean: true });
 });

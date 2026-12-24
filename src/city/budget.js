@@ -11,3 +11,15 @@ export const budgetFor = (light, full, given = 0) => {
   const cover = (grid, radius) => ({ ...grid, side: Math.ceil((2 * radius) / grid.step / grid.part) * grid.part });
   return { within, understory: cover(full.understory, within.understory) };
 };
+
+// A screen with no side this long in CSS pixels is held in one hand: the widest phones are under 450, the smallest iPads over 700.
+const PHONE_SIDE = 500;
+
+// How a visit opens. light is the mode, which saves the GPU work: stored is the one a lost context left for the session, and a
+// device reporting under 4 GB goes to the first. lean saves memory alone, in the pictures, for those and for an iPhone, which
+// does not report its memory and is told by its form: fingers on a coarse pointer and a short screen.
+export const openingLight = ({ stored = 0, memory, touches = 0, coarse = false, width = Infinity, height = Infinity }) => {
+  const light = Math.max(stored, memory < 4 ? 1 : 0);
+  const phone = memory === undefined && touches > 0 && coarse && Math.min(width, height) < PHONE_SIDE;
+  return { light, lean: light > 0 || phone };
+};
