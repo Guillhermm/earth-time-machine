@@ -107,7 +107,7 @@ From the saved baseline, normal mode. The CPU spends 1 to 4 ms on a frame, so th
 | Headland forest 14 m | 246 | 2.84 M | trees and palms 1.63 M, shadows 0.69 M |
 
 The light modes draw the same triangles near the ground, which is why a lower resolution does not make them faster there.
-The table above predates the sun maps, so its shadow step no longer exists. The maps are cached: a still view draws nothing for them, and a moving one redraws at most one a frame (four together are about 330 calls and 3 M triangles).
+The table above predates the sun maps, so its shadow step no longer exists. The four maps of what stays put are cached: a still view redraws none of them, and a moving one at most one a frame (the four together are about 330 calls and 3 M triangles). The fifth, of the strollers and boats, which never stand still, is drawn on every frame, still view or not, in the normal mode below 60 m over the ground: 7 calls and 0.02 M triangles at Tabatinga 14 m, plus clearing and storing its 2048 texel square.
 
 ## Changes and what they bought
 
