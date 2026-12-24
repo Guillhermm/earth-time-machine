@@ -1,3 +1,4 @@
+import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -582,15 +583,15 @@ test('the scene takes the planted trees off the lots of the streets from their y
 });
 
 test('the stain under the eaves follows how high each wall goes', () => {
-  const [, expression] = /float eaves = (step\(0\.5, top\).*?) \* smoothstep\(0\.3/.exec(LANDMARK_FRAGMENT);
+  const [, expression] = /float under = (.*?);\n/.exec(MATERIALS);
   const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const step = (edge, x) => (x < edge ? 0 : 1);
-  const eaves = new Function('top', 'h', 'step', 'smoothstep', `return ${expression};`);
-  [2, 4, 6.5].forEach((top) => {
-    assert.ok(eaves(top, top - 0.15, step, smoothstep) > 0.9, `under the eaves of a wall of ${top} m`);
-    assert.equal(eaves(top, top - 2.5, step, smoothstep), 0, `well below the eaves of a wall of ${top} m`);
-  });
-  assert.equal(eaves(0, 1, step, smoothstep), 0, 'no eaves, no stain');
+  const under = new Function('top', 'h', 'smoothstep', 'noise', 'vec2', 't', `return ${expression};`);
+  [0, 0.5, 1].forEach((grain) => [2, 4, 6.5].forEach((top) => {
+    const at = (h) => under(top, h, smoothstep, () => grain, () => null, 3);
+    assert.ok(at(top - 0.15) > 0.5, `under the eaves of a wall of ${top} m`);
+    assert.equal(at(top - 2.5), 0, `well below the eaves of a wall of ${top} m`);
+  }));
+  assert.equal(under(0, 1, smoothstep, () => 0.5, () => null, 3), 0, 'no eaves, no stain');
 });
 
 test('the flat lots by the seafront have no hill left by the surface model', () => {

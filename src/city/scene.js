@@ -3,6 +3,7 @@ import { growthWeights } from './timeline.js';
 import { shapeGround } from './relief.js';
 import { createPace, fit } from '../pace.js';
 import { readKtx } from './ktx.js';
+import { createMaterials, materialSize, MATERIAL_UNIT } from './materials.js';
 import { budgetFor } from './budget.js';
 import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
@@ -342,6 +343,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(11, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cols, rows, 0, gl.RGBA, gl.FLOAT, new Float32Array(cols * rows * 4)));
   texture(12, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, lawn), true);
   const finishShown = createFinish(gl, new Worker(new URL('./grain-worker.js', import.meta.url), { type: 'module' }), wide);
+  const materialsShown = createMaterials(gl, new Worker(new URL('./grain-worker.js', import.meta.url), { type: 'module' }), materialSize(light), wide);
   let swellSince = null;
   // pinned: the warm-up is under way and the street it swapped in stays, or each frame would upload it and take it out again.
   let warming = false, pinned = false;
@@ -801,6 +803,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniformMatrix4fv(at('camera'), false, seeing);
       sunMaps.upload(at, casting);
       groundMask.upload(at);
+      gl.uniform1i(at('materials'), MATERIAL_UNIT);
+      gl.uniform1f(at('materialsShown'), materialsShown());
       gl.uniform3fv(at('eye'), eye);
       gl.uniform3fv(at('sun'), SUN);
       gl.uniform2f(at('span'), city.width, city.depth);
