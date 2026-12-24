@@ -6,10 +6,16 @@ import { limb } from './trees.js';
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
 export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
   // Walls of lane.js, which carry their own dirt, old and freshly painted; and beaten sand.
-  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375 };
+  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375,
+  // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
+  // to the role as meters / 32.
+  ribbed: 15.625, eaved: 15.75 };
 export const LEAF_CARD = 22;
 // Ground with a broken edge. It discards, so it goes with the leaf cards to the program that may.
 export const LOOSE = 40;
+// Beaten sand, which thins out in grains over what lies under it: the share of it left is added. Over pavers it lingers
+// in the joints.
+export const STREWN = { soil: 41, pavers: 43 };
 export const isLeafCard = (points, at) => points[at + 9] >= LEAF_CARD;
 // The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades and paddles.
 export const LAYER = [0, 4, 2, 3, 6, 7];
@@ -749,21 +755,11 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, coping =
   const F = front(a, b);
   const top = (s) => high + (rise * s) / F.long;
   const courses = Math.floor(Math.max(high, high + rise) / 0.2);
-  // Old whitewash hides the joints. Where it has worn off, the blocks show in patches, and the wall blackens under its
-  // eaves in runs of uneven length.
+  // Old whitewash hides the joints. Where it has worn off, the blocks show in patches.
   const bare = (s, y, n) => Math.sin(s * 1.7 + y * 2.3) + Math.sin(s * 0.6 - y * 1.9) + 1.6 * (luck(n, 94) - 0.5) > 0.9;
   const face = worn ? 'plaster' : 'concrete';
-  const stains = () => [[0.108, 1, [0.62, 0.62, 0.57]], [0.11, 0.45, [0.4, 0.41, 0.37]]].flatMap(([out, share, tint], layer) =>
-    Array.from({ length: Math.floor(F.long / 0.07) }, (_, i) => {
-      const [s0, s1] = [i * 0.07, i * 0.07 + 0.075];
-      const run = share * (0.3 + 0.5 * Math.abs(Math.sin(s0 * 2.9) * Math.sin(s0 * 0.7 + 1)) + 0.7 * luck(i, 93 + layer) ** 3);
-      const [t0, t1] = [top(s0) - 0.03, top(Math.min(F.long, s1)) - 0.03];
-      const [a, b] = [F.at(s0, out, t0 - run * 0.6), F.at(s1, out, t1 - run * 0.6)];
-      const paint = coat(tint, 'plaster');
-      return [...quad(a, b, F.at(s1, out, t1), F.at(s0, out, t0), paint), ...tri(F.at((s0 + s1) / 2, out, t0 - run), b, a, paint)];
-    }).flat());
   const backing = (out, paint) => quad(F.at(0, out, -0.3), F.at(F.long, out, -0.3), F.at(F.long, out, top(F.long) - 0.04), F.at(0, out, top(0) - 0.04), paint);
-  return [
+  const wall = [
     ...backing(worn ? 0.1 : 0.085, coat(shade(color, worn ? 1 : 0.8), face)),
     ...backing(-0.1, coat(color, 'concrete')),
     ...Array.from({ length: courses }, (_, j) => Array.from({ length: Math.ceil(F.long / 0.4) + 1 }, (__, i) => {
@@ -782,13 +778,17 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, coping =
       const [back, face_] = [ring(0, 0.085), ring(0.003, o)];
       return [...quad(...face_, paint), ...back.flatMap((p, k) => quad(p, back[(k + 1) % 4], face_[(k + 1) % 4], face_[k], paint))];
     }).flat()).flat(),
-    ...(worn && !light ? stains() : []),
     ...(rise ? verge(F, top, light) : !coping ? F.block(0, F.long, -0.12, 0.12, courses * 0.2, courses * 0.2 + 0.07, coat(shade(color, 0.72), 'concrete')) : [
     ...capping(F, 0, F.long, 0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
     ...capping(F, 0.1, F.long, -0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
     ...capping(F, 0, F.long, 0, courses * 0.2 + 0.12, [0.64, 0.31, 0.2], 0.08, light),
     ]),
   ];
+  if (!worn) return wall;
+  // The wall blackens in runs under its top, which the shader draws: each corner says how high the top is above it.
+  const under = ([x, z]) => top(Math.max(0, Math.min(F.long, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / F.long)));
+  for (let at = 0; at < wall.length; at += 10) if (wall[at + 9] === DETAIL_ROLE.plaster) wall[at + 9] = DETAIL_ROLE.eaved + under([wall[at], wall[at + 2]]) / 32;
+  return wall;
 };
 
 // A low white fence of upright slats between slim posts, on a narrow footing: the garden shows through the gaps.

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE } from '../src/city/detail.js';
+import { BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -57,7 +57,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
   streets.forEach((s) => {
     const { floor, body } = landmarkMesh(s);
     corners([...floor]).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
+    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
   });
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -1133,13 +1133,14 @@ test('a gable wall carries a verge of tiles up its slope, and an old one shows i
   assert.ok(tiled.every((c) => Math.abs(c[1] - slope(c[0])) < 0.3), 'the tiles climb with the wall');
   assert.ok(extent(tiled, 2)[1] - extent(tiled, 2)[0] > 2, 'and run back over the roof behind');
   const old = detail({ ...wall, worn: true });
-  const plaster = old.filter((c) => c[9] === DETAIL_ROLE.plaster);
-  const damp = plaster.filter((c) => c[6] < 0.65);
-  assert.ok(damp.length > 100 && damp.every((c) => c[1] > slope(c[0]) - 2), 'the damp comes down from the top');
-  const bare = plaster.filter((c) => c[6] > 0.65 && c[6] < 0.85).length / 6;
+  // The runs of damp are the shader's: each corner of the whitewash says how high the top is above it, and no darker
+  // piece is laid over the face.
+  const plaster = old.filter((c) => c[9] >= DETAIL_ROLE.eaved && c[9] < 16);
+  assert.ok(plaster.every((c) => Math.abs((c[9] - DETAIL_ROLE.eaved) * 32 - slope(c[0])) < 1e-3 && c[6] > 0.65));
+  const bare = plaster.filter((c) => c[6] < 0.85).length / 6;
   const blocks = (8 * 3.4) / 0.08;
   assert.ok(bare > blocks * 0.1 && bare < blocks * 0.7, `${bare} of ${blocks} blocks show`);
-  assert.ok(detail(wall).every((c) => c[9] !== DETAIL_ROLE.plaster), 'a sound wall has neither');
+  assert.ok(detail(wall).every((c) => c[9] !== DETAIL_ROLE.plaster && (c[9] < DETAIL_ROLE.eaved || c[9] >= 16)), 'a sound wall has neither');
 });
 
 test('a span of wires has as many strands as it is asked for', () => {

@@ -528,8 +528,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const lodAt = lodKeeper();
   // The ground the modeled streets lay, where the map's own sidewalks give way.
   const laid = [];
-  for (const [i, one] of placed.entries()) {
-    await breathe(0.6 + (0.34 * i) / placed.length);
+  const add = async (i, one) => {
     const meshes = Object.entries(await shaped[i]);
     if (one.model === 'street') meshes.forEach(([name, list]) => name === 'floor' && list.forEach((mesh) => laid.push({ from: one.from, to: one.to, triangles: coverage(mesh, one) })));
     const parts = Object.fromEntries(meshes.map(([name, list]) => [name, list.map((mesh) => {
@@ -540,7 +539,14 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
     monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
+  };
+  for (const [i, one] of placed.entries()) {
+    if (one.late) continue;
+    await breathe(0.6 + (0.34 * i) / placed.length);
+    await add(i, one);
   }
+  // A street nobody sees from where the city opens joins when its shaping ends, and the cover does not wait for it.
+  const behind = Promise.all(placed.flatMap((one, i) => (one.late ? [add(i, one)] : [])));
   await breathe(0.95);
   const walks = walkShelf(laid, ({ rows, pieces }) => {
     // A copy of the roads for the sidewalk pass, in which the rows that were cut never open.
@@ -560,10 +566,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     return { held, pieces: { array, count, many: pieces.length / 8 } };
   });
   const walksIn = walks.in;
-  const sets = walkSets(laid);
   // Made off the main thread and not awaited, so the cover does not wait for it.
   const cutter = new Worker(new URL('./walk-worker.js', import.meta.url), { type: 'module' });
-  let cutsLeft = sets.length;
+  let sets = [], cutsLeft = 0;
   cutter.onmessage = ({ data: { key, ...cut } }) => {
     walks.add(key, cut);
     if (--cutsLeft === 0) cutter.terminate();
@@ -573,7 +578,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     cutter.terminate();
     sets.forEach(([key, triangles]) => walks.add(key, cutWalks(roadCells.sorted, city, triangles)));
   };
-  cutter.postMessage({ roads: roadCells.sorted, size: { width: city.width, depth: city.depth }, sets });
+  // Once every street has laid its ground, or the sidewalks of the last to come would run over it.
+  behind.then(() => {
+    sets = walkSets(laid);
+    cutsLeft = sets.length;
+    cutter.postMessage({ roads: roadCells.sorted, size: { width: city.width, depth: city.depth }, sets });
+  });
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
 

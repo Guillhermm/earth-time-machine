@@ -6,7 +6,7 @@ export const shapersFor = (memory = 8, handheld = false) => (memory <= 4 || hand
 const start = () => new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
 
 // One promise per landmark for its meshes, shaped in workers, each its share; if one cannot start or fails, all are stopped and
-// what is left is shaped here.
+// what is left is shaped here. A landmark marked late is shaped after all the others of its worker: the city opens without it.
 export const shapeLandmarks = (placed, { workers = 2, make = start, shape = landmarkShapes } = {}) => {
   const settle = placed.map(() => null);
   const shaped = placed.map((_, i) => new Promise((done) => { settle[i] = done; }));
@@ -20,7 +20,7 @@ export const shapeLandmarks = (placed, { workers = 2, make = start, shape = land
   };
   try {
     Array.from({ length: workers }, (_, k) => {
-      const at = [...placed.keys()].filter((i) => i % workers === k);
+      const at = [...placed.keys()].filter((i) => i % workers === k).sort((a, b) => Boolean(placed[a].late) - Boolean(placed[b].late));
       const shaping = make();
       running.push(shaping);
       let waiting = at.length;

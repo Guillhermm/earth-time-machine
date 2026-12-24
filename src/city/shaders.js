@@ -3,7 +3,7 @@ import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js'
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
-import { LOOSE } from './detail.js';
+import { DETAIL_ROLE, LOOSE, STREWN } from './detail.js';
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -2411,7 +2411,39 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   // Less light reaches into the corner a wall makes with the ground.
   return c * (0.62 + 0.38 * smoothstep(-0.02, 0.4, h));
 }
+// Ribbed sheet: the ribs run down the slope, a third of a meter apart, and give way to their mean before they can shimmer.
+// Drawn here and not in the mesh, the roof is the same from any distance.
+vec3 ribbed(vec3 base, vec3 p, inout vec3 n) {
+  vec2 q = mod(p.xz, 512.0);
+  vec2 ridge = normalize(vec2(-n.z, n.x) + vec2(1e-5, 0.0));
+  float t = dot(q, ridge) / 0.36, seen = smoothstep(0.34, 0.12, fwidth(t));
+  float at = fract(t);
+  // Each rib rises, runs flat on top and falls, and the pan between two is flat.
+  float crest = smoothstep(0.08, 0.2, at) - smoothstep(0.42, 0.54, at);
+  float slope = smoothstep(0.08, 0.12, at) - smoothstep(0.16, 0.2, at) - smoothstep(0.42, 0.46, at) + smoothstep(0.5, 0.54, at);
+  n = normalize(n - vec3(ridge.x, 0.0, ridge.y) * slope * 0.7 * seen);
+  float stain = smoothstep(0.55, 0.85, noise(vec2(t * 0.45, p.y * 1.4)));
+  return base * (1.0 + 0.1 * (crest - 0.34) * seen - 0.1 * stain) * (0.97 + 0.06 * noise(q * 6.0));
+}
+// The black that rain draws down old whitewash from under the top of a wall: a ragged band along it and runs of every
+// length, soft at their edges.
+vec3 streaked(vec3 c, vec2 q, float below) {
+  if (below > 1.6 || below < -0.1) return c;
+  float band = smoothstep(0.26, 0.0, below + 0.22 * (noise(q * vec2(3.0, 5.0)) - 0.5));
+  float long_ = 0.15 + 1.3 * noise(vec2(q.x * 2.1, 7.0)) * noise(vec2(q.x * 0.6, 3.0));
+  float thread = noise(vec2(q.x * 9.0 + 0.6 * noise(q * 3.0), q.y * 0.9)) * 0.65 + noise(vec2(q.x * 23.0, q.y * 2.2)) * 0.35;
+  float run = smoothstep(0.42, 0.75, thread) * smoothstep(long_, 0.0, below);
+  float blot = 0.75 + 0.5 * noise(q * 5.0 + 11.0);
+  return c * mix(vec3(1.0), vec3(0.36, 0.37, 0.32), clamp((0.75 * band + 0.95 * run) * blot, 0.0, 0.88));
+}
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
+  if (kind < 15.7) return ribbed(base, p, n);
+  // Plaster with runs under its top, told by the fraction of its role.
+  float under = -1.0;
+  if (kind < 16.0) {
+    under = (kind - ${DETAIL_ROLE.eaved.toFixed(2)}) * 32.0 - (p.y - heightAt(p.xz));
+    kind = ${DETAIL_ROLE.plaster.toFixed(1)};
+  }
   bool flat_ = abs(n.y) > 0.7;
   vec3 along = flat_ ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.z, 0.0, n.x)), across = normalize(cross(n, along));
   vec2 q = flat_ ? mod(p.xz, 512.0) : vec2(mod(dot(p.xz, along.xz), 512.0), p.y - heightAt(p.xz));
@@ -2423,6 +2455,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   vec3 c = base * (1.04 + 0.07 * grain + 0.04 * (noise(q * 2.3) - 0.5));
   if (abs(kind - 16.25) < 0.03) c = clouded(c, q);
   if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
+  if (!flat_ && under > -0.5) c = streaked(c, q, under);
   return weathered(c, base, kind, q, p, grain, mid, flat_);
 }
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
@@ -2435,6 +2468,29 @@ vec3 parking(vec2 q) {
 }
 void main() {
   if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
+  if (dye.a > ${STREWN.soil - 0.5}) {
+    // Beaten sand thins out in grains over what lies under it.
+    vec2 q = mod(spot.xz, 512.0);
+    bool set = dye.a > ${STREWN.pavers - 0.5};
+    float cover = dye.a - (set ? ${STREWN.pavers.toFixed(1)} : ${STREWN.soil.toFixed(1)});
+    // The finer the grain that goes first, the softer the edge; past where grains can be told apart only the patches are left.
+    float fine = 1.0 - smoothstep(0.006, 0.02, max(fwidth(q.x), fwidth(q.y)));
+    float grain = 0.3 * noise(q * 1.9 + 3.0) + 0.25 * noise(q * 6.3) + 0.2 * noise(q * 23.0) + 0.25 * mix(noise(q * 11.0 + 7.0), hash(floor(q * 90.0)), fine);
+    float held = 0.0;
+    if (set) {
+      vec2 cell = vec2(0.26, 0.45), w = q + 0.004 * vec2(sin(q.y * 23.0), sin(q.x * 19.0));
+      vec2 a = mod(w, cell) - cell * 0.5, b = mod(w - cell * 0.5, cell) - cell * 0.5;
+      vec2 g = dot(a, a) < dot(b, b) ? a : b;
+      held = smoothstep(0.03, 0.008, 0.13 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)))) * step(0.04, cover);
+    }
+    if (cover * 1.5 - 0.22 + 0.45 * held < grain) discard;
+    if (thrown > 0.0) { color = dusk(spot); return; }
+    vec3 n = vec3(0.0, 1.0, 0.0);
+    vec3 c = detailed(dye.rgb, ${DETAIL_ROLE.earth.toFixed(2)}, spot, n);
+    c *= 0.50 + 0.06 * n.y + 0.50 * max(dot(n, sun), 0.0) + 0.16 * max(dot(n, normalize(vec3(-sun.x, 0.5, 0.2 - sun.z))), 0.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > ${LOOSE - 0.5}) {
     // Loose ground: earth with its damp parts and small stones, or low growth where the color is green. Toward the edge
     // the cover thins out in crumbs the size of a hand.

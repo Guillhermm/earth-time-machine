@@ -1,6 +1,6 @@
 // The pieces of a back lane seen from arm's length: walls with their thickness, holes, cracks and dirt, ribbed sheet, a tin
 // shed with its sliding door, a low house under one slope of tiles, and what lies about. Set out along fronts as detail.js does.
-import { DETAIL_ROLE, coat, front, luck, pierced, shade, tiles } from './detail.js';
+import { DETAIL_ROLE, STREWN, coat, front, luck, pierced, shade, tiles } from './detail.js';
 import { plain, quad, rod, tri } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
@@ -228,21 +228,75 @@ export const sheeting = (F, s0, s1, out, low, high, colors, { sheet = 0.65, seed
 // One slope of ribbed sheet from a ridge (out, up) down to an eave, between s0 and s1: each sheet its own tone, soot drawn
 // down it toward the eave, and a darker face under it.
 const sheetSlope = (F, s0, s1, [out0, up0], [out1, up1], color, seed, light) => {
-  const n = light ? 1 : Math.max(1, Math.round((s1 - s0) / 0.09));
+  const n = Math.max(1, Math.round((s1 - s0) / 0.85));
   const rows = light ? 1 : 5;
   const tone = (s, t) => mix(shade(color, 0.93 + 0.12 * luck(seed + Math.floor(s / 0.85), 33)), [0.4, 0.37, 0.32], 0.45 * t ** 2 * drift(s * 2.6, seed) + 0.15 * drift(s * 0.9, t * 3 + seed));
+  // The ribs are the shader's, at this distance and at any other.
   const top = many(n, (i) => {
     const [p, q] = [s0 + (i * (s1 - s0)) / n, s0 + ((i + 1) * (s1 - s0)) / n];
-    const lift = (j) => (light ? 0 : [0, 0.035, 0.035, 0][j % 4]);
     return many(rows, (r) => {
-      const at = [[p, r, lift(i)], [q, r, lift(i + 1)], [q, r + 1, lift(i + 1)], [p, r + 1, lift(i)]];
-      return tinted(at.map(([s, k, y]) => F.at(s, out0 + ((out1 - out0) * k) / rows, up0 + ((up1 - up0) * k) / rows + y)), at.map(([s, k]) => tone(s, k / rows)), undefined);
+      const at = [[p, r], [q, r], [q, r + 1], [p, r + 1]];
+      return tinted(at.map(([s, k]) => F.at(s, out0 + ((out1 - out0) * k) / rows, up0 + ((up1 - up0) * k) / rows)), at.map(([s, k]) => tone(s, k / rows)), 'ribbed');
     });
   });
   return light ? top : [...top, ...quad(F.at(s1, out0, up0 - 0.05), F.at(s0, out0, up0 - 0.05), F.at(s0, out1, up1 - 0.05), F.at(s1, out1, up1 - 0.05), coat(shade(color, 0.6), 'concrete'))];
 };
 
 const IRON = coat([0.24, 0.25, 0.26], 'concrete');
+const RUST = [0.4, 0.2, 0.09];
+
+// One leaf of a sliding door of ribbed steel on the front F, s0 to s1, its pans at out: ribs standing 5 cm proud, the
+// whole pushed in where things have struck it, rusting up from the foot and chalky where the sun reaches.
+export const steelLeaf = (F, s0, s1, out, low, high, color, seed, light = false) => {
+  const ribs = Math.max(1, Math.round((s1 - s0) / 0.22));
+  const wide = (s1 - s0) / ribs;
+  // Across one rib: the pan, the slope up, the flat crest and the slope down.
+  const profile = [[0, 0], [0.34, 0], [0.48, 0.05], [0.8, 0.05], [0.94, 0]];
+  const across = light ? [[s0, 0.02], [s1, 0.02]] : [...many(ribs, (i) => profile.map(([at, up]) => [s0 + (i + at) * wide, up])), [s1, 0]];
+  const up = light ? [low, high] : [...steps(low, 2, 0.18, [low + 0.07]), ...steps(2.4, high, 0.45)];
+  const knocks = Array.from({ length: 5 }, (_, k) => [s0 + luck(seed + k, 101) * (s1 - s0), low + 0.3 + 1.3 * luck(seed + k, 102), 0.11 + 0.2 * luck(seed + k, 103), 0.02 + 0.03 * luck(seed + k, 104)]);
+  const dent = (s, y) => (light ? 0 : knocks.reduce((sum, [ks, ky, r, deep]) => sum + deep * Math.max(0, 1 - Math.hypot(s - ks, (y - ky) * 1.4) / r) ** 2, 0));
+  const tone = (s, y, proud) => {
+    const foot = low + 0.12 + 0.55 * drift(s * 2.1, seed) ** 2 + 0.2 * drift(s * 9, y * 6);
+    const rusted = ramp(foot + 0.08, foot - 0.14, y);
+    const run = ramp(0.68, 0.85, drift(s * 7, seed + 9)) * ramp(high - 0.1 - 1.8 * drift(s * 3, seed + 4), high, y);
+    const chalk = drift(s * 0.9 + seed, y * 0.7);
+    const lit = shade(color, (proud > 0.03 ? 1.18 : proud > 0.01 ? 0.82 : 1) * (0.92 + 0.16 * drift(s * 1.3, y * 1.1 + seed)));
+    const faded = mix(lit, [0.38, 0.43, 0.52], 0.35 * ramp(0.4, 0.85, chalk));
+    return mix(faded, shade(RUST, 0.7 + 0.6 * drift(s * 14, y * 14)), Math.max(rusted, 0.8 * run, ramp(0.012, 0.035, dent(s, y)) * ramp(0.55, 0.8, drift(s * 11, y * 11))));
+  };
+  return across.slice(1).flatMap(([q, upQ], i) => {
+    const [p, upP] = across[i];
+    return up.slice(1).flatMap((y1, j) => {
+      const at = [[p, up[j], upP], [q, up[j], upQ], [q, y1, upQ], [p, y1, upP]];
+      return tinted(at.map(([s, y, proud]) => F.at(s, out + proud - dent(s, y), y)), at.map(([s, y, proud]) => tone(s, y, (upP + upQ) / 2)), 'concrete');
+    });
+  });
+};
+
+// What a sliding leaf hangs and runs by, and what it is pulled with.
+const runners = (F, s0, s1, out, high, seed, light) => {
+  const worn = coat([0.36, 0.34, 0.31], 'concrete');
+  const dark = coat([0.09, 0.09, 0.1], 'concrete');
+  if (light) return [];
+  const hang = [s0 + 0.25, s1 - 0.25].flatMap((s) => [
+    // The strap bolted to the leaf, the wheel it carries along the rail and the bolts.
+    ...F.block(s - 0.05, s + 0.05, out + 0.06, out + 0.075, high - 0.28, high + 0.09, worn),
+    ...F.bar([[s, out + 0.012, high + 0.1, 0.055], [s, out + 0.062, high + 0.1, 0.055]], 12, dark),
+    ...F.bar([[s, out + 0.055, high + 0.1, 0.014], [s, out + 0.092, high + 0.1, 0.014]], 6, worn),
+    ...[high - 0.2, high - 0.08].flatMap((y) => F.bar([[s, out + 0.07, y, 0.016], [s, out + 0.09, y, 0.012]], 6, dark)),
+  ]);
+  const grip = seed % 2 ? s0 + 0.16 : s1 - 0.16;
+  return [...hang,
+    // The handle stands off the steel on two feet.
+    ...F.bar([[grip, out + 0.07, 0.92, 0.014], [grip, out + 0.14, 0.95, 0.018], [grip, out + 0.14, 1.23, 0.018], [grip, out + 0.07, 1.26, 0.014]], 8, worn),
+    ...F.block(grip - 0.05, grip + 0.05, out + 0.05, out + 0.078, 0.89, 0.95, dark), ...F.block(grip - 0.05, grip + 0.05, out + 0.05, out + 0.078, 1.23, 1.29, dark),
+    // A hasp with its padlock.
+    ...F.block(grip - 0.07, grip + 0.07, out + 0.06, out + 0.08, 0.72, 0.76, worn),
+    ...F.bar([[grip - 0.022, out + 0.095, 0.69, 0.006], [grip - 0.022, out + 0.095, 0.735, 0.006], [grip + 0.022, out + 0.095, 0.735, 0.006], [grip + 0.022, out + 0.095, 0.69, 0.006]], 6, worn),
+    ...F.block(grip - 0.035, grip + 0.035, out + 0.078, out + 0.112, 0.62, 0.695, coat([0.55, 0.42, 0.16], 'concrete')),
+  ];
+};
 
 // A shed of sheet on a plastered base. path holds its corners: the first two are the side on the lane, the next closes the
 // end with the sliding door.
@@ -270,9 +324,10 @@ const tinshed = ({ path: [a, b, c, d], tall, rise = 1.1, base = 5.2, color, shee
   ];
   const opening = { s: (end.long - door.wide) / 2, wide: door.wide, low: -0.3, high: door.high };
   const leaf = (s0, s1, out, seed) => [
-    ...sheeting(end, s0, s1, out, 0.06, door.high - 0.04, [door.color], { sheet: 1.1, seed, light }),
-    ...[s0, s1 - 0.05].flatMap((s) => end.block(s, s + 0.05, out - 0.02, out + 0.05, 0.05, door.high - 0.03, IRON)),
-    ...[0.06, 1.1, door.high - 0.1].flatMap((y) => end.block(s0, s1, out + 0.02, out + 0.055, y, y + 0.06, IRON)),
+    ...steelLeaf(end, s0, s1, out, 0.06, door.high - 0.04, door.color, seed, light),
+    ...[s0, s1 - 0.07].flatMap((s) => end.block(s, s + 0.07, out - 0.02, out + 0.065, 0.05, door.high - 0.03, IRON)),
+    ...[0.06, 1.1, door.high - 0.11].flatMap((y) => end.block(s0, s1, out + 0.03, out + 0.064, y, y + 0.07, IRON)),
+    ...runners(end, s0, s1, out, door.high - 0.04, seed, light),
   ];
   const mouth = [
     ...washed(end, 0, () => base, tone, { holes: [opening], ...(light && { step: 4, rise: 1.4 }) }),
@@ -282,9 +337,12 @@ const tinshed = ({ path: [a, b, c, d], tall, rise = 1.1, base = 5.2, color, shee
     ...end.face(opening.s, opening.s + opening.wide, -0.5, -0.3, door.high, coat([0.05, 0.05, 0.06], 'concrete')),
     ...leaf(opening.s, opening.s + door.wide * 0.53, -0.2, 14),
     ...leaf(opening.s + door.wide * 0.49, opening.s + door.wide, -0.12, 15),
-    ...end.block(opening.s - 0.2, opening.s + opening.wide + 0.2, -0.02, 0.1, door.high, door.high + 0.12, IRON),
-    ...[0.3, 0.9].flatMap((t) => end.bar([[opening.s + door.wide * t, -0.04, door.high - 0.02, 0.05], [opening.s + door.wide * t, -0.04, door.high + 0.06, 0.05]], 8, IRON)),
-    ...end.block(opening.s, opening.s + opening.wide, -0.24, -0.08, -0.05, 0.05, IRON),
+    // The box rail the wheels run in, its brackets, and the channel that holds the foot of the leaves to the sill.
+    ...end.block(opening.s - 0.35, opening.s + opening.wide + 0.35, -0.21, -0.02, door.high + 0.01, door.high + 0.05, IRON),
+    ...end.block(opening.s - 0.35, opening.s + opening.wide + 0.35, -0.21, 0.02, door.high + 0.14, door.high + 0.18, IRON),
+    ...many(8, (i) => end.block(opening.s - 0.3 + (i * (opening.wide + 0.55)) / 7, opening.s - 0.24 + (i * (opening.wide + 0.55)) / 7, -0.02, 0.05, door.high - 0.02, door.high + 0.22, IRON)),
+    ...[-0.22, -0.12, -0.04].flatMap((out) => end.block(opening.s, opening.s + opening.wide, out, out + 0.025, -0.05, 0.08, IRON)),
+    ...end.block(opening.s - 0.1, opening.s + opening.wide + 0.1, -0.3, 0.16, -0.3, 0.015, coat([0.5, 0.49, 0.45], 'concrete')),
     ...sheeting(end, 0, end.long, 0.02, base, tall, [[0.86, 0.87, 0.86]], { sheet: 0.9, seed: 16, light, top: (s) => tall + rise * Math.max(0, 1 - Math.abs((2 * s) / end.long - 1)) }),
     ...end.block(0, end.long, -0.02, 0.06, base - 0.06, base + 0.02, coat([0.7, 0.72, 0.72], 'concrete')),
   ];
@@ -459,15 +517,44 @@ const within = (x, z, ring) => ring.reduce((inside, [ax, az], i) => {
   return az > z !== bz > z && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !inside : inside;
 }, false);
 
-// What the two layers of a beaten yard share: the ground it covers, and how near a wall each place is.
-const sand = ({ path, way, half = 2.4, walls = [], y = GROUND, color = [0.72, 0.63, 0.48] }) => {
+const YARD = [0.74, 0.69, 0.59];
+// What the two layers of a beaten yard share: how much sand is left at each place, and how near a wall it is.
+const sand = ({ path, way, half = 2.4, road = 2, walls = [], y = GROUND, color = [0.72, 0.63, 0.48] }) => {
   const cell = 0.4;
-  const xs = [...path, ...way].map(([x]) => x), zs = [...path, ...way].map(([, z]) => z);
-  const [x0, z0] = [Math.min(...xs) - half, Math.min(...zs) - half];
-  const [across, down] = [Math.ceil((Math.max(...xs) + half - x0) / cell), Math.ceil((Math.max(...zs) + half - z0) / cell)];
-  const lies = (x, z) => within(x, z, path) || apart(x, z, way) < half;
+  // The grid holds the outline and the way with the ragged rim about them, which is widest where the cars turn.
+  const around = [...[...path, ...way].map((p) => [p, half + 2.5]), [way.at(-1), 9]];
+  const [x0, z0] = [0, 1].map((k) => Math.min(...around.map(([p, far]) => p[k] - far)));
+  const [across, down] = [x0, z0].map((from, k) => Math.ceil((Math.max(...around.map(([p, far]) => p[k] + far)) - from) / cell));
+  const ring = [...path, path[0]];
   const beside = (x, z) => walls.reduce((best, wall) => Math.min(best, apart(x, z, wall)), Infinity);
-  const tone = (x, z) => {
+  const end = way.at(-1);
+  // Both are asked for at the same corners many times over, so each place is worked out once, to the centimeter.
+  const kept = (of) => {
+    const seen = new Map();
+    return (x, z) => {
+      const key = Math.round((x - x0) * 100) * 100000 + Math.round((z - z0) * 100);
+      let value = seen.get(key);
+      if (value === undefined) seen.set(key, (value = of(x, z)));
+      return value;
+    };
+  };
+  // All of it within the lane and along the walls, thinning unevenly past them, and to nothing where the cars stop going.
+  // The map draws a road under the lane, which ends square in the yard: the sand stays whole over it past the mouth.
+  const thick = (x, z) => {
+    const inside = (within(x, z, path) ? 1 : -1) * apart(x, z, ring);
+    // Where the cars turn, at the end of the way, it spreads wider than the lane.
+    const turning = 4.5 - Math.hypot(x - end[0], z - end[1]) + 4 * (drift(x * 0.4 + 17, z * 0.4) - 0.5);
+    const reach = Math.max(inside, half - apart(x, z, way), turning);
+    const ragged = 2.2 * (drift(x * 0.55 + 4, z * 0.55) - 0.5) + 0.8 * (drift(x * 1.9, z * 1.9 + 8) - 0.5);
+    const trails = inside > 0 ? 1 : ramp(0.5, 8, Math.hypot(x - end[0], z - end[1]) + ragged);
+    const open = ramp(-0.6, 1.5, reach + ragged) * trails;
+    const over = ramp(road + 0.35 + 1.6 * Math.max(0, ragged + 0.6), road + 0.25, apart(x, z, way)) * ramp(5, 10, Math.hypot(x - way[0][0], z - way[0][1]));
+    return Math.max(open, over, reach > -0.2 ? ramp(0.9, 0.45, beside(x, z)) : 0);
+  };
+  const cover = kept(thick);
+  // Past the walls of the lane it takes on the color of the yard.
+  const inland = way[Math.min(3, way.length - 1)];
+  const hue = (x, z) => {
     const d = apart(x, z, way);
     const packed = ramp(2, 0.4, d + 1.4 * (drift(x * 0.5, z * 0.5) - 0.5));
     const damp = ramp(0.4, 0.95, drift(x * 0.21 + 7, z * 0.21)) * packed;
@@ -477,13 +564,25 @@ const sand = ({ path, way, half = 2.4, walls = [], y = GROUND, color = [0.72, 0.
     const dried = mix(base, [0.83, 0.77, 0.63], 0.85 * ramp(0.5, 0.68, drift(x * 0.16 + 3, z * 0.16) + rough));
     const wet = mix(dried, [0.4, 0.34, 0.25], 0.8 * ramp(0.62, 0.74, drift(x * 0.19 + 31, z * 0.19 + 5) + rough));
     const grit = shade(wet, 0.9 + 0.2 * drift(x * 0.75 + 11, z * 0.75));
-    return mix(grit, [0.8, 0.73, 0.58], ramp(1.1, 0.15, beside(x, z) + 0.7 * (drift(x * 2.3, z * 2.3) - 0.5)));
+    const lane = mix(grit, [0.8, 0.73, 0.58], ramp(1.1, 0.15, beside(x, z) + 0.7 * (drift(x * 2.3, z * 2.3) - 0.5)));
+    return mix(lane, YARD, 0.45 * ramp(8, 24, Math.hypot(x - inland[0], z - inland[1])));
   };
-  return { lies, beside, tone, x0, z0, across, down, cell, y, way, color };
+  const tone = kept(hue);
+  // Within a few meters of its mouth the lane runs out over the pavers of the seafront.
+  const under = (x, z) => (Math.hypot(x - way[0][0], z - way[0][1]) < 9 ? STREWN.pavers : STREWN.soil);
+  // Triangles of sand, each corner told how much of it is left there.
+  const strewn = (points, colors) => {
+    // Where it is thin it has been trodden into the soil of the yard and taken its color.
+    const mesh = tinted(points, colors.map((c, k) => mix(c, YARD, 0.6 * (1 - cover(points[k][0], points[k][2])))), 'earth');
+    const set = under(points[0][0], points[0][2]);
+    for (let at = 0; at < mesh.length; at += 10) mesh[at + 9] = set + cover(mesh[at], mesh[at + 2]);
+    return mesh;
+  };
+  return { cover, beside, tone, strewn, x0, z0, across, down, cell, y, way, color };
 };
 
 // The old concrete of the lane showing through the sand, in broken pieces with sand washed over their edges and cracks across.
-const slabs = ({ way, y = GROUND }, lies, tone) => way.slice(1, 3).flatMap((to, k) => {
+const slabs = ({ way, y = GROUND }, cover, tone) => way.slice(1, 3).flatMap((to, k) => {
   const F = front(way[k], to);
   return many(Math.floor(F.long / 1.7), (i) => {
     const n = i * 53 + 7 + 991 * k;
@@ -505,14 +604,14 @@ const slabs = ({ way, y = GROUND }, lies, tone) => way.slice(1, 3).flatMap((to, 
       return [edge, heart].flatMap((ring, part) => {
         const colors = ring.map((p, m) => (!part && m < 2 ? shade(grey(p, 0.55), 0.74) : grey(p, 0.82)));
         const points = ring.map((p) => spot(p, 0.019));
-        return lies(points[0][0], points[0][2]) ? level(points, colors) : [];
+        return points.every(([x, , z]) => cover(x, z) > 0.9) ? level(points, colors) : [];
       });
     });
     const crack_ = i % 2 ? [] : many(7, (j) => {
       const at = (m) => [s + along * 0.18 * (luck(n + m, 75) - 0.5), out + across * 0.8 * (m / 3.5 - 1)];
       const points = [at(j), at(j + 1)].flatMap((p) => [spot(p, 0.022), spot([p[0] + 0.012, p[1]], 0.022)]);
       const ring = [points[0], points[2], points[3], points[1]];
-      return lies(ring[0][0], ring[0][2]) ? level(ring, ring.map(([x, , z]) => shade(tone(x, z), 0.5))) : [];
+      return cover(ring[0][0], ring[0][2]) > 0.9 ? level(ring, ring.map(([x, , z]) => shade(tone(x, z), 0.5))) : [];
     });
     return [...piece, ...crack_];
   });
@@ -527,21 +626,20 @@ const level = (points, colors) => {
 // Sand beaten by cars over the ground inside path and within `half` of the way: packed and damp along the middle, two wheel
 // tracks with the print of the tread, loose and pale against the walls, and small stones everywhere.
 const earth = (item) => {
-  const { lies, tone, x0, z0, across, down, cell, y, way } = sand(item);
+  const { cover, tone, strewn, x0, z0, across, down, cell, y, way } = sand(item);
   // The corners are shared between cells, so the colors run on without an edge.
   const made = new Map();
   const corner = (i, j) => {
     const key = j * (across + 1) + i;
     if (!made.has(key)) {
       const [x, z] = [x0 + i * cell, z0 + j * cell];
-      made.set(key, [[x, y, z], tone(x, z)]);
+      made.set(key, [[x, y, z], tone(x, z), cover(x, z)]);
     }
     return made.get(key);
   };
   const ground = many(down, (j) => many(across, (i) => {
-    if (!lies(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell)) return [];
     const four = [corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j)];
-    return tinted(four.map(([p]) => p), four.map(([, c]) => c), 'earth');
+    return four.some(([, , left]) => left > 0) ? strewn(four.map(([p]) => p), four.map(([, c]) => c)) : [];
   }));
   // Two ruts, soft at their sides, that fade where the ground is hard, with the bars of the tread pressed into them.
   // Cars also turn and back in the open ground past the lane: two more passes wander across it.
@@ -552,8 +650,14 @@ const earth = (item) => {
       const s = i * 0.15;
       const spot = (t, o) => F.at(t, out + off(t) + 0.22 * (drift(t * 0.22, out) - 0.5) + o, y + 0.012 + lift);
       const [x, , z] = spot(s, 0);
-      if (!lies(x, z) || s >= F.long) return [];
-      const strength = (t) => ramp(0.25, 0.6, drift(t * 0.35, out * 3 + k));
+      if (cover(x, z) <= 0.05 || s >= F.long) return [];
+      // They come and go with the ground, and die away over the last meters of the way.
+      const strength = (t) => {
+        const [px, , pz] = spot(t, 0);
+        const left = Math.hypot(px - way.at(-1)[0], pz - way.at(-1)[1]);
+        const turning = k === way.length ? Math.min(1, t / 6, (F.long - t) / 6) : 1;
+        return ramp(0.25, 0.6, drift(t * 0.35, out * 3 + k)) * ramp(1.5, 11, left) * ramp(0.6, 1, cover(px, pz)) * Math.max(0, turning);
+      };
       const paint = (t, o, deep) => {
         const [px, , pz] = spot(t, o);
         return shade(tone(px, pz), 1 - deep * strength(t));
@@ -562,26 +666,26 @@ const earth = (item) => {
       const strip = [[-0.24, 0], [-0.13, 0.2], [0.13, 0.2], [0.24, 0]];
       const band = strip.slice(1).flatMap(([o1, d1], j) => {
         const [o0, d0] = strip[j];
-        return tinted([spot(s, o0), spot(t1, o0), spot(t1, o1), spot(s, o1)], [paint(s, o0, d0), paint(t1, o0, d0), paint(t1, o1, d1), paint(s, o1, d1)], 'earth');
+        return strewn([spot(s, o0), spot(t1, o0), spot(t1, o1), spot(s, o1)], [paint(s, o0, d0), paint(t1, o0, d0), paint(t1, o1, d1), paint(s, o1, d1)]);
       });
       // One bar of the tread, pointed like the letter it leaves.
       const bar = strength(s) < 0.6 ? [] : [-1, 1].flatMap((half_) => {
         const at = [[s, 0], [s + 0.05, half_ * 0.12], [s + 0.11, half_ * 0.12], [s + 0.06, 0]];
         const dark = paint(s, 0, 0.33);
-        return tinted((half_ > 0 ? at.reverse() : at).map(([t, o]) => [spot(t, o)[0], y + 0.016 + lift, spot(t, o)[2]]), [dark, dark, dark, dark], 'earth');
+        return strewn((half_ > 0 ? at.reverse() : at).map(([t, o]) => [spot(t, o)[0], y + 0.016 + lift, spot(t, o)[2]]), [dark, dark, dark, dark]);
       });
       return [...band, ...bar];
     }));
   });
-  return [...ground, ...tracks, ...slabs(item, lies, tone)];
+  return [...ground, ...tracks, ...slabs(item, cover, tone)];
 };
 
 // Small stones loose on that ground, thickest along the walls.
 const crumbs = (item) => {
-  const { lies, beside, tone, x0, z0, across, down, cell, y } = sand(item);
+  const { cover, beside, tone, x0, z0, across, down, cell, y } = sand(item);
   const stones = many(2600, (i) => {
     const [x, z] = [x0 + luck(i, 64) * across * cell, z0 + luck(i, 65) * down * cell];
-    if (!lies(x, z) || (beside(x, z) > 1.2 && luck(i, 66) < 0.4)) return [];
+    if (cover(x, z) < 0.3 + 0.6 * luck(i, 69) || (beside(x, z) > 1.2 && luck(i, 66) < 0.4)) return [];
     return pebble([x, y, z], 0.008 + 0.028 * luck(i, 67) ** 4, shade(tone(x, z), luck(i, 68) > 0.5 ? 1.25 : 0.95), i);
   });
   return stones;

@@ -45,3 +45,9 @@ test('when the second worker cannot start, the first stops and the page shapes e
   assert.deepEqual(await Promise.all(shaped), placed.map(shape));
   assert.ok(made[0].stopped);
 });
+
+test('a landmark marked late is shaped after the rest of its share', () => {
+  const { made, make } = workers();
+  shapeLandmarks([{ late: true }, {}, {}, {}, {}], { make, shape });
+  assert.deepEqual(made.map((one) => one.sent.at), [[2, 4, 0], [1, 3]]);
+});

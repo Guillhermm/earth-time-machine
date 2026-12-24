@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ALLEY, ALLEY_FLOOR, toneOf } from '../src/city/lane.js';
-import { DETAIL_ROLE } from '../src/city/detail.js';
+import { ALLEY, ALLEY_FLOOR, steelLeaf, toneOf } from '../src/city/lane.js';
+import { DETAIL_ROLE, STREWN, front } from '../src/city/detail.js';
 import { placeLandmarks } from '../src/city/landmarks.js';
 import { FINISH, FINISH_FADE, createFinish, finishTile } from '../src/city/grain.js';
 
@@ -49,15 +49,59 @@ test('courses show as blocks a shade apart, and lie flush', () => {
   assert.ok(front.length > 600);
 });
 
-test('the sand is laid on the way and inside its outline only, in its own role', () => {
-  const mesh = ALLEY_FLOOR.earth({ path: [[0, 0], [6, 0], [6, 6], [0, 6]], way: [[3, 3], [3, 20]], walls: [[[0, 0], [0, 6]]] });
-  const at = corners(mesh).filter((p) => p[9] === DETAIL_ROLE.earth);
+const left = (p) => p[9] - (p[9] >= STREWN.pavers ? STREWN.pavers : STREWN.soil);
+const sanded = { path: [[0, 0], [6, 0], [6, 6], [0, 6]], way: [[3, 3], [3, 20]], walls: [[[0, 0], [0, 6]]] };
+
+test('the sand lies on the way and inside its outline, and thins to nothing before the mesh ends', () => {
+  const mesh = corners(ALLEY_FLOOR.earth(sanded));
+  const at = mesh.filter((p) => p[9] >= STREWN.soil);
   assert.ok(at.length > 500);
-  assert.ok(at.every(([x, , z]) => (x > -0.5 && x < 6.5 && z > -0.5 && z < 6.5) || (Math.abs(x - 3) < 2.9 && z < 22.5)));
-  assert.ok(at.some(([, , z]) => z > 18));
+  const full = at.filter((p) => left(p) > 0.99);
+  assert.ok(full.every(([x, , z]) => (x > -0.5 && x < 6.5 && z > -0.5 && z < 6.5) || (Math.abs(x - 3) < 4.5 && z < 22)));
+  assert.ok(at.some(([x, , z]) => x > 5.5 && z > 2 && z < 4), 'up to the outline');
+  assert.ok(at.some((p) => left(p) > 0.2 && left(p) < 0.8));
   assert.ok(at.every(([, y]) => y > 0.25 && y < 0.3), 'just over the roads of the map');
-  const stones = ALLEY.earth({ path: [[0, 0], [6, 0], [6, 6], [0, 6]], way: [[3, 3], [3, 20]] });
+  // An edge that only one triangle of the sheet has is where the mesh ends: nothing may be left there.
+  const sheet = corners(ALLEY_FLOOR.earth(sanded)).filter((p) => p[9] >= STREWN.soil && Math.abs(p[1] - 0.272) < 1e-6);
+  const edges = new Map();
+  const name = (p) => `${p[0].toFixed(4)},${p[2].toFixed(4)}`;
+  for (let i = 0; i < sheet.length; i += 3) {
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+      const key = [name(sheet[i + a]), name(sheet[i + b])].sort().join(' ');
+      edges.set(key, [...(edges.get(key) ?? []), [sheet[i + a], sheet[i + b]]]);
+    }
+  }
+  const outer = [...edges.values()].filter((uses) => uses.length === 1).flatMap(([ends]) => ends);
+  assert.ok(outer.length > 100 && outer.every((p) => left(p) < 1e-3));
+});
+
+test('the sand lingers in the joints only at the mouth of the lane, where pavers lie under it', () => {
+  const at = corners(ALLEY_FLOOR.earth(sanded)).filter((p) => p[9] >= STREWN.soil);
+  assert.ok(at.every(([x, , z, , , , , , , role]) => (role >= STREWN.pavers) === (Math.hypot(x - 3, z - 3) < 9) || Math.abs(Math.hypot(x - 3, z - 3) - 9) < 0.7));
+});
+
+test('small stones lie where the sand does', () => {
+  const stones = ALLEY.earth(sanded);
   assert.ok(stones.length > 0 && corners(stones).every((p) => p[1] < 0.33));
+});
+
+test('a leaf of the steel door is ribbed, dented and rusted at its foot', () => {
+  const F = front([0, 0], [4, 0]);
+  const at = corners(steelLeaf(F, 0, 3.5, 0, 0.06, 5, [0.13, 0.16, 0.23], 14));
+  const depths = at.map((p) => p[2]);
+  assert.ok(Math.max(...depths) - Math.min(...depths) > 0.05, 'relief');
+  const red = (from, to) => { const band = at.filter((p) => p[1] >= from && p[1] < to); return band.reduce((sum, p) => sum + p[6] - p[8], 0) / band.length; };
+  assert.ok(red(0, 0.2) > red(2, 3) + 0.15, 'brown below, blue above');
+});
+
+test('the roof of the shed leaves its ribs to the shader, the same from far and near', () => {
+  const shed = items.find((item) => item.kind === 'tinshed') ?? placeLandmarks(data('landmarks.json'), data('city.json')).flatMap((one) => one.items ?? []).find((item) => item.kind === 'tinshed');
+  for (const light of [false, true]) {
+    const roof = corners(ALLEY.tinshed({ ...shed, light })).filter((p) => p[9] === DETAIL_ROLE.ribbed);
+    assert.ok(roof.length > 20);
+    // Each slope is one plane: every normal is one of two.
+    assert.equal(new Set(roof.map((p) => p.slice(3, 6).map((v) => v.toFixed(2)).join())).size, 2);
+  }
 });
 
 const street = placeLandmarks(data('landmarks.json'), data('city.json')).filter((one) => one.id.startsWith('tabatingaSerafim'));
