@@ -7,7 +7,15 @@ export const role = (n) => [1, 1, 1, n];
 export const minus = (a, b) => a.map((v, i) => v - b[i]);
 export const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((c) => c / l); };
 export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const tri = (a, b, c, paint) => { const n = unit(cross(minus(b, a), minus(c, a))); return [a, b, c].flatMap((p) => [...p, ...n, ...paint]); };
+// Written out in full: every street is made of hundreds of thousands of these, and spreads and flatMap cost several times more.
+export const tri = (a, b, c, paint) => {
+  const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+  const l = Math.sqrt(x * x + y * y + z * z) || 1;
+  x /= l; y /= l; z /= l;
+  const [r, g, k, w] = paint;
+  return [a[0], a[1], a[2], x, y, z, r, g, k, w, b[0], b[1], b[2], x, y, z, r, g, k, w, c[0], c[1], c[2], x, y, z, r, g, k, w];
+};
 export const quad = (a, b, c, d, paint) => [...tri(a, b, c, paint), ...tri(a, c, d, paint)];
 
 export const rod = (path, sides, paint) => {

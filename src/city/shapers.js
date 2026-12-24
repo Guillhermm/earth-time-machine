@@ -6,7 +6,8 @@ export const shapersFor = (memory = 8, handheld = false) => (memory <= 4 || hand
 const start = () => new Worker(new URL('./landmark-worker.js', import.meta.url), { type: 'module' });
 
 // One promise per landmark for its meshes, shaped in workers, each its share; if one cannot start or fails, all are stopped and
-// what is left is shaped here. A landmark marked late is shaped after all the others of its worker: the city opens without it.
+// what is left is shaped here. A landmark marked late is shaped after all the others of its worker: the city opens without it,
+// and if the workers fail it is left out, as shaping it here would stall a city already open.
 export const shapeLandmarks = (placed, { workers = 2, make = start, shape = landmarkShapes } = {}) => {
   const settle = placed.map(() => null);
   const shaped = placed.map((_, i) => new Promise((done) => { settle[i] = done; }));
@@ -15,7 +16,10 @@ export const shapeLandmarks = (placed, { workers = 2, make = start, shape = land
   const byHand = (why, error) => {
     console.warn(why, error.message);
     running.forEach((one) => one.terminate());
-    left.forEach((i) => settle[i](shape(placed[i])));
+    left.forEach((i) => {
+      settle[i](placed[i].late ? null : shape(placed[i]));
+      settle[i] = null;
+    });
     left.clear();
   };
   try {
@@ -26,6 +30,8 @@ export const shapeLandmarks = (placed, { workers = 2, make = start, shape = land
       let waiting = at.length;
       shaping.onmessage = ({ data: { i, parts } }) => {
         if (left.delete(i)) settle[i](parts);
+        // The promise would keep its meshes for as long as this could still settle it.
+        settle[i] = null;
         waiting -= 1;
         if (!waiting) shaping.terminate();
       };

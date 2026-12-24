@@ -550,11 +550,11 @@ export const SWAP = { near: 550, far: 600 };
 export const swapped = ({ model, items = [] }) => model === 'street' && items.some(({ kind }) => kind === 'shed' || kind === 'villaShell' || kind === 'villa' || kind === 'yard');
 // Which of those streets are modeled from where the eye is. The one answer serves both for drawing a street and for hiding
 // its blocks, so the two cannot disagree.
-export const streetSwap = (placed) => {
+export const streetSwap = (placed, ready = () => true) => {
   const streets = placed.filter(swapped).map((one) => ({ one, reach: reachOf(one) }));
   let shown = new Set();
   return (eye, clearance) => {
-    const next = new Set(streets.filter(({ one, reach }) => !tooFar({ ...one, reach }, eye, clearance, shown.has(one) ? SWAP.far : SWAP.near)).map(({ one }) => one));
+    const next = new Set(streets.filter(({ one, reach }) => ready(one) && !tooFar({ ...one, reach }, eye, clearance, shown.has(one) ? SWAP.far : SWAP.near)).map(({ one }) => one));
     const changed = next.size !== shown.size || [...next].some((one) => !shown.has(one));
     shown = next;
     return { shown, changed };

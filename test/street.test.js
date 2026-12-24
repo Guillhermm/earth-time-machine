@@ -423,7 +423,7 @@ const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'ut
 
 test('the scene reaches each model as far as its items go and skips it only past that', () => {
   assert.match(scene, /const reach = reachOf\(one\);/);
-  assert.match(scene, /monuments\.push\(\{ \.\.\.one, \.\.\.parts, place: one, swaps: swapped\(one\), reach,/);
+  assert.match(scene, /monument: \{ \.\.\.one, \.\.\.parts, place: one, swaps: swapped\(one\), reach,/);
   assert.match(scene, /const off = one\.swaps \? !modeled\.has\(one\.place\) \|\| \(cast && tooFar\(one, eye, clearance, cast\)\) : tooFar\(one, eye, clearance, limit\);/);
   // A street behind the view is left out by a smaller margin than a monument, which keeps the far views within budget.
   assert.match(scene, /if \(off \|\| !sees\(x, heightAt\(x, z\), z, \(model === 'street' \? 30 : 130\) \+ reach\)\) return;/);
@@ -464,7 +464,7 @@ test('the buildings are drawn reading, from attribute 5, the years of the street
   const { gl, draws, scatter } = holding();
   const mesh = () => ({ array: gl.createVertexArray(), held: gl.createBuffer(), count: 36 });
   const given = {
-    gl, mesh, scatter, blocksOf, streetBlocks, goneTable, streetSwap, placed, city, buildings: rows,
+    gl, mesh, scatter, blocksOf, streetBlocks, goneTable, streetSwap, placed, city, buildings: rows, landing: { has: () => true },
     boxMesh: () => null, richMesh: () => null, programs: {}, use: () => () => {}, sees: () => true, heightAt: () => 0, within: { rich: 1000 }, surveyed: true, shown: () => true,
   };
   const made = run(`${part('const city3d = blocksOf(', 'await breathe(0.22)')}

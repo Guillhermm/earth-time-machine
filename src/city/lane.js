@@ -24,7 +24,11 @@ const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 export const drift = (x, y = 0) => {
   const [i, j] = [Math.floor(x), Math.floor(y)];
   const [u, v] = [x - i, y - j].map((t) => t * t * (3 - 2 * t));
-  const at = (di, dj) => luck(i + di, (j + dj) * 1.37);
+  // Asked for millions of times in shaping a lane: mixed from whole numbers, far cheaper than the sine of luck().
+  const at = (di, dj) => {
+    const h = Math.imul((i + di) | 0, 0x27d4eb2d) ^ Math.imul((j + dj) | 0, 0x165667b1);
+    return (Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 8) / 16777216;
+  };
   return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
 };
 // A triangle or a quad whose corners each have their own color.
@@ -62,7 +66,7 @@ const steps = (from, to, step, also = []) => {
 };
 
 // One face of a wall as a grid fine enough to carry its weather, with the holes left out. high(s) is its top.
-const washed = (F, out, high, tone, { holes = [], from = 0, to = F.long, low = -0.3, step = 0.3, rise = 0.25, kind = 'paint' } = {}) => {
+const washed = (F, out, high, tone, { holes = [], from = 0, to = F.long, low = -0.3, step = 0.36, rise = 0.3, kind = 'paint' } = {}) => {
   const along = steps(from, to, step, holes.flatMap((h) => [h.s, h.s + h.wide]));
   const edges = holes.flatMap((h) => [h.low, h.high]);
   const tallest = Math.max(...along.map(high));
@@ -662,9 +666,9 @@ const earth = (item) => {
         const [px, , pz] = spot(t, o);
         return shade(tone(px, pz), 1 - deep * strength(t));
       };
-      const t1 = Math.min(F.long, s + 0.15);
+      const t1 = Math.min(F.long, s + 0.3);
       const strip = [[-0.24, 0], [-0.13, 0.2], [0.13, 0.2], [0.24, 0]];
-      const band = strip.slice(1).flatMap(([o1, d1], j) => {
+      const band = i % 2 ? [] : strip.slice(1).flatMap(([o1, d1], j) => {
         const [o0, d0] = strip[j];
         return strewn([spot(s, o0), spot(t1, o0), spot(t1, o1), spot(s, o1)], [paint(s, o0, d0), paint(t1, o0, d0), paint(t1, o1, d1), paint(s, o1, d1)]);
       });

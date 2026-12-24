@@ -4,6 +4,7 @@ import { shapeGround } from './relief.js';
 import { createPace, fit } from '../pace.js';
 import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
+import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
@@ -420,13 +421,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cut.faces, gl.STATIC_DRAW);
   await breathe(0.17);
+  const landing = arrivals(placed, shaped, (one, shapes) => hang(one, shapes), (made) => join(made));
   const city3d = blocksOf(buildings, city, 400);
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
   const gone = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, gone);
   gl.bufferData(gl.ARRAY_BUFFER, new Uint16Array(city3d.sorted.length / 8), gl.DYNAMIC_DRAW);
   const retake = goneTable(city3d.sorted.length / 8, streetBlocks(city3d.sorted, city, placed));
-  const swap = streetSwap(placed);
+  // A street hides the plain blocks only once it is there to take their place.
+  const swap = streetSwap(placed, landing.has);
   let modeled;
   [box, rich].forEach(({ array }) => {
     gl.bindVertexArray(array);
@@ -528,9 +531,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const lodAt = lodKeeper();
   // The ground the modeled streets lay, where the map's own sidewalks give way.
   const laid = [];
-  const add = async (i, one) => {
-    const meshes = Object.entries(await shaped[i]);
-    if (one.model === 'street') meshes.forEach(([name, list]) => name === 'floor' && list.forEach((mesh) => laid.push({ from: one.from, to: one.to, triangles: coverage(mesh, one) })));
+  const hang = (one, shapes) => {
+    const meshes = Object.entries(shapes);
+    const floors = one.model !== 'street' ? [] : meshes.flatMap(([name, list]) => (name === 'floor' ? list.map((mesh) => ({ from: one.from, to: one.to, triangles: coverage(mesh, one) })) : []));
     const parts = Object.fromEntries(meshes.map(([name, list]) => [name, list.map((mesh) => {
       const sorted = cardsLast(mesh.order ? mesh : shareCorners(mesh, 10), 10, isLeafCard);
       return { ...woven(sorted, [3, 3, 4]), cards: sorted.cards };
@@ -538,15 +541,19 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const leafy = Object.values(parts).some((list) => list.some(({ cards }) => cards));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
-    monuments.push({ ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 });
+    return { floors, monument: { ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 } };
+  };
+  const join = ({ floors, monument }) => {
+    laid.push(...floors);
+    monuments.push(monument);
   };
   for (const [i, one] of placed.entries()) {
     if (one.late) continue;
     await breathe(0.6 + (0.34 * i) / placed.length);
-    await add(i, one);
+    await landing.now(i);
   }
   // A street nobody sees from where the city opens joins when its shaping ends, and the cover does not wait for it.
-  const behind = Promise.all(placed.flatMap((one, i) => (one.late ? [add(i, one)] : [])));
+  const behind = landing.behind();
   await breathe(0.95);
   const walks = walkShelf(laid, ({ rows, pieces }) => {
     // A copy of the roads for the sidewalk pass, in which the rows that were cut never open.
