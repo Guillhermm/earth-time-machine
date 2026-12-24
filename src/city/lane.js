@@ -1,14 +1,16 @@
 // The pieces of a back lane seen from arm's length: walls with their thickness, holes, cracks and dirt, ribbed sheet, a tin
 // shed with its sliding door, a low house under one slope of tiles, and what lies about. Set out along fronts as detail.js does.
 import { DETAIL_ROLE, coat, front, luck, pierced, shade, tiles } from './detail.js';
-import { quad, rod, tri } from './shapes.js';
+import { plain, quad, rod, tri } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 
 // The faces inside a hole, from one depth to the other, darker the deeper.
-const through = (F, { s, wide, low, high }, out, back, color) => [
+const through = (F, { s, wide, low, high }, out, back, color, deep = 0.45) => [
   [[s, low], [s + wide, low]], [[s + wide, low], [s + wide, high]], [[s + wide, high], [s, high]], [[s, high], [s, low]],
-].flatMap(([[a, b], [c, d]]) => tinted([F.at(a, out, b), F.at(c, out, d), F.at(c, back, d), F.at(a, back, b)], [color, color, shade(color, 0.45), shade(color, 0.45)], 'concrete'));
+].flatMap(([[a, b], [c, d]]) => tinted([F.at(a, out, b), F.at(c, out, d), F.at(c, back, d), F.at(a, back, b)], [color, color, shade(color, deep), shade(color, deep)], 'concrete'));
+// How dark it is behind each hole: some are open to the yard, some choked with mortar and leaves.
+const behind = (i, seed) => shade([0.07, 0.07, 0.085], 0.25 + 1.05 * luck(seed + i, 35) ** 2);
 
 // The openings of a wall of pierced blocks: rows of square holes, every other row moved half a step.
 const lattice = ({ from, to, low, high, step = 0.34, wide = 0.17 }) => many(Math.floor((high - low) / step), (row) => {
@@ -126,6 +128,31 @@ const crack = (F, out, side, [from, height], tone, seed) => {
   });
 };
 
+// One long crack running down at an angle from `from` to `to`, open wide in places, with the lip of paint along it lit and a
+// few short branches.
+const split = (F, out, side, from, to, tone, seed) => {
+  const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const n = Math.round(long / 0.09);
+  const at = (i) => {
+    const k = i / n;
+    const stray = i && i < n ? 0.16 * (drift(k * long * 1.3, seed) - 0.5) + 0.03 * (luck(seed + i, 38) - 0.5) : 0;
+    return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k + stray];
+  };
+  const wide = (i) => 0.008 + 0.042 * drift(i * 0.16, seed + 3) ** 2 * Math.min(1, i / 5, (n - i) / 8);
+  const strip = (p, q, w0, w1, lift, shadeBy) => (p[0] < 0 || p[0] > F.long || q[0] < 0 || q[0] > F.long ? [] : tinted(
+    [[p, -w0 / 2], [q, -w1 / 2], [q, w1 / 2], [p, w0 / 2]].map(([[s, y], d]) => F.at(s, out + side * lift, y + d)),
+    [p, q, q, p].map(([s, y]) => shade(tone(s, y), shadeBy)), 'concrete'));
+  const up = ([s, y], d) => [s, y + d];
+  return many(n, (i) => {
+    const [p, q, w0, w1] = [at(i), at(i + 1), wide(i), wide(i + 1)];
+    const branch = i % 13 === 7 ? many(5, (j) => {
+      const step = (m) => [p[0] + Math.sign(to[0] - from[0]) * 0.07 * m, p[1] - 0.05 * m - 0.03 * luck(seed + i + m, 39)];
+      return strip(step(j), step(j + 1), 0.009 * (1 - j / 6), 0.009 * (1 - (j + 1) / 6), 0.008, 0.45);
+    }) : [];
+    return [...strip(p, q, w0, w1, 0.008, 0.3), ...strip(up(p, w0 / 2 + 0.008), up(q, w1 / 2 + 0.008), 0.016, 0.016, 0.009, 1.2), ...branch];
+  });
+};
+
 // Damage gathered low on a wall, a place every few meters.
 const harm = (F, out, side, tone, seed, every = 5.5) => many(Math.floor(F.long / every), (i) => {
   const k = seed + 37 * i;
@@ -148,7 +175,7 @@ const pebble = ([x, y, z], r, color, seed) => {
 
 // A painted wall with its thickness. holes gives it a band of openings, dark behind; blocks lets the courses show through
 // the paint; clean leaves it nearly untouched and worn breaks its paint low down.
-const limewall = ({ path: [a, b], high, color, thick = 0.22, holes: band, blocks = false, clean = false, worn = false, seed = 3, light = false }) => {
+const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 : 0.22, blocks = false, clean = false, worn = false, seed = 3, light = false }) => {
   const F = front(a, b);
   const half = thick / 2;
   const kind = clean ? 'clean' : 'paint';
@@ -158,15 +185,23 @@ const limewall = ({ path: [a, b], high, color, thick = 0.22, holes: band, blocks
   const n = Math.max(1, Math.round(F.long / 0.55));
   // The mortar along the top, laid by hand.
   const coping = many(n, (i) => F.block((i * F.long) / n, ((i + 1) * F.long) / n, -half - 0.015 - 0.02 * luck(seed + i, 24), half + 0.015 + 0.02 * luck(seed + i, 25), high, high + 0.03 + 0.04 * luck(seed + i, 26), coat(shade(color, (clean ? 0.82 : 0.66) + 0.16 * luck(seed + i, 27)), 'concrete')));
-  if (light) return [...[half, -half].flatMap((out) => washed(F, out, () => high, tone, { step: 4, rise: 1.4 })), ...caps, ...coping];
+  if (light) {
+    // From afar each hole is still its own dark.
+    const spots = holes.flatMap((h, i) => F.face(h.s, h.s + h.wide, half + 0.006, h.low, h.high, coat(shade(behind(i, seed), 1.8), 'concrete')));
+    return [...[half, -half].flatMap((out) => washed(F, out, () => high, tone, { step: 4, rise: 1.4 })), ...caps, ...coping, ...spots];
+  }
   const [low, top] = band ? [band.low, band.high] : [high, high];
   const front_ = !blocks ? washed(F, half, () => high, tone, { holes, kind })
     : [...coursed(F, half, 1, 0, F.long, -0.3, low, tone, seed), ...(band ? [...washed(F, half, () => top, tone, { holes, low, step: 0.6 }), ...coursed(F, half, 1, 0, F.long, top, high, tone, seed + 7)] : [])];
   return [
     ...front_,
     ...washed(F, -half, () => high, tone, { step: 0.5, rise: 0.4, kind }),
-    ...holes.flatMap((hole) => through(F, hole, half, -half + 0.03, shade(color, 0.62))),
-    ...(band ? F.face(0.1, F.long - 0.1, -half + 0.03, low, top, coat([0.07, 0.07, 0.08], 'concrete')) : []),
+    ...holes.flatMap((hole, i) => [
+      ...through(F, hole, half, -half + 0.03, shade(color, 0.7), 0.16 + 0.3 * luck(seed + i, 36)),
+      ...F.face(hole.s, hole.s + hole.wide, -half + 0.03, hole.low, hole.high, coat(behind(i, seed), 'concrete')),
+      // The lip of mortar the sill of each block leaves, which catches the light and throws a line of shade.
+      ...F.block(hole.s - 0.012, hole.s + hole.wide + 0.012, half - 0.004, half + 0.012 + 0.008 * luck(seed + i, 37), hole.low - 0.022, hole.low, coat(shade(tone(hole.s, hole.low), 1.04), 'plaster')),
+    ]),
     ...caps,
     ...coping,
     ...(clean ? [] : worn ? [half, -half].flatMap((out, k) => harm(F, out, Math.sign(out), tone, seed + 211 * k, 3)) : []),
@@ -221,8 +256,13 @@ const tinshed = ({ path: [a, b, c, d], tall, rise = 1.1, base = 5.2, color, shee
   const side = outward(a, b);
   const end = outward(b, c);
   const lane = [
-    ...washed(side, 0, () => base, tone, light ? { step: 4, rise: 1.4 } : {}),
-    ...(light ? [] : harm(side, 0, 1, tone, 11, 4.5)),
+    ...washed(side, 0, () => base, tone, { kind: 'flaked', ...(light && { step: 4, rise: 1.4 }) }),
+    ...(light ? [] : harm(side, 0, 1, tone, 11, 7)),
+    // Placed as s from a toward b, whichever way the face was walked.
+    ...(light ? [] : [[[32.5, 3.9], [18, 0.9], 71], [[13, 3.0], [6.5, 1.7], 72]].flatMap(([p, q, seed]) => {
+      const flip = ([s, y]) => [Math.hypot(side.at(0, 0, 0)[0] - a[0], side.at(0, 0, 0)[2] - a[1]) < 1 ? s : side.long - s, y];
+      return split(side, 0, 1, flip(p), flip(q), tone, seed);
+    })),
     ...side.block(0, side.long, -0.02, 0.07, base, base + 0.07, coat(shade(color, 0.7), 'concrete')),
     ...sheeting(side, 0, side.long, 0.02, base + 0.05, tall, sheets, { seed: 12, light }),
   ];
@@ -345,6 +385,36 @@ const gravel = ({ path, radius = 1.4, tall = 0.7, color = [0.62, 0.6, 0.56], lig
   return pebble([x + Math.cos(turn) * far, up, z + Math.sin(turn) * far * 0.8], (light ? 0.14 : 0.03) + 0.05 * luck(n, 54) ** 2, color, n);
 })));
 
+// Ragged weeds where a wall meets the ground, to the left of the walk from a to b: clumps of blades and a few broad leaves
+// and dry stalks, bunched in some places and missing in others. out is how far the wall face stands from that line.
+const weeds = ({ path: [a, b], out = 0.12, per = 3.2, seed = 3, y = 0.11, light = false }) => {
+  if (light) return [];
+  const F = front(a, b);
+  return many(Math.round(F.long * per), (i) => {
+    const n = seed * 131 + i;
+    const s = luck(n, 80) * F.long;
+    const lush = drift(s * 0.8, seed);
+    if (lush < 0.35) return [];
+    const o = out + 0.14 * luck(n, 81) ** 2;
+    const dry = luck(n, 82) < 0.22;
+    const broad = !dry && luck(n, 83) < 0.3;
+    return many(broad ? 7 : 13, (k) => {
+      const m = n * 17 + k;
+      const turn = luck(m, 84) * Math.PI * 2;
+      const tall = (0.05 + 0.3 * luck(n, 85) ** 2 * lush) * (0.5 + 0.8 * luck(m, 86));
+      const reach = (broad ? 0.09 : 0.05 + 0.1 * luck(m, 87)) * (0.5 + lush);
+      const [ds, d_] = [Math.cos(turn) * reach, Math.abs(Math.sin(turn)) * reach];
+      const half = broad ? 0.028 : 0.006;
+      const color = dry ? [0.6, 0.52, 0.3] : [0.22 + 0.22 * luck(m, 88), 0.36 + 0.18 * luck(m, 89), 0.12];
+      const root = (side) => F.at(s + side * 0.012, o, y);
+      const bend = (side) => F.at(s + ds * 0.55 - (side * half * d_) / reach, o + d_ * 0.55 + (side * half * ds) / reach, y + tall * (broad ? 0.6 : 0.8));
+      const tip = F.at(s + ds, o + d_, y + tall * (broad ? 0.45 : 0.85 + 0.3 * luck(m, 90)));
+      const paint = plain(color);
+      return [...tri(root(-1), root(1), bend(1), paint), ...tri(root(-1), bend(1), bend(-1), paint), ...tri(bend(-1), bend(1), tip, plain(shade(color, 1.15)))];
+    });
+  });
+};
+
 // What is fixed to a wall that runs from a to b, facing left of that walk: louvered vents, meter boxes and lamps.
 const fittings = ({ path: [a, b], proud = 0.11, list = [] }) => {
   const G = front(a, b);
@@ -400,9 +470,57 @@ const sand = ({ path, way, half = 2.4, walls = [], y = 0.11, color = [0.72, 0.63
     const packed = ramp(2, 0.4, d + 1.4 * (drift(x * 0.5, z * 0.5) - 0.5));
     const damp = ramp(0.4, 0.95, drift(x * 0.21 + 7, z * 0.21)) * packed;
     const base = mix(mix(shade(color, 0.97 + 0.06 * drift(x * 0.9, z * 0.9)), [0.6, 0.5, 0.37], 0.55 * packed), [0.46, 0.39, 0.29], 0.55 * damp);
-    return mix(base, [0.8, 0.73, 0.58], ramp(1.1, 0.15, beside(x, z) + 0.7 * (drift(x * 2.3, z * 2.3) - 0.5)));
+    // Broad pale stretches where the sun has dried it, dark ones that hold the damp, and mottling within both.
+    const rough = 0.35 * (drift(x * 1.1, z * 1.1) - 0.5);
+    const dried = mix(base, [0.83, 0.77, 0.63], 0.85 * ramp(0.5, 0.68, drift(x * 0.16 + 3, z * 0.16) + rough));
+    const wet = mix(dried, [0.4, 0.34, 0.25], 0.8 * ramp(0.62, 0.74, drift(x * 0.19 + 31, z * 0.19 + 5) + rough));
+    const grit = shade(wet, 0.9 + 0.2 * drift(x * 0.75 + 11, z * 0.75));
+    return mix(grit, [0.8, 0.73, 0.58], ramp(1.1, 0.15, beside(x, z) + 0.7 * (drift(x * 2.3, z * 2.3) - 0.5)));
   };
   return { lies, beside, tone, x0, z0, across, down, cell, y, way, color };
+};
+
+// The old concrete of the lane showing through the sand, in broken pieces with sand washed over their edges and cracks across.
+const slabs = ({ way, y = 0.11 }, lies, tone) => way.slice(1, 3).flatMap((to, k) => {
+  const F = front(way[k], to);
+  return many(Math.floor(F.long / 1.7), (i) => {
+    const n = i * 53 + 7 + 991 * k;
+    const [s, out] = [i * 1.7 + 0.9 * luck(n, 70), 1.9 * (luck(n, 71) - 0.5)];
+    const [along, across] = [0.5 + 1.1 * luck(n, 72), 0.25 + 0.65 * luck(n, 73)];
+    const around = 30;
+    const rim = Array.from({ length: around }, (_, j) => {
+      const a = -(j / around) * Math.PI * 2;
+      const r = 0.55 + 0.75 * drift(Math.cos(a) * 2.4 + n, Math.sin(a) * 2.4) + 0.22 * (luck(n + j, 74) - 0.5);
+      return [s + Math.cos(a) * along * r, out + Math.sin(a) * across * r];
+    });
+    const spot = ([t, o], up) => F.at(t, o, y + up);
+    const grey = (p, k) => { const [x, , z] = spot(p, 0); return mix(tone(x, z), shade([0.62, 0.6, 0.55], 0.85 + 0.3 * drift(x * 1.9, z * 1.9)), k); };
+    const inner = rim.map(([t, o]) => [s + (t - s) * 0.78, out + (o - out) * 0.78]);
+    const piece = many(around, (j) => {
+      const next = (j + 1) % around;
+      const edge = [rim[j], rim[next], inner[next], inner[j]];
+      const heart = [inner[j], inner[next], [s, out]];
+      return [edge, heart].flatMap((ring, part) => {
+        const colors = ring.map((p, m) => grey(p, !part && m < 2 ? 0.25 : 0.9));
+        const points = ring.map((p) => spot(p, 0.019));
+        const flat = lies(points[0][0], points[0][2]);
+        return flat ? level(points, colors) : [];
+      });
+    });
+    const crack_ = i % 2 ? [] : many(7, (j) => {
+      const at = (m) => [s + along * 0.18 * (luck(n + m, 75) - 0.5), out + across * 0.8 * (m / 3.5 - 1)];
+      const points = [at(j), at(j + 1)].flatMap((p) => [spot(p, 0.022), spot([p[0] + 0.012, p[1]], 0.022)]);
+      const ring = [points[0], points[2], points[3], points[1]];
+      return lies(ring[0][0], ring[0][2]) ? level(ring, ring.map(([x, , z]) => shade(tone(x, z), 0.5))) : [];
+    });
+    return [...piece, ...crack_];
+  });
+});
+// A flat face of the floor, its corners turned so that it looks up.
+const level = (points, colors) => {
+  const [a, b, c] = points;
+  const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0;
+  return tinted(up ? points : [...points].reverse(), up ? colors : [...colors].reverse(), 'concrete');
 };
 
 // Sand beaten by cars over the ground inside path and within `half` of the way: packed and damp along the middle, two wheel
@@ -425,11 +543,13 @@ const earth = (item) => {
     return tinted(four.map(([p]) => p), four.map(([, c]) => c), 'earth');
   }));
   // Two ruts, soft at their sides, that fade where the ground is hard, with the bars of the tread pressed into them.
-  const tracks = way.slice(1).flatMap((end, k) => {
-    const F = front(way[k], end);
+  // Cars also turn and back in the open ground past the lane: two more passes wander across it.
+  const roam = way.length < 4 ? [] : [[2.6, 0.9], [-2.9, 3.7]].map(([off, phase]) => ({ from: way[2], to: way.at(-1), k: way.length, off: (t) => off + 2.2 * Math.sin(t * 0.17 + phase), lift: 0.002 }));
+  const tracks = [...way.slice(1).map((to, k) => ({ from: way[k], to, k, off: () => 0, lift: 0 })), ...roam].flatMap(({ from, to, k, off, lift }) => {
+    const F = front(from, to);
     return [-0.75, 0.75].flatMap((out) => many(Math.ceil(F.long / 0.15), (i) => {
       const s = i * 0.15;
-      const spot = (t, o) => F.at(t, out + 0.22 * (drift(t * 0.22, out) - 0.5) + o, y + 0.012);
+      const spot = (t, o) => F.at(t, out + off(t) + 0.22 * (drift(t * 0.22, out) - 0.5) + o, y + 0.012 + lift);
       const [x, , z] = spot(s, 0);
       if (!lies(x, z) || s >= F.long) return [];
       const strength = (t) => ramp(0.25, 0.6, drift(t * 0.35, out * 3 + k));
@@ -447,12 +567,12 @@ const earth = (item) => {
       const bar = strength(s) < 0.6 ? [] : [-1, 1].flatMap((half_) => {
         const at = [[s, 0], [s + 0.05, half_ * 0.12], [s + 0.11, half_ * 0.12], [s + 0.06, 0]];
         const dark = paint(s, 0, 0.33);
-        return tinted((half_ > 0 ? at.reverse() : at).map(([t, o]) => [spot(t, o)[0], y + 0.016, spot(t, o)[2]]), [dark, dark, dark, dark], 'earth');
+        return tinted((half_ > 0 ? at.reverse() : at).map(([t, o]) => [spot(t, o)[0], y + 0.016 + lift, spot(t, o)[2]]), [dark, dark, dark, dark], 'earth');
       });
       return [...band, ...bar];
     }));
   });
-  return [...ground, ...tracks];
+  return [...ground, ...tracks, ...slabs(item, lies, tone)];
 };
 
 // Small stones loose on that ground, thickest along the walls.
@@ -466,6 +586,6 @@ const crumbs = (item) => {
   return stones;
 };
 
-export const ALLEY = { earth: crumbs, limewall, tinshed, awning, skillion, gravel, fittings, chair };
-export const ALLEY_LIGHTENS = ['limewall', 'tinshed', 'awning', 'skillion', 'gravel'];
+export const ALLEY = { earth: crumbs, limewall, tinshed, awning, skillion, gravel, fittings, chair, weeds };
+export const ALLEY_LIGHTENS = ['limewall', 'tinshed', 'awning', 'skillion', 'gravel', 'weeds'];
 export const ALLEY_FLOOR = { earth };

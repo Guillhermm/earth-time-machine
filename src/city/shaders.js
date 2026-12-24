@@ -2331,12 +2331,41 @@ float trowelled(vec2 q, float near, float mid, vec3 along, vec3 across, inout ve
   float line = noise(q * vec2(2.6, 1.1) + 17.0) - 0.5;
   return -2.4 * near * smoothstep(0.008, 0.002, abs(line)) * smoothstep(0.62, 0.8, noise(q * 0.9 + 41.0));
 }
+uniform mediump sampler2D finishMap;
+// The finest scale of a painted wall, from the tile of grain.js read at two shifts that trade places, so that no repeat shows.
+float finished(vec2 q, vec3 along, inout vec3 n) {
+  vec2 uv = q / 1.28, dx = dFdx(uv), dy = dFdy(uv);
+  vec3 t = mix(textureGrad(finishMap, uv, dx, dy).rgb, textureGrad(finishMap, uv.yx + vec2(0.37, 0.61), dx.yx, dy.yx).grb, smoothstep(0.4, 0.6, noise(q * 1.9 + 5.0)));
+  vec3 lean = t * (255.0 / 127.0) - 128.0 / 127.0;
+  n = normalize(n - (along * lean.x + vec3(0.0, 1.0, 0.0) * lean.y) * 3.0);
+  return lean.z * 3.0;
+}
+// Old paint by the sea: washed nearly white over large stretches, and come away in dark patches with a ragged rim.
+vec3 flaked(vec3 c, vec2 q, float pixel) {
+  vec2 r = q + 0.35 * (vec2(noise(q * 2.7), noise(q * 2.7 + 19.0)) - 0.5);
+  float washed = smoothstep(0.42, 0.72, noise(r * vec2(0.31, 0.62) + 3.0) * 0.72 + noise(r * 2.1) * 0.2 + noise(r * 7.0) * 0.08);
+  c = mix(c, vec3(0.94, 0.96, 0.94), washed * 0.8);
+  float cloud = noise(r * vec2(0.9, 1.4) + 57.0) * 0.58 + noise(r * 3.7) * 0.29 + noise(q * 14.0) * 0.13;
+  float edge = 0.76 - 0.2 * smoothstep(0.35, 0.75, noise(r * vec2(0.19, 0.45) + 23.0)) * smoothstep(3.6, 1.4, q.y);
+  float soft = 0.006 + 1.5 * pixel;
+  float off = smoothstep(edge - soft, edge + soft, cloud);
+  c *= 1.0 + 0.14 * smoothstep(edge - 0.035, edge - soft, cloud) * (1.0 - off);
+  vec3 old = mix(vec3(0.45, 0.52, 0.49), vec3(0.24, 0.25, 0.22), smoothstep(edge + 0.02, edge + 0.07, cloud));
+  return mix(c, old * (0.82 + 0.36 * noise(q * 23.0)), off);
+}
+// The soft gray clouds of damp in old whitewash, and the brown that rain splashes up its foot.
+vec3 clouded(vec3 c, vec2 q) {
+  float gray = smoothstep(0.46, 0.74, noise(q * vec2(0.55, 0.85) + 71.0) * 0.66 + noise(q * 2.3) * 0.24 + noise(q * 8.0) * 0.1);
+  c *= 1.0 - gray * vec3(0.2, 0.18, 0.16);
+  float splash = smoothstep(0.85, 0.05, q.y - 0.45 * noise(q * vec2(1.7, 3.0) + 13.0) - 0.16 * noise(q * 11.0));
+  return mix(c, c * vec3(0.68, 0.56, 0.41), splash * 0.85);
+}
 // Turns the normal by the lumps of wood, clay or concrete and returns their grain.
 float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
   if (kind < 16.2) return trowelled(q, near, mid, along, across, n);
   if (kind < 16.5) {
     trowelled(q, near, mid, along, across, n);
-    return (noise(q * 37.0) - 0.5) * 2.0 * mid;
+    return finished(q, along, n);
   }
   if (near <= 0.0) return 0.0;
   // Wood runs upright on a wall: its grain is drawn out along the height.
@@ -2384,6 +2413,8 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (kind > 19.5) return glazed(base, q, p, n);
   float grain = relief(q, kind, near, mid, along, across, n);
   vec3 c = base * (1.04 + 0.07 * grain + 0.04 * (noise(q * 2.3) - 0.5));
+  if (abs(kind - 16.25) < 0.03) c = clouded(c, q);
+  if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
   return weathered(c, base, kind, q, p, grain, mid, flat_);
 }
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ALLEY, ALLEY_FLOOR, toneOf } from '../src/city/lane.js';
 import { DETAIL_ROLE } from '../src/city/detail.js';
 import { placeLandmarks } from '../src/city/landmarks.js';
+import { finishTile } from '../src/city/grain.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 const corners = (mesh) => Array.from({ length: mesh.length / 10 }, (_, i) => mesh.slice(i * 10, i * 10 + 10));
@@ -21,12 +22,16 @@ const covers = (mesh, z, x, y) => triangles(mesh).some((t) => {
 test('the openwork of a wall is open on its face, with dark behind each hole', () => {
   const mesh = ALLEY.limewall({ ...wall, holes: { low: 2, high: 3, step: 0.4, wide: 0.2 } });
   // The first hole starts 0.2 m along; the face looks to +out, which is -z for a wall walked eastward.
-  const face = -0.11, behind = 0.08;
+  const face = -0.16, behind = 0.13;
   assert.ok(!covers(mesh, face, 0.31, 2.11), 'the face is open there');
   assert.ok(covers(mesh, face, 0.51, 2.11), 'and closed between two holes');
-  assert.ok(covers(mesh, behind, 0.31, 2.11), 'with a backing');
+  assert.ok(covers(mesh, behind, 0.33, 2.11), 'with a backing');
   const backing = triangles(mesh).filter((t) => t.every((p) => Math.abs(p[2] - behind) < 1e-6));
   assert.ok(backing.length > 0 && backing.flat().every((p) => light(p.slice(6, 9)) < 0.3), 'which is dark');
+  assert.ok(face - behind < -0.25, 'and deep enough to be seen into from the side');
+  assert.ok(new Set(backing.map((t) => light(t[0].slice(6, 9)).toFixed(3))).size > 10, 'no two holes alike');
+  const afar = corners(ALLEY.limewall({ ...wall, holes: { low: 2, high: 3, step: 0.4, wide: 0.2 }, light: true })).filter((p) => light(p.slice(6, 9)) < 0.45);
+  assert.ok(new Set(afar.map((p) => light(p.slice(6, 9)).toFixed(3))).size > 10, 'from afar each hole is still its own dark');
 });
 
 test('dirt gathers at the foot and along the top, and a clean wall keeps little of it', () => {
@@ -71,4 +76,32 @@ test('in Rua Serafim nothing planted stands in the lane, and the white house has
   planted.forEach((item) => item.path.forEach(([x, z]) => assert.ok(from(x, z, way) > 2.4, `${item.kind} at ${x}, ${z}`)));
   const house = ALLEY.skillion(items.find((item) => item.kind === 'skillion'));
   assert.ok(!corners(house).some((p) => p[9] === DETAIL_ROLE.timber && p[1] > 0.1 && p[1] < 2 && p[6] < 0.35), 'no door');
+});
+
+test('the finish of a wall is one tile with pinholes that repeats without a seam', () => {
+  const small = { size: 128, meters: 0.32 };
+  const tile = finishTile(small);
+  const at = (x, y, c) => tile[(y * small.size + x) * 4 + c];
+  const column = (x) => Array.from({ length: small.size }, (_, y) => at(x, y, 2));
+  const step = (a, b) => column(a).reduce((sum, v, i) => sum + Math.abs(v - column(b)[i]), 0) / small.size;
+  assert.ok(step(small.size - 1, 0) < 1.6 * step(40, 41), 'no step across the edge');
+  const tones = Array.from(tile.filter((_, i) => i % 4 === 2));
+  assert.ok(Math.abs(tones.reduce((a, b) => a + b) / tones.length - 128) < 6, 'the wall keeps its color from afar');
+  assert.ok(tones.filter((v) => v < 60).length > 20, 'with pits');
+});
+
+test('weeds root at the wall foot, on the open side, in clumps with gaps', () => {
+  const at = corners(ALLEY.weeds({ path: [[0, 0], [20, 0]], out: 0.12 }));
+  assert.ok(at.length > 600);
+  // Left of an eastward walk is north, which is -z.
+  assert.ok(at.every(([, y, z]) => y >= 0.1 && y < 0.6 && z < 0.1));
+  const clumps = new Set(at.map(([x]) => Math.floor(x)));
+  assert.ok(clumps.size > 6 && clumps.size < 21);
+  assert.deepEqual(ALLEY.weeds({ path: [[0, 0], [20, 0]], light: true }), []);
+});
+
+test('the old concrete shows through the sand as flat pieces along the lane', () => {
+  const item = { path: [[0, 0], [20, 0], [20, 6], [0, 6]], way: [[0, 3], [10, 3], [20, 3]] };
+  const pieces = corners(ALLEY_FLOOR.earth(item)).filter((p) => p[9] === DETAIL_ROLE.concrete);
+  assert.ok(pieces.length > 300 && pieces.every((p) => p[4] === 1 && p[1] > 0.125 && p[1] < 0.14));
 });
