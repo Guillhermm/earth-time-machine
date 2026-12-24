@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createScene } from '../src/city/scene.js';
 import { readNotch } from '../src/city/notch.js';
 import { surfaceAt } from '../src/city/relief.js';
+import { landmarkShapes } from '../src/city/landmarks.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -32,23 +33,28 @@ const stand = () => {
   return { gl, uploads };
 };
 
-test('the scene hands the cut to the graphics card and reads the camera ground from it', async () => {
-  const { gl, uploads } = stand();
+const open = async (gl) => {
   const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
-  // Without its worker the scene shapes the landmarks itself; the others only never answer.
-  globalThis.Worker = class { constructor(url) { if (String(url).includes('landmark')) throw new Error('no worker here'); } postMessage() {} terminate() {} };
   globalThis.requestAnimationFrame = (done) => setImmediate(done);
   const city = json('city.json');
-  const { cols, rows } = city.ground;
   const data = (name) => raw(name, Uint16Array);
-  const notch = data('notch.bin');
-  const scene = await createScene({ getContext: () => gl }, {
+  return createScene({ getContext: () => gl }, {
     city, growth: raw('growth.bin', Uint8Array), buildings: data('buildings.bin'), roads: data('roads.bin'), shore: data('shore.bin'),
-    rocky: json('rocky.json'), notch, streams: data('streams.bin'), bridges: data('bridges.bin'), beach: data('beach.bin'), walls: data('walls.bin'), garden: data('palms.bin'),
+    rocky: json('rocky.json'), notch: data('notch.bin'), streams: data('streams.bin'), bridges: data('bridges.bin'), beach: data('beach.bin'), walls: data('walls.bin'), garden: data('palms.bin'),
     landmarks: ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(json), banks: {}, lawn: {},
     ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light: 0,
   });
+};
+
+test('the scene hands the cut to the graphics card and reads the camera ground from it', async () => {
+  const { gl, uploads } = stand();
+  // Without its worker the scene shapes the landmarks itself; the others only never answer.
+  globalThis.Worker = class { constructor(url) { if (String(url).includes('landmark')) throw new Error('no worker here'); } postMessage() {} terminate() {} };
+  const city = json('city.json');
+  const { cols, rows } = city.ground;
+  const notch = raw('notch.bin', Uint16Array);
+  const scene = await open(gl);
 
   const squares = [...readNotch(notch).values()];
   const marks = uploads.get(7).at(-1);
@@ -63,6 +69,33 @@ test('the scene hands the cut to the graphics card and reads the camera ground f
   const [x, z] = [((low.i + 1) / cols) * city.width, ((low.j + 1) / rows) * city.depth];
   assert.ok(scene.heightAt(x, z, 3) > 4, 'the hill stands whole above a sea 3 m higher');
   assert.ok(scene.heightAt(x, z, 0) < 0.5, `${scene.heightAt(x, z, 0)} m today`);
+});
+
+test('the sidewalks are cut only once the streets still on their way have laid their ground', async () => {
+  const cuts = [], held = [];
+  // The landmark workers answer at once for what the city waits for, and keep the late streets until they are let through.
+  globalThis.Worker = class {
+    constructor(url) { this.url = String(url); }
+    postMessage(message) {
+      if (this.url.includes('walk')) cuts.push(message);
+      if (!this.url.includes('landmark')) return;
+      message.placed.forEach((one, k) => {
+        const answer = () => this.onmessage({ data: { i: message.at[k], parts: one.late ? landmarkShapes(one) : {} } });
+        if (one.late) held.push(answer);
+        else setImmediate(answer);
+      });
+    }
+    terminate() {}
+  };
+  const settled = () => new Promise((done) => setImmediate(done));
+  await open(stand().gl);
+  await settled();
+  assert.ok(held.length, 'a street is still on its way when the city opens');
+  assert.equal(cuts.length, 0, 'no sidewalk is cut yet');
+  held.forEach((answer) => answer());
+  await settled();
+  assert.equal(cuts.length, 1);
+  assert.ok(cuts[0].sets.length, 'the cut knows the ground the late streets laid');
 });
 
 test('the page loads the cut and hands it to the scene', () => {
