@@ -55,9 +55,9 @@ test('the sand is laid on the way and inside its outline only, in its own role',
   assert.ok(at.length > 500);
   assert.ok(at.every(([x, , z]) => (x > -0.5 && x < 6.5 && z > -0.5 && z < 6.5) || (Math.abs(x - 3) < 2.9 && z < 22.5)));
   assert.ok(at.some(([, , z]) => z > 18));
-  assert.ok(Math.max(...at.map(([, y]) => y)) < 0.14);
+  assert.ok(at.every(([, y]) => y > 0.25 && y < 0.3), 'just over the roads of the map');
   const stones = ALLEY.earth({ path: [[0, 0], [6, 0], [6, 6], [0, 6]], way: [[3, 3], [3, 20]] });
-  assert.ok(stones.length > 0 && corners(stones).every((p) => p[1] < 0.17));
+  assert.ok(stones.length > 0 && corners(stones).every((p) => p[1] < 0.33));
 });
 
 const street = placeLandmarks(data('landmarks.json'), data('city.json')).filter((one) => one.id.startsWith('tabatingaSerafim'));
@@ -94,7 +94,7 @@ test('weeds root at the wall foot, on the open side, in clumps with gaps', () =>
   const at = corners(ALLEY.weeds({ path: [[0, 0], [20, 0]], out: 0.12 }));
   assert.ok(at.length > 600);
   // Left of an eastward walk is north, which is -z.
-  assert.ok(at.every(([, y, z]) => y >= 0.1 && y < 0.6 && z < 0.1));
+  assert.ok(at.every(([, y, z]) => y >= 0.27 && y < 0.77 && z < 0.1));
   const clumps = new Set(at.map(([x]) => Math.floor(x)));
   assert.ok(clumps.size > 6 && clumps.size < 21);
   assert.deepEqual(ALLEY.weeds({ path: [[0, 0], [20, 0]], light: true }), []);
@@ -102,6 +102,6 @@ test('weeds root at the wall foot, on the open side, in clumps with gaps', () =>
 
 test('the old concrete shows through the sand as flat pieces along the lane', () => {
   const item = { path: [[0, 0], [20, 0], [20, 6], [0, 6]], way: [[0, 3], [10, 3], [20, 3]] };
-  const pieces = corners(ALLEY_FLOOR.earth(item)).filter((p) => p[9] === DETAIL_ROLE.concrete);
-  assert.ok(pieces.length > 300 && pieces.every((p) => p[4] === 1 && p[1] > 0.125 && p[1] < 0.14));
+  const pieces = corners(ALLEY_FLOOR.earth(item)).filter((p) => p[9] === DETAIL_ROLE.slab);
+  assert.ok(pieces.length > 300 && pieces.every((p) => p[4] === 1 && p[1] > 0.28 && p[1] < 0.3));
 });

@@ -2337,14 +2337,14 @@ float finished(vec2 q, vec3 along, inout vec3 n) {
   vec2 uv = q / 1.28, dx = dFdx(uv), dy = dFdy(uv);
   vec3 t = mix(textureGrad(finishMap, uv, dx, dy).rgb, textureGrad(finishMap, uv.yx + vec2(0.37, 0.61), dx.yx, dy.yx).grb, smoothstep(0.4, 0.6, noise(q * 1.9 + 5.0)));
   vec3 lean = t * (255.0 / 127.0) - 128.0 / 127.0;
-  n = normalize(n - (along * lean.x + vec3(0.0, 1.0, 0.0) * lean.y) * 3.0);
+  n = normalize(n - (along * lean.x + vec3(0.0, 1.0, 0.0) * lean.y) * 2.2);
   return lean.z * 3.0;
 }
 // Old paint by the sea: washed nearly white over large stretches, and come away in dark patches with a ragged rim.
 vec3 flaked(vec3 c, vec2 q, float pixel) {
   vec2 r = q + 0.35 * (vec2(noise(q * 2.7), noise(q * 2.7 + 19.0)) - 0.5);
-  float washed = smoothstep(0.42, 0.72, noise(r * vec2(0.31, 0.62) + 3.0) * 0.72 + noise(r * 2.1) * 0.2 + noise(r * 7.0) * 0.08);
-  c = mix(c, vec3(0.94, 0.96, 0.94), washed * 0.8);
+  float washed = smoothstep(0.4, 0.62, noise(r * vec2(0.31, 0.62) + 3.0) * 0.72 + noise(r * 2.1) * 0.2 + noise(r * 7.0) * 0.08);
+  c = mix(c, vec3(0.98, 0.99, 0.96), washed * 0.95);
   float cloud = noise(r * vec2(0.9, 1.4) + 57.0) * 0.58 + noise(r * 3.7) * 0.29 + noise(q * 14.0) * 0.13;
   float edge = 0.76 - 0.2 * smoothstep(0.35, 0.75, noise(r * vec2(0.19, 0.45) + 23.0)) * smoothstep(3.6, 1.4, q.y);
   float soft = 0.006 + 1.5 * pixel;
@@ -2356,7 +2356,7 @@ vec3 flaked(vec3 c, vec2 q, float pixel) {
 // The soft gray clouds of damp in old whitewash, and the brown that rain splashes up its foot.
 vec3 clouded(vec3 c, vec2 q) {
   float gray = smoothstep(0.46, 0.74, noise(q * vec2(0.55, 0.85) + 71.0) * 0.66 + noise(q * 2.3) * 0.24 + noise(q * 8.0) * 0.1);
-  c *= 1.0 - gray * vec3(0.2, 0.18, 0.16);
+  c *= 1.0 - gray * vec3(0.3, 0.27, 0.23);
   float splash = smoothstep(0.85, 0.05, q.y - 0.45 * noise(q * vec2(1.7, 3.0) + 13.0) - 0.16 * noise(q * 11.0));
   return mix(c, c * vec3(0.68, 0.56, 0.41), splash * 0.85);
 }
@@ -2388,6 +2388,13 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     return mix(c, vec3(0.52, 0.53, 0.42), 0.5 * smoothstep(0.7, 0.8, noise(p.xz * 6.0 + 4.0)) * mid);
   }
   // Beaten sand (lane.js) has its damp and its tracks in its own colors.
+  // Old concrete: the pebbles of its mix worn bare, pits, and hairline cracks that wander.
+  if (flat_ && kind > 19.3) {
+    float stones = smoothstep(0.6, 0.72, noise(q * 55.0)), pits = smoothstep(0.7, 0.8, noise(q * 31.0 + 9.0));
+    float line = abs(noise(q * 1.6 + 0.5 * noise(q * 7.0) + 5.0) - 0.5);
+    c *= 1.0 + mid * (0.16 * stones - 0.22 * pits + 0.14 * (noise(q * 9.0) - 0.5));
+    return c * (1.0 - 0.35 * mid * smoothstep(0.012, 0.003, line) * smoothstep(0.4, 0.6, noise(q * 0.7)));
+  }
   if (flat_ && kind > 19.1) return c * (1.0 + 0.2 * (noise(q * 47.0) - 0.5) * mid);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
   // Damp climbing from the foot, the darker the nearer the ground; thin runs under whatever juts above; chips in old paint.

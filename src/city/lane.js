@@ -40,6 +40,8 @@ const tinted = (corners, colors, kind) => {
   });
 };
 
+// Just over the roads of the map, which lie 25 cm above the ground and would show through anything lower.
+const GROUND = 0.272;
 const SOIL = [0.47, 0.4, 0.29];
 const MOLD = [0.3, 0.31, 0.27];
 // The color of a painted wall s meters along and y up: splashed with soil at the foot, darkened in runs from the top, and
@@ -179,7 +181,7 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
   const F = front(a, b);
   const half = thick / 2;
   const kind = clean ? 'clean' : 'paint';
-  const tone = toneOf(color, { high: () => high, seed, ...(clean ? { foot: 0.4, top: 0.05 } : blocks && { foot: 1.5, bare: 0.8, ...(worn && { top: 1.6 }) }) });
+  const tone = toneOf(color, { high: () => high, seed, ...(clean ? { foot: 0.4, top: 0.05 } : blocks && { foot: 1.5, bare: 0.8, top: worn ? 1.6 : 0.4 }) });
   const holes = band ? lattice({ from: 0.2, to: F.long - 0.2, ...band }) : [];
   const caps = [0, F.long].flatMap((s) => quad(F.at(s, -half, -0.3), F.at(s, half, -0.3), F.at(s, half, high), F.at(s, -half, high), coat(shade(color, 0.92), 'plaster')));
   const n = Math.max(1, Math.round(F.long / 0.55));
@@ -197,15 +199,15 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
     ...front_,
     ...washed(F, -half, () => high, tone, { step: 0.5, rise: 0.4, kind }),
     ...holes.flatMap((hole, i) => [
-      ...through(F, hole, half, -half + 0.03, shade(color, 0.7), 0.16 + 0.3 * luck(seed + i, 36)),
+      ...through(F, hole, half, -half + 0.03, shade(color, 0.56), 0.12 + 0.2 * luck(seed + i, 36)),
       ...F.face(hole.s, hole.s + hole.wide, -half + 0.03, hole.low, hole.high, coat(behind(i, seed), 'concrete')),
       // The lip of mortar the sill of each block leaves, which catches the light and throws a line of shade.
-      ...F.block(hole.s - 0.012, hole.s + hole.wide + 0.012, half - 0.004, half + 0.012 + 0.008 * luck(seed + i, 37), hole.low - 0.022, hole.low, coat(shade(tone(hole.s, hole.low), 1.04), 'plaster')),
+      ...F.block(hole.s, hole.s + hole.wide, half - 0.004, half + 0.008 + 0.006 * luck(seed + i, 37), hole.low - 0.018, hole.low, coat(shade(tone(hole.s, hole.low), 0.82), 'concrete')),
     ]),
     ...caps,
     ...coping,
     ...(clean ? [] : worn ? [half, -half].flatMap((out, k) => harm(F, out, Math.sign(out), tone, seed + 211 * k, 3)) : []),
-    ...many(Math.round(F.long * 7), (i) => pebble(F.at(luck(seed + i, 28) * F.long, (i % 2 ? 1 : -1) * (half + 0.03 + 0.22 * luck(seed + i, 29) ** 2), 0.11), 0.012 + 0.03 * luck(seed + i, 30) ** 3, [0.66, 0.58, 0.45], seed * 7 + i)),
+    ...many(Math.round(F.long * 7), (i) => pebble(F.at(luck(seed + i, 28) * F.long, (i % 2 ? 1 : -1) * (half + 0.03 + 0.22 * luck(seed + i, 29) ** 2), GROUND), 0.012 + 0.03 * luck(seed + i, 30) ** 3, [0.66, 0.58, 0.45], seed * 7 + i)),
   ];
 };
 
@@ -371,7 +373,7 @@ const heap = ([x, z], radius, tall, color, seed) => {
   const at = (i, j) => {
     const a = (i / 18) * Math.PI * 2;
     const far = radius * (j / 4) * (0.82 + 0.3 * drift((i % 18) * 0.7 + seed, j));
-    const up = 0.06 + tall * 0.92 * (1 - j / 4) ** 0.85 * (j ? 0.85 + 0.3 * luck(seed + (i % 18), j) : 1);
+    const up = GROUND - 0.03 + tall * 0.92 * (1 - j / 4) ** 0.85 * (j ? 0.85 + 0.3 * luck(seed + (i % 18), j) : 1);
     return [x + Math.cos(a) * far, up, z + Math.sin(a) * far * 0.8];
   };
   const tone = (i, j) => shade(color, 0.82 + 0.2 * drift((i % 18) * 1.3, j * 2.1 + seed));
@@ -381,13 +383,13 @@ const gravel = ({ path, radius = 1.4, tall = 0.7, color = [0.62, 0.6, 0.56], lig
   const n = k * 997 + i;
   const loose = i % 9 === 0;
   const [turn, far] = [luck(n, 51) * Math.PI * 2, radius * (loose ? 1 + 0.8 * luck(n, 52) : Math.sqrt(luck(n, 52)))];
-  const up = loose ? 0.1 : 0.08 + tall * Math.max(0, 1 - far / radius) * (0.75 + 0.25 * luck(n, 53));
+  const up = loose ? GROUND : GROUND - 0.01 + tall * Math.max(0, 1 - far / radius) * (0.75 + 0.25 * luck(n, 53));
   return pebble([x + Math.cos(turn) * far, up, z + Math.sin(turn) * far * 0.8], (light ? 0.14 : 0.03) + 0.05 * luck(n, 54) ** 2, color, n);
 })));
 
 // Ragged weeds where a wall meets the ground, to the left of the walk from a to b: clumps of blades and a few broad leaves
 // and dry stalks, bunched in some places and missing in others. out is how far the wall face stands from that line.
-const weeds = ({ path: [a, b], out = 0.12, per = 3.2, seed = 3, y = 0.11, light = false }) => {
+const weeds = ({ path: [a, b], out = 0.12, per = 3.2, seed = 3, y = GROUND, light = false }) => {
   if (light) return [];
   const F = front(a, b);
   return many(Math.round(F.long * per), (i) => {
@@ -440,10 +442,10 @@ const chair = ({ path: [[x, z]], turn = 0, color = [0.7, 0.07, 0.05] }) => {
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
   const paint = coat(color, 'timber');
   return [
-    ...F.block(-0.24, 0.24, -0.23, 0.23, 0.53, 0.56, paint),
-    ...[[-0.23, -0.22], [0.23, -0.22], [-0.23, 0.22], [0.23, 0.22]].flatMap(([s, o]) => F.bar([[s * 1.15, o * 1.15, 0.1, 0.018], [s, o, 0.54, 0.028]], 6, paint)),
-    ...[-0.22, 0.22].flatMap((s) => F.bar([[s, -0.22, 0.55, 0.026], [s * 0.95, -0.3, 1.0, 0.022]], 6, paint)),
-    ...[0.72, 0.84, 0.96].flatMap((y) => F.block(-0.22, 0.22, -0.25 - (y - 0.55) * 0.18, -0.235 - (y - 0.55) * 0.18, y, y + 0.07, paint)),
+    ...F.block(-0.24, 0.24, -0.23, 0.23, 0.7, 0.73, paint),
+    ...[[-0.23, -0.22], [0.23, -0.22], [-0.23, 0.22], [0.23, 0.22]].flatMap(([s, o]) => F.bar([[s * 1.15, o * 1.15, GROUND, 0.018], [s, o, 0.71, 0.028]], 6, paint)),
+    ...[-0.22, 0.22].flatMap((s) => F.bar([[s, -0.22, 0.72, 0.026], [s * 0.95, -0.3, 1.17, 0.022]], 6, paint)),
+    ...[0.89, 1.01, 1.13].flatMap((y) => F.block(-0.22, 0.22, -0.25 - (y - 0.72) * 0.18, -0.235 - (y - 0.72) * 0.18, y, y + 0.07, paint)),
   ];
 };
 
@@ -458,7 +460,7 @@ const within = (x, z, ring) => ring.reduce((inside, [ax, az], i) => {
 }, false);
 
 // What the two layers of a beaten yard share: the ground it covers, and how near a wall each place is.
-const sand = ({ path, way, half = 2.4, walls = [], y = 0.11, color = [0.72, 0.63, 0.48] }) => {
+const sand = ({ path, way, half = 2.4, walls = [], y = GROUND, color = [0.72, 0.63, 0.48] }) => {
   const cell = 0.4;
   const xs = [...path, ...way].map(([x]) => x), zs = [...path, ...way].map(([, z]) => z);
   const [x0, z0] = [Math.min(...xs) - half, Math.min(...zs) - half];
@@ -481,7 +483,7 @@ const sand = ({ path, way, half = 2.4, walls = [], y = 0.11, color = [0.72, 0.63
 };
 
 // The old concrete of the lane showing through the sand, in broken pieces with sand washed over their edges and cracks across.
-const slabs = ({ way, y = 0.11 }, lies, tone) => way.slice(1, 3).flatMap((to, k) => {
+const slabs = ({ way, y = GROUND }, lies, tone) => way.slice(1, 3).flatMap((to, k) => {
   const F = front(way[k], to);
   return many(Math.floor(F.long / 1.7), (i) => {
     const n = i * 53 + 7 + 991 * k;
@@ -495,16 +497,15 @@ const slabs = ({ way, y = 0.11 }, lies, tone) => way.slice(1, 3).flatMap((to, k)
     });
     const spot = ([t, o], up) => F.at(t, o, y + up);
     const grey = (p, k) => { const [x, , z] = spot(p, 0); return mix(tone(x, z), shade([0.62, 0.6, 0.55], 0.85 + 0.3 * drift(x * 1.9, z * 1.9)), k); };
-    const inner = rim.map(([t, o]) => [s + (t - s) * 0.78, out + (o - out) * 0.78]);
+    const inner = rim.map(([t, o]) => [s + (t - s) * 0.91, out + (o - out) * 0.91]);
     const piece = many(around, (j) => {
       const next = (j + 1) % around;
       const edge = [rim[j], rim[next], inner[next], inner[j]];
       const heart = [inner[j], inner[next], [s, out]];
       return [edge, heart].flatMap((ring, part) => {
-        const colors = ring.map((p, m) => grey(p, !part && m < 2 ? 0.25 : 0.9));
+        const colors = ring.map((p, m) => (!part && m < 2 ? shade(grey(p, 0.55), 0.74) : grey(p, 0.82)));
         const points = ring.map((p) => spot(p, 0.019));
-        const flat = lies(points[0][0], points[0][2]);
-        return flat ? level(points, colors) : [];
+        return lies(points[0][0], points[0][2]) ? level(points, colors) : [];
       });
     });
     const crack_ = i % 2 ? [] : many(7, (j) => {
@@ -520,7 +521,7 @@ const slabs = ({ way, y = 0.11 }, lies, tone) => way.slice(1, 3).flatMap((to, k)
 const level = (points, colors) => {
   const [a, b, c] = points;
   const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0;
-  return tinted(up ? points : [...points].reverse(), up ? colors : [...colors].reverse(), 'concrete');
+  return tinted(up ? points : [...points].reverse(), up ? colors : [...colors].reverse(), 'slab');
 };
 
 // Sand beaten by cars over the ground inside path and within `half` of the way: packed and damp along the middle, two wheel

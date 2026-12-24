@@ -57,7 +57,7 @@ export const finishTile = ({ size, meters } = FINISH) => {
       if (v < -1.5 || v > 11) return;
       const lip = (1 - u * u) * (v < 0 ? 1 + v / 1.5 : (1 - v / 11) ** 2);
       height[i] += 0.0009 * lip;
-      tone[i] += 0.012 * lip;
+      tone[i] += 0.004 * lip;
     });
   }
   // Pinholes left by air in the mortar, a few millimeters each.
