@@ -98,12 +98,15 @@ const start = async () => {
   // ahead needs are there.
   const ready = new Set(['today', ...firstPictures]);
   const coming = new Set();
+  // Frames to keep from the pace: putting a late picture on the GPU stalls one or two, which say nothing of how fast it draws.
+  let unjudged = 0;
   const want = (names) => {
     const missing = names.filter((name) => !ready.has(name));
     missing.filter((name) => !coming.has(name)).forEach((name) => {
       coming.add(name);
       picture(name, later).then((source) => {
         scene.picture(name, source);
+        unjudged = 2;
         source.close?.();
         ready.add(name);
         coming.delete(name);
@@ -277,7 +280,8 @@ const start = async () => {
     }
     if (position !== goal && want(picturesAlong(position, goal))) position = approach(position, goal, step);
     shell.follow(position);
-    if (!warmed) scene.watchSpeed(gap, trip !== null || view !== drawnView || position !== drawnPosition);
+    if (unjudged) unjudged -= 1;
+    else if (!warmed) scene.watchSpeed(gap, trip !== null || view !== drawnView || position !== drawnPosition);
     [drawnView, drawnPosition] = [view, position];
     const moment = momentAt(position);
     const time = still.matches ? 0 : now / 1000;

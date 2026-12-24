@@ -39,7 +39,8 @@ nothing.
 
 Memory is saved apart from that. An iPhone does not report its memory, so it is told by its form (touch, coarse pointer, a
 screen side under 500 CSS pixels) and keeps the normal mode's resolution, antialiasing, shade and reach, with its pictures as
-the light modes take them: ETC2, the water map at half size, and the past grounds fetched when the time heads for them.
+the light modes take them: ETC2, the water map at half size, and the past grounds fetched when the time heads for them. The two frames after each
+of those goes up are not counted by the pace, in any mode.
 
 A change of resolution draws into a part of the canvas, from its bottom left corner, that a CSS transform stretches over the
 screen (`fit` in `src/pace.js`). The canvas is only made again when the window changes: doing it on every stop and start

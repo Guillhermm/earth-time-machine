@@ -233,7 +233,7 @@ test('a drag, a flight and a turn of the time slider count as movement, and a ca
   const seen = [];
   let ready = true;
   const state = {
-    view: {}, position: 3, goal: 3, trip: null, last: 0, warmed: false, city: {}, shell: { follow: () => {} }, mark: () => {}, settle: (v) => v,
+    view: {}, position: 3, goal: 3, trip: null, last: 0, warmed: false, unjudged: 0, city: {}, shell: { follow: () => {} }, mark: () => {}, settle: (v) => v,
     want: () => true, picturesAlong: () => [], approach: (from, to) => to, requestAnimationFrame: () => {},
     scene: { ready: () => ready, watchSpeed: (ms, moving) => seen.push(moving) },
   };
@@ -252,4 +252,25 @@ test('a drag, a flight and a turn of the time slider count as movement, and a ca
   next();
   assert.equal(seen.length, count, 'no frame while the GPU still holds the last still one');
   assert.equal(next({ view: {} }), true, 'a movement does not wait for it');
+});
+
+test('the frames in which a past ground goes up say nothing of the pace', async () => {
+  const [from, to] = [main.indexOf('  const want = (names) => {'), main.indexOf('  let goal = position;')];
+  assert.ok(from > 0 && to > from);
+  const state = {
+    ready: new Set(), coming: new Set(), later: null, unjudged: 0, picture: async () => ({}), scene: { picture: () => {} },
+  };
+  new Function('state', `with (state) { ${main.slice(from, to)}; want(['y1975']); }`)(state);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(state.unjudged, 2);
+
+  const seen = [];
+  Object.assign(state, {
+    view: {}, position: 3, goal: 3, trip: null, last: 0, warmed: false, city: {}, shell: { follow: () => {} }, mark: () => {}, settle: (v) => v,
+    want: () => true, picturesAlong: () => [], approach: (at) => at, requestAnimationFrame: () => {},
+  });
+  state.scene = { ready: () => true, watchSpeed: (ms) => seen.push(ms) };
+  const frame = loop(state);
+  [400, 90, 16].forEach((gap) => frame(state.last + gap));
+  assert.deepEqual(seen, [16]);
 });
