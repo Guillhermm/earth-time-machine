@@ -1461,3 +1461,16 @@ test('no crown of a street goes more than half a meter into a wall', () => {
   });
   assert.deepEqual(clipping, []);
 });
+
+test('loose and strewn ground are each drawn by their own branch of the shader', () => {
+  const gates = [...LANDMARK_FRAGMENT.matchAll(/if \(dye\.a > ([\d.]+)\) \{/g)].map((m) => Number(m[1]));
+  const branch = (role) => gates.find((gate) => role > gate);
+  const square = { kind: 'ground', path: [[0, 0], [2, 0], [2, 2], [0, 2]], color: [0.5, 0.4, 0.3], surface: 'soil', y: 0.12, loose: true };
+  const roles = corners(streetscape({ items: [square] }).floor).map((c) => Math.fround(c[9]));
+  assert.ok(roles.some((role) => role % 1 > 0.9));
+  assert.deepEqual([...new Set(roles.map(branch))], [LOOSE - 0.5]);
+  const strewn = Object.values(STREWN).flatMap((set) => [set, set + 1]);
+  strewn.forEach((role) => assert.equal(branch(role), gates[0], `${role}`));
+  // Multisampling reads a role a little past its corners, so a full cover keeps clear of the next gate.
+  assert.ok(gates[0] - (LOOSE + 0.98) > 0.4);
+});

@@ -15,7 +15,7 @@ export const LEAF_CARD = 22;
 export const LOOSE = 40;
 // Beaten sand, which thins out in grains over what lies under it: the share of it left is added. Over pavers it lingers
 // in the joints.
-export const STREWN = { soil: 41, pavers: 43 };
+export const STREWN = { soil: 42, pavers: 44 };
 export const isLeafCard = (points, at) => points[at + 9] >= LEAF_CARD;
 // The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades and paddles.
 export const LAYER = [0, 4, 2, 3, 6, 7];
