@@ -1423,3 +1423,31 @@ test('the boughs of a crown leave the trunk one by one, each with leaves along i
   const cards = crown(false).filter((c) => c[9] >= LEAF_CARD);
   assert.ok(cards.filter((c) => Math.hypot(c[0], c[2]) < 1.2).length > cards.length / 25, 'leaves close to the trunk');
 });
+
+test('no crown of a street goes more than half a meter into a wall', () => {
+  const rows = numbers('buildings.bin');
+  const yards = yardsOf(placed);
+  // Each building as a turned box and the height its walls reach: what hangs over the roof is fine.
+  const blocks = Array.from({ length: rows.length / 8 }, (_, i) => {
+    const [x, z, wide, deep, turn, high] = rows.subarray(i * 8, i * 8 + 6);
+    const angle = (turn / 65535) * Math.PI;
+    return { x: (x / 65535) * city.width, z: (z / 65535) * city.depth, wide: wide / 100, deep: deep / 100, c: Math.cos(angle), s: Math.sin(angle), high: high / 100 };
+  }).filter((b) => !yards.some((y) => Math.hypot(b.x - y.x, b.z - y.z) < y.r));
+  const houses = ['villa', 'villaShell'].flatMap(items).filter((r) => r.path.length === 2).map(({ path: [a, b], deep = 6, tall = 5.7 }) => {
+    const wide = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [c, s] = [(b[0] - a[0]) / wide, (b[1] - a[1]) / wide];
+    return { x: (a[0] + b[0]) / 2 - (s * deep) / 2, z: (a[1] + b[1]) / 2 + (c * deep) / 2, wide, deep, c, s, high: tall };
+  });
+  const sheds = items('shed').map(({ path: [a, b, far], tall = 3 }) => {
+    const wide = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return { x: (a[0] + far[0]) / 2, z: (a[1] + far[1]) / 2, wide, deep: Math.hypot(far[0] - b[0], far[1] - b[1]), c: (b[0] - a[0]) / wide, s: (b[1] - a[1]) / wide, high: tall };
+  });
+  const walls = [...blocks, ...houses, ...sheds];
+  const depth = (x, z, w) => Math.min(w.wide / 2 - Math.abs((x - w.x) * w.c + (z - w.z) * w.s), w.deep / 2 - Math.abs((z - w.z) * w.c - (x - w.x) * w.s));
+  const clipping = items('crowns').flatMap((item) => {
+    const near = walls.filter((w) => item.path.some(([x, z]) => Math.hypot(w.x - x, w.z - z) < (w.wide + w.deep) / 2 + 14));
+    const found = near.length ? corners(streetscape({ items: [item] }).body).find(([x, y, z]) => near.some((w) => y <= w.high && depth(x, z, w) > 0.5)) : undefined;
+    return found ? [`${(city.west + (found[0] / city.width) * (city.east - city.west)).toFixed(5)},${(city.north - (found[2] / city.depth) * (city.north - city.south)).toFixed(5)}`] : [];
+  });
+  assert.deepEqual(clipping, []);
+});
