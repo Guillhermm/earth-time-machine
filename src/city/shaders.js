@@ -2566,15 +2566,6 @@ void main() {
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
-  bool granite = dye.a > 5.5 && dye.a <= 7.5;
-  // A caster has the shape that is drawn.
-  if (thrown > 0.0) {
-    if (granite && emerged(spot) < 0.0) discard;
-    // Overhead wires.
-    if (dye.a > 0.1 && dye.a < 0.4) discard;
-    color = vec4(0.0);
-    return;
-  }
   if (dye.a > 21.5) {
     // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
     // the drawing, so the light falls by the plane of the card.
@@ -2587,6 +2578,15 @@ void main() {
     float sunlit = shining;
     vec3 c = leaf * lightOn(spot, own, sunlit) + leaf * vec3(1.0, 0.95, 0.4) * 0.5 * sunlit * max(dot(-own, sun), 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
+  bool granite = dye.a > 5.5 && dye.a <= 7.5;
+  // A caster has the shape that is drawn. The leaf cards, above, cut themselves out first.
+  if (thrown > 0.0) {
+    if (granite && emerged(spot) < 0.0) discard;
+    // Overhead wires.
+    if (dye.a > 0.1 && dye.a < 0.4) discard;
+    color = vec4(0.0);
     return;
   }
   vec3 n = normalize(facing);

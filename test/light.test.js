@@ -421,3 +421,9 @@ test('a sun map that cannot be drawn to is made at half the size, or not at all,
   assert.equal(maps.mark(), null);
 });
 
+test('a card of leaves casts the leaves drawn on it, not the whole card', () => {
+  const main_ = SHADERS.LANDMARK_FRAGMENT.slice(SHADERS.LANDMARK_FRAGMENT.indexOf('void main()'));
+  const caster = main_.search(/\n  if \(thrown > 0\.0\) \{/);
+  const cut = main_.indexOf('if (drawn.a < 0.45) discard;');
+  assert.ok(cut > 0 && cut < caster, 'the cards cut themselves out before any caster returns');
+});
