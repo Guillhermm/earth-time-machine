@@ -22,7 +22,7 @@ import { BAR, unswept } from './swell.js';
 import { createHorizon, occluderGrid } from './horizon.js';
 import { boxCells, boxHouses, boxRocks, cellsOf, covered, partBalls, runsOf } from './hidden.js';
 import { MOUTH_FLAT } from './sand.js';
-import { FINISH, finishTile } from './grain.js';
+import { createFinish } from './grain.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
@@ -328,8 +328,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((k) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE));
   texture(11, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cols, rows, 0, gl.RGBA, gl.FLOAT, new Float32Array(cols * rows * 4)));
   texture(12, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, lawn), true);
-  texture(14, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, FINISH.size, FINISH.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, finishTile()), true);
-  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT));
+  const finishShown = createFinish(gl, new Worker(new URL('./grain-worker.js', import.meta.url), { type: 'module' }), wide);
   let swellSince = null;
   const crests = new Worker(new URL('./swell-worker.js', import.meta.url), { type: 'module' });
   // Sent whole, the swell is a tenth of a second of uploading in one frame; a band of rows per frame keeps the arrival flight smooth.
@@ -699,6 +698,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform4fv(at('shoals'), shoals);
       gl.uniform1f(at('time'), time);
       gl.uniform1f(at('swell'), swellSince === null ? 0 : Math.min(1, (performance.now() - swellSince) / 1500));
+      gl.uniform1f(at('finishShown'), finishShown());
       ['ground', 'today', 'before', 'growth', 'y1975', 'y2000', 'arrival', 'stony', 'banks', 'taken', 'sprigs', 'echo', 'grass', 'caps', 'finishMap'].forEach((name, i) => gl.uniform1i(at(name), i));
       return at;
     };

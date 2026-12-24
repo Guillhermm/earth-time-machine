@@ -83,3 +83,33 @@ export const finishTile = ({ size, meters } = FINISH) => {
   }
   return out;
 };
+
+export const FINISH_UNIT = 14;
+// How long the relief takes to come in once the tile has arrived, in milliseconds.
+export const FINISH_FADE = 600;
+
+// The texture of the tile on its own unit: a plain pixel until the worker hands the tile over, then the tile with its
+// mipmaps. Returns how much of its relief to show, from 0 to 1.
+export const createFinish = (gl, worker, wide, now = () => performance.now()) => {
+  const texture = gl.createTexture();
+  const upload = (size, pixels) => {
+    gl.activeTexture(gl.TEXTURE0 + FINISH_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  };
+  upload(1, new Uint8Array([128, 128, 128, 255]));
+  [[gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR]]
+    .forEach(([name, value]) => gl.texParameteri(gl.TEXTURE_2D, name, value));
+  if (wide) gl.texParameterf(gl.TEXTURE_2D, wide.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  gl.activeTexture(gl.TEXTURE0);
+  let since = null;
+  worker.onmessage = ({ data }) => {
+    upload(FINISH.size, data);
+    gl.activeTexture(gl.TEXTURE0);
+    since = now();
+    worker.terminate();
+  };
+  worker.postMessage(null);
+  return () => (since === null ? 0 : Math.min(1, (now() - since) / FINISH_FADE));
+};

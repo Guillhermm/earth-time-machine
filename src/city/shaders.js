@@ -2332,11 +2332,12 @@ float trowelled(vec2 q, float near, float mid, vec3 along, vec3 across, inout ve
   return -2.4 * near * smoothstep(0.008, 0.002, abs(line)) * smoothstep(0.62, 0.8, noise(q * 0.9 + 41.0));
 }
 uniform mediump sampler2D finishMap;
+uniform float finishShown;
 // The finest scale of a painted wall, from the tile of grain.js read at two shifts that trade places, so that no repeat shows.
 float finished(vec2 q, vec3 along, inout vec3 n) {
   vec2 uv = q / 1.28, dx = dFdx(uv), dy = dFdy(uv);
   vec3 t = mix(textureGrad(finishMap, uv, dx, dy).rgb, textureGrad(finishMap, uv.yx + vec2(0.37, 0.61), dx.yx, dy.yx).grb, smoothstep(0.4, 0.6, noise(q * 1.9 + 5.0)));
-  vec3 lean = t * (255.0 / 127.0) - 128.0 / 127.0;
+  vec3 lean = (t * (255.0 / 127.0) - 128.0 / 127.0) * finishShown;
   n = normalize(n - (along * lean.x + vec3(0.0, 1.0, 0.0) * lean.y) * 2.2);
   return lean.z * 3.0;
 }

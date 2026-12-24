@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ALLEY, ALLEY_FLOOR, toneOf } from '../src/city/lane.js';
 import { DETAIL_ROLE } from '../src/city/detail.js';
 import { placeLandmarks } from '../src/city/landmarks.js';
-import { finishTile } from '../src/city/grain.js';
+import { FINISH, FINISH_FADE, createFinish, finishTile } from '../src/city/grain.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 const corners = (mesh) => Array.from({ length: mesh.length / 10 }, (_, i) => mesh.slice(i * 10, i * 10 + 10));
@@ -104,4 +104,35 @@ test('the old concrete shows through the sand as flat pieces along the lane', ()
   const item = { path: [[0, 0], [20, 0], [20, 6], [0, 6]], way: [[0, 3], [10, 3], [20, 3]] };
   const pieces = corners(ALLEY_FLOOR.earth(item)).filter((p) => p[9] === DETAIL_ROLE.slab);
   assert.ok(pieces.length > 300 && pieces.every((p) => p[4] === 1 && p[1] > 0.28 && p[1] < 0.3));
+});
+
+test('the wall is plain until the tile arrives, which then fades in, with mipmaps so that it cannot shimmer', () => {
+  const calls = [];
+  const gl = new Proxy({}, { get: (_, name) => (/^[A-Z0-9_]+$/.test(name) ? (name === 'TEXTURE0' ? 0 : name) : (...args) => calls.push([name, ...args])) });
+  let [ended, asked, clock] = [false, 0, 1000];
+  const worker = { postMessage: () => { asked++; }, terminate: () => { ended = true; } };
+  const shown = createFinish(gl, worker, null, () => clock);
+  const sizes = () => calls.filter(([name]) => name === 'texImage2D').map((call) => call[4]);
+  assert.deepEqual([asked, sizes(), shown()], [1, [1], 0], 'nothing is built on this thread');
+  assert.ok(calls.some(([name, , key, value]) => name === 'texParameteri' && key === 'TEXTURE_MIN_FILTER' && value === 'LINEAR_MIPMAP_LINEAR'));
+  calls.length = 0;
+  worker.onmessage({ data: new Uint8Array(FINISH.size ** 2 * 4) });
+  const names = calls.map(([name]) => name);
+  assert.deepEqual(sizes(), [FINISH.size]);
+  assert.ok(names.indexOf('generateMipmap') > names.indexOf('texImage2D'), 'the levels are made from the tile');
+  assert.ok(ended && shown() === 0);
+  clock += FINISH_FADE / 2;
+  assert.ok(shown() > 0.4 && shown() < 0.6);
+  clock += FINISH_FADE;
+  assert.equal(shown(), 1);
+});
+
+test('the worker hands the tile over', async () => {
+  const sent = [];
+  Object.assign(globalThis, { onmessage: null, postMessage: (data) => sent.push(data) });
+  await import('../src/city/grain-worker.js');
+  globalThis.onmessage({ data: null });
+  assert.equal(sent[0].length, FINISH.size ** 2 * 4);
+  delete globalThis.onmessage;
+  delete globalThis.postMessage;
 });
