@@ -70,9 +70,7 @@ test('every part of the time is in the stamp of a map, and the rest of what it s
     assert.notEqual(lampStamp({ ...moment, [key]: value }, true), base, key);
   });
   assert.notEqual(lampStamp(moment, false), base);
-  assert.match(scene(), /sunMaps\.update\(casts, lampStamp\(moment, surveyed\), paintCasters, `\$\{swaps\} \$\{monuments\.length\}`, warming \? undefined : performance\.now\(\)\)/);
-  // A late street that joins casts too: the maps and the ground pictures read off them are drawn again, swap or no swap.
-  assert.match(scene(), /groundMask\.update\([^;]*`\$\{mark\} \$\{swaps\} \$\{monuments\.length\}`/);
+  assert.match(scene(), /sunMaps\.update\(casts, lampStamp\(moment, surveyed\), paintCasters, `\$\{changes\}`, warming \? undefined : performance\.now\(\)\)/);
 });
 
 // A graphics card that keeps the storage asked for and the last values of each uniform array.
@@ -426,4 +424,42 @@ test('a card of leaves casts the leaves drawn on it, not the whole card', () => 
   const caster = main_.search(/\n  if \(thrown > 0\.0\) \{/);
   const cut = main_.indexOf('if (drawn.a < 0.45) discard;');
   assert.ok(cut > 0 && cut < caster, 'the cards cut themselves out before any caster returns');
+});
+
+test('the maps are keyed by a count of changes, so a street leaving as another arrives still redraws them', () => {
+  assert.match(scene(), /groundMask\.update\([^;]*`\$\{mark\} \$\{changes\}`/);
+  // It only ever grows: once for a street that joins, once for a swap of streets for blocks in either direction.
+  assert.match(scene(), /monuments\.push\(monument\);\n\s*changes \+= 1;/);
+  assert.match(scene(), /if \(streets\.changed\) changes \+= 1;/);
+  assert.equal(scene().match(/\bchanges\b\s*(-=|--|=(?!=))/g).length, 1, 'only its declaration sets it');
+});
+
+// The samplers a shader reads: those it declares and names in main() or in a function main() reaches.
+const samplersRead = (source) => {
+  const code = source.replace(/\/\/.*$/gm, '');
+  const declared = [...code.matchAll(/uniform\s+(?:(?:lowp|mediump|highp)\s+)?[iu]?sampler\w+\s+([^;]+);/g)].flatMap((m) => m[1].split(',').map((name) => name.trim()));
+  const bodies = new Map();
+  for (const [body, name] of code.matchAll(/^\w+[ \t]+(\w+)[ \t]*\([^)]*\)\s*\{(?:[^\n]*\}$|[\s\S]*?^\})/gm)) bodies.set(name, (bodies.get(name) ?? '') + body);
+  const reached = new Set();
+  const visit = (name) => {
+    if (reached.has(name) || !bodies.has(name)) return;
+    reached.add(name);
+    for (const [, called] of bodies.get(name).matchAll(/\b(\w+)\s*\(/g)) visit(called);
+  };
+  visit('main');
+  const text = [...reached].map((name) => bodies.get(name)).join('\n');
+  // An array of samplers takes one unit for each of its elements.
+  return declared.flatMap((entry) => {
+    const [, name, size] = entry.match(/^(\w+)(?:\[(\d+)\])?/);
+    return new RegExp(`\\b${name}\\b`).test(text) ? Array.from({ length: Number(size ?? 1) }, () => name) : [];
+  });
+};
+
+test('no fragment shader reads more samplers than the 16 WebGL 2 guarantees', () => {
+  const probe = 'uniform sampler2D a, b, unread;\nuniform mediump sampler2DArray c[2];\nvec4 deep() { return texture(c[0], vec3(0)); }\nvec4 help() { return texture(b, vec2(0)) + deep(); }\nvoid main() {\n  color = texture(a, vec2(0)) + help();\n}';
+  assert.deepEqual(samplersRead(probe), ['a', 'b', 'c', 'c']);
+  const counts = Object.entries(SHADERS).filter(([name]) => name.endsWith('_FRAGMENT')).map(([name, text]) => [name, samplersRead(text).length]);
+  counts.forEach(([name, count]) => assert.ok(count <= 16, `${name} reads ${count}`));
+  // The ground is the fullest; were it to read fewer here, the count would have lost sight of the helpers.
+  assert.ok(Object.fromEntries(counts).TERRAIN_FRAGMENT >= 15);
 });

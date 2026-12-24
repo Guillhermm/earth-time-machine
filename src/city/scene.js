@@ -530,6 +530,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   });
   await breathe(0.6);
   const monuments = [];
+  // Grows with every street that arrives, leaves or returns, after which the maps are drawn again. A tally of what stands now
+  // would not do: one leaving as another arrives would leave it the same.
+  let changes = 0;
   const lodAt = lodKeeper();
   // The ground the modeled streets lay, where the map's own sidewalks give way.
   const laid = [];
@@ -548,6 +551,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const join = ({ floors, monument }) => {
     laid.push(...floors);
     monuments.push(monument);
+    changes += 1;
   };
   for (const [i, one] of placed.entries()) {
     if (one.late) continue;
@@ -671,8 +675,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const lapPixel = new Uint8Array(4);
   const sunMaps = createLamps(gl, light);
   const groundMask = createGroundMask(gl, light);
-  // Counts the swaps of modeled streets, after which the maps are drawn again.
-  let swaps = 0;
   const lap = (name) => {
     if (laps) laps.push({ name, at: performance.now(), ...laps.counted });
   };
@@ -698,7 +700,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.bufferSubData(gl.ARRAY_BUFFER, taken.first * 2, taken.years, taken.first, taken.length);
     }
     const peak = Math.max(peakOf(groundOf(moment.from)), peakOf(groundOf(moment.to)));
-    if (streets.changed) swaps += 1;
+    if (streets.changed) changes += 1;
     lap('start');
 
     const use = ({ handle, at }, cast = 0) => {
@@ -1135,12 +1137,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
     const sunny = within.shadows > 0 && clearance < within.shadows && moment.sand + moment.ice + moment.lava < 0.05;
     const casts = sunny ? planLamps({ eye, target: [view.x, view.z], clearance, ground: (x, z) => heightAt(x, z, moment.sea), light }) : [];
-    sunMaps.update(casts, lampStamp(moment, surveyed), paintCasters, `${swaps} ${monuments.length}`, warming ? undefined : performance.now());
+    sunMaps.update(casts, lampStamp(moment, surveyed), paintCasters, `${changes}`, warming ? undefined : performance.now());
     lap('sun maps');
     // A warming draw is of another time and is never seen.
     if (!warming) {
       const mark = sunMaps.mark();
-      groundMask.update(eye, lampStamp(moment, surveyed), mark === null ? null : `${mark} ${swaps} ${monuments.length}`, casts.length > 0, (region) => {
+      groundMask.update(eye, lampStamp(moment, surveyed), mark === null ? null : `${mark} ${changes}`, casts.length > 0, (region) => {
         const at = use(programs.mask);
         gl.uniform3f(at('region'), ...region);
         gl.bindVertexArray(empty);
