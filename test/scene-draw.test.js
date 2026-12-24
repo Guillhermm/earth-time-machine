@@ -1,0 +1,81 @@
+// Draws the city over a stand-in for WebGL that keeps the vertex arrays and buffers, and holds each instanced draw to the
+// rule of the graphics card: every enabled attribute must have data for all its instances, or the draw is refused.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createScene } from '../src/city/scene.js';
+import { settle, toWorld } from '../src/city/camera.js';
+import { momentAt, STOPS } from '../src/city/timeline.js';
+
+const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
+const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
+
+const BYTES = { FLOAT: 4, UNSIGNED_SHORT: 2, SHORT: 2, UNSIGNED_BYTE: 1, BYTE: 1, UNSIGNED_INT: 4, INT: 4 };
+
+const stand = () => {
+  const numbers = new Map();
+  const vertexArray = () => ({ on: [], at: [], every: [] });
+  const none = vertexArray();
+  let array = none, bound = null, drawn = 0;
+  const refused = [];
+  const check = (instances) => {
+    drawn += 1;
+    array.on.forEach((on, i) => {
+      const every = array.every[i], from = array.at[i];
+      if (!on || !every || !from) return;
+      const bytes = from.size * Object.entries(BYTES).find(([name]) => gl[name] === from.type)[1];
+      const end = from.offset + (Math.ceil(instances / every) - 1) * (from.stride || bytes) + bytes;
+      if (end > from.buffer.size) refused.push({ attribute: i, instances, needs: end, holds: from.buffer.size });
+    });
+  };
+  const own = {
+    canvas: { width: 800, height: 600 },
+    createVertexArray: vertexArray,
+    bindVertexArray: (next) => { array = next ?? none; },
+    createBuffer: () => ({ size: 0 }),
+    bindBuffer: (target, buffer) => { if (target === gl.ARRAY_BUFFER) bound = buffer; },
+    bufferData: (target, data) => { if (target === gl.ARRAY_BUFFER && bound) bound.size = typeof data === 'number' ? data : data.byteLength; },
+    enableVertexAttribArray: (i) => { array.on[i] = true; },
+    disableVertexAttribArray: (i) => { array.on[i] = false; },
+    vertexAttribPointer: (i, size, type, normalized, stride, offset) => { array.at[i] = { buffer: bound, size, type, stride, offset }; },
+    vertexAttribDivisor: (i, every) => { array.every[i] = every; },
+    drawElementsInstanced: (mode, count, type, offset, instances) => check(instances),
+    drawArraysInstanced: (mode, first, count, instances) => check(instances),
+    getParameter: (name) => (name === gl.ARRAY_BUFFER_BINDING ? bound : 0),
+    getUniformLocation: (program, name) => ({ name }),
+    getShaderParameter: () => true, getProgramParameter: () => true, getExtension: () => null,
+    checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
+  };
+  const gl = new Proxy(own, {
+    get: (target, key) => {
+      if (key in target) return target[key];
+      if (/^[A-Z0-9_]+$/.test(key)) return numbers.get(key) ?? numbers.set(key, numbers.size + 1000).get(key);
+      return () => ({});
+    },
+  });
+  return { gl, refused, count: () => drawn };
+};
+
+test('every instanced draw of a view from above has data for all its instances', async () => {
+  const { gl, refused, count } = stand();
+  const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
+  globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+  globalThis.Worker = class { constructor(url) { if (String(url).includes('landmark')) throw new Error('no worker here'); } postMessage() {} terminate() {} };
+  globalThis.requestAnimationFrame = (done) => setImmediate(done);
+  const city = json('city.json');
+  const data = (name) => raw(name, Uint16Array);
+  const canvas = { width: 800, height: 600, clientWidth: 800, clientHeight: 600, style: {}, getContext: () => gl };
+  const scene = await createScene(canvas, {
+    city, growth: raw('growth.bin', Uint8Array), buildings: data('buildings.bin'), roads: data('roads.bin'), shore: data('shore.bin'),
+    rocky: json('rocky.json'), notch: data('notch.bin'), streams: data('streams.bin'), bridges: data('bridges.bin'), beach: data('beach.bin'), walls: data('walls.bin'), garden: data('palms.bin'),
+    landmarks: ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(json), banks: {}, lawn: {},
+    ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light: 0,
+  });
+  const today = momentAt(STOPS.length - 1);
+  // Rua Victor Soares from above, where the young plants of the forest share a mesh with the trees near by.
+  const above = (lon, lat, pitch) => settle({ ...toWorld(city, { lon, lat }), distance: 18, yaw: 122, pitch }, city);
+  for (const view of [above(-45.2739013, -23.5760403, 75), above(-45.27445, -23.57708, 86), above(-45.2739013, -23.5760403, 75)]) scene.draw(view, today, 0);
+  assert.ok(count() > 100, `${count()} instanced draws`);
+  assert.deepEqual(refused.slice(0, 3), []);
+});

@@ -1066,6 +1066,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         gl.enableVertexAttribArray(3);
         gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, draw.first * 16);
         scatter(shape.count, draw.count);
+        // The mesh is shared with the understory, whose draws have no places: left on, the list is too short for them and the card refuses the draw.
+        gl.disableVertexAttribArray(3);
       });
     };
     const grow = (cast) => {
