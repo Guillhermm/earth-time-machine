@@ -37,7 +37,7 @@ test('every tile repeats without a seam', () => {
   });
 });
 
-test('grass, pale stones and dry leaves are marked where they lie', () => {
+test('grass, weeds, shells and dry leaves are marked where they lie', () => {
   ['pavers', 'earth', 'sand', 'litter'].forEach((name) => {
     const marked = channel(name, 3).filter((v) => v > 128).length / SIZE ** 2;
     assert.ok(marked > 0.001 && marked < 0.3, `${name} ${marked}`);
@@ -97,5 +97,5 @@ test('the shader knows the size of every kind, and the surfaces of the city read
   assert.match(TERRAIN_FRAGMENT, new RegExp(`\\? ${KINDS.sand} : ${KINDS.earth}, spot\\.xz`));
   read(WALL_FRAGMENT, 'block');
   // Plastered walls, of the houses as of the street pieces, take the finish of the lane's.
-  [BUILDING_FRAGMENT, WALL_FRAGMENT, LANDMARK_FRAGMENT].forEach((shader) => assert.match(shader.slice(shader.indexOf('void main()')) + shader, /finished\((m|face|q), \w+, \w+, 0\.7\)/));
+  [BUILDING_FRAGMENT, WALL_FRAGMENT, LANDMARK_FRAGMENT].forEach((shader) => assert.match(shader.slice(shader.indexOf('void main()')) + shader, /finished(Once)?\((m|face|q), \w+, \w+, 0\.7\)/));
 });

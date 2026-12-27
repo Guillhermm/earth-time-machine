@@ -27,7 +27,7 @@ export const createMaterials = (gl, worker, size, wide, now = () => performance.
   gl.activeTexture(gl.TEXTURE0 + MATERIAL_UNIT);
   [[gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR]]
     .forEach(([name, value]) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, name, value));
-  if (wide) gl.texParameterf(gl.TEXTURE_2D_ARRAY, wide.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  if (wide) gl.texParameterf(gl.TEXTURE_2D_ARRAY, wide.TEXTURE_MAX_ANISOTROPY_EXT, 2);
   gl.activeTexture(gl.TEXTURE0);
   let since = null;
   worker.onmessage = ({ data }) => {
@@ -44,9 +44,6 @@ const periods = MATERIALS_OF.map(({ period: [u, v] }, i) => {
   const size = `vec2(${u.toFixed(2)}, ${v.toFixed(2)})`;
   return i < MATERIALS_OF.length - 1 ? `kind == ${i} ? ${size} : ` : size;
 }).join('');
-// Those with no courses or joints of their own, which can be shifted about so that no repeat shows.
-const loose = ['concrete', 'asphalt', 'earth', 'sand', 'litter'].map((name) => `kind == ${KINDS[name]}`).join(' || ');
-
 // Shared by every shader through its common head.
 export const MATERIALS = `
 uniform mediump sampler2D finishMap;
@@ -69,18 +66,19 @@ vec4 matterAt(int kind, vec2 m, vec2 dx, vec2 dy, vec3 along, vec3 across, inout
   vec2 size = periodOf(kind), uv = m / size;
   dx /= size;
   dy /= size;
-  vec4 t;
-  if (${loose}) {
-    // Read at two shifts that trade places over a few meters, so no two stretches look the same.
-    float turn = noise(uv * 0.53 + float(kind) * 7.0) * 6.0, mixed = smoothstep(0.35, 0.65, fract(turn));
-    t = textureGrad(materials, vec3(uv + fract(sin(floor(turn) * vec2(3.1, 7.7)) * 13.7), float(kind)), dx, dy);
-    if (mixed > 0.0) t = mix(t, textureGrad(materials, vec3(uv + fract(sin((floor(turn) + 1.0) * vec2(3.1, 7.7)) * 13.7), float(kind)), dx, dy), mixed);
-  } else t = textureGrad(materials, vec3(uv, float(kind)), dx, dy);
+  // One reading: a second, to hide the repeat, cost more than the frame could give. Shaders vary the color over meters instead.
+  vec4 t = textureGrad(materials, vec3(uv, float(kind)), dx, dy);
   vec3 v = (t.rgb * (255.0 / 127.0) - 128.0 / 127.0) * materialsShown;
   n = normalize(n - along * v.x - across * v.y);
   return vec4(vec3(1.0 + v.z * 0.5), t.a * materialsShown);
 }
 vec4 matter(int kind, vec2 m, vec3 along, vec3 across, inout vec3 n) { return matterAt(kind, m, dFdx(m), dFdy(m), along, across, n); }
+// The same tile read once, for the walls of houses, which have no paint of their own to break a repeat.
+float finishedOnce(vec2 q, vec3 along, inout vec3 n, float lean) {
+  vec3 v = (textureGrad(finishMap, q / 1.28, dFdx(q) / 1.28, dFdy(q) / 1.28).rgb * (255.0 / 127.0) - 128.0 / 127.0) * finishShown;
+  n = normalize(n - (along * v.x + vec3(0.0, 1.0, 0.0) * v.y) * lean);
+  return v.z * 3.0;
+}
 // Dirt where weather puts it: runs below the eaves, at h = top, and splashed earth at the foot, each t meters along.
 vec3 weather(vec3 c, float t, float h, float top, float age) {
   float fine = 1.0 - smoothstep(0.05, 0.4, fwidth(t));

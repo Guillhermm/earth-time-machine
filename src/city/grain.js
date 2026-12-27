@@ -119,7 +119,7 @@ export const createFinish = (gl, worker, wide, now = () => performance.now()) =>
 
 // The other materials of the city, one layer each of a texture array, which takes a single sampler however many there are.
 // A layer holds the slope of its relief in red and green, the change of tone in blue and in alpha a mark the shader colors:
-// grass in the joints of the pavers, pale stones in the earth, dry leaves in the litter. period is what one tile covers,
+// grass in the joints of the pavers, weeds on the earth, shells in the sand, dry leaves in the litter. period is what a tile covers,
 // across and up, in meters.
 export const MATERIALS_OF = [
   { name: 'block', period: [1.6, 1.6] },
@@ -283,11 +283,26 @@ const DRAW = {
       height[i] += 0.003 * lift;
       tone[i] += 0.22 * (luck(k, 70) - 0.45) * lift;
     });
-    strew(520, 71, 0.008, 0.035, (i, far) => {
+    strew(520, 71, 0.008, 0.035, (i, far, k) => {
       const lift = Math.sqrt(1 - far * far);
       height[i] = Math.max(height[i], 0.009 * lift);
-      mark[i] = Math.max(mark[i], smooth(0, 0.5, lift));
+      tone[i] += (0.12 + 0.3 * luck(k, 76) - tone[i]) * smooth(0, 0.5, lift);
     });
+    // Weeds come up in tufts, marked for the shader to color: blades that fan out from one root.
+    const size = Math.sqrt(height.length);
+    for (let k = 0; k < 150; k++) {
+      const [cx, cy] = [luck(k, 77) * size, luck(k, 78) * size];
+      for (let blade = 0; blade < 14; blade++) {
+        const turn = luck(k * 31 + blade, 79) * Math.PI * 2;
+        const long = ((0.03 + 0.08 * luck(k * 31 + blade, 80)) / 2.56) * size;
+        for (let t = 0; t < long; t += 0.5) {
+          const at = wrap(Math.round(cy + Math.sin(turn) * t), size) * size + wrap(Math.round(cx + Math.cos(turn) * t), size);
+          mark[at] = 1;
+          height[at] += 0.002 * (1 - t / long);
+          tone[at] = 0.25 * (t / long) - 0.05;
+        }
+      }
+    }
   },
   // The floor of the forest: fallen leaves one over another, the dry ones pale, with twigs and the roots that run among them.
   litter: ({ height, tone, mark, every, speckle, cracks }) => {
@@ -295,14 +310,14 @@ const DRAW = {
     speckle(0.3, 91, 0.004, 0.05);
     speckle(0.03, 92, 0.002, 0.08);
     every((i) => { tone[i] -= 0.12; });
-    for (let k = 0; k < 2400; k++) {
+    for (let k = 0; k < 900; k++) {
       const [cx, cy, turn] = [luck(k, 93) * size, luck(k, 94) * size, luck(k, 95) * Math.PI * 2];
-      // From 5 to 13 cm long, a little under half as wide, the tip finer than the foot.
-      const long = ((0.025 + 0.04 * luck(k, 96) ** 2) / 2.56) * size;
+      // From 8 to 22 cm long, a little under half as wide, the tip finer than the foot.
+      const long = ((0.04 + 0.07 * luck(k, 96) ** 2) / 2.56) * size;
       const wide = long * (0.38 + 0.2 * luck(k, 97));
       const [c, s] = [Math.cos(turn), Math.sin(turn)];
       const own = luck(k, 98) - 0.5;
-      const dry = luck(k, 99) > 0.82;
+      const dry = luck(k, 99) > 0.86;
       for (let y = Math.floor(cy - long); y <= cy + long; y++) {
         for (let x = Math.floor(cx - long); x <= cx + long; x++) {
           const u = ((x - cx) * c + (y - cy) * s) / long;
@@ -310,10 +325,12 @@ const DRAW = {
           const far = u * u + v * v;
           if (far >= 1) continue;
           const at = wrap(y, size) * size + wrap(x, size);
-          const rib = Math.abs(v) < 0.12 ? 1 : 0;
+          // The midrib and the veins that leave it.
+          const rib = Math.abs(v) < 0.1 || (Math.abs(((u * 4 - Math.abs(v)) % 1 + 1) % 1 - 0.5) < 0.09 && far < 0.7) ? 1 : 0;
           // Each leaf lies over those before it, curled up at one side.
           height[at] = 0.002 + 0.006 * luck(k, 100) + 0.004 * v + 0.001 * rib;
-          tone[at] = 0.36 * own + 0.07 * v - 0.12 * rib - (far > 0.7 ? 0.08 : 0);
+          // A dark rim sets each leaf off from those under it.
+          tone[at] = 0.36 * own + 0.07 * v - 0.14 * rib - (far > 0.72 ? 0.2 : 0);
           mark[at] = dry ? 0.9 : 0;
         }
       }
@@ -323,8 +340,9 @@ const DRAW = {
       tone[i] += (shade - tone[i]) * near;
       mark[i] *= 1 - near;
     };
-    cracks(46, 101, 0.3, 0.004, lay(0.012, -0.22));
-    cracks(5, 111, 2.2, 0.022, lay(0.024, 0.04));
+    cracks(60, 101, 0.45, 0.007, lay(0.014, -0.26));
+    // Roots stay the color of wet bark: pale ones read as worms, the same ones in every tile.
+    cracks(4, 111, 1.3, 0.035, lay(0.03, -0.1));
   },
   // Coarse sand trodden into dents, with bits of shell.
   sand: ({ height, tone, mark, speckle, strew }) => {

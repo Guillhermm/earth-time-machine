@@ -425,10 +425,9 @@ void main() {
     // Leaf litter, twigs and roots over dark earth, darker where it lies damp, with herbs coming through in patches.
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec4 shed = matter(${KINDS.litter}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), up);
-    vec3 litter = vec3(0.37, 0.29, 0.17) * (1.0 + 1.8 * (shed.r - 1.0));
-    litter = mix(litter, vec3(0.64, 0.47, 0.22) * shed.r, 0.85 * shed.a);
-    litter *= 0.72 + 0.45 * noise(spot.xz * 0.35 + 17.0) + 0.12 * (noise(spot.xz * 1.7) - 0.5);
-    litter = mix(litter, vec3(0.15, 0.23, 0.08) * shed.r, 0.6 * smoothstep(0.62, 0.8, noise(spot.xz * 0.6 + 5.0) + 0.25 * (noise(spot.xz * 3.1) - 0.5)));
+    float patchy = noise(spot.xz * 0.45 + 17.0);
+    vec3 litter = mix(vec3(0.37, 0.29, 0.17) * (1.0 + 1.8 * (shed.r - 1.0)), vec3(0.55, 0.41, 0.22) * shed.r, 0.8 * shed.a);
+    litter = mix(litter * (0.72 + 0.5 * patchy), vec3(0.15, 0.23, 0.08) * shed.r, 0.6 * smoothstep(0.66, 0.84, patchy));
     litter *= clamp(dot(up, sun) / max(sun.y, 0.2), 0.6, 1.35);
     land = mix(land, litter, 0.95 * under * near);
   }
@@ -561,29 +560,23 @@ void main() {
     vec3 crust = mix(vec3(0.13, 0.10, 0.10), vec3(0.24, 0.19, 0.17), patches) * (0.8 + 0.4 * grain);
     land = mix(land, crust, smoothstep(0.0, 0.4, cover.w));
   }
-  // From near the ground is trodden earth or sand by the color the picture gives it, with weeds, stones and damp patches.
+  // From near the ground is trodden earth or sand by the color the picture gives it, with weeds where the earth tile has
+  // them and damp patches. Kept to one reading of a tile and one of noise: the ground fills much of every view.
   float detail = (1.0 - smoothstep(90.0, 260.0, far)) * (1.0 - cover.z) * (1.0 - cover.w) * (1.0 - under);
-  if (detail > 0.0) {
-    vec3 up = n, east = vec3(1.0, 0.0, 0.0), south = vec3(0.0, 0.0, 1.0);
-    vec2 yard = mod(spot.xz, 512.0);
+  if (detail > 0.0 && !sunk) {
+    vec3 up = n;
     float green = smoothstep(-0.01, 0.05, land.g - land.r);
-    vec4 made = matter(dot(land, vec3(0.333)) > 0.6 ? ${KINDS.sand} : ${KINDS.earth}, spot.xz, east, south, up);
-    float pixel = max(fwidth(spot.x), fwidth(spot.z)), fine = smoothstep(0.14, 0.03, pixel);
+    bool pale = dot(land, vec3(0.333)) > 0.6;
+    vec4 made = matter(pale ? ${KINDS.sand} : ${KINDS.earth}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), up);
     // Patches a step or a few across: darker where water and feet gather, pale and dry elsewhere.
-    float damp = smoothstep(0.55, 0.8, noise(yard * 0.55 + 31.0) + 0.3 * (noise(yard * 2.1) - 0.5));
-    float dry = smoothstep(0.5, 0.8, noise(yard * 0.23 + 7.0));
-    vec3 soil = land * (1.0 + 1.7 * (made.rgb - 1.0)) * (1.0 - 0.22 * damp) * mix(vec3(1.0), vec3(1.1, 1.07, 1.0), dry) * (0.86 + 0.28 * noise(yard * 0.11 + 57.0));
-    soil = mix(soil, vec3(0.64, 0.61, 0.54), 0.8 * made.a * smoothstep(0.35, 0.7, noise(yard * 0.8 + 3.0)));
-    // Weeds in tufts, thick here and none there: each a spray of blades turned its own way, about a hand across.
-    vec2 sown = yard * 3.2 + 0.7 * vec2(noise(yard * 3.0), noise(yard * 3.0 + 41.0)), cell = floor(sown), from = fract(sown) - 0.5;
-    float turn = hash(cell) * 6.2832;
-    from = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * from;
-    float blades = noise(from * vec2(22.0, 5.0) + cell * 3.7);
-    float patchy = noise(yard * 0.45 + 19.0) + 0.35 * (noise(yard * 2.6) - 0.5);
-    float tuft = smoothstep(0.55, 0.25, length(from) + 0.5 * (0.5 - blades)) * step(0.3, hash(cell + 5.0));
-    float weeds = smoothstep(0.55, 0.7, patchy) * mix(0.3, tuft * smoothstep(0.3, 0.6, blades), fine);
-    soil = mix(soil, vec3(0.21, 0.32, 0.08) * (0.6 + 0.9 * blades), 0.9 * weeds * (1.0 - green));
-    vec3 lawnish = land * (1.0 + fine * 0.7 * (blades - 0.5)) * (0.86 + 0.28 * noise(yard * 1.7));
+    // grain, above, already varies over a meter or two.
+    float patchy = grain, broad = noise(spot.xz * 0.3 + 19.0);
+    vec3 soil = land * (1.0 + 1.8 * (made.rgb - 1.0)) * (1.0 - 0.22 * smoothstep(0.55, 0.8, patchy)) * (0.84 + 0.34 * broad);
+    // The sky lights a shaded yard blue, which turned earth into wet cement.
+    soil *= mix(vec3(1.2, 1.0, 0.76), vec3(1.0), sunlit);
+    float weeds = pale ? 0.0 : made.a * smoothstep(0.3, 0.6, broad);
+    soil = mix(soil, vec3(0.19, 0.30, 0.07) * made.r, weeds * (1.0 - green));
+    vec3 lawnish = land * (1.0 + 1.6 * (made.r - 1.0)) * (0.86 + 0.28 * patchy);
     float shade = clamp(mix(1.0, max(dot(up, sun), 0.0) / max(dot(n, sun), 0.2), 0.8 * sunlit), 0.6, 1.35);
     land = mix(land, mix(soil, lawnish, green) * shade, detail);
   }
@@ -1031,7 +1024,7 @@ void main() {
     if (abs(n.y) < 0.5) {
       vec3 side = abs(n.x) > abs(n.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
       vec2 m = vec2(dot(local, side) + luck * 31.0, local.y);
-      finish = vec3(1.0 + 0.025 * finished(m, side, bumped, 0.7));
+      finish = vec3(1.0 + 0.025 * finishedOnce(m, side, bumped, 0.7));
       if (level <= 1.5) finish = weather(finish, m.x, local.y, trait.y > 0.5 ? trait.z : trait.z - 0.7, fract(luck * 29.0));
     } else if (n.y > 0.5 && house && n.y < 0.995) {
       vec2 down = normalize(n.xz);
@@ -1062,12 +1055,18 @@ void main() {
     if (house && n.y < 0.995) {
       // Courses of tiles run down the slope, each with its own tone, fired clay up close, and moss in the channels of the older.
       vec2 tile = slope / vec2(0.24, 0.38);
+      // A tile here and there has slid down its column.
+      float slid = step(0.965, hash(floor(tile) + luck * 41.0));
+      tile.y += 0.3 * slid;
       float wave = sin(tile.x * 6.2831853), each = hash(floor(tile) + luck * 99.0) - 0.5;
       gain = 1.0 + ridges * (0.14 * wave - 0.30 * smoothstep(0.80, 1.0, 1.0 - fract(tile.y)));
-      float fired = smoothstep(0.03, 0.008, grain);
-      clay *= 1.0 + 0.22 * each * ridges + fired * (0.22 * (noise(slope * 38.0) - 0.5) + 0.14 * (noise(slope * 9.0) - 0.5));
-      float moss = smoothstep(0.55, 0.8, noise(slope * 0.9 + luck * 31.0) * 0.7 + noise(slope * 5.0) * 0.3) * smoothstep(0.2, -0.8, wave);
-      clay = mix(clay, vec3(0.30, 0.30, 0.20), 0.7 * moss * ridges * step(0.4, fract(luck * 13.7)));
+      // Some are far darker than their neighbors: newer, burnt or grown black.
+      clay *= 1.0 + (0.18 * each - 0.17 * step(0.46, -each)) * ridges;
+      if (grain < 0.03) clay *= 1.0 + 0.22 * (noise(slope * 38.0) - 0.5);
+      // Moss and black keep to the slopes the sun leaves alone.
+      float damp = step(sunlit, 0.0) + 1.0 - smoothstep(0.1, 0.6, dot(out3, sun));
+      float moss = smoothstep(0.66 - 0.12 * damp, 0.85 - 0.12 * damp, noise(slope * 1.3 + luck * 31.0)) * smoothstep(0.5, -0.8, wave);
+      clay = mix(clay, vec3(0.25, 0.26, 0.17), 0.8 * moss * ridges * clamp(damp + step(0.6, fract(luck * 13.7)), 0.0, 1.0));
     }
     c = (house ? clay : slab * finish) * (1.0 - 0.20 * (mix(mold, 0.5, smoothstep(0.15, 0.7, grain)) - 0.2)) * gain * day;
   } else if (n.y < -0.5) c = wall * 0.45;
@@ -1136,7 +1135,17 @@ void main() {
     c = mix(c, oneWay > 0.5 ? vec3(0.86, 0.86, 0.84) : vec3(0.86, 0.72, 0.30), dash * close * 0.8);
   }
   // Asphalt is the grain of concrete drawn finer.
-  if (walk < 0.5) c *= matter(${KINDS.asphalt}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb;
+  if (walk < 0.5) {
+    c *= matter(${KINDS.asphalt}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb;
+    // Holes patched with darker and paler mixes, cracks sealed in tar, and dust blown to the edges.
+    vec2 patch_ = vec2(lane.x / 3.4, lane.y / 1.3 + 0.5);
+    float mended = hash(floor(patch_));
+    float inside = step(0.08, fract(patch_.x)) * step(fract(patch_.x), 0.7 + 0.25 * fract(mended * 7.0));
+    c *= 1.0 + inside * (0.14 * step(0.93, mended) - 0.2 * step(mended, 0.1));
+    c *= 1.0 - 0.3 * close * smoothstep(0.016, 0.004, abs(noise(spot.xz * 0.6 + 7.0) - 0.5)) * step(0.55, noise(spot.xz * 0.11));
+    float dust = smoothstep(0.9, 0.1, lane.z * 0.5 - abs(lane.y) + 0.7 * (noise(spot.xz * 1.9) - 0.5));
+    c = mix(c, vec3(0.55, 0.49, 0.38) * (0.85 + 0.3 * noise(spot.xz * 9.0)), 0.75 * dust);
+  }
   c *= daylight(spot, relief);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * mix(0.9, close * 0.95, walk) * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
 }`;
@@ -2327,6 +2336,9 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
     // A block here and there was lifted and laid again, grass holds in some joints and sand lies over others in drifts.
     vec3 c = base * m.rgb * (0.92 + 0.16 * noise(q * 0.7));
     c = mix(c, vec3(0.27, 0.33, 0.13), 0.8 * m.a * smoothstep(0.45, 0.65, noise(q * 1.3 + 5.0)));
+    // Trenches filled back and laid again show from high up, newer or dirtier than the rest.
+    float relaid = hash(floor(q / vec2(1.3, 2.4)));
+    c *= 1.0 + 0.16 * step(0.9, relaid) - 0.2 * step(relaid, 0.09);
     return c * mix(vec3(1.0), vec3(1.08, 1.0, 0.88), smoothstep(0.55, 0.75, noise(q * 0.45 + 29.0)));
   }
   if (kind < 10.5) return base * matter(${KINDS.concrete}, q, east, south, n).rgb * (0.86 + 0.2 * noise(q * 0.9) + 0.1 * noise(q * 0.17));
@@ -2342,7 +2354,7 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
     bool roof = abs(n.y) > 0.7;
     vec3 along = roof ? east : vec3(-n.z, 0.0, n.x) / max(length(n.xz), 0.01), across = roof ? south : vec3(0.0, 1.0, 0.0);
     vec2 m = vec2(dot(q, along.xz), roof ? q.y : h);
-    vec3 c = base * (kind > 14.5 ? matter(${KINDS.block}, m, along, across, n).rgb : vec3(1.0 + 0.025 * finished(m, along, n, 0.7)));
+    vec3 c = base * (kind > 14.5 ? matter(${KINDS.block}, m, along, across, n).rgb : vec3(1.0 + 0.025 * finishedOnce(m, along, n, 0.7)));
     return weather(c, m.x, h, top, hash(floor(q / 9.0)));
   }
   // Along the wall, or slantwise over a roof.
@@ -2530,7 +2542,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   float grain = relief(q, kind, near, mid, along, across, n);
   vec3 c = base * (1.04 + 0.07 * grain + 0.04 * (noise(q * 2.3) - 0.5));
   // A plastered house wall takes the finish of the lane's walls, tipped less: it has no old paint to hide a deep relief.
-  if (kind < 16.2 && !flat_) c *= 1.0 + 0.025 * finished(q, along, n, 0.7);
+  if (kind < 16.2 && !flat_) c *= 1.0 + 0.025 * finishedOnce(q, along, n, 0.7);
   if (abs(kind - 16.25) < 0.03) c = clouded(c, q);
   if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
   if (!flat_ && under > -0.5) c = streaked(c, q, under);
@@ -2604,7 +2616,7 @@ void main() {
     vec3 n = vec3(0.0, 1.0, 0.0);
     if (dye.g <= dye.r) {
       vec4 made = matter(${KINDS.earth}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), n);
-      c = mix(c * made.rgb, vec3(0.6, 0.57, 0.5), 0.6 * made.a);
+      c = mix(c * made.rgb, vec3(0.22, 0.31, 0.1) * made.r, 0.7 * made.a);
     }
     c *= daylight(spot, n);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
@@ -3008,7 +3020,7 @@ void main() {
     }
     vec3 along = vec3(facing.z, 0.0, -facing.x);
     // Painted blocks show their courses; the plastered walls are smooth.
-    c *= kind.x > 1.5 ? matter(${KINDS.block}, face, along, vec3(0.0, 1.0, 0.0), n).rgb : vec3(1.0 + 0.025 * finished(face, along, n, 0.7));
+    c *= kind.x > 1.5 ? matter(${KINDS.block}, face, along, vec3(0.0, 1.0, 0.0), n).rgb : vec3(1.0 + 0.025 * finishedOnce(face, along, n, 0.7));
     c = weather(c, face.x, face.y, kind.z, hash(vec2(kind.y, 7.0)));
   }
   color = vec4(hazed(shaded(c * daylight(spot, n), spot, 0.26), spot), 1.0);
