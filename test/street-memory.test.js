@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createScene } from '../src/city/scene.js';
 import { cutWalks, walkSets } from '../src/city/walks.js';
 import { settle, toWorld } from '../src/city/camera.js';
+import { LANDING } from '../src/city/streets.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -50,8 +51,10 @@ const stand = () => {
 // One triangle of ground and one of wall for every street, quicker than shaping them.
 const triangle = () => ({ points: Float32Array.from({ length: 30 }, (_, i) => [0, 3, 6][Math.floor(i / 10)] * (i % 10 === 0) + (i === 22 ? 3 : 0)), order: Uint16Array.of(0, 1, 2) });
 
-test('a street that leaves takes every buffer and vertex array it brought', async () => {
+// Opens the city over the stand-ins, noting in order the streets the workers are asked to shape.
+const open = async () => {
   const { gl, counts } = stand();
+  const asked = [];
   const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
   globalThis.requestAnimationFrame = (done) => setImmediate(done);
@@ -64,6 +67,7 @@ test('a street that leaves takes every buffer and vertex array it brought', asyn
       }
       if (!this.url.includes('landmark')) return;
       message.placed.forEach((one, k) => {
+        if (one.model === 'street') asked.push(one);
         const parts = one.model === 'street' ? { floor: [triangle()], body: [triangle()] } : {};
         setImmediate(() => this.onmessage({ data: { i: message.at[k], parts } }));
       });
@@ -79,8 +83,13 @@ test('a street that leaves takes every buffer and vertex array it brought', asyn
     landmarks: ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(json), banks: {}, lawn: {},
     ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light: 0,
   });
-  const moment = { sea: 0, year: 2026, from: null, to: null, blend: 0, sand: 0, ice: 0, lava: 0, natural: 0, cool: 0, beasts: 0 };
   const at = (lon, lat) => settle({ ...toWorld(city, { lon, lat }), distance: 14, yaw: 200, pitch: 0 }, city);
+  return { scene, counts, asked, city, at };
+};
+const moment = { sea: 0, year: 2026, from: null, to: null, blend: 0, sand: 0, ice: 0, lava: 0, natural: 0, cool: 0, beasts: 0 };
+
+test('a street that leaves takes every buffer and vertex array it brought', async () => {
+  const { scene, counts, at } = await open();
   const [there, away] = [at(-45.2765, -23.576), at(-45.4125, -23.6203)];
   const visit = async (view) => {
     for (let i = 0; i < 2000; i++) {
@@ -116,4 +125,16 @@ test('a street that leaves takes every buffer and vertex array it brought', asyn
   performance.now = real;
   assert.equal(half.vertexArray, gone.vertexArray + 1);
   assert.deepEqual(await visit(away), gone);
+});
+
+test('during a flight the street at its destination is shaped before any other', async () => {
+  const { scene, asked, city, at } = await open();
+  // From the center of town toward Rua Raimundo Muniz, whose streets to the west are the nearest to where the flight set out.
+  const [from, to] = [at(-45.4125, -23.6203), at(-45.27373, -23.57642)];
+  scene.follow(from, moment, to);
+  const [first] = asked;
+  const goal = toWorld(city, { lon: -45.27373, lat: -23.57642 });
+  const reached = [first.path, ...first.items.map((item) => item.path)].filter(Boolean).flat()
+    .some(([x, z]) => Math.hypot(first.x + x - goal.x, first.z + z - goal.z) < LANDING + 5);
+  assert.ok(reached, `${first.id} was asked first`);
 });

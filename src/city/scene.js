@@ -59,7 +59,7 @@ const BUOYS = 900;
 const MONUMENTS = 7000;
 const GATES = 1500;
 // A street that arrives in view dissolves in over this long, in seconds.
-const ARRIVE = 0.6;
+const ARRIVE = 0.4;
 // Milliseconds of a frame given to putting a street on the card, past the first mesh.
 const UPLOAD = 3;
 const WALLS = 1800;
@@ -1399,7 +1399,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   };
   // Shapes and frees streets around a view and around the one a flight is heading to; called once a frame.
   const follow = (view, moment, heading) => {
-    onDemand.follow([eyeAt(view, moment.sea), ...(heading ? [eyeAt(heading, moment.sea)] : [])], moment.year);
+    onDemand.follow([eyeAt(view, moment.sea), ...(heading ? [eyeAt(heading, moment.sea)] : [])], moment.year, heading ?? view);
     if (uncut && onDemand.idle()) recut();
   };
   // Resolves once the streets a view draws are all there, so that a visitor who arrives at one finds it.

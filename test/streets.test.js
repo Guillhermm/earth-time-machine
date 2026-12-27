@@ -1,6 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { AHEAD, KEEP, createStreets } from '../src/city/streets.js';
+import { AHEAD, BACKLOG, KEEP, SHARE, createStreets } from '../src/city/streets.js';
 
 const LIMIT = 1000;
 const street = (x, more = {}) => ({ model: 'street', x, z: 0, from: -Infinity, to: Infinity, path: [[-10, 0], [10, 0]], items: [], ...more });
@@ -20,7 +20,8 @@ const setup = (placed, more = {}) => {
   };
   const streets = createStreets(placed, { limit: LIMIT, make, add: (one, parts) => added.push(parts), drop: (one) => dropped.push(one.x), now: () => time, ...more });
   const see = (x, year = 2026) => streets.follow([at(x)], year);
-  return { streets, made, added, dropped, see, wait: (ms) => { time += ms; } };
+  const sent = () => made.flatMap((w) => w.sent.map((s) => s.placed[0].x));
+  return { streets, made, added, dropped, see, sent, wait: (ms) => { time += ms; } };
 };
 
 test('a street is shaped only once the viewer is near enough, before it can be drawn', () => {
@@ -53,15 +54,78 @@ test('a street is freed only well past where it was shaped, and shaped again on 
   assert.equal(made.flatMap((w) => w.sent).length, 2);
 });
 
-test('one street goes to the page per frame, nearest first, and each worker shapes one at a time', () => {
-  const { made, added, see } = setup([street(300), street(0), street(100)]);
+test('each worker shapes one street at a time, nearest first, and takes the next as soon as it answers', () => {
+  const { made, sent, see } = setup([street(300), street(0), street(200), street(100)]);
   see(0);
-  assert.deepEqual(made.map((w) => w.sent.map((s) => s.placed[0].x)), [[0], [100]]);
-  made.forEach((w) => w.answer());
+  assert.deepEqual(sent(), [0, 100]);
+  made[0].answer();
+  assert.deepEqual(made[0].sent.map((s) => s.placed[0].x), [0, 200], 'without waiting for a frame');
+  made[1].answer();
+  assert.deepEqual(sent(), [0, 200, 100, 300]);
+});
+
+test('shaped streets go up while the frame has time for them, and one a frame when it has not', () => {
+  const quick = setup([street(0), street(100)]);
+  quick.see(0);
+  quick.made.forEach((w) => w.answer());
+  quick.see(0);
+  assert.deepEqual(quick.added, ['0 shaped', '100 shaped']);
+  let time = 0;
+  const added = [];
+  const slow = setup([street(0), street(100)], { add: (one) => { added.push(one.x); time += SHARE; }, now: () => time });
+  slow.see(0);
+  slow.made.forEach((w) => w.answer());
+  slow.see(0);
+  assert.deepEqual(added, [0]);
+  slow.see(0);
+  assert.deepEqual(added, [0, 100]);
+});
+
+test('the workers wait while the card is behind, but not for the street landed on', () => {
+  const many = Array.from({ length: BACKLOG + 4 }, (_, k) => street(100 + k * 30));
+  const { made, sent, see, streets } = setup(many, { workers: 1, add: () => false });
   see(0);
-  assert.deepEqual(added, ['0 shaped']);
-  see(0);
-  assert.deepEqual(added, ['0 shaped', '100 shaped']);
+  for (let i = 0; i < BACKLOG; i++) made[0].answer();
+  assert.equal(sent().length, BACKLOG);
+  streets.follow([at(many.at(-1).x)], 2026);
+  assert.equal(sent().at(-1), many.at(-1).x);
+});
+
+// The eye stands south of the point looked at and looks north, toward smaller z.
+const landing = (x, z = 0) => [[[[x, 0, z + 30], 0]], 2026, { x, z, yaw: 0 }];
+const spot = (name, x, z) => street(x, { name, z, path: [[-5, 0], [5, 0]] });
+const names = (made) => made[0].sent.map((s) => s.placed[0].name);
+// Answers until the worker has nothing more asked of it.
+const answerAll = (made, streets, args) => {
+  for (let answered = 0; answered < made[0].sent.length; answered++) {
+    made[0].answer();
+    streets.follow(...args);
+  }
+};
+
+test('the street landed on goes first, then those in view by distance, then the rest', () => {
+  const placed = [spot('behind', 0, 80), spot('farAhead', 0, -200), spot('beside', 120, 0), spot('nearAhead', 10, -90), spot('landed', 0, 8)];
+  const { made, streets } = setup(placed, { workers: 1 });
+  streets.follow(...landing(0));
+  answerAll(made, streets, landing(0));
+  assert.deepEqual(names(made), ['landed', 'nearAhead', 'farAhead', 'behind', 'beside']);
+});
+
+test('the point looked at counts by the whole way of a street, not by its middle', () => {
+  const long = street(300, { name: 'long', path: [[-300, 4], [300, 4]] });
+  const { made, streets } = setup([spot('near', 0, -60), long], { workers: 1 });
+  streets.follow(...landing(0));
+  assert.deepEqual(names(made), ['long']);
+});
+
+test('a second jump while the first is served goes ahead of all that waited, and what is now far leaves the queue', () => {
+  const placed = [spot('a1', 0, 0), spot('a2', 0, -40), spot('a3', 0, -80), spot('b1', 5000, 0), spot('b2', 5000, -40)];
+  const { made, streets } = setup(placed, { workers: 1 });
+  streets.follow(...landing(0));
+  assert.deepEqual(names(made), ['a1']);
+  streets.follow(...landing(5000));
+  answerAll(made, streets, landing(5000));
+  assert.deepEqual(names(made), ['a1', 'b1', 'b2']);
 });
 
 test('a flight shapes the streets where it lands first', () => {

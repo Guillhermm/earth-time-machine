@@ -127,6 +127,7 @@ The table above predates the sun maps, so its shadow step no longer exists. The 
 | 2026-12-21, tried and undone | The coarser crown for the shadows of the near trees | Visibly different shadows under the trees | Forest 14 m: 0.13 M fewer triangles |
 | 2026-12-23 | The walls of the modeled streets lay their depth before the ground, and only their leaf card triangles are drawn by the program that discards | Identical | Rua Raimundo Muniz at 1400 × 800, density 2: about 28.9 → 24.4 ms, for 0.2 M more triangles |
 | 2026-12-24 | The modeled streets are shaped only around the visitor and freed when far (`streets.js`) | Identical once a street is in; one that arrives in view dissolves in | Safari engine, 1280 × 800 at density 2, opening view: 707 → 582 MB, peak 1264 → 1083 MB, one run each |
+| 2026-12-27 | The street landed on is shaped and put on the card first, a worker takes the next street as soon as it answers, several small ones go up in one frame, and the dissolve takes 0.4 s instead of 0.6 | Identical once a street is in | Jump from the opening view to Rua Raimundo Muniz, Chrome at 1400 × 800, density 2: the 23 streets within 25 m of the point are in after 1.1 s instead of 1.8 to 1.9 s, all 70 after 3.0 s instead of 3.6 to 3.9 s |
 
 ## Planned: pictures in tiles of space and time
 
