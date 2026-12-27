@@ -514,6 +514,7 @@ void main() {
     land = mix(land, rock, cutBare);
   }
   float gloss = 0.0, pale = 0.0;
+  float strand_ = 0.0;
   // Sand within a few steps: the map's sand fades out before the waterline, and the satellite's picture, a few meters off, then
   // rings the beach in the color of its sea. Rock has no sand near it.
   float sandy = 0.0, beside = 0.0, seaside = 0.0, between = 0.0;
@@ -538,6 +539,7 @@ void main() {
     if (cover > 0.0) {
       vec3 sand = beachSand(spot.xz, bank, raw, seaside, wet, grain, far, gloss, pale);
       land = mix(land, sand, cover);
+      strand_ = cover;
       gloss *= cover;
       pale *= cover;
     }
@@ -567,7 +569,7 @@ void main() {
   }
   // From near the ground is trodden earth or sand by the color the picture gives it, with weeds where the earth tile has
   // them and damp patches. Kept to one reading of a tile, near by, and one of noise: the ground fills much of every view.
-  float detail = (1.0 - smoothstep(60.0, 150.0, far)) * (1.0 - cover.z) * (1.0 - cover.w) * (1.0 - under);
+  float detail = (1.0 - smoothstep(60.0, 150.0, far)) * (1.0 - cover.z) * (1.0 - cover.w) * (1.0 - under) * (1.0 - max(strand_, shoreSand(bank)));
   if (detail > 0.0 && !sunk) {
     vec3 up = n;
     float green = smoothstep(-0.01, 0.05, land.g - land.r);
@@ -584,7 +586,7 @@ void main() {
     float patchy = grain, broad = noise(spot.xz * 0.3 + 19.0);
     vec3 soil = land * (1.0 + 1.8 * (made.rgb - 1.0)) * (1.0 - 0.22 * smoothstep(0.55, 0.8, patchy)) * (0.84 + 0.34 * broad);
     // The sky lights a shaded yard blue, which turned earth into wet cement.
-    soil *= mix(vec3(1.2, 1.0, 0.76), vec3(1.0), sunlit);
+    soil *= mix(vec3(1.11, 1.0, 0.87), vec3(1.0), sunlit);
     float weeds = pale ? 0.0 : made.a * smoothstep(0.3, 0.6, broad);
     soil = mix(soil, vec3(0.19, 0.30, 0.07) * made.r, weeds * (1.0 - green));
     vec3 lawnish = land * (1.0 + 1.6 * (made.r - 1.0)) * (0.86 + 0.28 * patchy);
@@ -1148,14 +1150,32 @@ void main() {
   // Asphalt is the grain of concrete drawn finer.
   if (walk < 0.5) {
     c *= matter(${KINDS.asphalt}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb;
-    // Holes patched with darker and paler mixes, cracks sealed in tar, and dust blown to the edges.
-    vec2 patch_ = vec2(lane.x / 3.4, lane.y / 1.3 + 0.5);
-    float mended = hash(floor(patch_));
-    float inside = step(0.08, fract(patch_.x)) * step(fract(patch_.x), 0.7 + 0.25 * fract(mended * 7.0));
-    c *= 1.0 + inside * (0.14 * step(0.93, mended) - 0.2 * step(mended, 0.1));
-    c *= 1.0 - 0.3 * close * smoothstep(0.016, 0.004, abs(noise(spot.xz * 0.6 + 7.0) - 0.5)) * step(0.55, noise(spot.xz * 0.11));
+    // Few repairs, ragged and nearly the tone of the old mix, with a thin seam round them.
+    vec2 stretch = vec2(lane.x / 9.0, lane.y / max(lane.z * 0.5, 1.0) + 0.5 * step(0.0, lane.y));
+    vec2 at = fract(stretch) - 0.5;
+    float lot = hash(floor(stretch) + floor(spot.xz / 90.0));
+    if (lot > 0.9) {
+      float d = max(abs(at.x) * 9.0 - 0.7 - 1.6 * fract(lot * 37.0), (abs(at.y) - 0.3) * lane.z * 0.5) + 0.4 * (noise(spot.xz * 2.3) - 0.5) + 0.12 * (noise(spot.xz * 9.0) - 0.5);
+      c *= 1.0 + smoothstep(0.02 + pixel, -0.02 - pixel, d) * (fract(lot * 91.0) > 0.5 ? 0.05 : -0.07);
+      c *= 1.0 - 0.12 * close * smoothstep(0.02 + pixel, 0.0, abs(d));
+    }
+    // Thin cracks, broken off, along the paving joint and the wheel paths, a few across with a branch. Under a pixel wide they
+    // only weigh what they cover.
+    float wander = 0.22 * (noise(spot.xz * 0.8) - 0.5) + 0.07 * (noise(spot.xz * 4.5) - 0.5) + 0.02 * (noise(spot.xz * 19.0) - 0.5);
+    float along = min(abs(lane.y + wander), abs(abs(lane.y) - lane.z * 0.5 + 0.7 + wander));
+    float crack = smoothstep(0.004 + pixel, 0.002, along) * smoothstep(0.52, 0.62, noise(spot.xz * 0.23 + 5.0));
+    float cell = floor(lane.x / 6.0), own = hash(vec2(cell, floor(spot.x / 90.0 + spot.z / 70.0)));
+    if (own > 0.55) {
+      float x = lane.x - (cell + 0.25 + 0.5 * fract(own * 17.0)) * 6.0 + 1.5 * wander;
+      float side = fract(own * 29.0) > 0.5 ? 1.0 : -1.0, from = (fract(own * 43.0) - 0.6) * lane.z * 0.5;
+      float across = smoothstep(0.004 + pixel, 0.002, abs(x)) * smoothstep(from, from + 0.4, lane.y * side);
+      float fork = lane.y * side - from - 0.6;
+      across = max(across, smoothstep(0.003 + pixel, 0.0015, abs(x - 0.7 * fork + wander)) * step(0.0, fork) * step(fork, 0.3 + 0.7 * fract(own * 7.0)));
+      crack = max(crack, across);
+    }
+    c *= 1.0 - 0.38 * close * crack * min(1.0, 0.012 / max(pixel, 1e-4));
     float dust = smoothstep(0.9, 0.1, lane.z * 0.5 - abs(lane.y) + 0.7 * (noise(spot.xz * 1.9) - 0.5));
-    c = mix(c, vec3(0.55, 0.49, 0.38) * (0.85 + 0.3 * noise(spot.xz * 9.0)), 0.75 * dust);
+    c = mix(c, vec3(0.55, 0.49, 0.38) * (0.85 + 0.3 * noise(spot.xz * 9.0)), 0.55 * dust);
   }
   c *= daylight(spot, relief);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * mix(0.9, close * 0.95, walk) * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
@@ -2344,13 +2364,22 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
   vec3 east = vec3(1.0, 0.0, 0.0), south = vec3(0.0, 0.0, 1.0);
   if (kind < 9.5) {
     vec4 m = matter(${KINDS.pavers}, q, east, south, n);
-    // A block here and there was lifted and laid again, grass holds in some joints and sand lies over others in drifts.
-    vec3 c = base * m.rgb * (0.92 + 0.16 * noise(q * 0.7));
+    // The same lattice as the tile's, to work on whole blocks and on their joints.
+    vec2 cell = vec2(0.30, 0.52), h = cell * 0.5;
+    vec2 a = mod(q, cell) - h, b = mod(q - h, cell) - h;
+    vec2 g = dot(a, a) < dot(b, b) ? a : b;
+    vec2 block = q - g;
+    float edge = 0.15 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)));
+    float near = smoothstep(0.045, 0.012, pixel);
+    vec3 c = base * mix(vec3(1.0), m.rgb, 0.55) * (0.91 + 0.12 * noise(q * 0.7));
     c = mix(c, vec3(0.27, 0.33, 0.13), 0.8 * m.a * smoothstep(0.45, 0.65, noise(q * 1.3 + 5.0)));
-    // Trenches filled back and laid again show from high up, newer or dirtier than the rest.
-    float relaid = hash(floor(q / vec2(1.3, 2.4)));
-    c *= 1.0 + 0.16 * step(0.9, relaid) - 0.2 * step(relaid, 0.09);
-    return c * mix(vec3(1.0), vec3(1.08, 1.0, 0.88), smoothstep(0.55, 0.75, noise(q * 0.45 + 29.0)));
+    // Here and there a few blocks were lifted and laid again, a shade off the rest.
+    float relaid = hash(floor(block / vec2(1.4, 1.9)));
+    if (relaid > 0.93 && hash(floor(block * 9.0)) > 0.25) c *= fract(relaid * 57.0) > 0.5 ? 1.06 : 0.92;
+    // Blown sand lies in the joints and thins to a veil over the blocks.
+    float blown = smoothstep(0.45, 0.8, noise(q * 0.45 + 29.0) + 0.25 * (noise(q * 2.7) - 0.5));
+    float held = blown * (0.2 + 0.6 * smoothstep(0.05, 0.0, edge) * near);
+    return mix(c, vec3(0.70, 0.63, 0.49) * (0.9 + 0.2 * noise(q * 23.0) * near), held);
   }
   if (kind < 10.5) return base * matter(${KINDS.concrete}, q, east, south, n).rgb * (0.86 + 0.2 * noise(q * 0.9) + 0.1 * noise(q * 0.17));
   if (kind < 11.5) return base * matter(${KINDS.sand}, q, east, south, n).rgb * (0.86 + 0.16 * noise(q * 0.8) + 0.14 * noise(q * 0.11));

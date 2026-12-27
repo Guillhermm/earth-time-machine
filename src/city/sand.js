@@ -47,6 +47,11 @@ float footprints(vec2 w) {
 float dampAt(vec3 bank) {
   return max(smoothstep(0.80, 0.97, bank.z), 1.0 - smoothstep(4.0, 9.0, bank.x));
 }
+// Where the ground is the sand of the shore, whatever color the picture gives it: the mapped beach, and the few meters
+// by the sea the map leaves out of it. Nothing drawn for yards belongs there.
+float shoreSand(vec3 bank) {
+  return max(smoothstep(0.1, 0.45, bank.z), 1.0 - smoothstep(16.0, 26.0, bank.x));
+}
 // The color of the sand before the light. wet is 1 where the tide comes and goes; gloss comes out as how much of a film of water
 // lies on it; pale as how far the color may stay above what the light is held to elsewhere.
 // raw is the height of the sand, and seaside 1 where the sea is within a few steps.

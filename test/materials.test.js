@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { KINDS, MATERIALS_OF, materialTiles } from '../src/city/grain.js';
 import { createMaterials, materialBytes, materialSize, MATERIAL_FADE, MATERIAL_UNIT, MATERIALS } from '../src/city/materials.js';
 import { BUILDING_FRAGMENT, LANDMARK_FRAGMENT, ROAD_FRAGMENT, TERRAIN_FRAGMENT, WALL_FRAGMENT } from '../src/city/shaders.js';
+import { SAND } from '../src/city/sand.js';
 
 const SIZE = 128;
 const tiles = materialTiles(SIZE);
@@ -100,4 +101,21 @@ test('the shader knows the size of every kind, and the surfaces of the city read
   read(WALL_FRAGMENT, 'block');
   // Plastered walls, of the houses as of the street pieces, take the finish of the lane's.
   [BUILDING_FRAGMENT, WALL_FRAGMENT, LANDMARK_FRAGMENT].forEach((shader) => assert.match(shader.slice(shader.indexOf('void main()')) + shader, /finished(Once)?\((m|face|q), \w+, \w+, 0\.7\)/));
+});
+
+// The rule of the shore, run here as written in the shader, on readings of the map taken at real places.
+const shoreSand = (() => {
+  const [, body] = SAND.match(/float shoreSand\(vec3 bank\) \{\s*return ([^;]+);/);
+  const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return new Function('smoothstep', 'max', 'bank', `return ${body};`).bind(null, smoothstep, Math.max);
+})();
+
+test('the ground drawn for yards stays off the sand of the shore', () => {
+  const at = (x, y, z) => shoreSand({ x, y, z });
+  assert.equal(at(10.8, 63.5, 1), 1, 'the beach by the kiosks');
+  assert.equal(at(4.1, 63.5, 0.13), 1, 'the water line by the mouth, which the mapped beach leaves out');
+  assert.equal(at(11, 63.5, 0.45), 1, 'the dune at the top of the beach');
+  assert.equal(at(63.5, 63.5, 0), 0, 'a yard behind Soares de Moura');
+  assert.equal(at(63.5, 2.5, 0), 0, 'the bank of the river, far from the sea');
+  assert.ok(TERRAIN_FRAGMENT.includes('(1.0 - max(strand_, shoreSand(bank)))'), 'the yard detail leaves it out');
 });
