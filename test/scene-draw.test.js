@@ -21,6 +21,7 @@ const stand = () => {
   const refused = [];
   const check = (instances) => {
     drawn += 1;
+    painted.push(['draw']);
     array.on.forEach((on, i) => {
       const every = array.every[i], from = array.at[i];
       if (!on || !every || !from) return;
@@ -29,7 +30,13 @@ const stand = () => {
       if (end > from.buffer.size) refused.push({ attribute: i, instances, needs: end, holds: from.buffer.size });
     });
   };
+  const painted = [];
   const own = {
+    colorMask: (...args) => painted.push(['mask', ...args]),
+    clearColor: (...args) => painted.push(['color', ...args]),
+    clear: (bits) => painted.push(['clear', bits]),
+    drawArrays: () => painted.push(['draw']),
+    drawElements: () => painted.push(['draw']),
     canvas: { width: 800, height: 600 },
     createVertexArray: vertexArray,
     bindVertexArray: (next) => { array = next ?? none; },
@@ -54,11 +61,12 @@ const stand = () => {
       return () => ({});
     },
   });
-  return { gl, refused, count: () => drawn };
+  return { gl, refused, painted, count: () => drawn };
 };
 
-test('every instanced draw of a view from above has data for all its instances', async () => {
-  const { gl, refused, count } = stand();
+const openScene = async () => {
+  const made = stand();
+  const { gl } = made;
   const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
   globalThis.Worker = class { constructor(url) { if (String(url).includes('landmark')) throw new Error('no worker here'); } postMessage() {} terminate() {} };
@@ -72,6 +80,20 @@ test('every instanced draw of a view from above has data for all its instances',
     landmarks: ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(json), banks: {}, lawn: {},
     ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light: 0,
   });
+  return { ...made, scene, city };
+};
+
+// Blending and coverage write alpha as well as color, and Safari lays what is left of it over the page.
+test('a frame ends with the canvas made opaque again, after its last draw', async () => {
+  const { gl, painted, scene, city } = await openScene();
+  const view = settle({ ...toWorld(city, { lon: -45.2742159, lat: -23.5757909 }), distance: 14, yaw: 157, pitch: 30 }, city);
+  scene.draw(view, momentAt(STOPS.findIndex((s) => s.id === 'y1975')), 0);
+  const after = painted.slice(painted.map(([op]) => op).lastIndexOf('draw') + 1);
+  assert.deepEqual(after, [['mask', false, false, false, true], ['color', 0, 0, 0, 1], ['clear', gl.COLOR_BUFFER_BIT], ['mask', true, true, true, true]]);
+});
+
+test('every instanced draw of a view from above has data for all its instances', async () => {
+  const { refused, count, scene, city } = await openScene();
   const today = momentAt(STOPS.length - 1);
   // Rua Victor Soares from above, where the young plants of the forest share a mesh with the trees near by.
   const above = (lon, lat, pitch) => settle({ ...toWorld(city, { lon, lat }), distance: 18, yaw: 122, pitch }, city);

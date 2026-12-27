@@ -1261,6 +1261,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT && KINDS[kind] !== 'buoy') splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
     if (breaking) splash(programs.spray, spray, struck, hits, SPRAY, [1]);
     lap('wakes and spray');
+    // What blends or covers by alpha leaves the canvas below 1 where it drew. Safari reads and may lay such a canvas over the
+    // page although it was made opaque, and pale roads of past years washed out to white.
+    gl.colorMask(false, false, false, true);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.colorMask(true, true, true, true);
     if (fence) gl.deleteSync(fence);
     fence = pace.slow() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
     if (fence) {
