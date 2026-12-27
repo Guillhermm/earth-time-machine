@@ -90,16 +90,24 @@ vec4 matter(int kind, vec2 m, vec3 along, vec3 across, inout vec3 n) {
 }
 // The same tile read once, for the walls of houses, which have no paint of their own to break a repeat.
 float finishedOnce(vec2 q, vec3 along, inout vec3 n, float lean) {
-  vec3 v = (textureGrad(finishMap, q / 1.28, dFdx(q) / 1.28, dFdy(q) / 1.28).rgb * (255.0 / 127.0) - 128.0 / 127.0) * finishShown;
+  vec2 dx = dFdx(q), dy = dFdy(q);
+  // As above, not read where a pixel covers more than any of it.
+  float seen = 1.0 - smoothstep(0.04, 0.08, max(length(dx), length(dy)));
+  if (seen <= 0.0) return 0.0;
+  vec3 v = (textureGrad(finishMap, q / 1.28, dx / 1.28, dy / 1.28).rgb * (255.0 / 127.0) - 128.0 / 127.0) * finishShown * seen;
   n = normalize(n - (along * v.x + vec3(0.0, 1.0, 0.0) * v.y) * lean);
   return v.z * 3.0;
 }
 // Dirt where weather puts it: runs below the eaves, at h = top, and splashed earth at the foot, each t meters along.
 vec3 weather(vec3 c, float t, float h, float top, float age) {
   float fine = 1.0 - smoothstep(0.05, 0.4, fwidth(t));
-  float run = smoothstep(0.55, 0.85, noise(vec2(t * 9.0, h * 0.35))) * smoothstep(0.4, 0.75, noise(vec2(t * 1.3, 3.0)));
-  float under = top > 0.5 ? smoothstep(top - 0.6 - 1.4 * noise(vec2(t * 2.1, 9.0)), top - 0.05, h) : 0.0;
-  c *= 1.0 - (0.08 + 0.26 * age) * run * under * fine;
+  // Most of a wall is neither under its eaves nor at its foot: none of the noise is worked out there.
+  if (top > 0.5 && h > top - 2.0 && fine > 0.0) {
+    float run = smoothstep(0.55, 0.85, noise(vec2(t * 9.0, h * 0.35))) * smoothstep(0.4, 0.75, noise(vec2(t * 1.3, 3.0)));
+    float under = top > 0.5 ? smoothstep(top - 0.6 - 1.4 * noise(vec2(t * 2.1, 9.0)), top - 0.05, h) : 0.0;
+    c *= 1.0 - (0.08 + 0.26 * age) * run * under * fine;
+  }
+  if (h >= 1.0) return c;
   float splash = smoothstep(0.55, 0.0, h - 0.3 * noise(vec2(t * 3.0, h * 4.0)) - 0.15 * noise(vec2(t * 17.0, h * 17.0)) * fine);
   return mix(c, c * vec3(0.66, 0.58, 0.48), splash * (0.35 + 0.5 * age));
 }
