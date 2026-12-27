@@ -1028,6 +1028,8 @@ layout(location = 1) in vec4 ends;
 layout(location = 2) in vec2 wideOpen;
 // Set only on the pieces of a cut sidewalk: whether each end goes down into the soil.
 layout(location = 3) in vec2 sunk;
+// At each end, the way from the middle line to the edge, slanted where another stretch goes on in a bend (joints.js).
+layout(location = 4) in vec4 joint;
 uniform float walk;
 out vec3 spot;
 out float alpha;
@@ -1039,8 +1041,9 @@ void main() {
   oneWay = mod(floor(wideOpen.x * 65535.0 + 0.5), 2.0);
   vec2 d = b - a;
   vec2 along = d / max(length(d), 0.01);
-  vec2 p = mix(a, b, corner.x) + vec2(-along.y, along.x) * corner.z * (wideOpen.x * 655.35 + walk * 3.6);
-  lane = vec3(corner.x * length(d), corner.z * (wideOpen.x * 655.35 + walk * 3.6), wideOpen.x * 655.35);
+  float wide = wideOpen.x * 655.35 + walk * 3.6;
+  vec2 p = mix(a, b, corner.x) + mix(joint.xy, joint.zw, corner.x) * corner.z * wide;
+  lane = vec3(dot(p - a, along), dot(p - a, vec2(-along.y, along.x)), wideOpen.x * 655.35);
   float h = heightAt(p);
   low = mix(sunk.x, sunk.y, corner.x);
   spot = vec3(p.x, h + 0.25 - 0.33 * low, p.y);

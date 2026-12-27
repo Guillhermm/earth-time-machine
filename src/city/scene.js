@@ -7,6 +7,7 @@ import { budgetFor } from './budget.js';
 import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
+import { jointsOf } from './joints.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
@@ -368,9 +369,14 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const { buffered, wovenFrom, woven } = weaver(gl);
   const share = (points, each) => buffered(shareCorners(points, each));
   const scatter = (count, times) => gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, times);
-  const inRuns = (shape, runs, stride, layout) => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, shape.held);
+  // joints, where given, are four floats to an instance in a buffer of their own.
+  const inRuns = (shape, runs, stride, layout, joints) => {
     runs.forEach(([first, times]) => {
+      if (joints) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, joints);
+        gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 16, first * 16);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, shape.held);
       layout.forEach(([size, offset], i) => gl.vertexAttribPointer(i + 1, size, gl.UNSIGNED_SHORT, true, stride, first * stride + offset));
       scatter(shape.count, times);
     });
@@ -453,6 +459,16 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
   const roadCells = cellsOf(roads, 6, city);
   const road = mesh(flat, roadCells.sorted, [[4, 0], [2, 8]], 12);
+  const jointed = (joints) => {
+    const held = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, held);
+    gl.bufferData(gl.ARRAY_BUFFER, joints, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribDivisor(4, 1);
+    return held;
+  };
+  const roadJoints = jointed(jointsOf([{ table: roadCells.sorted, stride: 6, unit: 1 }], city)[0]);
   const streamCells = cellsOf(chained(streams), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
@@ -626,7 +642,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     changes += 1;
   });
   await breathe(0.95);
-  const walks = walkShelf(laid, ({ rows, pieces }) => {
+  const walks = walkShelf(laid, ({ rows, pieces, joints }) => {
     // A copy of the roads for the sidewalk pass, in which the rows that were cut never open.
     const kept = roadCells.sorted.slice();
     rows.forEach((row) => { kept[row * 6 + 5] = 65535; });
@@ -642,9 +658,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.vertexAttribPointer(i + 1, size, gl.FLOAT, false, 32, offset);
       gl.vertexAttribDivisor(i + 1, 1);
     });
-    return { held, pieces: { array, count, many: pieces.length / 8 } };
+    const bent = jointed(joints);
+    return { held, pieces: { array, count, bent, many: pieces.length / 8 } };
   }, ({ held, pieces }) => {
     free(pieces.array);
+    gl.deleteBuffer(pieces.bent);
     gl.deleteBuffer(held);
   });
   const walksIn = walks.in;
@@ -964,7 +982,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         (clearance < 400 ? [1, 0] : [0]).forEach((walk) => {
           gl.uniform1f(at('walk'), walk);
           gl.bindVertexArray(road.array);
-          inRuns(walk && cut ? { held: cut.held, count: road.count } : road, walk ? beside : ways, 12, [[4, 0], [2, 8]]);
+          inRuns(walk && cut ? { held: cut.held, count: road.count } : road, walk ? beside : ways, 12, [[4, 0], [2, 8]], roadJoints);
           if (!walk || !cut?.pieces.many) return;
           gl.bindVertexArray(cut.pieces.array);
           scatter(cut.pieces.count, cut.pieces.many);

@@ -1,7 +1,7 @@
 // The map lays a sidewalk along both sides of every road, 25 cm up so that the terrain cannot swallow it, which also
 // lifts it over the ground a modeled street lays. Where such ground is, the map's sidewalk is cut out square across, and
 // what remains ends in a short ramp that goes down into the soil.
-const SIDE = 1.8;
+export const SIDE = 1.8;
 const CLEAR = 0.3;
 const RAMP = 0.7;
 // Stretches of sidewalk shorter than these are leftovers that would lie about as loose slabs.

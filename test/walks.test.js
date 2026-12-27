@@ -126,7 +126,7 @@ test('the scene draws the cut copy and the pieces in the sidewalk pass, near the
   const given = {
     moment: { natural: 0, year: 2026 }, clearance: 2, eye: [0, 2, 0], road,
     roadCells: { blocks: [{ ball: [10, 0, 10, 40], run: 'near' }, { ball: [3000, 0, 0, 40], run: 'far' }] },
-    programs: {}, use: () => (name) => name, blend: (paint) => paint(), shown: () => true,
+    roadJoints: 'joints', programs: {}, use: () => (name) => name, blend: (paint) => paint(), shown: () => true,
     runsOf: (blocks, keep) => blocks.filter(keep).map((block) => block.run),
     walksIn: (year) => (year >= 2021 ? { held: 'cut', pieces: { array: 'pieces', count: 6, many: 3 } } : null),
     gl: { uniform1f: (_, value) => { walk = value; }, bindVertexArray: (bound) => { array = bound; } },

@@ -18,9 +18,15 @@ const stand = () => {
   const vertexArray = () => ({ on: [], at: [], every: [] });
   const none = vertexArray();
   let array = none, bound = null, drawn = 0;
-  const refused = [];
+  const refused = [], astray = [], sent = new Set();
   const check = (instances) => {
     drawn += 1;
+    // The joints of the roads are a buffer of their own, read from the same instance as the rows they slant.
+    const [, row, , , joint] = array.at;
+    if (row?.stride === 12 && joint?.stride === 16) {
+      sent.add(row.offset / 12);
+      if (joint.offset / 16 !== row.offset / 12) astray.push([row.offset / 12, joint.offset / 16]);
+    }
     painted.push(['draw']);
     array.on.forEach((on, i) => {
       const every = array.every[i], from = array.at[i];
@@ -61,7 +67,7 @@ const stand = () => {
       return () => ({});
     },
   });
-  return { gl, refused, painted, count: () => drawn };
+  return { gl, refused, astray, sent, painted, count: () => drawn };
 };
 
 const openScene = async () => {
@@ -101,11 +107,13 @@ test('a frame ends with the canvas made opaque again, after its last draw', asyn
 });
 
 test('every instanced draw of a view from above has data for all its instances', async () => {
-  const { refused, count, scene, city } = await openScene();
+  const { refused, astray, sent, count, scene, city } = await openScene();
   const today = momentAt(STOPS.length - 1);
   // Rua Victor Soares from above, where the young plants of the forest share a mesh with the trees near by.
   const above = (lon, lat, pitch) => settle({ ...toWorld(city, { lon, lat }), distance: 18, yaw: 122, pitch }, city);
   for (const view of [above(-45.2739013, -23.5760403, 75), above(-45.27445, -23.57708, 86), above(-45.2739013, -23.5760403, 75)]) scene.draw(view, today, 0);
   assert.ok(count() > 100, `${count()} instanced draws`);
   assert.deepEqual(refused.slice(0, 3), []);
+  assert.ok([...sent].some((first) => first > 0), 'a run of roads past the first');
+  assert.deepEqual(astray.slice(0, 3), [], 'each run of roads with its own joints');
 });
