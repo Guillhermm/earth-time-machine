@@ -30,6 +30,26 @@ const of = (id, kind) => {
   return own.filter((i) => i.kind === kind).map((i) => ({ ...i, path: i.path.map(([a, b]) => [x + a, z + b]) }));
 };
 const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));
+// Shaping takes most of this file's time, so each item of the streets is shaped once, in the street's own frame as the page
+// shapes it, and kept as the card gets it.
+const kept = new Map();
+const shaped = (item) => {
+  if (!kept.has(item)) {
+    const { floor, body } = streetscape({ items: [item] });
+    kept.set(item, { floor: new Float32Array(floor), body: new Float32Array(body) });
+  }
+  return kept.get(item);
+};
+// The corners of an item where its street stands, as numbers of the city.
+const stood = (s, points) => {
+  const out = Array.from(points);
+  for (let i = 0; i < out.length; i += 10) {
+    out[i] += s.x;
+    out[i + 2] += s.z;
+  }
+  return out;
+};
+const pairs = (...kinds) => streets.flatMap((s) => s.items.filter((i) => kinds.includes(i.kind)).map((item) => [s, item]));
 const inside = ([x, z], ring) => ring.reduce((odd, [ax, az], i) => {
   const [bx, bz] = ring[(i + 1) % ring.length];
   return (az > z) !== (bz > z) && x < ax + ((z - az) / (bz - az)) * (bx - ax) ? !odd : odd;
@@ -48,25 +68,23 @@ const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length:
 });
 
 test('a street item of a kind nobody draws or reads is a typo', () => {
-  const drawn = (kind) => { const { body, floor } = streetscape({ items: items(kind) }); return body.length + floor.length > 0; };
+  const drawn = (kind) => pairs(kind).map(([, item]) => shaped(item)).some(({ body, floor }) => body.length + floor.length > 0);
   const kinds = new Set(streets.flatMap((s) => s.items.map((i) => i.kind)));
   kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'bowers', 'hedge', 'slim'].includes(kind) || drawn(kind), kind));
 });
 
 test('the ground of a street lies flat just over the terrain, and every surface is one the shader draws', () => {
-  streets.forEach((s) => {
-    const { floor, body } = landmarkMesh(s);
-    corners([...floor]).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners([...floor]), ...corners([...body])].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
-  });
+  streets.forEach((s) => s.items.forEach((item) => {
+    const { floor, body } = shaped(item);
+    corners(floor).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
+    [...corners(floor), ...corners(body)].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
+  }));
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
 
 test('no wall of the buildings reaches into the paved street', () => {
-  const walls = ['shed', 'gable', 'panel', 'lean', 'hut', 'tables'].flatMap(items);
-  const { body } = streetscape({ items: walls });
+  const low = pairs('shed', 'gable', 'panel', 'lean', 'hut', 'tables').flatMap(([s, item]) => corners(stood(s, shaped(item).body)).filter((c) => c[1] < 2.5));
   items('paving').forEach(({ path, width }) => {
-    const low = corners(body).filter((c) => c[1] < 2.5);
     assert.ok(low.length > 100);
     low.forEach((c) => assert.ok(distance([c[0], c[2]], path) > width / 2 - 0.6, `${c[0]} ${c[2]}`));
   });
@@ -317,8 +335,7 @@ const BUILDINGS = ['shed', 'panel', 'lean', 'hut', 'tables', 'villa', 'villaShel
 
 test('no building of any street stands on a road of the map or on its sidewalk', () => {
   streets.forEach((s) => s.items.filter((i) => BUILDINGS.includes(i.kind)).forEach((item) => {
-    const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
-    low(streetscape({ items: [at] }).body, 2.5).forEach((p) => assert.ok(!onto(p, 1.6), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
+    low(stood(s, shaped(item).body), 2.5).forEach((p) => assert.ok(!onto(p, 1.6), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
   }));
 });
 
@@ -326,8 +343,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
   streets.forEach((s) => s.items.forEach((item) => {
     // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
     if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth') return;
-    const at = over(s, item);
-    const { body, floor } = streetscape({ items: [at] });
+    const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
     const raised = triangles(floor).filter((t) => t[0][1] > 0.15);
@@ -362,8 +378,7 @@ test('the trees of the seafront south and of Rua Raimundo Muniz are born with th
 // A color handed over with its role already on it shifts every number after it, and the shapes come out twisted across the street.
 test('every part of a street is made of corners of ten numbers that stay beside its own path', () => {
   streets.forEach((s) => s.items.forEach((item) => {
-    const { body, floor } = streetscape({ items: [item] });
-    const points = [...floor, ...body];
+    const points = [...shaped(item).floor, ...shaped(item).body];
     assert.equal(points.length % 30, 0, `${s.id} ${item.kind}`);
     const listed = [...item.path, ...(item.way ?? [])];
     const xs = listed.map(([x]) => x);
@@ -837,7 +852,7 @@ test('no leaf, blade of grass or stem reaches over the asphalt of a road of the 
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
     const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
-    const deep = corners(streetscape({ items: [at] }).body).filter((c) => c[1] < 2.5)
+    const deep = corners(stood(s, shaped(item).body)).filter((c) => c[1] < 2.5)
       .reduce((worst, c) => close.reduce((w, r) => Math.max(w, r.half - away([c[0], c[2]], r.a, r.b)), worst), 0);
     return deep > 0.02 ? [`${s.id} ${item.kind} ${deep.toFixed(2)}`] : [];
   }));
@@ -1469,9 +1484,10 @@ test('no crown of a street goes more than half a meter into a wall', () => {
   });
   const walls = [...blocks, ...houses, ...sheds];
   const depth = (x, z, w) => Math.min(w.wide / 2 - Math.abs((x - w.x) * w.c + (z - w.z) * w.s), w.deep / 2 - Math.abs((z - w.z) * w.c - (x - w.x) * w.s));
-  const clipping = items('crowns').flatMap((item) => {
+  const clipping = pairs('crowns').flatMap(([s, raw]) => {
+    const item = over(s, raw);
     const near = walls.filter((w) => item.path.some(([x, z]) => Math.hypot(w.x - x, w.z - z) < (w.wide + w.deep) / 2 + 14));
-    const found = near.length ? corners(streetscape({ items: [item] }).body).find(([x, y, z]) => near.some((w) => y <= w.high && depth(x, z, w) > 0.5)) : undefined;
+    const found = near.length ? corners(stood(s, shaped(raw).body)).find(([x, y, z]) => near.some((w) => y <= w.high && depth(x, z, w) > 0.5)) : undefined;
     return found ? [`${(city.west + (found[0] / city.width) * (city.east - city.west)).toFixed(5)},${(city.north - (found[2] / city.depth) * (city.north - city.south)).toFixed(5)}`] : [];
   });
   assert.deepEqual(clipping, []);

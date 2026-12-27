@@ -48,7 +48,7 @@ npm start   # http://127.0.0.1:8444
 npm test
 ```
 
-No build step and no dependencies: vanilla ES modules and WebGL 2. The tests need Node 24, the local server Python 3, and the browser WebGL 2.
+No build step and no dependencies: vanilla ES modules and WebGL 2. `npm test` runs two test files at a time, since the ones that shape the streets take up to 1 GB each. The tests need Node 24, the local server Python 3, and the browser WebGL 2.
 
 ## Documentation
 

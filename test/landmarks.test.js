@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, keptClear, landmarkShapes, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
+import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, keptClear, landmarkMesh, palmFree, palmsOf, placeLandmarks, treesOf } from '../src/city/landmarks.js';
+import { shareChunks } from '../src/city/cull.js';
 import { ears, pierced } from '../src/city/shapes.js';
 import { readBeach } from '../src/city/beach.js';
 import { LANDMARK_VERTEX } from '../src/city/shaders.js';
@@ -21,9 +22,10 @@ test('every landmark is inside the city and made of whole triangles', () => {
     Object.values(landmarkMesh(one)).forEach((points) => {
       assert.equal(points.length % 30, 0, one.id);
       assert.ok(points.every(Number.isFinite), one.id);
+      // What is handed to the graphics card is cut into pieces that 16 bits can count, as landmarkShapes does it, without
+      // shaping the landmark a second time.
+      shareChunks(points, 10).forEach((chunk) => assert.ok(chunk.points.length / 10 <= 65536, one.id));
     });
-    // What is handed to the graphics card is cut into pieces that 16 bits can count.
-    Object.values(landmarkShapes(one)).flat().forEach(({ points }) => assert.ok(points.length / 10 <= 65536, one.id));
   });
 });
 

@@ -69,7 +69,15 @@ const openScene = async () => {
   const { gl } = made;
   const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
-  globalThis.Worker = class { constructor(url) { if (String(url).includes('landmark')) throw new Error('no worker here'); } postMessage() {} terminate() {} };
+  // One triangle stands for each landmark: the frame still goes through their drawing, without shaping them all.
+  const triangle = () => ({ body: [{ points: new Float32Array(30), order: new Uint16Array([0, 1, 2]), cards: 0 }] });
+  globalThis.Worker = class {
+    constructor(url) { this.url = String(url); }
+    postMessage(message) {
+      if (this.url.includes('landmark')) message.at.forEach((i) => setImmediate(() => this.onmessage({ data: { i, parts: triangle() } })));
+    }
+    terminate() {}
+  };
   globalThis.requestAnimationFrame = (done) => setImmediate(done);
   const city = json('city.json');
   const data = (name) => raw(name, Uint16Array);

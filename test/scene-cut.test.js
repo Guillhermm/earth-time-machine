@@ -49,8 +49,14 @@ const open = async (gl) => {
 
 test('the scene hands the cut to the graphics card and reads the camera ground from it', async () => {
   const { gl, uploads } = stand();
-  // Without its worker the scene shapes the landmarks itself; the others only never answer.
-  globalThis.Worker = class { constructor(url) { if (String(url).includes('landmark')) throw new Error('no worker here'); } postMessage() {} terminate() {} };
+  // Nothing here reads a landmark, so the workers answer with none, which spares shaping them all.
+  globalThis.Worker = class {
+    constructor(url) { this.url = String(url); }
+    postMessage(message) {
+      if (this.url.includes('landmark')) message.at.forEach((i) => setImmediate(() => this.onmessage({ data: { i, parts: {} } })));
+    }
+    terminate() {}
+  };
   const city = json('city.json');
   const { cols, rows } = city.ground;
   const notch = raw('notch.bin', Uint16Array);
