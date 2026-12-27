@@ -567,7 +567,7 @@ void main() {
   }
   // From near the ground is trodden earth or sand by the color the picture gives it, with weeds where the earth tile has
   // them and damp patches. Kept to one reading of a tile, near by, and one of noise: the ground fills much of every view.
-  float detail = (1.0 - smoothstep(90.0, 260.0, far)) * (1.0 - cover.z) * (1.0 - cover.w) * (1.0 - under);
+  float detail = (1.0 - smoothstep(60.0, 150.0, far)) * (1.0 - cover.z) * (1.0 - cover.w) * (1.0 - under);
   if (detail > 0.0 && !sunk) {
     vec3 up = n;
     float green = smoothstep(-0.01, 0.05, land.g - land.r);

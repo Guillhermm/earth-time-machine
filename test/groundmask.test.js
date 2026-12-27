@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { COARSE, createGroundMask, groundLight, maskCenter, maskLight, MASK_FADE, MASK_REACH, MASK_UNIT } from '../src/city/groundmask.js';
 import { LIGHT, UNIT } from '../src/city/light.js';
 import { FINISH_UNIT } from '../src/city/grain.js';
+import { MATERIAL_UNIT } from '../src/city/materials.js';
 import { readFileSync } from 'node:fs';
 
 test('a mask moves in whole steps, so it does not shimmer', () => {
@@ -119,7 +120,9 @@ test('no two samplers share a texture unit, and every unit is one WebGL 2 has', 
   units.set('sprigs', units.get('sprigs')).set('lampMaps', UNIT).set('maskNear', MASK_UNIT).set('maskFar', MASK_UNIT + 1);
   units.set('finishMap', FINISH_UNIT);
   assert.match(scene, /gl\.uniform1i\(at\('finishMap'\), FINISH_UNIT\)/);
-  const declared = [read('shaders.js'), read('light.js')].join('').matchAll(/uniform (?:\w+ )?sampler\w+ ([^;]+);/g);
+  units.set('materials', MATERIAL_UNIT);
+  assert.match(scene, /gl\.uniform1i\(at\('materials'\), MATERIAL_UNIT\)/);
+  const declared = [read('shaders.js'), read('light.js'), read('materials.js')].join('').matchAll(/uniform (?:\w+ )?sampler\w+ ([^;]+);/g);
   const names = new Set([...declared].flatMap(([, list]) => list.split(',').map((n) => n.trim())));
   names.forEach((name) => assert.ok(units.has(name), `${name} has no unit`));
   const taken = [...units.values()];
