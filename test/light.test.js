@@ -70,7 +70,7 @@ test('every part of the time is in the stamp of a map, and the rest of what it s
     assert.notEqual(lampStamp({ ...moment, [key]: value }, true), base, key);
   });
   assert.notEqual(lampStamp(moment, false), base);
-  assert.match(scene(), /sunMaps\.update\(casts, lampStamp\(moment, surveyed\), paintCasters, `\$\{changes\}`, warming \? undefined : performance\.now\(\)\)/);
+  assert.match(scene(), /sunMaps\.update\(casts, lampStamp\(moment, surveyed\), paintCasters, `\$\{changes\}`, warming \? undefined : performance\.now\(\), changes !== shaded\)/);
 });
 
 // A graphics card that keeps the storage asked for and the last values of each uniform array.
@@ -428,9 +428,9 @@ test('a card of leaves casts the leaves drawn on it, not the whole card', () => 
 
 test('the maps are keyed by a count of changes, so a street leaving as another arrives still redraws them', () => {
   assert.match(scene(), /groundMask\.update\([^;]*`\$\{mark\} \$\{changes\}`/);
-  // It only ever grows: once for a street that joins, once for a swap of streets for blocks in either direction.
-  assert.match(scene(), /monuments\.push\(monument\);\n\s*changes \+= 1;/);
-  assert.match(scene(), /if \(streets\.changed\) changes \+= 1;/);
+  // It only ever grows: once for a street that arrives or leaves, once for a swap of streets for blocks in either direction.
+  assert.match(scene(), /onDemand\.listen\(\(one, there\) => \{\n.*\n\s*changes \+= 1;\n\s*\}\);/);
+  assert.match(scene(), /if \(taken\) changes \+= 1;/);
   assert.equal(scene().match(/\bchanges\b\s*(-=|--|=(?!=))/g).length, 1, 'only its declaration sets it');
 });
 

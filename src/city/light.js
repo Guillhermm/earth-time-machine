@@ -62,12 +62,12 @@ export const planLamps = ({ eye, target, clearance, ground, light = 0 }) => {
 export const lampStamp = ({ year, from, to, blend, sea }, surveyed) => `${year} ${from} ${to} ${blend} ${sea} ${surveyed}`;
 
 // Which of the wanted maps to draw this frame. Those never drawn are all drawn at once, so a first frame is complete. After that one
-// a frame, the closest first: a map keeps the matrix it was drawn with, so it stays right while it waits. The one of what moves is
-// drawn besides, on every frame.
-export const dueLamps = (wanted, drawn, stamp) => {
+// a frame, the closest first: a map keeps the matrix it was drawn with, so it stays right while it waits. With atOnce, every
+// stale one is drawn now. The one of what moves is drawn besides, on every frame.
+export const dueLamps = (wanted, drawn, stamp, atOnce = false) => {
   const stale = wanted.filter(({ layer, key }) => layer !== MOVERS && (drawn.get(layer)?.key !== key || drawn.get(layer).stamp !== stamp));
   const fresh = stale.filter(({ layer }) => !drawn.has(layer));
-  return [...(fresh.length ? fresh : stale.slice(0, 1)), ...wanted.filter(({ layer }) => layer === MOVERS)];
+  return [...(atOnce ? stale : fresh.length ? fresh : stale.slice(0, 1)), ...wanted.filter(({ layer }) => layer === MOVERS)];
 };
 
 // How much of a map shows. One drawn for another time shows nothing, and once drawn again it comes in over a few frames.
@@ -127,12 +127,12 @@ export const createLamps = (gl, light = 0) => {
 
   // paint draws the casters with the given camera. Returns how many maps were drawn.
   // look is what else the maps show, the streets swapped in and the detail of the mode: a change of it redraws them in turn,
-  // and each is read as it was until its turn comes.
-  const update = (lamps, stamp, paint, look = '', now) => {
+  // and each is read as it was until its turn comes, unless all are asked for at once.
+  const update = (lamps, stamp, paint, look = '', now, atOnce) => {
     if (now !== undefined) since = lamps.length ? since ?? now : null;
     const faded = now === undefined || since === null ? 1 : Math.min(1, (now - since) / FADE_MS);
     const wanted = (side ? lamps : []).map((lamp) => ({ ...lamp, key: `${lamp.key} ${look}` }));
-    const due = dueLamps(wanted, drawn, stamp);
+    const due = dueLamps(wanted, drawn, stamp, atOnce);
     version += due.filter(({ layer }) => layer !== MOVERS).length;
     if (due.length) {
       bind(blank);

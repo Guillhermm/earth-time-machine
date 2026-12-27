@@ -6,11 +6,12 @@ import { readKtx } from './ktx.js';
 import { budgetFor } from './budget.js';
 import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
+import { createStreets } from './streets.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard } from './detail.js';
-import { coverage, cutWalks, walkSets, walkShelf } from './walks.js';
+import { coverage, walkShelf } from './walks.js';
 import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { createLamps, lampStamp, MOVERS, planLamps, SUN } from './light.js';
 import { createGroundMask } from './groundmask.js';
@@ -57,6 +58,10 @@ const BOAT_NEAR = 350;
 const BUOYS = 900;
 const MONUMENTS = 7000;
 const GATES = 1500;
+// A street that arrives in view dissolves in over this long, in seconds.
+const ARRIVE = 0.6;
+// Milliseconds of a frame given to putting a street on the card, past the first mesh.
+const UPLOAD = 3;
 const WALLS = 1800;
 const POOLS = 900;
 // The sea gets its relief in slices around the viewer, up to this height over the ground.
@@ -291,7 +296,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   await breathe(0.08);
   const placed = placeLandmarks(landmarks, city);
-  const shaped = shapeLandmarks(placed, { workers: shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches) });
+  // The modeled streets are shaped as the viewer comes near them; everything else stands from the opening.
+  const fixed = placed.filter((one) => one.model !== 'street');
+  const workers = shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches);
+  const shaped = shapeLandmarks(fixed, { workers });
   // Files the roads by cell now, so that the first step does not wait for it.
   lanesNear(roads, city, [0, 0], 0);
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
@@ -426,7 +434,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cut.faces, gl.STATIC_DRAW);
   await breathe(0.17);
-  const landing = arrivals(placed, shaped, (one, shapes) => hang(one, shapes), (made) => join(made));
   const city3d = blocksOf(buildings, city, 400);
   const [box, rich] = [boxMesh(), richMesh()].map((shape) => mesh(shape, city3d.sorted, [[2, 0], [2, 4], [2, 8], [2, 12]], 16));
   const gone = gl.createBuffer();
@@ -434,7 +441,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bufferData(gl.ARRAY_BUFFER, new Uint16Array(city3d.sorted.length / 8), gl.DYNAMIC_DRAW);
   const retake = goneTable(city3d.sorted.length / 8, streetBlocks(city3d.sorted, city, placed));
   // A street hides the plain blocks only once it is there to take their place.
-  const swap = streetSwap(placed, landing.has);
+  const swap = streetSwap(placed, (one) => onDemand.built(one));
   let modeled;
   [box, rich].forEach(({ array }) => {
     gl.bindVertexArray(array);
@@ -532,34 +539,92 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const monuments = [];
   // Grows with every street that arrives, leaves or returns, after which the maps are drawn again. A tally of what stands now
   // would not do: one leaving as another arrives would leave it the same.
-  let changes = 0;
+  let changes = 0, shaded = 0;
   const lodAt = lodKeeper();
   // The ground the modeled streets lay, where the map's own sidewalks give way.
+  // It outlives the meshes of its street.
   const laid = [];
-  const hang = (one, shapes) => {
-    const meshes = Object.entries(shapes);
-    const floors = one.model !== 'street' ? [] : meshes.flatMap(([name, list]) => (name === 'floor' ? list.map((mesh) => ({ from: one.from, to: one.to, triangles: coverage(mesh, one) })) : []));
-    const parts = Object.fromEntries(meshes.map(([name, list]) => [name, list.map((mesh) => {
-      const sorted = cardsLast(mesh.order ? mesh : shareCorners(mesh, 10), 10, isLeafCard);
-      return { ...woven(sorted, [3, 3, 4]), cards: sorted.cards };
-    })]));
+  const grounded = new Set();
+  let uncut = false;
+  // What the worker has not already done for a mesh is done here.
+  const weave = (mesh) => {
+    const sorted = mesh.cards === undefined ? cardsLast(mesh.order ? mesh : shareCorners(mesh, 10), 10, isLeafCard) : mesh;
+    return { ...woven(sorted, [3, 3, 4]), cards: sorted.cards };
+  };
+  const assemble = (one, parts, grounds) => {
+    const floors = one.model !== 'street' ? [] : grounds.map((triangles) => ({ from: one.from, to: one.to, triangles }));
     const leafy = Object.values(parts).some((list) => list.some(({ cards }) => cards));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
-    return { floors, monument: { ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0 } };
+    return { floors, monument: { ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0, names: Object.keys(parts) } };
   };
+  const groundsOf = (one, shapes) => (shapes.floor ?? []).map((mesh) => Float64Array.from(coverage(mesh, one)));
+  const hang = (one, shapes) => assemble(one, Object.fromEntries(Object.entries(shapes).map(([name, list]) => [name, list.map(weave)])), groundsOf(one, shapes));
   const join = ({ floors, monument }) => {
-    laid.push(...floors);
+    if (floors.length && !grounded.has(monument.place)) {
+      grounded.add(monument.place);
+      laid.push(...floors);
+      uncut = true;
+    }
     monuments.push(monument);
-    changes += 1;
+    // Coplanar pieces are told apart by the order they are drawn in, which is that of the list.
+    monuments.sort((a, b) => placed.indexOf(a.place) - placed.indexOf(b.place));
   };
-  for (const [i, one] of placed.entries()) {
-    if (one.late) continue;
-    await breathe(0.6 + (0.34 * i) / placed.length);
-    await landing.now(i);
+  const take = arrivals(fixed, shaped, (one, shapes) => join(hang(one, shapes)));
+  for (const i of fixed.keys()) {
+    await breathe(0.6 + (0.34 * i) / fixed.length);
+    await take(i);
   }
-  // A street nobody sees from where the city opens joins when its shaping ends, and the cover does not wait for it.
-  const behind = landing.behind();
+  const free = (array) => {
+    gl.bindVertexArray(array);
+    const buffers = [gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING), ...[0, 1, 2].map((i) => gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING))];
+    gl.bindVertexArray(null);
+    gl.deleteVertexArray(array);
+    new Set(buffers).forEach((buffer) => buffer && gl.deleteBuffer(buffer));
+  };
+  const born = new Map();
+  // Those on their way up to the card.
+  const rising = new Map();
+  // Set once the city has its first view, before which a street may appear whole.
+  let open = false;
+  const arrived = (one) => Math.min(1, (performance.now() / 1000 - (born.get(one) ?? -Infinity)) / ARRIVE);
+  const onDemand = createStreets(placed.filter((one) => one.model === 'street'), {
+    limit: GATES,
+    workers,
+    add: (one, shapes, grounds) => {
+      let job = rising.get(one);
+      if (!job) {
+        job = { todo: Object.entries(shapes).flatMap(([name, list]) => list.map((mesh) => [name, mesh])), parts: Object.fromEntries(Object.keys(shapes).map((name) => [name, []])) };
+        rising.set(one, job);
+      }
+      // A whole street is tens of megabytes: it goes up over as many frames as it takes.
+      const until = performance.now() + UPLOAD;
+      do {
+        const [name, mesh] = job.todo.shift();
+        job.parts[name].push(weave(mesh));
+      } while (job.todo.length && performance.now() < until);
+      if (job.todo.length) return false;
+      rising.delete(one);
+      join(assemble(one, job.parts, grounds ?? groundsOf(one, shapes)));
+      if (open) born.set(one, performance.now() / 1000);
+      return true;
+    },
+    whole: (one) => arrived(one) === 1,
+    drop: (one) => {
+      const at = monuments.findIndex((m) => m.place === one);
+      const gone = at < 0 ? rising.get(one)?.parts : monuments.splice(at, 1)[0];
+      if (!gone) return;
+      (at < 0 ? Object.keys(gone) : gone.names).forEach((name) => gone[name].forEach(({ array }) => free(array)));
+      rising.delete(one);
+      born.delete(one);
+    },
+  });
+  // Those wholly arrived. From one frame on they stand in place of their estimated houses, on the screen and on the maps.
+  const landed = new Set();
+  onDemand.listen((one, there) => {
+    landed[there ? 'add' : 'delete'](one);
+    changes += 1;
+  });
   await breathe(0.95);
   const walks = walkShelf(laid, ({ rows, pieces }) => {
     // A copy of the roads for the sidewalk pass, in which the rows that were cut never open.
@@ -569,7 +634,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.bindBuffer(gl.ARRAY_BUFFER, held);
     gl.bufferData(gl.ARRAY_BUFFER, kept, gl.STATIC_DRAW);
     const { array, count } = mesh(flat);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    const cuts = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cuts);
     gl.bufferData(gl.ARRAY_BUFFER, pieces, gl.STATIC_DRAW);
     [[4, 0], [2, 16], [2, 24]].forEach(([size, offset], i) => {
       gl.enableVertexAttribArray(i + 1);
@@ -577,26 +643,33 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.vertexAttribDivisor(i + 1, 1);
     });
     return { held, pieces: { array, count, many: pieces.length / 8 } };
+  }, ({ held, pieces }) => {
+    free(pieces.array);
+    gl.deleteBuffer(held);
   });
   const walksIn = walks.in;
-  // Made off the main thread and not awaited, so the cover does not wait for it.
-  const cutter = new Worker(new URL('./walk-worker.js', import.meta.url), { type: 'module' });
-  let sets = [], cutsLeft = 0;
-  cutter.onmessage = ({ data: { key, ...cut } }) => {
-    walks.add(key, cut);
-    if (--cutsLeft === 0) cutter.terminate();
+  // Made off the main thread and not awaited, so nothing waits for it.
+  let cutter = null;
+  // Without its worker the map's sidewalks stay whole: cutting them here would stall a city already open.
+  const recut = () => {
+    uncut = false;
+    cutter?.terminate();
+    try {
+      cutter = new Worker(new URL('./walk-worker.js', import.meta.url), { type: 'module' });
+    } catch (error) {
+      console.warn('Sidewalk worker could not start:', error.message);
+      return;
+    }
+    cutter.onmessage = ({ data: { done, key, ...cut } }) => {
+      if (done) cutter.terminate();
+      else walks.add(key, cut);
+    };
+    cutter.onerror = (error) => {
+      console.warn('Sidewalk worker failed:', error.message);
+      cutter.terminate();
+    };
+    cutter.postMessage({ roads: roadCells.sorted, size: { width: city.width, depth: city.depth }, laid });
   };
-  cutter.onerror = (error) => {
-    console.warn('Sidewalk worker failed, cutting here:', error.message);
-    cutter.terminate();
-    sets.forEach(([key, triangles]) => walks.add(key, cutWalks(roadCells.sorted, city, triangles)));
-  };
-  // Once every street has laid its ground, or the sidewalks of the last to come would run over it.
-  behind.then(() => {
-    sets = walkSets(laid);
-    cutsLeft = sets.length;
-    cutter.postMessage({ roads: roadCells.sorted, size: { width: city.width, depth: city.depth }, sets });
-  });
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
 
@@ -694,13 +767,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (pinned && !warming && clearance < within.shadows) { pinned = false; sunMaps.forget(); }
     const streets = pinned && !warming ? { shown: modeled, changed: false } : swap(eye, clearance);
     modeled = streets.shown;
-    const taken = streets.changed && retake(modeled);
+    // The estimated houses stand until the street that takes their place has wholly arrived.
+    const taken = retake(new Set([...modeled].filter((one) => landed.has(one))));
     if (taken) {
       gl.bindBuffer(gl.ARRAY_BUFFER, gone);
       gl.bufferSubData(gl.ARRAY_BUFFER, taken.first * 2, taken.years, taken.first, taken.length);
     }
     const peak = Math.max(peakOf(groundOf(moment.from)), peakOf(groundOf(moment.to)));
-    if (streets.changed) changes += 1;
+    // Also as a street passes in or out of its drawing distance.
+    if (taken) changes += 1;
     lap('start');
 
     const use = ({ handle, at }, cast = 0) => {
@@ -770,9 +845,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
         // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
         if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
-        const fading = lod.kept < 1;
+        // Half faded in it casts nothing yet: its estimated houses still do.
+        if (cast && model === 'street' && !landed.has(one.place)) return;
+        const coming = arrived(one.place);
+        const fading = lod.kept < 1 || coming < 1;
         const other = lod.shape === 'far' ? one[part] : one.far;
-        (fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]]).forEach(([chunks, band]) => {
+        const drawn = coming < 1 ? [[shape, takes(coming)]] : fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]];
+        drawn.forEach(([chunks, band]) => {
           // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
           (solidOnly ? [false] : [false, true]).forEach((discards) => {
             const runs = chunks.map(({ array, count, cards }) => {
@@ -1137,7 +1216,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     };
     const sunny = within.shadows > 0 && clearance < within.shadows && moment.sand + moment.ice + moment.lava < 0.05;
     const casts = sunny ? planLamps({ eye, target: [view.x, view.z], clearance, ground: (x, z) => heightAt(x, z, moment.sea), light }) : [];
-    sunMaps.update(casts, lampStamp(moment, surveyed), paintCasters, `${changes}`, warming ? undefined : performance.now());
+    // A street that came or left is on or off every map in the frame that shows it so; other changes take one map a frame.
+    sunMaps.update(casts, lampStamp(moment, surveyed), paintCasters, `${changes}`, warming ? undefined : performance.now(), changes !== shaded);
+    shaded = changes;
     lap('sun maps');
     // A warming draw is of another time and is never seen.
     if (!warming) {
@@ -1306,5 +1387,23 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     sunMaps.forget();
   };
 
-  return { draw, prime, warm, heightAt, prepare, calibrate, ready, watchSpeed: pace.watch, picture, profile };
+  const eyeAt = (view, sea) => {
+    const eye = eyeOf(view, (x, z) => heightAt(x, z, sea));
+    return [eye, eye[1] - heightAt(eye[0], eye[2], sea)];
+  };
+  // Shapes and frees streets around a view and around the one a flight is heading to; called once a frame.
+  const follow = (view, moment, heading) => {
+    onDemand.follow([eyeAt(view, moment.sea), ...(heading ? [eyeAt(heading, moment.sea)] : [])], moment.year);
+    if (uncut && onDemand.idle()) recut();
+  };
+  // Resolves once the streets a view draws are all there, so that a visitor who arrives at one finds it.
+  const arrive = async (view, moment) => {
+    follow(view, moment);
+    while (onDemand.pending()) {
+      await new Promise((done) => setTimeout(done, 16));
+      follow(view, moment);
+    }
+    open = true;
+  };
+  return { draw, prime, warm, follow, arrive, due: onDemand.pending, onStreet: onDemand.listen, heightAt, prepare, calibrate, ready, watchSpeed: pace.watch, picture, profile };
 };

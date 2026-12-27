@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createScene } from '../src/city/scene.js';
 import { readNotch } from '../src/city/notch.js';
 import { surfaceAt } from '../src/city/relief.js';
-import { landmarkShapes } from '../src/city/landmarks.js';
+import { toWorld } from '../src/city/camera.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -71,31 +71,41 @@ test('the scene hands the cut to the graphics card and reads the camera ground f
   assert.ok(scene.heightAt(x, z, 0) < 0.5, `${scene.heightAt(x, z, 0)} m today`);
 });
 
-test('the sidewalks are cut only once the streets still on their way have laid their ground', async () => {
+test('the sidewalks are cut once the streets on their way have laid their ground, and not before', async () => {
   const cuts = [], held = [];
-  // The landmark workers answer at once for what the city waits for, and keep the late streets until they are let through.
+  const floor = () => ({ floor: [{ points: Float32Array.from({ length: 30 }, (_, i) => [0, 3, 6][Math.floor(i / 10)] * (i % 10 === 0) + (i === 22 ? 3 : 0)), order: Uint16Array.of(0, 1, 2) }] });
+  // Everything that stands from the opening answers at once; the streets wait to be let through.
   globalThis.Worker = class {
     constructor(url) { this.url = String(url); }
     postMessage(message) {
       if (this.url.includes('walk')) cuts.push(message);
       if (!this.url.includes('landmark')) return;
       message.placed.forEach((one, k) => {
-        const answer = () => this.onmessage({ data: { i: message.at[k], parts: one.late ? landmarkShapes(one) : {} } });
-        if (one.late) held.push(answer);
+        const street = one.model === 'street';
+        const answer = () => this.onmessage({ data: { i: message.at[k], parts: street ? floor() : {} } });
+        if (street) held.push(answer);
         else setImmediate(answer);
       });
     }
     terminate() {}
   };
-  const settled = () => new Promise((done) => setImmediate(done));
-  await open(stand().gl);
-  await settled();
-  assert.ok(held.length, 'a street is still on its way when the city opens');
-  assert.equal(cuts.length, 0, 'no sidewalk is cut yet');
-  held.forEach((answer) => answer());
-  await settled();
+  const scene = await open(stand().gl);
+  const city = json('city.json');
+  const view = { ...toWorld(city, { lon: -45.2765, lat: -23.576 }), distance: 14, yaw: 200, pitch: 0 };
+  const moment = { sea: 0, year: 2026 };
+  scene.follow(view, moment);
+  assert.ok(held.length && scene.due(), 'the streets around the view are on their way');
+  while (scene.due()) {
+    assert.equal(cuts.length, 0, 'no sidewalk is cut yet');
+    held.splice(0).forEach((answer) => answer());
+    scene.follow(view, moment);
+  }
+  for (let i = 0; i < 100 && !cuts.length; i++) {
+    held.splice(0).forEach((answer) => answer());
+    scene.follow(view, moment);
+  }
   assert.equal(cuts.length, 1);
-  assert.ok(cuts[0].sets.length, 'the cut knows the ground the late streets laid');
+  assert.ok(cuts[0].laid.length, 'the cut knows the ground the streets laid');
 });
 
 test('the page loads the cut and hands it to the scene', () => {

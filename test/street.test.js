@@ -474,7 +474,7 @@ test('the buildings are drawn reading, from attribute 5, the years of the street
   const { gl, draws, scatter } = holding();
   const mesh = () => ({ array: gl.createVertexArray(), held: gl.createBuffer(), count: 36 });
   const given = {
-    gl, mesh, scatter, blocksOf, streetBlocks, goneTable, streetSwap, placed, city, buildings: rows, landing: { has: () => true },
+    gl, mesh, scatter, blocksOf, streetBlocks, goneTable, streetSwap, placed, city, buildings: rows, onDemand: { built: () => true }, landed: { has: () => true }, landing: { has: () => true },
     boxMesh: () => null, richMesh: () => null, pinned: false, warming: false, programs: {}, use: () => () => {}, sees: () => true, heightAt: () => 0, within: { rich: 1000 }, surveyed: true, shown: () => true,
   };
   const made = run(`${part('const city3d = blocksOf(', 'await breathe(0.22)')}
@@ -887,7 +887,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     draws = [];
     program = null;
     run(code, {
-      shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(),
+      shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
       use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, ...more,
     });
     return draws;
@@ -935,6 +935,12 @@ test('a street changes shape over time, never by where its pixels are, and then 
   assert.deepEqual(honored([close], false, 1)[0].map((d) => d.array), ['masses'], 'the shadow is cast by the lighter shape');
   assert.match(LANDMARK_FRAGMENT, /if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;/);
   assert.match(scene, /\.replace\('if \(thrown <= 0\.0 && dithered\(distance\(spot, eye\)\)\) discard;', ''\)/);
+});
+
+test('a street that has just arrived dissolves in by itself, with no second shape drawn against it', () => {
+  const [draws] = honored([[0, 0, 0]], false, 0, "honor('body', 0);", { arrived: () => 0.5 });
+  assert.deepEqual(draws.map((d) => [d.array, d.program]), [['fine', 'cutout'], ['fine2', 'cutout']]);
+  assert.deepEqual(draws[0].band, [-0.5e7, 0.5e7, 1e8, 2e8]);
 });
 
 // The meshes the worker sends are handed to the card as they are: telling their corners apart again is the second of work it spares.
@@ -1489,4 +1495,13 @@ test('loose ground takes the light of the sun maps, once, and casts no painted s
   assert.equal(block.match(/daylight\(/g).length, 1);
   assert.match(block, /if \(thrown > 0\.0\) \{ color = vec4\(0\.0\); return; \}/);
   assert.ok(!block.includes('dot(n, sun)'), 'no sun of its own on top of daylight');
+});
+
+test('a street that is not yet shaped is not swapped in, so its estimated houses stand', () => {
+  const one = { model: 'street', x: 0, z: 0, items: [{ kind: 'shed', path: [[0, 0], [50, 0]] }] };
+  let there = false;
+  const update = streetSwap([one], () => there);
+  assert.equal(update([0, 0, 0], 0).shown.size, 0);
+  there = true;
+  assert.deepEqual(update([0, 0, 0], 0), { shown: new Set([one]), changed: true });
 });

@@ -294,6 +294,7 @@ const start = async () => {
     if (warmed) queue.ran();
     if (warmed) cold = scene.warm(street, { ...momentAt(STOPS.length - 1), from: moment.from, to: moment.to, blend: moment.blend }, time);
     ({ camera, sunny: shadowed } = scene.draw(view, moment, time));
+    scene.follow(view, moment, trip && settle(trip.at(1), city));
     labels.forEach(({ spot, node }) => {
       const p = view.distance > 2500 && project(camera, [spot.x, scene.heightAt(spot.x, spot.z, moment.sea) + 60, spot.z]);
       const seen = p && Math.abs(p.y) < 1 && p.x > -1 && ((p.x + 1) / 2) * canvas.clientWidth < canvas.clientWidth;
@@ -312,6 +313,7 @@ const start = async () => {
   // along the way while the cover is still up moves those stalls out of the flight.
   const moment = momentAt(position);
   stage = 'first frames';
+  await scene.arrive(trip ? settle(trip.at(1), city) : view, moment);
   scene.prime(street, { ...momentAt(STOPS.length - 1), from: moment.from, to: moment.to, blend: moment.blend });
   (trip ? [0, 0.4, 0.75, 1].map((t) => settle(trip.at(t), city)) : [view]).forEach((v) => ({ sunny: shadowed } = scene.draw(v, moment, 0)));
   scene.calibrate(trip ? settle(trip.at(0.75), city) : view, moment);

@@ -34,6 +34,7 @@ export const ALLOWED = { calls: 1.1, triangles: 1.1 };
 
 const HOOK = `window.__measure = {
     go: (lon, lat, rest = {}) => { trip = null; view = settle({ ...view, ...toWorld(city, { lon, lat }), ...rest }, city); mark(); },
+    due: () => scene.due?.() ?? 0,
     profile: () => scene.profile(view, momentAt(position), 0),
     // A frame drawn and read back in the same task, before the browser clears it.
     shot: () => { scene.draw(view, momentAt(position), 0); return document.getElementById('scene').toDataURL('image/png'); },
@@ -162,6 +163,8 @@ const measureMode = async (browser, address, base, light, shots) => {
   for (const [name, [lon, lat, rest]] of Object.entries(VIEWS)) {
     await evaluate(page, `__measure.go(${lon}, ${lat}, ${JSON.stringify(rest)})`);
     say('view', name);
+    // The streets of a view are shaped when the camera gets there; give the page a frame to ask for them, then wait.
+    await evaluate(page, `new Promise((done) => { const check = () => (__measure.due() ? setTimeout(check, 100) : done()); requestAnimationFrame(() => requestAnimationFrame(check)); })`);
     await wait(3000);
     const frames = await evaluate(page, `new Promise((done) => {
       const gaps = []; let last = performance.now(); const end = last + 3000;

@@ -83,7 +83,7 @@ test('only the rows near the ground are cut, and none with no ground at all', ()
 test('each year gets the cut of the streets standing in it, once the worker has made it', () => {
   const laid = [{ from: 2016, to: Infinity, triangles: [1] }, { from: 2021.15, to: Infinity, triangles: [2] }, { from: 2021.15, to: Infinity, triangles: [3] }];
   const sets = walkSets(laid);
-  assert.deepEqual(sets.map(([, ground]) => ground), [[1], [1, 2, 3]]);
+  assert.deepEqual(sets.map(([, ground]) => [...ground]), [[1], [1, 2, 3]]);
   const uploaded = [];
   const shelf = walkShelf(laid, (cut) => { uploaded.push(cut); return `held ${cut}`; });
   assert.equal(shelf.in(2026), null, 'not made yet');
@@ -98,10 +98,10 @@ test('the sidewalk worker answers each set with its own cut', async () => {
   globalThis.onmessage = null;
   await import('../src/city/walk-worker.js');
   const laid = [{ from: 2016, to: Infinity, triangles }];
-  globalThis.onmessage({ data: { roads: roads.slice(), size: city, sets: walkSets(laid) } });
+  globalThis.onmessage({ data: { roads: roads.slice(), size: city, laid } });
   delete globalThis.onmessage;
   delete globalThis.postMessage;
-  assert.deepEqual(posted.map(({ key, rows: cut, pieces: drawn }) => [key, cut, drawn]), [['2016 Infinity', rows, pieces]]);
+  assert.deepEqual(posted.filter(({ done }) => !done).map(({ key, rows: cut, pieces: drawn }) => [key, cut, drawn]), [['2016 Infinity', rows, pieces]]);
 });
 
 test('the lots the ground shader paves and leaves green do not end along ruled lines', () => {
@@ -149,4 +149,15 @@ test('earth tints only the ends that go under, never a sidewalk that was not cut
   const tint = (low, grain) => new Function('low', 'noise', 'smoothstep', 'spot', `return ${amount}`)(low, () => grain, smoothstep, {});
   [0, 0.5, 1].forEach((grain) => assert.equal(tint(0, grain), 0));
   assert.ok(tint(1, 0) > 0.9);
+});
+
+test('a cut made again frees the one on the GPU and is uploaded anew', () => {
+  const laid = [{ from: 2016, to: Infinity, triangles: [1] }];
+  const freed = [];
+  const shelf = walkShelf(laid, (cut) => `held ${cut}`, (held) => freed.push(held));
+  shelf.add('2016 Infinity', 'first');
+  shelf.add('2016 Infinity', 'first again');
+  assert.deepEqual([shelf.in(2026), freed], ['held first again', []]);
+  shelf.add('2016 Infinity', 'second');
+  assert.deepEqual([shelf.in(2026), freed], ['held second', ['held first again']]);
 });

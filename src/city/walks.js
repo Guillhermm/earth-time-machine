@@ -142,19 +142,34 @@ export const cutWalks = (roads, { width, depth }, triangles) => {
 const standing = (laid, year) => laid.filter(({ from, to }) => year >= from && year < to);
 const keyOf = (streets) => [...new Set(streets.map(({ from, to }) => `${from} ${to}`))].join();
 
+const joined = (streets) => {
+  const all = new Float64Array(streets.reduce((sum, { triangles }) => sum + triangles.length, 0));
+  let at = 0;
+  streets.forEach(({ triangles }) => {
+    all.set(triangles, at);
+    at += triangles.length;
+  });
+  return all;
+};
+
 // Every set of streets that stands in some year, with the ground it lays. It can only change where one appears or goes.
-export const walkSets = (laid) => [...new Map(laid.flatMap(({ from, to }) => [from, to])
+export const walkSets = (laid) => [...new Map([...new Set(laid.flatMap(({ from, to }) => [from, to]))]
   .map((year) => standing(laid, year))
   .filter((streets) => streets.length)
-  .map((streets) => [keyOf(streets), streets.flatMap(({ triangles }) => triangles)]))];
+  .map((streets) => [keyOf(streets), streets]))].map(([key, streets]) => [key, joined(streets)]);
 
 // Holds the cuts as they are made, and hands each to the GPU the first time a year asks for it. A year with no street,
-// or whose cut is not made yet, has none.
-export const walkShelf = (laid, upload) => {
+// or whose cut is not made yet, has none. A cut made again, when a street has since laid its ground, frees the old one.
+export const walkShelf = (laid, upload, free = () => {}) => {
   const made = new Map();
   const held = new Map();
   return {
-    add: (key, cut) => made.set(key, cut),
+    add: (key, cut) => {
+      made.set(key, cut);
+      if (!held.has(key)) return;
+      free(held.get(key));
+      held.delete(key);
+    },
     in: (year) => {
       const key = keyOf(standing(laid, year));
       if (!held.has(key)) {
