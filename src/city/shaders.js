@@ -420,14 +420,19 @@ void main() {
   float near = exp(-far / 120.0);
   float forest = sunk ? 0.0 : max(mapped, wooded(land));
   float under = 0.0;
-  if (near > 0.02 && !sunk) {
-    under = max(mapped, smoothstep(1.02, 1.14, land.g / max(land.r, 0.01)) * smoothstep(0.30, 0.16, land.g)) * smoothstep(0.6, 2.0, raw);
-    // Leaf litter, twigs and roots over dark earth, darker where it lies damp, with herbs coming through in patches.
+  if (near > 0.02 && !sunk) under = max(mapped, smoothstep(1.02, 1.14, land.g / max(land.r, 0.01)) * smoothstep(0.30, 0.16, land.g)) * smoothstep(0.6, 2.0, raw);
+  // How the ground moves across a pixel, taken out here for the tiles read inside branches.
+  vec2 sx = dFdx(spot.xz), sy = dFdy(spot.xz);
+  if (under > 0.01) {
+    // Leaf litter, twigs and roots over dark earth, with bare patches and herbs a few meters across. The tile is pushed about
+    // by up to a step, differently from place to place, which turns and stretches it and hides its repeat.
+    vec2 drift = vec2(noise(spot.xz * 0.35), noise(spot.xz * 0.35 + 31.0));
     vec3 up = vec3(0.0, 1.0, 0.0);
-    vec4 shed = matter(${KINDS.litter}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), up);
-    float patchy = noise(spot.xz * 0.45 + 17.0);
+    vec4 shed = matterAt(${KINDS.litter}, spot.xz + 1.8 * drift, sx, sy, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), up);
+    float patchy = noise(spot.xz * 0.17 + 17.0);
     vec3 litter = mix(vec3(0.37, 0.29, 0.17) * (1.0 + 1.8 * (shed.r - 1.0)), vec3(0.55, 0.41, 0.22) * shed.r, 0.8 * shed.a);
-    litter = mix(litter * (0.72 + 0.5 * patchy), vec3(0.15, 0.23, 0.08) * shed.r, 0.6 * smoothstep(0.66, 0.84, patchy));
+    litter = mix(litter, vec3(0.25, 0.17, 0.10) * (0.6 + 0.4 * shed.r), smoothstep(0.45, 0.25, patchy));
+    litter = mix(litter * (0.7 + 0.6 * drift.y), vec3(0.15, 0.23, 0.08) * shed.r, 0.6 * smoothstep(0.62, 0.8, patchy));
     litter *= clamp(dot(up, sun) / max(sun.y, 0.2), 0.6, 1.35);
     land = mix(land, litter, 0.95 * under * near);
   }
@@ -561,13 +566,19 @@ void main() {
     land = mix(land, crust, smoothstep(0.0, 0.4, cover.w));
   }
   // From near the ground is trodden earth or sand by the color the picture gives it, with weeds where the earth tile has
-  // them and damp patches. Kept to one reading of a tile and one of noise: the ground fills much of every view.
+  // them and damp patches. Kept to one reading of a tile, near by, and one of noise: the ground fills much of every view.
   float detail = (1.0 - smoothstep(90.0, 260.0, far)) * (1.0 - cover.z) * (1.0 - cover.w) * (1.0 - under);
   if (detail > 0.0 && !sunk) {
     vec3 up = n;
     float green = smoothstep(-0.01, 0.05, land.g - land.r);
     bool pale = dot(land, vec3(0.333)) > 0.6;
-    vec4 made = matter(pale ? ${KINDS.sand} : ${KINDS.earth}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), up);
+    // The tile is read only near by; farther off the grain is under a pixel and the patches stand in for its weeds.
+    vec4 made = vec4(1.0, 1.0, 1.0, 0.25);
+    float grainy = 1.0 - smoothstep(35.0, 50.0, far);
+    if (grainy > 0.0) {
+      made = mix(made, matterAt(pale ? ${KINDS.sand} : ${KINDS.earth}, spot.xz, sx, sy, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), up), grainy);
+      up = normalize(mix(n, up, grainy));
+    }
     // Patches a step or a few across: darker where water and feet gather, pale and dry elsewhere.
     // grain, above, already varies over a meter or two.
     float patchy = grain, broad = noise(spot.xz * 0.3 + 19.0);

@@ -700,6 +700,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   };
   // The invented grounds are shaped off the main thread; one asked for before its turn comes is shaped here instead.
   const prepare = (ids) => {
+    materialsShown.make();
     const shaping = new Worker(new URL('./relief-worker.js', import.meta.url), { type: 'module' });
     let left = ids.length;
     shaping.onmessage = ({ data: { id, ground: shaped } }) => {

@@ -13,7 +13,7 @@ export const materialSize = (light) => (light ? 256 : 512);
 export const materialBytes = (size) => Math.round(size * size * 4 * MATERIALS_OF.length * (4 / 3));
 
 // The texture array on its own unit: plain pixels until the worker hands the tiles over. Returns how much of them to show,
-// from 0 to 1.
+// from 0 to 1, with make() to ask for them: the city does once it has opened, so that they do not hold the opening back.
 export const createMaterials = (gl, worker, size, wide, now = () => performance.now()) => {
   const texture = gl.createTexture();
   const upload = (side, pixels) => {
@@ -35,8 +35,9 @@ export const createMaterials = (gl, worker, size, wide, now = () => performance.
     since = now();
     worker.terminate();
   };
-  worker.postMessage(size);
-  return () => (since === null ? 0 : Math.min(1, (now() - since) / MATERIAL_FADE));
+  const shown = () => (since === null ? 0 : Math.min(1, (now() - since) / MATERIAL_FADE));
+  shown.make = () => worker.postMessage(size);
+  return shown;
 };
 
 // A chain of choices, since some phone drivers refuse an array built in the shader.

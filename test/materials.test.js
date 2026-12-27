@@ -56,6 +56,8 @@ test('the surfaces are plain until the worker hands the tiles over, which then f
   const worker = { postMessage: (size) => { asked = size; }, terminate: () => { ended = true; } };
   const shown = createMaterials(gl, worker, 256, null, () => clock);
   const sides = () => calls.filter(([name]) => name === 'texImage3D').map((call) => call[4]);
+  assert.deepEqual([asked, sides(), shown()], [null, [1], 0], 'nothing is asked for while the city opens');
+  shown.make();
   assert.deepEqual([asked, sides(), shown()], [256, [1], 0], 'nothing is drawn on this thread');
   calls.length = 0;
   worker.onmessage({ data: new Uint8Array(256 * 256 * 4 * MATERIALS_OF.length) });
@@ -88,7 +90,7 @@ test('the light modes take the tiles at a quarter of the memory', () => {
 
 test('the shader knows the size of every kind, and the surfaces of the city read their own', () => {
   MATERIALS_OF.slice(0, -1).forEach((_, i) => assert.match(MATERIALS, new RegExp(`kind == ${i} \\? vec2`)));
-  const read = (shader, name) => assert.match(shader, new RegExp(`matter\\([^;]*\\b${KINDS[name]}\\b`), name);
+  const read = (shader, name) => assert.match(shader, new RegExp(`matter(At)?\\([^;]*\\b${KINDS[name]}\\b`), name);
   read(BUILDING_FRAGMENT, 'concrete');
   read(TERRAIN_FRAGMENT, 'litter');
   read(ROAD_FRAGMENT, 'asphalt');
