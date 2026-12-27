@@ -419,6 +419,15 @@ void main() {
   // Over forest the satellite sees crowns, so up close their dark green gives way to fallen leaves.
   float near = exp(-far / 120.0);
   float forest = sunk ? 0.0 : max(mapped, wooded(land));
+#ifdef PLAIN
+  if (near > 0.02 && !sunk) {
+    float under = max(mapped, smoothstep(1.02, 1.14, land.g / max(land.r, 0.01)) * smoothstep(0.30, 0.16, land.g)) * smoothstep(0.6, 2.0, raw);
+    // Brown litter, darker where it lies damp, with a few seedlings and herbs coming through.
+    vec3 litter = mix(vec3(0.24, 0.19, 0.12), vec3(0.42, 0.33, 0.20), grain);
+    litter *= 0.75 + 0.35 * noise(spot.xz * 0.35 + 17.0);
+    litter = mix(litter, vec3(0.16, 0.24, 0.09), 0.45 * smoothstep(0.62, 0.8, noise(spot.xz * 0.6 + 5.0)));
+    land = mix(land, litter, 0.92 * under * near);
+#else
   float under = 0.0;
   if (near > 0.02 && !sunk) under = max(mapped, smoothstep(1.02, 1.14, land.g / max(land.r, 0.01)) * smoothstep(0.30, 0.16, land.g)) * smoothstep(0.6, 2.0, raw);
   // How the ground moves across a pixel, taken out here for the tiles read inside branches.
@@ -435,6 +444,7 @@ void main() {
     litter = mix(litter * (0.7 + 0.6 * drift.y), vec3(0.15, 0.23, 0.08) * shed.r, 0.6 * smoothstep(0.62, 0.8, patchy));
     litter *= clamp(dot(up, sun) / max(sun.y, 0.2), 0.6, 1.35);
     land = mix(land, litter, 0.95 * under * near);
+#endif
   }
   // Past the planted trees a forest is only its picture, ten meters to a pixel: crowns of a few meters, lit on the side of the sun
   // and dark in the gaps between them, keep it from reading as a lawn.
@@ -566,6 +576,7 @@ void main() {
   if (cover.w > 0.0) {
     vec3 crust = mix(vec3(0.13, 0.10, 0.10), vec3(0.24, 0.19, 0.17), patches) * (0.8 + 0.4 * grain);
     land = mix(land, crust, smoothstep(0.0, 0.4, cover.w));
+#ifndef PLAIN
   }
   // From near the ground is trodden earth or sand by the color the picture gives it, with weeds where the earth tile has
   // them and damp patches. Kept to one reading of a tile, near by, and one of noise: the ground fills much of every view.
@@ -592,6 +603,7 @@ void main() {
     vec3 lawnish = land * (1.0 + 1.6 * (made.r - 1.0)) * (0.86 + 0.28 * patchy);
     float shade = clamp(mix(1.0, max(dot(up, sun), 0.0) / max(dot(n, sun), 0.2), 0.8 * sunlit), 0.6, 1.35);
     land = mix(land, mix(soil, lawnish, green) * shade, detail);
+#endif
   }
   // The satellite picture is a shade warm.
   land *= lamp * mix(vec3(1.0), vec3(1.03, 1.0, 0.96), aloft());
@@ -1028,6 +1040,9 @@ void main() {
   else if (trait.z > 12.0) wall = mix(wall, vec3(0.90, 0.88, 0.83), 0.7);
   vec3 out3 = vec3(n.x * plan.x - n.z * plan.y, n.y, n.x * plan.y + n.z * plan.x);
   float sunlit = dot(out3, sun) > 0.0 ? sunAt(spot, out3) : 0.0;
+#ifdef PLAIN
+  vec3 day = lightOn(spot, out3, sunlit), dull = lightOn(spot, out3, 0.0);
+#else
   // What the surface is made of, where it is near enough to tell; the maps are still read with the face's own normal.
   float close = 1.0 - smoothstep(0.12, 0.4, grain);
   vec3 bumped = n, finish = vec3(1.0);
@@ -1051,8 +1066,11 @@ void main() {
   }
   vec3 tipped = vec3(bumped.x * plan.x - bumped.z * plan.y, bumped.y, bumped.x * plan.y + bumped.z * plan.x);
   vec3 day = lightOn(spot, tipped, sunlit), dull = lightOn(spot, tipped, 0.0);
+#endif
   float bright = dot(day, vec3(0.3333)), shade = dot(dull, vec3(0.3333));
+#ifndef PLAIN
   if (abs(n.y) < 0.5) wall *= mix(vec3(1.0), finish, close);
+#endif
   vec3 c;
   if (level > 7.5) {
     bool tower = trait.z > 12.0;
@@ -1066,6 +1084,14 @@ void main() {
     float mold = grain < 0.7 ? noise(local.xz * 0.9 + luck * 50.0) * 0.6 + noise(local.xz * 4.3) * 0.4 : 0.5;
     float gain = 1.0;
     if (house && n.y < 0.995) {
+#ifdef PLAIN
+      // Courses of tiles run down the slope, each with its own tone.
+      vec2 down = normalize(n.xz);
+      vec2 tile = vec2(dot(local.xz, vec2(-down.y, down.x)) / 0.24, dot(local.xz, down) / n.y / 0.38);
+      float ridges = 1.0 - smoothstep(0.04, 0.16, grain);
+      gain = 1.0 + ridges * (0.26 * sin(tile.x * 6.2831853) - 0.30 * smoothstep(0.80, 1.0, fract(tile.y)));
+      clay *= 1.0 + 0.22 * (hash(floor(tile) + luck * 99.0) - 0.5) * ridges;
+#else
       // Courses of tiles run down the slope, each with its own tone, fired clay up close, and moss in the channels of the older.
       vec2 tile = slope / vec2(0.24, 0.38);
       // A tile here and there has slid down its column.
@@ -1080,8 +1106,13 @@ void main() {
       float damp = step(sunlit, 0.0) + 1.0 - smoothstep(0.1, 0.6, dot(out3, sun));
       float moss = smoothstep(0.66 - 0.12 * damp, 0.85 - 0.12 * damp, noise(slope * 1.3 + luck * 31.0)) * smoothstep(0.5, -0.8, wave);
       clay = mix(clay, vec3(0.25, 0.26, 0.17), 0.8 * moss * ridges * clamp(damp + step(0.6, fract(luck * 13.7)), 0.0, 1.0));
+#endif
     }
+#ifdef PLAIN
+    c = (house ? clay : slab) * (1.0 - 0.20 * (mix(mold, 0.5, smoothstep(0.15, 0.7, grain)) - 0.2)) * gain * day;
+#else
     c = (house ? clay : slab * finish) * (1.0 - 0.20 * (mix(mold, 0.5, smoothstep(0.15, 0.7, grain)) - 0.2)) * gain * day;
+#endif
   } else if (n.y < -0.5) c = wall * 0.45;
   else if (level > 1.5) c = (house ? mix(vec3(0.50, 0.34, 0.25), wall, step(local.y, trait.z) * 0.3) : wall) * day;
   else {
@@ -1132,13 +1163,21 @@ out vec4 color;
 void main() {
   float close = 1.0 - smoothstep(120.0, 420.0, distance(spot, eye));
   vec3 c = vec3(0.43, 0.42, 0.41) * (0.94 + 0.12 * noise(spot.xz * 1.4));
+#ifdef PLAIN
+  c *= 1.0 + close * (0.16 * (noise(spot.xz * 14.0) - 0.5) - 0.12 * smoothstep(0.62, 0.8, noise(spot.xz * 0.35)));
+#else
   vec3 up = vec3(0.0, 1.0, 0.0), relief = up;
   c *= 1.0 - close * 0.12 * smoothstep(0.62, 0.8, noise(spot.xz * 0.35));
+#endif
   float pixel = fwidth(lane.y);
   if (walk > 0.5) {
     // Sidewalks go down first, so the asphalt of every crossing covers them.
     float joint = min(abs(fract(lane.x / 1.5) - 0.5) * 1.5, abs(fract(lane.y / 1.5) - 0.5) * 1.5);
+#ifdef PLAIN
+    c = vec3(0.67, 0.65, 0.61) * (0.90 + 0.16 * noise(spot.xz * 2.2)) * (1.0 - 0.18 * smoothstep(0.03 + pixel, 0.01, joint));
+#else
     c = vec3(0.67, 0.65, 0.61) * matter(${KINDS.concrete}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb * (1.0 - 0.18 * smoothstep(0.03 + pixel, 0.01, joint));
+#endif
     c = mix(c, vec3(0.80, 0.79, 0.76), step(abs(lane.y), lane.z * 0.5 + 0.18));
     // Earth washed over the end that goes under.
     c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)) * smoothstep(0.0, 0.1, low));
@@ -1147,6 +1186,9 @@ void main() {
     // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.
     c = mix(c, oneWay > 0.5 ? vec3(0.86, 0.86, 0.84) : vec3(0.86, 0.72, 0.30), dash * close * 0.8);
   }
+#ifdef PLAIN
+  c *= daylight(spot, vec3(0.0, 1.0, 0.0));
+#else
   // Asphalt is the grain of concrete drawn finer.
   if (walk < 0.5) {
     c *= matter(${KINDS.asphalt}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb;
@@ -1180,6 +1222,7 @@ void main() {
     c = mix(c, vec3(0.55, 0.49, 0.38) * (0.85 + 0.3 * noise(spot.xz * 9.0)), 0.55 * dust);
   }
   c *= daylight(spot, relief);
+#endif
   color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * mix(0.9, close * 0.95, walk) * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
 }`;
 
@@ -2363,16 +2406,30 @@ vec3 seafront(vec2 q, float brown) {
 vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
   vec2 q = p.xz;
   float pixel = max(fwidth(q.x), fwidth(q.y));
+#ifndef PLAIN
   vec3 east = vec3(1.0, 0.0, 0.0), south = vec3(0.0, 0.0, 1.0);
+#endif
   if (kind < 9.5) {
+#ifndef PLAIN
     vec4 m = matter(${KINDS.pavers}, q, east, south, n);
     // The same lattice as the tile's, to work on whole blocks and on their joints.
+#endif
     vec2 cell = vec2(0.30, 0.52), h = cell * 0.5;
     vec2 a = mod(q, cell) - h, b = mod(q - h, cell) - h;
     vec2 g = dot(a, a) < dot(b, b) ? a : b;
+#ifndef PLAIN
     vec2 block = q - g;
+#endif
     float edge = 0.15 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)));
+#ifdef PLAIN
+    // The street is old and pale: past a few meters the joints are gone.
+#endif
     float near = smoothstep(0.045, 0.012, pixel);
+#ifdef PLAIN
+    float joint = smoothstep(0.012 + pixel, 0.004, edge);
+    vec3 c = base * (0.90 + 0.12 * noise(q * 0.7) + 0.10 * (hash(floor((q - g) * 7.0)) - 0.5) * near);
+    return c * (1.0 - 0.18 * joint * near - 0.03 * (1.0 - near));
+#else
     vec3 c = base * mix(vec3(1.0), m.rgb, 0.55) * (0.91 + 0.12 * noise(q * 0.7));
     if (m.a > 0.0) c = mix(c, vec3(0.27, 0.33, 0.13), 0.8 * m.a * smoothstep(0.45, 0.65, noise(q * 1.3 + 5.0)));
     // Here and there a few blocks were lifted and laid again, a shade off the rest.
@@ -2382,9 +2439,21 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
     float blown = smoothstep(0.45, 0.8, noise(q * 0.45 + 29.0) + 0.25 * (noise(q * 2.7) - 0.5));
     float held = blown * (0.2 + 0.6 * smoothstep(0.05, 0.0, edge) * near);
     return mix(c, vec3(0.70, 0.63, 0.49) * (0.9 + 0.2 * ((near > 0.0 ? noise(q * 23.0) : 0.5)) * near), held);
+#endif
   }
+#ifdef PLAIN
+  if (kind < 10.5) {
+    float crack = smoothstep(0.025, 0.0, abs(noise(q * 0.4 + 11.0) - 0.5)) * smoothstep(0.10, 0.03, pixel);
+    return base * (0.82 + 0.24 * noise(q * 0.9) + 0.12 * noise(q * 0.17) - 0.16 * crack * smoothstep(0.55, 0.75, noise(q * 0.7 + 3.0)));
+  }
+  if (kind < 11.5) {
+    float grain = noise(q * 17.0) - 0.5, near = smoothstep(0.09, 0.02, pixel);
+    return base * (0.86 + 0.16 * noise(q * 0.8) + 0.14 * noise(q * 0.11) + 0.5 * grain * near);
+  }
+#else
   if (kind < 10.5) return base * matter(${KINDS.concrete}, q, east, south, n).rgb * (0.86 + 0.2 * noise(q * 0.9) + 0.1 * noise(q * 0.17));
   if (kind < 11.5) return base * matter(${KINDS.sand}, q, east, south, n).rgb * (0.86 + 0.16 * noise(q * 0.8) + 0.14 * noise(q * 0.11));
+#endif
   // Height over the ground, for the weather a wall gathers: splashed dark at the foot, streaked from the top.
   float h = p.y - heightAt(q);
   float foot = smoothstep(1.7, 0.2, h + 1.1 * noise(vec2(q.x + q.y, h) * 1.7) - 0.55);
@@ -2392,12 +2461,28 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
   float top = fract(kind) * 64.0;
   float eaves = step(0.5, top) * smoothstep(top - 2.3, top - 0.1, h) * smoothstep(0.3, 0.75, noise(vec2((q.x + q.y) * 1.8, h * 0.25)));
   vec3 grime = vec3(0.17, 0.15, 0.11);
+#ifdef PLAIN
+  if (kind > 14.5) {
+    // Bare concrete blocks, 40 by 20 cm, the joints staggered from one course to the next.
+    float course = floor(h / 0.2), run = dot(q, vec2(-n.z, n.x) / max(length(n.xz), 0.01)) / 0.4 + 0.5 * mod(course, 2.0);
+    float fine = max(fwidth(h), fwidth(run * 0.4));
+    float joint = max(smoothstep(0.012 + fine, 0.004, abs(fract(h / 0.2 - 0.5) - 0.5) * 0.2), smoothstep(0.012 + fine, 0.004, abs(fract(run - 0.5) - 0.5) * 0.4));
+    float each = hash(vec2(floor(run), course)) - 0.5;
+    return mix(base * (0.95 + 0.14 * each * smoothstep(0.1, 0.03, fine) + 0.08 * noise(q * 1.7 + h)) * (1.0 - 0.3 * joint * smoothstep(0.08, 0.02, fine)), grime, 0.5 * foot);
+  }
+#endif
   if (kind > 13.5) {
+#ifdef PLAIN
+    float blot = smoothstep(0.55, 0.85, noise(vec2((q.x + q.y) * 0.45, h * 0.6)));
+    float streak = smoothstep(0.55, 0.85, noise(vec2((q.x - q.y) * 1.9, h * 0.22)));
+    return mix(base * (0.96 + 0.08 * noise(q * 3.0 + h) - 0.14 * blot - 0.12 * streak), grime, max(0.6 * foot, 0.4 * eaves));
+#else
     bool roof = abs(n.y) > 0.7;
     vec3 along = roof ? east : vec3(-n.z, 0.0, n.x) / max(length(n.xz), 0.01), across = roof ? south : vec3(0.0, 1.0, 0.0);
     vec2 m = vec2(dot(q, along.xz), roof ? q.y : h);
     vec3 c = base * (kind > 14.5 ? matter(${KINDS.block}, m, along, across, n).rgb : vec3(1.0 + 0.025 * finishedOnce(m, along, n, 0.7)));
     return weather(c, m.x, h, top, hash(floor(q / 9.0)));
+#endif
   }
   // Along the wall, or slantwise over a roof.
   float t = abs(n.y) > 0.7 ? dot(q, vec2(0.87, 0.5)) : dot(q, vec2(-n.z, n.x) / max(length(n.xz), 0.01));
@@ -2495,7 +2580,11 @@ float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across,
   if (kind < 16.2) return trowelled(q, near, mid, along, across, n);
   if (kind < 16.5) {
     trowelled(q, near, mid, along, across, n);
+#ifdef PLAIN
     return finished(q, along, n, 2.2);
+#else
+    return finished(q, along, n, 2.2);
+#endif
   }
   if (near <= 0.0) return 0.0;
   // Wood runs upright on a wall: its grain is drawn out along the height.
@@ -2583,8 +2672,10 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (kind > 19.5) return glazed(base, q, p, n);
   float grain = relief(q, kind, near, mid, along, across, n);
   vec3 c = base * (1.04 + 0.07 * grain + 0.04 * (noise(q * 2.3) - 0.5));
+#ifndef PLAIN
   // A plastered house wall takes the finish of the lane's walls, tipped less: it has no old paint to hide a deep relief.
   if (kind < 16.2 && !flat_) c *= 1.0 + 0.025 * finishedOnce(q, along, n, 0.7);
+#endif
   if (abs(kind - 16.25) < 0.03) c = clouded(c, q);
   if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
   if (!flat_ && under > -0.5) c = streaked(c, q, under);
@@ -2656,10 +2747,12 @@ void main() {
       c = mix(c, vec3(0.64, 0.61, 0.55) * (0.6 + 0.6 * hash(cell + 3.0)), stone * near);
     }
     vec3 n = vec3(0.0, 1.0, 0.0);
+#ifndef PLAIN
     if (dye.g <= dye.r) {
       vec4 made = matter(${KINDS.earth}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), n);
       c = mix(c * made.rgb, vec3(0.22, 0.31, 0.1) * made.r, 0.7 * made.a);
     }
+#endif
     c *= daylight(spot, n);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
@@ -3059,11 +3152,22 @@ void main() {
       // Dark gray green over concrete blocks, 40 by 20 cm, the paint thinning in the joints. Sampled from the photos of the east
       // side in the shade and from the green of the beach gate in the sun.
       c = vec3(0.17, 0.23, 0.19);
+#ifdef PLAIN
+      float course = floor(face.y / 0.2), joint = max(abs(fract(face.y / 0.2) - 0.5), abs(fract(face.x / 0.4 + 0.5 * course) - 0.5));
+      c *= 1.0 - 0.18 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
+#endif
     }
+#ifdef PLAIN
+    // Rain runs down from the top and the earth splashes the foot.
+    float drip = noise(vec2(spot.x + spot.z, 0.0) * 1.9) * smoothstep(0.6, 2.5, face.y);
+    c *= 1.0 - 0.26 * smoothstep(0.45, 0.9, drip) - 0.22 * smoothstep(0.55, 0.0, face.y + 0.3 * noise(spot.xz * 1.5));
+    c *= 0.95 + 0.10 * noise(spot.xz * 6.0 + spot.y * 6.0) * fine;
+#else
     vec3 along = vec3(facing.z, 0.0, -facing.x);
     // Painted blocks show their courses; the plastered walls are smooth.
     c *= kind.x > 1.5 ? matter(${KINDS.block}, face, along, vec3(0.0, 1.0, 0.0), n).rgb : vec3(1.0 + 0.025 * finishedOnce(face, along, n, 0.7));
     c = weather(c, face.x, face.y, kind.z, hash(vec2(kind.y, 7.0)));
+#endif
   }
   color = vec4(hazed(shaded(c * daylight(spot, n), spot, 0.26), spot), 1.0);
 }`;

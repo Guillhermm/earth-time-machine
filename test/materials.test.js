@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { expand } from './glsl.js';
 import { KINDS, MATERIALS_OF, materialTiles } from '../src/city/grain.js';
-import { createMaterials, materialBytes, materialSize, MATERIAL_FADE, MATERIAL_UNIT, MATERIALS } from '../src/city/materials.js';
+import { createMaterials, materialBytes, MATERIAL_SIZE, MATERIAL_FADE, MATERIAL_UNIT, MATERIALS } from '../src/city/materials.js';
 import { BUILDING_FRAGMENT, LANDMARK_FRAGMENT, ROAD_FRAGMENT, TERRAIN_FRAGMENT, WALL_FRAGMENT } from '../src/city/shaders.js';
 import { SAND } from '../src/city/sand.js';
 
@@ -83,10 +85,17 @@ test('the worker hands the tiles over', async () => {
   delete globalThis.postMessage;
 });
 
-test('the light modes take the tiles at a quarter of the memory', () => {
-  assert.equal(materialBytes(materialSize(0)), 9786709);
-  assert.equal(materialBytes(materialSize(1)), 2446677);
-  assert.equal(materialSize(2), materialSize(1));
+test('the light modes read no tile and take no memory for them', () => {
+  assert.equal(materialBytes(MATERIAL_SIZE), 9786709);
+  [TERRAIN_FRAGMENT, BUILDING_FRAGMENT, ROAD_FRAGMENT, LANDMARK_FRAGMENT, WALL_FRAGMENT].forEach((shader) => {
+    const main = (plain) => expand(shader, plain).split('void main() {').slice(1).join();
+    assert.doesNotMatch(expand(shader, true).replace(/\n(vec4|float) (matter|matterAt|finishedOnce)\([\s\S]*?\n}/g, ''), /\b(matter|matterAt|finishedOnce)\(/);
+    assert.ok(main(false).length > 0);
+  });
+  assert.match(expand(ROAD_FRAGMENT, false), /matter\(\d, spot\.xz/);
+  const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+  assert.match(scene, /light \? fragment\.replace\('\\n', '\\n#define PLAIN 1\\n'\) : fragment/);
+  assert.match(scene, /const materialsShown = light \? /);
 });
 
 test('the shader knows the size of every kind, and the surfaces of the city read their own', () => {

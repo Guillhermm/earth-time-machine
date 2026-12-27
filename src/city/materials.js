@@ -7,8 +7,8 @@ export { KINDS };
 export const MATERIAL_UNIT = 18;
 // How long the tiles take to come in once they have arrived, in milliseconds.
 export const MATERIAL_FADE = 600;
-// The light modes take the tiles at half the side, a quarter of the memory.
-export const materialSize = (light) => (light ? 256 : 512);
+// The light modes take no tiles: their surfaces are compiled without them (PLAIN in shaders.js).
+export const MATERIAL_SIZE = 512;
 // Bytes of graphics memory the array takes, mipmaps and all.
 export const materialBytes = (size) => Math.round(size * size * 4 * MATERIALS_OF.length * (4 / 3));
 

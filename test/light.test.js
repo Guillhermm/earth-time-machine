@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { expand } from './glsl.js';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { FADE_FRAMES, FOOT, LIGHT, MOVERS, RANGES, SUN, createLamps, dueLamps, lampStamp, lampsFor, planLamps } from '../src/city/light.js';
@@ -278,8 +279,11 @@ test('nothing is flattened onto the ground any more, and the maps are drawn befo
 test('each surface is lit as many times as it has kinds of surface to light, and no more', () => {
   const times = { BEAST: 1, BRIDGE: 1, BUILDING: 2, COLLAR: 0, LANDMARK: 9, LEAFY: 3, MASK: 0, PALM: 3, ROAD: 1, ROCK: 1, SEA: 2, SKY: 0, SPRAY: 0, STREAM: 2, TERRAIN: 2, THING: 1, TREE: 2, WAKE: 0, WALL: 1 };
   Object.entries(SHADERS).filter(([name]) => name.endsWith('_FRAGMENT')).forEach(([name, text]) => {
-    const calls = text.slice(text.indexOf('void main()')).match(/\b(daylight|lightOn)\(/g) ?? [];
-    assert.equal(calls.length, times[name.replace('_FRAGMENT', '')], name);
+    // With and without the tiles, which the light modes leave out.
+    [true, false].forEach((plain) => {
+      const calls = expand(text, plain).slice(expand(text, plain).indexOf('void main()')).match(/\b(daylight|lightOn)\(/g) ?? [];
+      assert.equal(calls.length, times[name.replace('_FRAGMENT', '')], `${name} ${plain}`);
+    });
   });
 });
 

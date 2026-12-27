@@ -3,7 +3,7 @@ import { growthWeights } from './timeline.js';
 import { shapeGround } from './relief.js';
 import { createPace, fit } from '../pace.js';
 import { readKtx } from './ktx.js';
-import { createMaterials, materialSize, MATERIAL_UNIT } from './materials.js';
+import { createMaterials, MATERIAL_SIZE, MATERIAL_UNIT } from './materials.js';
 import { budgetFor } from './budget.js';
 import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
@@ -222,28 +222,30 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
+  // The light modes compile the surfaces as they were before the tiles, so that they pay nothing for them.
+  const inMode = (fragment) => (light ? fragment.replace('\n', '\n#define PLAIN 1\n') : fragment);
   const programs = {
-    sky: build(gl, source.SKY_VERTEX, source.SKY_FRAGMENT),
-    land: build(gl, source.TERRAIN_VERTEX, source.TERRAIN_FRAGMENT),
-    box: build(gl, source.BUILDING_VERTEX, source.BUILDING_FRAGMENT),
-    sea: build(gl, source.SEA_VERTEX, source.SEA_FRAGMENT),
-    road: build(gl, source.ROAD_VERTEX, source.ROAD_FRAGMENT),
-    stream: build(gl, source.STREAM_VERTEX, source.STREAM_FRAGMENT),
-    bridge: build(gl, source.BRIDGE_VERTEX, source.BRIDGE_FRAGMENT),
-    tree: build(gl, source.TREE_VERTEX, source.TREE_FRAGMENT),
-    leafy: build(gl, source.LEAFY_VERTEX, source.LEAFY_FRAGMENT),
-    landmark: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', '')),
+    sky: build(gl, source.SKY_VERTEX, inMode(source.SKY_FRAGMENT)),
+    land: build(gl, source.TERRAIN_VERTEX, inMode(source.TERRAIN_FRAGMENT)),
+    box: build(gl, source.BUILDING_VERTEX, inMode(source.BUILDING_FRAGMENT)),
+    sea: build(gl, source.SEA_VERTEX, inMode(source.SEA_FRAGMENT)),
+    road: build(gl, source.ROAD_VERTEX, inMode(source.ROAD_FRAGMENT)),
+    stream: build(gl, source.STREAM_VERTEX, inMode(source.STREAM_FRAGMENT)),
+    bridge: build(gl, source.BRIDGE_VERTEX, inMode(source.BRIDGE_FRAGMENT)),
+    tree: build(gl, source.TREE_VERTEX, inMode(source.TREE_FRAGMENT)),
+    leafy: build(gl, source.LEAFY_VERTEX, inMode(source.LEAFY_FRAGMENT)),
+    landmark: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', ''))),
     // A shader that discards costs every surface drawn with it, so only leaf cards and meshes giving way to lighter ones use it.
-    cutout: build(gl, source.LANDMARK_VERTEX, source.LANDMARK_FRAGMENT),
-    thing: build(gl, source.THING_VERTEX, source.THING_FRAGMENT),
-    rock: build(gl, source.ROCK_VERTEX, source.ROCK_FRAGMENT),
-    collar: build(gl, source.COLLAR_VERTEX, source.COLLAR_FRAGMENT),
-    wall: build(gl, source.WALL_VERTEX, source.WALL_FRAGMENT),
-    wake: build(gl, source.WAKE_VERTEX, source.WAKE_FRAGMENT),
-    spray: build(gl, source.SPRAY_VERTEX, source.SPRAY_FRAGMENT),
-    palm: build(gl, source.PALM_VERTEX, source.PALM_FRAGMENT),
-    beast: build(gl, source.BEAST_VERTEX, source.BEAST_FRAGMENT),
-    mask: build(gl, source.MASK_VERTEX, source.MASK_FRAGMENT),
+    cutout: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT)),
+    thing: build(gl, source.THING_VERTEX, inMode(source.THING_FRAGMENT)),
+    rock: build(gl, source.ROCK_VERTEX, inMode(source.ROCK_FRAGMENT)),
+    collar: build(gl, source.COLLAR_VERTEX, inMode(source.COLLAR_FRAGMENT)),
+    wall: build(gl, source.WALL_VERTEX, inMode(source.WALL_FRAGMENT)),
+    wake: build(gl, source.WAKE_VERTEX, inMode(source.WAKE_FRAGMENT)),
+    spray: build(gl, source.SPRAY_VERTEX, inMode(source.SPRAY_FRAGMENT)),
+    palm: build(gl, source.PALM_VERTEX, inMode(source.PALM_FRAGMENT)),
+    beast: build(gl, source.BEAST_VERTEX, inMode(source.BEAST_FRAGMENT)),
+    mask: build(gl, source.MASK_VERTEX, inMode(source.MASK_FRAGMENT)),
   };
   const { cols, rows } = city.ground;
   const smooth = gl.getExtension('OES_texture_float_linear');
@@ -343,7 +345,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(11, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cols, rows, 0, gl.RGBA, gl.FLOAT, new Float32Array(cols * rows * 4)));
   texture(12, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, lawn), true);
   const finishShown = createFinish(gl, new Worker(new URL('./grain-worker.js', import.meta.url), { type: 'module' }), wide);
-  const materialsShown = createMaterials(gl, new Worker(new URL('./grain-worker.js', import.meta.url), { type: 'module' }), materialSize(light), wide);
+  const materialsShown = light ? Object.assign(() => 0, { make() {} }) : createMaterials(gl, new Worker(new URL('./grain-worker.js', import.meta.url), { type: 'module' }), MATERIAL_SIZE, wide);
   let swellSince = null;
   // pinned: the warm-up is under way and the street it swapped in stays, or each frame would upload it and take it out again.
   let warming = false, pinned = false;

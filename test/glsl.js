@@ -156,3 +156,16 @@ ${translate(body, outs, new Set(ints))}
   };
   return { ...made, run };
 };
+
+// What the compiler is left with when PLAIN is defined, as scene.js defines it in the light modes, or is not.
+export const expand = (source, plain) => {
+  const on = [];
+  return source.split('\n').filter((line) => {
+    const [, mark] = /^#(ifdef|ifndef|else|endif)\b/.exec(line) ?? [];
+    if (mark === 'ifdef') on.push(plain);
+    else if (mark === 'ifndef') on.push(!plain);
+    else if (mark === 'else') on.push(!on.pop());
+    else if (mark === 'endif') on.pop();
+    return !mark && on.every(Boolean);
+  }).join('\n');
+};
