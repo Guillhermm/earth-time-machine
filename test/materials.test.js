@@ -119,3 +119,11 @@ test('the ground drawn for yards stays off the sand of the shore', () => {
   assert.equal(at(63.5, 2.5, 0), 0, 'the bank of the river, far from the sea');
   assert.ok(TERRAIN_FRAGMENT.includes('(1.0 - max(strand_, shoreSand(bank)))'), 'the yard detail leaves it out');
 });
+
+test('a tile that no longer shows is not read', () => {
+  const body = (from) => BUILDING_FRAGMENT.slice(BUILDING_FRAGMENT.indexOf(from), BUILDING_FRAGMENT.indexOf('\n}', BUILDING_FRAGMENT.indexOf(from)));
+  [body('float finished(vec2 q'), body('vec4 matter(int kind')].forEach((read) => {
+    assert.match(read, /if \(seen <= 0\.0\) return /);
+    assert.ok(read.indexOf('seen <= 0.0') < read.search(/textureGrad|matterAt\(/), 'before the reading');
+  });
+});

@@ -1161,19 +1161,21 @@ void main() {
     }
     // Thin cracks, broken off, along the paving joint and the wheel paths, a few across with a branch. Under a pixel wide they
     // only weigh what they cover.
-    float wander = 0.22 * (noise(spot.xz * 0.8) - 0.5) + 0.07 * (noise(spot.xz * 4.5) - 0.5) + 0.02 * (noise(spot.xz * 19.0) - 0.5);
-    float along = min(abs(lane.y + wander), abs(abs(lane.y) - lane.z * 0.5 + 0.7 + wander));
-    float crack = smoothstep(0.004 + pixel, 0.002, along) * smoothstep(0.52, 0.62, noise(spot.xz * 0.23 + 5.0));
-    float cell = floor(lane.x / 6.0), own = hash(vec2(cell, floor(spot.x / 90.0 + spot.z / 70.0)));
-    if (own > 0.55) {
-      float x = lane.x - (cell + 0.25 + 0.5 * fract(own * 17.0)) * 6.0 + 1.5 * wander;
-      float side = fract(own * 29.0) > 0.5 ? 1.0 : -1.0, from = (fract(own * 43.0) - 0.6) * lane.z * 0.5;
-      float across = smoothstep(0.004 + pixel, 0.002, abs(x)) * smoothstep(from, from + 0.4, lane.y * side);
-      float fork = lane.y * side - from - 0.6;
-      across = max(across, smoothstep(0.003 + pixel, 0.0015, abs(x - 0.7 * fork + wander)) * step(0.0, fork) * step(fork, 0.3 + 0.7 * fract(own * 7.0)));
-      crack = max(crack, across);
+    if (close > 0.0 && pixel < 0.06) {
+      float wander = 0.22 * (noise(spot.xz * 0.8) - 0.5) + 0.07 * (noise(spot.xz * 4.5) - 0.5) + 0.02 * (noise(spot.xz * 19.0) - 0.5);
+      float along = min(abs(lane.y + wander), abs(abs(lane.y) - lane.z * 0.5 + 0.7 + wander));
+      float crack = smoothstep(0.004 + pixel, 0.002, along) * smoothstep(0.52, 0.62, noise(spot.xz * 0.23 + 5.0));
+      float cell = floor(lane.x / 6.0), own = hash(vec2(cell, floor(spot.x / 90.0 + spot.z / 70.0)));
+      if (own > 0.55) {
+        float x = lane.x - (cell + 0.25 + 0.5 * fract(own * 17.0)) * 6.0 + 1.5 * wander;
+        float side = fract(own * 29.0) > 0.5 ? 1.0 : -1.0, from = (fract(own * 43.0) - 0.6) * lane.z * 0.5;
+        float across = smoothstep(0.004 + pixel, 0.002, abs(x)) * smoothstep(from, from + 0.4, lane.y * side);
+        float fork = lane.y * side - from - 0.6;
+        across = max(across, smoothstep(0.003 + pixel, 0.0015, abs(x - 0.7 * fork + wander)) * step(0.0, fork) * step(fork, 0.3 + 0.7 * fract(own * 7.0)));
+        crack = max(crack, across);
+      }
+      c *= 1.0 - 0.38 * close * crack * min(1.0, 0.012 / max(pixel, 1e-4)) * smoothstep(0.06, 0.04, pixel);
     }
-    c *= 1.0 - 0.38 * close * crack * min(1.0, 0.012 / max(pixel, 1e-4));
     float dust = smoothstep(0.9, 0.1, lane.z * 0.5 - abs(lane.y) + 0.7 * (noise(spot.xz * 1.9) - 0.5));
     c = mix(c, vec3(0.55, 0.49, 0.38) * (0.85 + 0.3 * noise(spot.xz * 9.0)), 0.55 * dust);
   }
@@ -2372,14 +2374,14 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
     float edge = 0.15 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)));
     float near = smoothstep(0.045, 0.012, pixel);
     vec3 c = base * mix(vec3(1.0), m.rgb, 0.55) * (0.91 + 0.12 * noise(q * 0.7));
-    c = mix(c, vec3(0.27, 0.33, 0.13), 0.8 * m.a * smoothstep(0.45, 0.65, noise(q * 1.3 + 5.0)));
+    if (m.a > 0.0) c = mix(c, vec3(0.27, 0.33, 0.13), 0.8 * m.a * smoothstep(0.45, 0.65, noise(q * 1.3 + 5.0)));
     // Here and there a few blocks were lifted and laid again, a shade off the rest.
     float relaid = hash(floor(block / vec2(1.4, 1.9)));
     if (relaid > 0.93 && hash(floor(block * 9.0)) > 0.25) c *= fract(relaid * 57.0) > 0.5 ? 1.06 : 0.92;
     // Blown sand lies in the joints and thins to a veil over the blocks.
     float blown = smoothstep(0.45, 0.8, noise(q * 0.45 + 29.0) + 0.25 * (noise(q * 2.7) - 0.5));
     float held = blown * (0.2 + 0.6 * smoothstep(0.05, 0.0, edge) * near);
-    return mix(c, vec3(0.70, 0.63, 0.49) * (0.9 + 0.2 * noise(q * 23.0) * near), held);
+    return mix(c, vec3(0.70, 0.63, 0.49) * (0.9 + 0.2 * ((near > 0.0 ? noise(q * 23.0) : 0.5)) * near), held);
   }
   if (kind < 10.5) return base * matter(${KINDS.concrete}, q, east, south, n).rgb * (0.86 + 0.2 * noise(q * 0.9) + 0.1 * noise(q * 0.17));
   if (kind < 11.5) return base * matter(${KINDS.sand}, q, east, south, n).rgb * (0.86 + 0.16 * noise(q * 0.8) + 0.14 * noise(q * 0.11));

@@ -53,8 +53,13 @@ uniform float finishShown;
 // repeat shows. lean is how far the relief tips the face.
 float finished(vec2 q, vec3 along, inout vec3 n, float lean) {
   vec2 uv = q / 1.28, dx = dFdx(uv), dy = dFdy(uv);
-  vec3 t = mix(textureGrad(finishMap, uv, dx, dy).rgb, textureGrad(finishMap, uv.yx + vec2(0.37, 0.61), dx.yx, dy.yx).grb, smoothstep(0.4, 0.6, noise(q * 1.9 + 5.0)));
-  vec3 v = (t * (255.0 / 127.0) - 128.0 / 127.0) * finishShown;
+  // Past a few centimeters to a pixel none of it shows, and one of the two readings is all there is outside the trade.
+  float seen = 1.0 - smoothstep(0.015, 0.035, 1.28 * max(length(dx), length(dy)));
+  if (seen <= 0.0) return 0.0;
+  float turn = smoothstep(0.4, 0.6, noise(q * 1.9 + 5.0));
+  vec3 t = turn < 1.0 ? textureGrad(finishMap, uv, dx, dy).rgb : vec3(0.0);
+  if (turn > 0.0) t = mix(t, textureGrad(finishMap, uv.yx + vec2(0.37, 0.61), dx.yx, dy.yx).grb, turn);
+  vec3 v = (t * (255.0 / 127.0) - 128.0 / 127.0) * finishShown * seen;
   n = normalize(n - (along * v.x + vec3(0.0, 1.0, 0.0) * v.y) * lean);
   return v.z * 3.0;
 }
@@ -73,7 +78,16 @@ vec4 matterAt(int kind, vec2 m, vec2 dx, vec2 dy, vec3 along, vec3 across, inout
   n = normalize(n - along * v.x - across * v.y);
   return vec4(vec3(1.0 + v.z * 0.5), t.a * materialsShown);
 }
-vec4 matter(int kind, vec2 m, vec3 along, vec3 across, inout vec3 n) { return matterAt(kind, m, dFdx(m), dFdy(m), along, across, n); }
+// The same for a surface of its own, not read at all where a pixel covers more than its joints are wide.
+vec4 matter(int kind, vec2 m, vec3 along, vec3 across, inout vec3 n) {
+  vec2 dx = dFdx(m), dy = dFdy(m);
+  float seen = 1.0 - smoothstep(0.03, 0.06, max(length(dx), length(dy)));
+  if (seen <= 0.0) return vec4(1.0, 1.0, 1.0, 0.0);
+  vec3 tipped = n;
+  vec4 made = matterAt(kind, m, dx, dy, along, across, tipped);
+  n = normalize(mix(n, tipped, seen));
+  return mix(vec4(1.0, 1.0, 1.0, 0.0), made, seen);
+}
 // The same tile read once, for the walls of houses, which have no paint of their own to break a repeat.
 float finishedOnce(vec2 q, vec3 along, inout vec3 n, float lean) {
   vec3 v = (textureGrad(finishMap, q / 1.28, dFdx(q) / 1.28, dFdy(q) / 1.28).rgb * (255.0 / 127.0) - 128.0 / 127.0) * finishShown;

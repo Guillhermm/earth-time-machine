@@ -99,7 +99,7 @@ const ground = ({ surveyed = 1, stone = 0, bankX = 30, bankZ = 1, picture = PICT
     return [around[side][0], 99, around[side][1]];
   };
   const gpu = sandAt({ stubs: { bankAt, span: [1, 1] } });
-  return gpu.run(block, { surveyed, stone, coarse: 0.3, raw: 0.3, trust: 1, grain: 0.5, far: 300, land: picture, bank: [bankX, 99, bankZ], spot: [x + 600, 0.3, z] }, ['land', 'sandy']);
+  return gpu.run(block, { surveyed, stone, coarse: 0.3, raw: 0.3, trust: 1, grain: 0.5, far: 300, land: picture, bank: [bankX, 99, bankZ], spot: [x + 600, 0.3, z] }, ['land', 'sandy', 'strand_']);
 };
 
 test('sand is laid only on the measured ground with the sea where it is, and never on rock', () => {
@@ -151,4 +151,9 @@ test('the beach and the sea both draw the sand, told where the flat is and which
   const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
   assert.match(scene, /uniform2f\(at\('plain'\), plain\.x, plain\.z\)/);
   assert.match(scene, /uniform1f\(at\('lavish'\), light \? 0 : 1\)/);
+});
+
+test('where sand is laid, the ground knows it and draws no yard over it', () => {
+  assert.ok(ground({ bankX: 8 }).strand_ > 0.9, 'on the beach');
+  assert.equal(ground({ bankX: 62.9, bankZ: 0, picture: [0.4, 0.3, 0.2] }).strand_, 0, 'inland');
 });
