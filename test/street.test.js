@@ -1930,6 +1930,22 @@ test('the floor program paints every surface a floor may have as the whole shade
   roles.forEach((role) => assert.deepEqual(floor(role), whole(role)));
 });
 
+// A GPU that works by tiles leaves out what is hidden only until a mesh that discards comes by, so one drawn among the opaque
+// ones costs every pixel behind it.
+test('no street draws anything opaque after the first thing it draws that discards', () => {
+  const chunk = () => ({ array: 'wall', count: 12, cards: 3, rare: 3 });
+  const street = { floor: [chunk()], body: [chunk()], far: undefined, sown: true };
+  const monuments = [0, 1, 2].map((k) => ({ model: 'street', x: k, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, box: [-15, 15, -1, 1], place: { k }, leafy: true, ...street }));
+  const discarding = new Set(['cutout', 'stonyCutout', 'floorCutout']);
+  for (const then of ["honor('body', 0);", "honor('floor', 0);", "honor('floor', 0, true);", "honor('body', 0, true);"]) {
+    for (const arrived of [() => 1, (place) => (place.k === 1 ? 0.5 : 1)]) {
+      const programs = honored([[0, 0, 0]], true, 0, then, { monuments, arrived })[0].map((d) => d.program);
+      const first = programs.findIndex((p) => discarding.has(p));
+      assert.ok(programs.length > 0 && programs.slice(first < 0 ? programs.length : first).every((p) => discarding.has(p)), `${then} ${programs}`);
+    }
+  }
+});
+
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
   const chunk = [{ array: 'wall', count: 12, cards: 3, rare: 3 }];
   const one = { body: chunk, far: undefined };

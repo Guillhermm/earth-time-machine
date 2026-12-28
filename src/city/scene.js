@@ -948,7 +948,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const now = performance.now() / 1000;
     const honor = (part, cast, solidOnly) => {
       let current = null;
-      drawOrder(monuments, eye).forEach((one) => {
+      // Everything that discards is drawn after everything that does not. One discarding mesh among the others costs the GPU
+      // the hidden surfaces it would have left out, which on these streets was 8 to 11 ms a frame.
+      (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => drawOrder(monuments, eye).forEach((one) => {
         const { model, x, z, turn, from, to, lies, reach } = one;
         // Only the floors of a sown street are laid for depth: they lie in many patches, one over another.
         if (part === 'floor' && solidOnly && !one.sown) return;
@@ -970,42 +972,40 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (solidOnly && fading) return;
         drawn.forEach(([chunks, band]) => {
           // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
-          (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => {
-            // Field stone is drawn apart. A sun map and depth alone ask nothing of a surface, so there it goes with the rest.
-            const apart = !cast && !solidOnly && model !== 'ledge';
-            [false, true].forEach((stone) => {
-              // A mesh is in this order: plain, then stone, then cards. While it fades all of it is drawn by those that discard.
-              const runs = chunks.flatMap(({ array, count, cards, rare = 0 }) => {
-                const own = apart ? rare : 0;
-                const [plain, solid] = [count - cards - own, count - cards];
-                let ranges = stone ? [[plain, own]] : [[0, plain]];
-                if (discards) ranges = stone ? [] : [[solid, cards]];
-                if (fading) ranges = !discards ? [] : stone ? [[plain, own]] : own ? [[0, plain], [solid, cards]] : [[0, count]];
-                return ranges.filter(([, length]) => length).map((range) => [array, ...range]);
-              });
-              if (!runs.length) return;
-              // The granite of a ledge reaches under the river and is cut off at the water, so it keeps the program that can.
-              const street = part === 'floor' && model === 'street';
-              const program = discards ? (stone ? programs.stonyCutout : street ? programs.floorCutout : programs.cutout)
-                : cast || model === 'ledge' ? programs.landmark : stone ? programs.stony : street ? programs.floor : programs.solid;
-              if (current !== program) {
-                current = program;
-                at = use(program, cast);
-                // Laid for its depth alone, a wall is shaded as for a sun map: not at all.
-                if (solidOnly) gl.uniform1f(at('thrown'), 1);
-              }
-              gl.uniform4f(at('band'), ...band);
-              gl.uniform3f(at('place'), x, z, turn);
-              gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
-              gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
-              runs.forEach(([array, first, length]) => {
-                gl.bindVertexArray(array);
-                gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, first * 2);
-              });
+          // Field stone is drawn apart. A sun map and depth alone ask nothing of a surface, so there it goes with the rest.
+          const apart = !cast && !solidOnly && model !== 'ledge';
+          [false, true].forEach((stone) => {
+            // A mesh is in this order: plain, then stone, then cards. While it fades all of it is drawn by those that discard.
+            const runs = chunks.flatMap(({ array, count, cards, rare = 0 }) => {
+              const own = apart ? rare : 0;
+              const [plain, solid] = [count - cards - own, count - cards];
+              let ranges = stone ? [[plain, own]] : [[0, plain]];
+              if (discards) ranges = stone ? [] : [[solid, cards]];
+              if (fading) ranges = !discards ? [] : stone ? [[plain, own]] : own ? [[0, plain], [solid, cards]] : [[0, count]];
+              return ranges.filter(([, length]) => length).map((range) => [array, ...range]);
+            });
+            if (!runs.length) return;
+            // The granite of a ledge reaches under the river and is cut off at the water, so it keeps the program that can.
+            const street = part === 'floor' && model === 'street';
+            const program = discards ? (stone ? programs.stonyCutout : street ? programs.floorCutout : programs.cutout)
+              : cast || model === 'ledge' ? programs.landmark : stone ? programs.stony : street ? programs.floor : programs.solid;
+            if (current !== program) {
+              current = program;
+              at = use(program, cast);
+              // Laid for its depth alone, a wall is shaded as for a sun map: not at all.
+              if (solidOnly) gl.uniform1f(at('thrown'), 1);
+            }
+            gl.uniform4f(at('band'), ...band);
+            gl.uniform3f(at('place'), x, z, turn);
+            gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
+            gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
+            runs.forEach(([array, first, length]) => {
+              gl.bindVertexArray(array);
+              gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, first * 2);
             });
           });
         });
-      });
+      }));
     };
     const plantOut = (cast) => ['blades', 'solid', 'leafy'].forEach((kind) => {
       const drawn = [...beds.values()].filter((bed) => bed.many && (bed.leafy ? 'leafy' : bed.solid ? 'solid' : 'blades') === kind);
