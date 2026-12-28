@@ -331,7 +331,7 @@ const card = () => {
 const stretches = chained(rows);
 test('the river paints each spot once and gives back the depth of the ground only where it painted', () => {
   const { gl, draws, note } = card();
-  const given = { surveyed: true, moment: { sea: 0 }, use: () => (name) => name, programs: {}, gl, stream: { array: 'stream', count: 6 }, city: { streams: 3 }, blend: (paint) => paint(), scatter: () => note('river'), streamCells: {}, shown: null, runsOf: () => [], inRuns: () => note('river'), STRIDE, reaches: [], FLOORED: 128 };
+  const given = { surveyed: true, moment: { sea: 0 }, use: () => (name) => name, programs: {}, gl, stream: { array: 'stream', count: 6 }, city: { streams: 3 }, blend: (paint) => paint(), scatter: () => note('river'), streamCells: {}, shown: null, runsOf: () => [], inRuns: () => note('river'), STRIDE, reaches: [], UNDERLAID: 128 };
   new Function(...Object.keys(given), 'at', part('if (surveyed && moment.sea > -5) {\n      at = use(programs.stream);', "lap('rivers');"))(...Object.values(given), null);
   // One pixel's stencil through the passes, by the rules of the card.
   const pass = { ALWAYS: () => true, GEQUAL: (ref, value) => ref >= value, EQUAL: (ref, value) => ref === value, NOTEQUAL: (ref, value) => ref !== value, LESS: (ref, value) => ref < value };

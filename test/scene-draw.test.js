@@ -151,22 +151,22 @@ const written = (gl, { pass, ref, writes }, held) => {
   return (held & ~writes) | (next & writes);
 };
 
-test('the rivers pass over every spot where a street floor lies on top of the land, and over no other', async () => {
+test('the rivers pass over every spot where what was laid for depth lies on top of the land, and over no other', async () => {
   const { gl, painted, scene, city } = await openScene();
   const view = settle({ ...toWorld(city, { lon: -45.2752, lat: -23.5754 }), distance: 14, yaw: 72, pitch: 20 }, city);
   scene.draw(view, momentAt(STOPS.length - 1), 0);
   painted.length = 0;
   scene.draw(view, momentAt(STOPS.length - 1), 0);
-  const [floor, land, ...rivers] = stenciled(gl, painted);
+  const [laid, land, ...rivers] = stenciled(gl, painted);
   const switched = painted.filter(([op, flag]) => (op === 'on' || op === 'off') && flag === gl.STENCIL_TEST).map(([op]) => op);
-  assert.deepEqual(switched, ['on', 'off', 'on', 'off', 'on', 'off'], 'floors, land and rivers each leave the test off behind them');
+  assert.deepEqual(switched, ['on', 'off', 'on', 'off', 'on', 'off'], 'walls and floors, land and rivers each leave the test off behind them');
   assert.equal(rivers.length, 3, 'three passes of the rivers');
   // How many of the passes reach a spot, one after the other.
   const reached = (steps) => rivers.reduce(({ held, count }, pass) => (through(gl, pass, held)
     ? { held: written(gl, pass, held), count: count + 1 } : { held, count }), { held: steps.reduce((held, step) => written(gl, step, held), 0), count: 0 }).count;
   assert.equal(reached([]), 3, 'bare water');
-  assert.equal(reached([floor]), 0, 'a floor on top keeps the water off');
-  assert.equal(reached([floor, land]), 3, 'land drawn over a buried floor gives the spot back');
+  assert.equal(reached([laid]), 0, 'a wall or floor on top keeps the water off');
+  assert.equal(reached([laid, land]), 3, 'land drawn over what is buried gives the spot back');
   assert.equal(reached([land]), 3);
   const before = painted.slice(0, painted.findIndex(([op]) => op === 'clear'));
   assert.deepEqual(painted.filter(([op]) => op === 'writes').at(-1), ['writes', 255], 'the next clear takes every bit');
