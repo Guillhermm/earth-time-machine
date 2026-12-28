@@ -253,6 +253,8 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
 };
 // Dead leaves lying about the foot of a plant, each pointed, curled at one tip and of its own brown.
 const FALLEN = [[0.42, 0.29, 0.13], [0.33, 0.21, 0.11], [0.55, 0.42, 0.16], [0.24, 0.17, 0.1]];
+// The outline of a fallen leaf: from the stalk, how far along it and how far to each side, out to the point.
+const BLADE = [[-0.95, 0], [-0.45, 0.46], [0.2, 0.5], [1, 0.02], [0.3, -0.48], [-0.4, -0.42]];
 // y and lift lay them on a floor other than the soil, flatter than under a plant.
 export const litter = ([x, z], reach, many, seed, y = 0, lift = 1) => Array.from({ length: many }, (_, i) => {
   const n = seed * 131 + i;
@@ -260,7 +262,10 @@ export const litter = ([x, z], reach, many, seed, y = 0, lift = 1) => Array.from
   const [long, high] = [0.04 + 0.045 * luck(n, 68), (0.012 + 0.014 * luck(n, 69)) * lift];
   const [cx, cz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
   const [u, v] = [Math.cos(turn) * long, Math.sin(turn) * long];
-  return quad([cx - u, y + high, cz - v], [cx + v * 0.55, y + high * 0.6, cz - u * 0.55], [cx + u, y + high + 0.025 * luck(n, 70) * lift, cz + v], [cx - v * 0.55, y + high * 0.8, cz + u * 0.55], plain(FALLEN[n % FALLEN.length]));
+  const paint = plain(FALLEN[n % FALLEN.length]);
+  // Curled: one side of it, and its point, lie higher than the midrib.
+  const rim = BLADE.map(([along, side], k) => [cx + u * along - v * side, y + high * (side < 0 ? 1.1 : 0.7) + (k === 3 ? 0.025 * luck(n, 70) * lift : 0), cz + v * along + u * side]);
+  return rim.slice(2).flatMap((p, k) => tri(rim[0], rim[k + 1], p, paint));
 }).flat();
 
 export const GREENS = [[0.2, 0.34, 0.11], [0.27, 0.42, 0.13], [0.16, 0.28, 0.1], [0.34, 0.45, 0.14], [0.22, 0.36, 0.16]];
