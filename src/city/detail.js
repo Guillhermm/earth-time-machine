@@ -453,13 +453,13 @@ export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: 
 };
 
 // Tufts of grass: thin bent blades in clumps along a strip between two distances out from the front.
-export const tufts = (F, o0, o1, per = 9, seed = 7, y = 0.09, tall = 1) => Array.from({ length: Math.round(F.long * per) }, (_, i) => {
+export const tufts = (F, o0, o1, per = 9, seed = 7, y = 0.09, tall = 1, tint = [1, 1, 1]) => Array.from({ length: Math.round(F.long * per) }, (_, i) => {
   const [s, out] = [luck(i, seed) * F.long, o0 + luck(i, seed + 1) * (o1 - o0)];
   return Array.from({ length: 6 }, (__, k) => {
     const n = i * 7 + k;
     const [a, high] = [luck(n, seed + 2) * Math.PI * 2, (0.05 + 0.13 * luck(i, seed + 3) * (0.5 + luck(n, seed + 4))) * tall];
     const [ds, dout] = [Math.cos(a) * 0.05, Math.sin(a) * 0.05];
-    const color = [0.27 + 0.2 * luck(n, seed + 5), 0.4 + 0.12 * luck(n, seed + 6), 0.13];
+    const color = [0.27 + 0.2 * luck(n, seed + 5), 0.4 + 0.12 * luck(n, seed + 6), 0.13].map((c, j) => c * tint[j]);
     return tri(F.at(s + dout * 0.15, out - ds * 0.15, y), F.at(s - dout * 0.15, out + ds * 0.15, y), F.at(s + ds * 1.6, out + dout * 1.6, y + 0.01 + high), plain(color));
   }).flat();
 }).flat();
@@ -682,6 +682,55 @@ const stretches = (openings, long) => [...openings].sort((p, q) => p.s - q.s)
   .reduce((list, o) => [...list.slice(0, -1), [list.at(-1)[0], o.s - 0.25], [o.s + o.wide + 0.25, long - 0.2]], [[0.2, long - 0.2]])
   .filter(([p, q]) => q > p);
 
+// A laundry sink of cast cement against the wall: a hollow basin with a thick rounded rim, a ribbed washboard sloping into
+// one half of it, on brick piers or a cement foot, its tap over the other half and the stains the water leaves. On a row
+// drawn for weight it keeps its shape with fewer pieces.
+export const washTub = (G, s, seed, spare = false) => {
+  const cement = coat([0.67, 0.66, 0.61], 'concrete');
+  const inside = coat([0.55, 0.55, 0.5], 'concrete');
+  const stain = coat([0.37, 0.36, 0.29], 'concrete');
+  const metal = coat([0.5, 0.51, 0.5], 'concrete');
+  const [wide, near, far, under, top] = [0.56, 0.02, 0.46, 0.8, 1.05];
+  const left = luck(seed, 110) < 0.5;
+  const [board, hollow] = left ? [s + 0.04, s + wide / 2 + 0.02] : [s + wide / 2, s + 0.02];
+  const span = wide / 2 - 0.04;
+  const slope = (t) => [far - 0.04 - 0.3 * t, top - 0.02 - 0.17 * t];
+  const tap = hollow + span / 2;
+  const brick = !spare && luck(seed, 111) < 0.6;
+  const piers = brick ? [s + 0.02, s + wide - 0.13].flatMap((x, k) => [
+    ...G.block(x + 0.008, x + 0.102, near + 0.038, far - 0.068, -0.3, under, coat([0.62, 0.6, 0.55], 'concrete')),
+    ...Array.from({ length: 9 }, (_, c) => G.block(x + 0.006 * luck(seed + k, 120 + c), x + 0.11, near + 0.03, far - 0.06, 0.14 + 0.074 * c, 0.202 + 0.074 * c,
+      coat(shade([0.62, 0.3, 0.2], 0.8 + 0.35 * luck(seed * 3 + k, 130 + c)), 'concrete'))).flat(),
+  ]) : [...G.block(s + 0.13, s + wide - 0.13, near, far - 0.1, -0.3, under, cement), ...(spare ? [] : G.block(s + 0.09, s + wide - 0.09, near, far - 0.06, -0.3, 0.27, inside))];
+  const rim = (from, to) => G.bar([[...from, 0.027], [...to, 0.027]], spare ? 4 : 8, cement);
+  const fan = (x, out, y, r, n) => Array.from({ length: 9 }, (_, k) => {
+    const corner = (j) => { const a = ((j % 9) / 9) * Math.PI * 2; const reach = r * (0.55 + 0.75 * luck(seed + n, 140 + (j % 9))); return G.at(x + reach * Math.cos(a), out + reach * Math.sin(a), y); };
+    return tri(G.at(x, out, y), corner(k), corner(k + 1), stain);
+  }).flat();
+  return [
+    ...piers,
+    ...G.block(s, s + wide, near, far, under, under + 0.05, cement),
+    ...G.block(s, s + wide, near, near + 0.045, under + 0.05, top + 0.02, cement),
+    ...G.block(s, s + wide, far - 0.045, far, under + 0.05, top, cement),
+    ...[s, s + wide - 0.045].flatMap((x) => G.block(x, x + 0.045, near + 0.045, far - 0.045, under + 0.05, top, cement)),
+    ...rim([s + 0.02, far - 0.022, top], [s + wide - 0.02, far - 0.022, top]),
+    ...rim([s + 0.022, near + 0.02, top], [s + 0.022, far - 0.02, top]),
+    ...rim([s + wide - 0.022, near + 0.02, top], [s + wide - 0.022, far - 0.02, top]),
+    ...quad(...[[0, 0], [span, 0], [span, 1], [0, 1]].map(([x, t]) => G.at(board + x, ...slope(t))), inside),
+    ...Array.from({ length: spare ? 4 : 7 }, (_, k) => {
+      const [out, y] = slope((k + 0.5) / (spare ? 4 : 7));
+      if (spare) return quad(...[[0.01, -0.012], [span - 0.01, -0.012], [span - 0.01, 0.012], [0.01, 0.012]].map(([x, d]) => G.at(board + x, out + d, y + 0.008 + d / 2)), cement);
+      return G.bar([[board + 0.01, out, y + 0.006, 0.009], [board + span - 0.01, out, y + 0.006, 0.009]], 4, cement);
+    }).flat(),
+    // Where the water falls and dries, on the floor of the basin and down the wall of it.
+    ...(spare ? [] : fan(tap, 0.23, under + 0.052, 0.08, 1)),
+    ...quad(G.at(tap - 0.022, near + 0.047, top - 0.02), G.at(tap + 0.018, near + 0.047, top - 0.02), G.at(tap + 0.035, near + 0.047, under + 0.06), G.at(tap - 0.03, near + 0.047, under + 0.06), stain),
+    ...G.bar([[tap, 0, 1.3, 0.016], [tap, 0.15, 1.3, 0.016], [tap, 0.17, 1.24, 0.013]], 6, metal),
+    ...(spare ? [] : [...G.block(tap - 0.035, tap + 0.035, 0.11, 0.125, 1.325, 1.34, metal),
+      ...G.bar([[tap, 0.24, under, 0.028], [tap, 0.24, 0.48, 0.028], [tap, 0.17, 0.4, 0.028], [tap, 0, 0.4, 0.028]], 6, coat([0.36, 0.37, 0.37], 'concrete'))]),
+  ];
+};
+
 // The newer mortar some back walls were mended with: where it would cross an opening it goes to the next clear stretch,
 // and a wall with none has no patch.
 export const mortarPatch = (long, list, seed) => {
@@ -694,7 +743,7 @@ export const mortarPatch = (long, list, seed) => {
 };
 
 // What is fixed to a back wall between its openings, a different thing from house to house: a tap over its drain, a meter
-// box, a pipe down from a bathroom, a small stone sink.
+// box, a pipe down from a bathroom, a laundry sink.
 const fixtures = (G, list, seed, tall, taken) => {
   const metal = coat([0.5, 0.51, 0.5], 'concrete');
   const stone = coat([0.66, 0.65, 0.6], 'concrete');
@@ -716,11 +765,7 @@ const fixtures = (G, list, seed, tall, taken) => {
       return [...G.bar([[s, 0.0, top + 0.1, 0.038], [s, 0.08, top, 0.038], [s, 0.08, 0.12, 0.038], [s, 0.2, 0.02, 0.038]], 6, metal),
         ...[0.45, top - 0.3].flatMap((y) => G.block(s - 0.06, s + 0.06, 0, 0.13, y, y + 0.035, metal))];
     }
-    return [...G.block(s, s + 0.5, 0, 0.36, 0.7, 0.75, stone), ...G.block(s, s + 0.5, 0.32, 0.36, 0.75, 0.9, stone),
-      ...[s, s + 0.45].flatMap((x) => [...G.block(x, x + 0.05, 0, 0.36, 0.75, 0.9, stone), ...G.block(x, x + 0.05, 0.02, 0.3, -0.3, 0.7, stone)]),
-      ...G.bar([[s + 0.25, 0.01, 1.12, 0.014], [s + 0.25, 0.12, 1.12, 0.014], [s + 0.25, 0.13, 1.04, 0.012]], 4, metal),
-      // Its waste: down from the bowl, bent back into the wall.
-      ...G.bar([[s + 0.25, 0.2, 0.75, 0.028], [s + 0.25, 0.2, 0.42, 0.028], [s + 0.25, 0.14, 0.34, 0.028], [s + 0.25, 0.0, 0.34, 0.028]], 6, coat([0.36, 0.37, 0.37], 'concrete'))];
+    return washTub(G, s, seed * 5 + i);
   });
 };
 
@@ -742,11 +787,12 @@ const leanTo = (G, s0, s1, seed, light) => {
 };
 
 // The laundry under it: the basin on its two legs, a line with washing and the gas bottles.
-const laundry = (G, s0, s1, seed, light) => {
+const laundry = (G, s0, s1, seed, light, dressed) => {
   const stone = coat([0.7, 0.69, 0.64], 'concrete');
   const basin = [...G.block(s0 + 0.15, s0 + 0.75, 0.02, 0.5, 0.62, 0.68, stone), ...G.block(s0 + 0.15, s0 + 0.75, 0.45, 0.5, 0.68, 0.9, stone),
     ...[s0 + 0.15, s0 + 0.7].flatMap((s) => [...G.block(s, s + 0.05, 0.02, 0.5, 0.68, 0.9, stone), ...G.block(s, s + 0.05, 0.3, 0.45, 0, 0.62, stone)])];
-  if (light) return basin;
+  if (light) return dressed ? washTub(G, s0 + 0.15, seed, true) : basin;
+  const sink = dressed ? washTub(G, s0 + 0.15, seed) : basin;
   const washing = [[0.85, 0.3, 0.26], [0.9, 0.89, 0.84], [0.24, 0.36, 0.55], [0.82, 0.68, 0.3]];
   const line = G.bar([[s0 + 0.1, 1.05, 1.78, 0.006], [s1 - 0.1, 1.05, 1.76, 0.006]], 3, plain([0.2, 0.2, 0.2]));
   const cloths = Array.from({ length: 4 }, (_, i) => {
@@ -761,7 +807,7 @@ const laundry = (G, s0, s1, seed, light) => {
     }).flat();
   }).flat();
   const bottles = luck(seed, 57) < 0.5 ? [] : [s1 - 0.75, s1 - 0.36].flatMap((s) => lathe(G.at(s, 0.24, 0), [[0.001, 0], [0.13, 0.01], [0.17, 0.07], [0.17, 0.43], [0.13, 0.5], [0.06, 0.53], [0.1, 0.54], [0.1, 0.62], [0.001, 0.62]], 8, coat(shade([0.45, 0.52, 0.6], 0.9 + 0.2 * luck(seed + Math.round(s * 9), 69)), 'concrete')));
-  return [...basin, ...line, ...cloths, ...bottles];
+  return [...sink, ...line, ...cloths, ...bottles];
 };
 
 // A window fixed on the face of a side wall, proud of it.
@@ -854,7 +900,7 @@ const HOUSE = {
         ...(light ? [...courses(1), ...courses(-1)] : [])]),
       ...F.bar([[s0 - 0.3, -deep - reach - 0.09, eave - 0.07, 0.055], [s1 + 0.3, -deep - reach - 0.09, eave - 0.11, 0.055]], light ? 4 : 7, pipe),
       ...G.bar([[drop, reach + 0.09, eave - 0.12, 0.045], [drop, 0.09, eave - 0.55, 0.045], [drop, 0.09, 0.2, 0.045], [drop, house.parting === 0 ? 0.09 : 0.28, 0.06, 0.045]], light ? 4 : 7, pipe),
-      ...(covered ? [...leanTo(G, a, b, mark, light), ...laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light)] : []),
+      ...(covered ? [...leanTo(G, a, b, mark, light), ...laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed)] : []),
       // A dressed wall has things fixed to it.
       ...(!house.dressed || light ? [] : fixtures(G, list, mark, tall, covered ? [{ s: a, wide: b - a }] : [])),
       // On some walls a patch of newer mortar.
@@ -946,13 +992,15 @@ const houseFront = ([a, b], step, i) => {
 // What a house's back is made after: where it stands on a dressed row, so that no two are alike, and on the others its
 // place in the row.
 const markOf = (F, s0, house, deep, seed) => (house.dressed ? standing(F, s0, -deep) : seed);
-// The openings in the back of each house of a row.
+// The back of each house of a row: the front its wall is made on, out being away from it, and what opens in it.
 export const backsOf = ({ path, count, deep = 6, tall = 5.7, step = 0, ...item }) => {
   const wide = front(...path).long / count;
   return Array.from({ length: count }, (_, i) => {
     const house = houseOf(item, i);
-    const mark = markOf(houseFront(path, step, i), i * wide + 0.45, house, deep, i + 1);
-    return { wide: wide - 0.9, tall, mark, list: backOpenings(wide - 0.9, tall, mark, house.dressed).list };
+    const [F, s0] = [houseFront(path, step, i), i * wide + 0.45];
+    const mark = markOf(F, s0, house, deep, i + 1);
+    const { list } = backOpenings(wide - 0.9, tall, mark, house.dressed);
+    return { G: rearOf(F, s0, s0 + wide - 0.9, deep), wide: wide - 0.9, tall, mark, list, house };
   });
 };
 const villa = (item) => {

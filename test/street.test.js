@@ -6,7 +6,7 @@ import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, bey
 import { LAWN_ROLE, SURFACE, WIRE, streetscape } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -1533,6 +1533,45 @@ test('no patch of newer mortar lies over an opening', () => {
   patches.forEach(([p, wide, openings]) => {
     assert.ok(p.s > 0 && p.s + p.wide < wide);
     openings.forEach((o) => assert.ok(p.s + p.wide < o.s || p.s > o.s + o.wide || p.high < o.low || p.low > o.high, `${p.s.toFixed(2)} over ${o.kind}`));
+  });
+});
+
+test('behind a house on turf the ground is worn from each of its doors, with grass beside it', () => {
+  const row = { ...rowBack, style: { back: true, dressed: true, turf: true } };
+  const at = [1234.5, -987.6];
+  const made = (item) => streetscape({ items: [item], x: at[0], z: at[1] });
+  const houses = standingAt(at, () => backsOf(row));
+  const tris = (floor) => Array.from({ length: floor.length / 30 }, (_, k) => [0, 10, 20].map((o) => floor.slice(k * 30 + o, k * 30 + o + 10)));
+  const worn = tris(made(row).floor).filter(([a]) => a[6] === 0.5 && a[7] === 0.42);
+  const under = (px, pz) => worn.some(([a, b, c]) => {
+    const side = (p, q) => (q[0] - p[0]) * (pz - p[2]) - (q[2] - p[2]) * (px - p[0]);
+    const v = [side(a, b), side(b, c), side(c, a)];
+    return v.every((n) => n >= 0) || v.every((n) => n <= 0);
+  });
+  houses.forEach(({ G, list }) => list.filter((o) => o.kind === 'door').forEach((o) => [0.6, 1.2].forEach((out) => {
+    const [px, , pz] = G.at(o.s + o.wide / 2, out, 0);
+    assert.ok(under(px, pz), `${out} m before the door at ${o.s.toFixed(1)}`);
+  })));
+  assert.ok(made(row).body.length > made({ ...row, style: { back: true, dressed: true } }).body.length, 'blades of grass');
+  assert.equal(made({ ...row, style: { back: true, dressed: true } }).floor.length, 0);
+  assert.equal(made({ ...row, light: true }).body.length, made({ ...row, light: true, style: { back: true, dressed: true } }).body.length, 'none from afar');
+});
+
+test('a laundry sink is a hollow basin with a washboard, under a rim, on its foot', () => {
+  const F = wallFront([0, 0], [4, 0]);
+  [1, 2, 3, 4, 5, 6].forEach((seed) => {
+    const made = corners(washTub(F, 1, seed));
+    const local = made.map((c) => ({ s: c[0], y: c[1], out: F.at(0, 1, 0)[2] > 0 ? c[2] : -c[2] }));
+    // Nothing closes the basin: above its floor, the half under the tap holds no surface but its walls.
+    const high = local.filter((c) => c.y > 1.3);
+    const tap = high.reduce((sum, c) => sum + c.s, 0) / high.length;
+    const middle = local.filter((c) => c.y > 0.9 && c.y < 1.0 && c.out > 0.15 && c.out < 0.35);
+    assert.ok(middle.every((c) => Math.abs(c.s - tap) > 0.08), `${seed} ${tap}`);
+    const ribs = new Set(local.filter((c) => c.out > 0.1 && c.out < 0.4 && c.y > 0.86 && c.y < 1.03).map((c) => c.y.toFixed(3)));
+    assert.ok(ribs.size > 7, 'ribs down the slope');
+    assert.ok(local.some((c) => c.y < 0 && c.out < 0.45), 'stands on the ground');
+    assert.ok(made.every((c) => c.every(Number.isFinite)));
+    assert.ok(corners(washTub(F, 1, seed, true)).length < made.length * 0.7, 'lighter on a row drawn for weight');
   });
 });
 

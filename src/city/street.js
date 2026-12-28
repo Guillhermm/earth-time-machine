@@ -2,7 +2,7 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, cradle, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, luck, cracks, litter, pierced, tufts, windowIn } from './detail.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, luck, cracks, litter, pierced, tufts, windowIn, backsOf } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
@@ -769,6 +769,58 @@ const lotSpots = ({ path, width, count = 30, seed = 1 }) => {
   return Array.from({ length: count }, (_, j) => ({ at: run.at(roll(j, 1) * run.long, (roll(j, 2) - 0.5) * width), wide: 0.25 + 0.8 * roll(j, 3), dir: along(...path).dir, j }));
 };
 const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loose(heap(at, wide, 0.8, dir, (item.seed ?? 1) + j), (item.y ?? 0.124) + 0.001 * (j % 4), [LAWN, DRY, DAMP, BARE, DEEP, LAWN][j % 6]));
+// The ground behind a house whose row stands on turf: beaten bare against the wall and along the way out from each door,
+// with grass standing at the edges of both and in clumps of a lighter or a darker growth beyond.
+const BEHIND = 0.214;
+const GROWTH = [[0.72, 0.8, 0.8], [1, 1, 1], [1.45, 1.22, 1.3]];
+// Grass that grows thicker than the lawn round it, and grass the sun has paled.
+const [RANK, PALE] = [[0.31, 0.4, 0.17], [0.4, 0.46, 0.21]];
+const backYard = (item) => (item.part && item.part !== 'back' ? [] : backsOf(item).filter(({ house }) => house.back && house.turf).map(({ G, list, mark, house }) => {
+  const flat = (s, out) => { const [x, , z] = G.at(s, out, 0); return [x, z]; };
+  const reach = Math.max(1, (house.parting ?? Infinity) - 0.4);
+  const doors = list.filter((o) => o.kind === 'door').map((o, d) => {
+    const long = Math.min(reach, 2 + 1.8 * luck(mark + d, 90));
+    const sway = (t) => o.s + o.wide / 2 + 0.3 * Math.sin(t * 2.3 + mark) * t / long + (luck(mark + d, 91) - 0.5) * t * 0.5;
+    const half = (t, k) => (0.52 - 0.22 * (t / long)) * (0.8 + 0.4 * luck(mark * 3 + k, 92 + d));
+    return { long, sway, half, at: stops(0.1, long, 0.4) };
+  });
+  return { G, mark, flat, reach, doors };
+}));
+const yardFloor = (item) => backYard(item).flatMap(({ G, mark, flat, reach, doors }) => {
+  const along_ = stops(0.05, G.long - 0.05, 0.45);
+  const strip = [...along_.map((s) => flat(s, -0.2)), ...along_.map((s, k) => flat(s, 0.3 + 0.55 * luck(mark + k, 93) ** 2)).reverse()];
+  const growth = Array.from({ length: Math.round(G.long * 0.9) }, (_, g) => {
+    const at = flat(0.6 + Math.max(0, G.long - 1.2) * luck(mark * 7 + g, 101), 0.8 + Math.max(0, Math.min(3, reach - 0.8)) * luck(mark * 7 + g, 102));
+    // Rounded and uneven: a star of long points would read as paint.
+    const [wide, turn] = [0.25 + 0.5 * luck(mark + g, 103), luck(mark + g, 104) * 6.3];
+    const ring = Array.from({ length: 14 }, (__, k) => {
+      const [a, r] = [(k / 14) * Math.PI * 2, wide * (1 + 0.3 * Math.sin(k * 0.9 + turn) + 0.3 * (luck(mark + g * 14 + k, 105) - 0.5))];
+      return [at[0] + r * Math.cos(a), at[1] + 0.75 * r * Math.sin(a)];
+    });
+    return loose(ring, BEHIND - 0.006 + 0.0004 * g, [RANK, PALE][(mark + g) % 2]);
+  }).flat();
+  return [...growth, ...loose(strip, BEHIND, BARE), ...doors.flatMap(({ sway, half, at }, d) => loose(
+    [...at.map((t, k) => flat(sway(t) - half(t, k), t)), ...at.map((t, k) => flat(sway(t) + half(t, k + 40), t)).reverse()], BEHIND + 0.001 * (d + 1), BARE))];
+});
+const yardTurf = (item) => (item.light ? [] : backYard(item).flatMap(({ G, mark, flat, reach, doors }) => {
+  const clump = (s, out, n, tall, tint) => tufts(front(flat(s - 0.11, out), flat(s + 0.11, out)), -0.09, 0.09, 9, n, BEHIND - 0.012, tall, tint);
+  const path = (s, out) => doors.some(({ sway, long }) => out < long && Math.abs(s - sway(out)) < 0.32);
+  return [
+    // Along the foot of the wall and both sides of each path, where nobody treads.
+    ...stops(0.2, G.long - 0.2, 0.4).flatMap((s, k) => (luck(mark + k, 94) < 0.65 && !path(s, 0.3) ? clump(s, 0.07 + 0.55 * luck(mark + k, 95) ** 2, mark + k, 0.75, GROWTH[k % 2]) : [])),
+    ...doors.flatMap(({ sway, half, at }, d) => at.flatMap((t, k) => [-1, 1].flatMap((side) => (luck(mark + k * 2 + side, 96 + d) < 0.6
+      ? clump(sway(t) + side * (half(t, k) + 0.09), t, mark + 300 + k * 2 + side, 0.65, GROWTH[1]) : [])))),
+    ...Array.from({ length: Math.round(G.long * 0.8) }, (_, g) => {
+      const [s, out] = [0.4 + (G.long - 0.8) * luck(mark * 5 + g, 97), 0.7 + Math.max(0, Math.min(3.2, reach - 0.7)) * luck(mark * 5 + g, 98)];
+      const tint = GROWTH[g % 3];
+      return Array.from({ length: 6 }, (__, k) => {
+        const [ds, dout] = [(luck(mark + g * 9 + k, 99) - 0.5) * 0.7, (luck(mark + g * 9 + k, 100) - 0.5) * 0.5];
+        return path(s + ds, out + dout) ? [] : clump(s + ds, out + dout, mark + 500 + g * 9 + k, 0.55 + 0.5 * luck(g, mark), tint);
+      }).flat();
+    }).flat(),
+  ];
+}));
+
 // Sparse grass where a yard of earth gives way to what is beside it.
 const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? path.flatMap((a, i) => {
   const b = path[(i + 1) % path.length];
@@ -777,9 +829,10 @@ const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? pa
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
 const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
+const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, villa: (item) => [...DETAIL.villa(item), ...yardTurf(item)], verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
+  villa: yardFloor,
   verge: vergeFloor,
   foot: footFloor,
   lot: lotFloor,
@@ -811,7 +864,7 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // keep their wood here.
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
   const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
-  const floor = items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []);
+  const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
   const thrift = sown ? seen : (mesh) => mesh;
   return {
     floor,
