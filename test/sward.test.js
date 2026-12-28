@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, gather, shapeOf, sow, sowable } from '../src/city/sward.js';
+import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, hasSward, gather, shapeOf, sow, sowable } from '../src/city/sward.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { streetscape } from '../src/city/street.js';
@@ -166,8 +166,8 @@ const loader = (sward) => {
   const code = scene.slice(scene.indexOf('const onDemand = createStreets('), scene.indexOf('// Those wholly arrived.'));
   const joined = [];
   const monuments = [];
-  const hooks = new Function('createStreets', 'coming', 'placed', 'GATES', 'workers', 'rising', 'born', 'sward', 'weave', 'join', 'assemble', 'groundsOf', 'monuments', 'free', 'open', 'UPLOAD', 'performance', `${code} return onDemand;`)(
-    (list, given) => given, () => true, [], 1, 1, new Map(), new Map(), sward, (mesh) => mesh, (one) => joined.push(one), (one) => one, () => [], monuments, () => {}, false, 1000, performance);
+  const hooks = new Function('createStreets', 'coming', 'placed', 'GATES', 'workers', 'rising', 'born', 'sward', 'hasSward', 'weave', 'join', 'assemble', 'groundsOf', 'monuments', 'free', 'open', 'UPLOAD', 'performance', `${code} return onDemand;`)(
+    (list, given) => given, () => true, [], 1, 1, new Map(), new Map(), sward, hasSward, (mesh) => mesh, (one) => joined.push(one), (one) => one, () => [], monuments, () => {}, false, 1000, performance);
   return { hooks, joined };
 };
 

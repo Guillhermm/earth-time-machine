@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
-import { LAWN_ROLE, SURFACE, WIRE, streetscape } from '../src/city/street.js';
+import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
+import { sow } from '../src/city/sward.js';
 import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
@@ -1552,9 +1553,21 @@ test('behind a house on turf the ground is worn from each of its doors, with gra
     const [px, , pz] = G.at(o.s + o.wide / 2, out, 0);
     assert.ok(under(px, pz), `${out} m before the door at ${o.s.toFixed(1)}`);
   })));
-  assert.ok(made(row).body.length > made({ ...row, style: { back: true, dressed: true } }).body.length, 'blades of grass');
+  const blades = standingAt(at, () => yardBlades(row));
+  const by = ({ G, list }) => list.filter((o) => o.kind === 'door').map((o) => G.at(o.s + o.wide / 2, 1, 0));
+  const near = (px, pz, reach) => blades.filter((b) => Math.hypot(b.x - px, b.z - pz) < reach).length;
+  houses.forEach((house) => {
+    by(house).forEach(([px, , pz]) => {
+      const [ax, , az] = house.G.at(house.wide / 2, 2.5, 0);
+      assert.ok(near(px, pz, 0.2) < 4, `${near(px, pz, 0.2)} blades before a door, of some 7 in as much lawn`);
+      assert.ok(near(ax, az, 1) > 40, `${near(ax, az, 1)} blades in the lawn`);
+    });
+  });
+  assert.ok(new Set(blades.map((b) => b.tint.join())).size === 3 && new Set(blades.map((b) => b.tall.toFixed(1))).size > 4, 'growth of several kinds');
+  const sown = sow([{ items: [row], x: at[0], z: at[1], from: 2000 }]);
+  assert.equal(sown.length, blades.length);
+  assert.equal(sow([{ items: [{ ...row, style: { back: true, dressed: true } }], x: at[0], z: at[1] }]).length, 0);
   assert.equal(made({ ...row, style: { back: true, dressed: true } }).floor.length, 0);
-  assert.equal(made({ ...row, light: true }).body.length, made({ ...row, light: true, style: { back: true, dressed: true } }).body.length, 'none from afar');
 });
 
 test('a laundry sink is a hollow basin with a washboard, under a rim, on its foot', () => {

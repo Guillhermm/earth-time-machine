@@ -10,7 +10,7 @@ import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
 import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
-import { PLANT, createSward, shapeOf } from './sward.js';
+import { PLANT, createSward, hasSward, shapeOf } from './sward.js';
 import { longDecks, readBridges } from './bridges.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
@@ -694,9 +694,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
           const [name, mesh] = job.todo.shift();
           job.parts[name].push(weave(mesh));
         } while (job.todo.length && performance.now() < until);
-        if (job.todo.length || one.sown) return false;
+        if (job.todo.length || hasSward(one)) return false;
       }
-      if (one.sown && !sward.raise(one)) return false;
+      if (hasSward(one) && !sward.raise(one)) return false;
       rising.delete(one);
       join(assemble(one, job.parts, grounds ?? groundsOf(one, shapes)));
       if (open) born.set(one, performance.now() / 1000);

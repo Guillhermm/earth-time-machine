@@ -1,10 +1,10 @@
-// Grass and shrubs of a street marked as sown, and the pieces of the bridges: a few shapes drawn many times over, each
+// Grass and shrubs of a street marked as sown, the lawns behind turfed rows, and the pieces of the bridges: a few shapes drawn many times over, each
 // turned, sized and tinted on its own, in place of one mesh that holds every one of them.
-import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, tufts } from './detail.js';
+import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, standingAt, tufts } from './detail.js';
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
 import { bridgePieces, plankShape, stoneShape } from './bridges.js';
 import { box } from './shapes.js';
-import { grassStrips } from './street.js';
+import { grassStrips, yardBlades } from './street.js';
 
 // Floats of one plant: east, south, height, turn, its size along, up and across, whether the height is over the sea and not
 // over the ground, and the tint.
@@ -36,6 +36,11 @@ const CARD = 0.8;
 
 const gray = [MODEL.gray, MODEL.gray, MODEL.gray];
 export const sowable = ({ kind, flower, box }) => kind === 'meadow' || kind === 'verge' || kind === 'foot' || kind === 'grass' || (kind === 'shrubs' && !flower && !box);
+
+// A row whose back stands on turf has its lawn drawn here, sown or not.
+const turfed = ({ kind, style }) => kind === 'villa' && Boolean(style?.turf);
+export const hasSward = ({ sown, items = [] }) => Boolean(sown) || items.some(turfed);
+const grows = (street) => street.items.filter((item) => turfed(item) || (street.sown && (sowable(item) || item.kind === 'crowns' || item.kind === 'thicket')));
 
 const leafKey = (kind, leaf, v) => `shrub-${kind}-${leaf <= 0.32 ? 'fine' : 'broad'}-${v}`;
 
@@ -93,6 +98,9 @@ const plants = (item) => {
       return [[leafKey(kinds[Math.floor(luck(n, 7) * kinds.length)], leaf / stretch, n % SHRUBS), x, z, 0, luck(n, 33) * Math.PI * 2, wide / MODEL.wide, high / MODEL.tall, wide / MODEL.wide, 0, ...tone.map((c) => c / MODEL.gray)]];
     });
   }
+  if (item.kind === 'villa') {
+    return yardBlades(item).map(({ x, z, y, tall, tint, n }) => [`tuft-${n % (VARIANTS + 2)}`, x, z, y, luck(n, 116) * Math.PI * 2, 1.5, tall, 1.5, 0, ...tint]);
+  }
   return grassStrips(item).flatMap(([a, b, o0, o1, per, y, tall, seed]) => {
     const F = front(a, b);
     return Array.from({ length: Math.round(F.long * per) }, (_, i) => {
@@ -103,8 +111,9 @@ const plants = (item) => {
 };
 
 // Every plant of the sown streets, in city meters, with a rank that says which give way first as they thin out.
-export const sow = (placed) => placed.filter(({ sown }) => sown).flatMap((street) => street.items.filter((item) => sowable(item) || item.kind === 'crowns' || item.kind === 'thicket')
-  .flatMap((item) => plants(item).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to }))))
+export const sow = (placed) => placed.filter(hasSward).flatMap((street) => grows(street)
+  // What stands where decides how the back of a house is laid out.
+  .flatMap((item) => standingAt([street.x, street.z], () => plants(item)).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to }))))
   .concat(placed.filter(({ model }) => model === 'bridge').flatMap(bridgePieces))
   .map((plant, i) => Object.assign(plant, { rank: luck(i, 77) }));
 
@@ -238,7 +247,7 @@ export const createSward = ({ now = () => performance.now(), slice = SOW_SLICE }
     let job = rising.get(street);
     if (!job) {
       // The pieces of a bridge are few, and are had at once.
-      job = { todo: street.items.filter((item) => sowable(item) || item.kind === 'crowns' || item.kind === 'thicket'), waiting: street.model === 'bridge' ? sow([street]) : [], lots: [], count: 0 };
+      job = { todo: street.model === 'bridge' ? [] : grows(street), waiting: street.model === 'bridge' ? sow([street]) : [], lots: [], count: 0 };
       rising.set(street, job);
     }
     const until = now() + slice;

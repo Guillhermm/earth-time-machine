@@ -770,7 +770,7 @@ const fixtures = (G, list, seed, tall, taken) => {
 };
 
 // A roof of corrugated sheets on two posts over the laundry by the back door, or a short one of tiles.
-const leanTo = (G, s0, s1, seed, light) => {
+const leanTo = (G, s0, s1, seed, light, dressed) => {
   const reach = 1.15 + 0.35 * luck(seed, 51);
   const [high, low] = [2.55, 2.22];
   const timber_ = coat([0.42, 0.31, 0.21], 'timber');
@@ -778,7 +778,8 @@ const leanTo = (G, s0, s1, seed, light) => {
   const beam = G.block(s0, s1, reach - 0.13, reach - 0.04, low - 0.1, low, timber_);
   if (luck(seed, 52) < 0.4) return [...posts, ...beam, ...(light ? tiles : barrels)(G, s0 - 0.1, s1 + 0.1, [0.02, high], [reach + 0.1, low], [0.66, 0.36, 0.24], seed, light)];
   const color = [[0.56, 0.58, 0.58], [0.68, 0.69, 0.68], [0.5, 0.38, 0.32]][Math.floor(luck(seed, 53) * 3)];
-  const n = light ? 4 : Math.round((s1 - s0 + 0.2) / 0.09);
+  // A dressed row is seen from its yard even when drawn for weight: its sheet keeps the waves.
+  const n = light && !dressed ? 4 : Math.round((s1 - s0 + 0.2) / 0.09);
   const at = (i) => [s0 - 0.1 + (i * (s1 - s0 + 0.2)) / n, i % 2 ? 0.035 : 0];
   return [...posts, ...beam, ...Array.from({ length: n }, (_, i) => {
     const [[p, up], [q, next]] = [at(i), at(i + 1)];
@@ -900,7 +901,7 @@ const HOUSE = {
         ...(light ? [...courses(1), ...courses(-1)] : [])]),
       ...F.bar([[s0 - 0.3, -deep - reach - 0.09, eave - 0.07, 0.055], [s1 + 0.3, -deep - reach - 0.09, eave - 0.11, 0.055]], light ? 4 : 7, pipe),
       ...G.bar([[drop, reach + 0.09, eave - 0.12, 0.045], [drop, 0.09, eave - 0.55, 0.045], [drop, 0.09, 0.2, 0.045], [drop, house.parting === 0 ? 0.09 : 0.28, 0.06, 0.045]], light ? 4 : 7, pipe),
-      ...(covered ? [...leanTo(G, a, b, mark, light), ...laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed)] : []),
+      ...(covered ? [...leanTo(G, a, b, mark, light, house.dressed), ...laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed)] : []),
       // A dressed wall has things fixed to it.
       ...(!house.dressed || light ? [] : fixtures(G, list, mark, tall, covered ? [{ s: a, wide: b - a }] : [])),
       // On some walls a patch of newer mortar.
