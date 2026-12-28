@@ -11,7 +11,7 @@ const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
 
-const stand = () => {
+const stand = (sources = []) => {
   const numbers = new Map();
   const live = { buffer: new Set(), vertexArray: new Set(), texture: new Set() };
   const make = (kind, made = {}) => { live[kind].add(made); return made; };
@@ -35,6 +35,7 @@ const stand = () => {
     getVertexAttrib: (i) => array.at[i] ?? null,
     getParameter: (name) => (name === gl.ARRAY_BUFFER_BINDING ? bound : name === gl.ELEMENT_ARRAY_BUFFER_BINDING ? array.elements : 0),
     getUniformLocation: (program, name) => ({ name }),
+    shaderSource: (shader, text) => sources.push(text),
     getShaderParameter: () => true, getProgramParameter: () => true, getExtension: () => null,
     checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
   };
@@ -52,8 +53,9 @@ const stand = () => {
 const triangle = () => ({ points: Float32Array.from({ length: 30 }, (_, i) => [0, 3, 6][Math.floor(i / 10)] * (i % 10 === 0) + (i === 22 ? 3 : 0)), order: Uint16Array.of(0, 1, 2) });
 
 // Opens the city over the stand-ins, noting in order the streets the workers are asked to shape.
-const open = async () => {
-  const { gl, counts } = stand();
+const open = async (light = 0) => {
+  const sources = [];
+  const { gl, counts } = stand(sources);
   const asked = [];
   const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
@@ -81,10 +83,10 @@ const open = async () => {
     city, growth: raw('growth.bin', Uint8Array), buildings: data('buildings.bin'), roads: data('roads.bin'), shore: data('shore.bin'),
     rocky: json('rocky.json'), notch: data('notch.bin'), streams: data('streams.bin'), bridges: data('bridges.bin'), beach: data('beach.bin'), walls: data('walls.bin'), garden: data('palms.bin'),
     landmarks: ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(json), banks: {}, lawn: {},
-    ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light: 0,
+    ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light,
   });
   const at = (lon, lat) => settle({ ...toWorld(city, { lon, lat }), distance: 14, yaw: 200, pitch: 0 }, city);
-  return { scene, counts, asked, city, at };
+  return { scene, counts, asked, city, at, sources };
 };
 const moment = { sea: 0, year: 2026, from: null, to: null, blend: 0, sand: 0, ice: 0, lava: 0, natural: 0, cool: 0, beasts: 0 };
 
@@ -137,4 +139,13 @@ test('during a flight the street at its destination is shaped before any other',
   const reached = [first.path, ...first.items.map((item) => item.path)].filter(Boolean).flat()
     .some(([x, z]) => Math.hypot(first.x + x - goal.x, first.z + z - goal.z) < LANDING + 5);
   assert.ok(reached, `${first.id} was asked first`);
+});
+
+test('the light modes spare the reading of trees beside each roof corner', async () => {
+  for (const light of [0, 1]) {
+    const { sources } = await open(light);
+    const roofs = sources.filter((text) => text.includes('woods = house'));
+    assert.equal(roofs.length, 1);
+    assert.equal(roofs[0].includes('#define PLAIN 1'), light > 0);
+  }
 });

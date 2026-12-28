@@ -223,11 +223,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
   // The light modes compile the surfaces as they were before the tiles, so that they pay nothing for them.
-  const inMode = (fragment) => (light ? fragment.replace('\n', '\n#define PLAIN 1\n') : fragment);
+  const inMode = (shader) => (light ? shader.replace('\n', '\n#define PLAIN 1\n') : shader);
   const programs = {
     sky: build(gl, source.SKY_VERTEX, inMode(source.SKY_FRAGMENT)),
     land: build(gl, source.TERRAIN_VERTEX, inMode(source.TERRAIN_FRAGMENT)),
-    box: build(gl, source.BUILDING_VERTEX, inMode(source.BUILDING_FRAGMENT)),
+    box: build(gl, inMode(source.BUILDING_VERTEX), inMode(source.BUILDING_FRAGMENT)),
     sea: build(gl, source.SEA_VERTEX, inMode(source.SEA_FRAGMENT)),
     road: build(gl, source.ROAD_VERTEX, inMode(source.ROAD_FRAGMENT)),
     stream: build(gl, source.STREAM_VERTEX, inMode(source.STREAM_FRAGMENT)),

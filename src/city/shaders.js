@@ -833,6 +833,9 @@ flat out vec3 trait;
 flat out vec4 plan;
 // The year a modeled street takes the place of this estimated building, in sixteenths, or 0.
 layout(location = 5) in float gone;
+#ifndef PLAIN
+out float woods;
+#endif
 void main() {
   vec2 center = place * span;
   float tall = turnTall.y * 655.35, luck = bornLuck.y, born = bornLuck.x * 65535.0;
@@ -882,6 +885,11 @@ void main() {
   vec2 inside = abs(vec2(off.x * cos(a) + off.y * sin(a), -off.x * sin(a) + off.y * cos(a))) - s * 0.5;
   if (max(inside.x, inside.y) < 2.0 && eye.y < base + tall + 1.0) rise = 0.0;
   if (gone > 0.0 && moment.x >= gone / 16.0) rise = 0.0;
+#ifndef PLAIN
+  // Trees beside a house leave that side of its roof damp.
+  vec2 aside = spot.xz + normalize(spot.xz - center + 0.001) * 6.0;
+  woods = house && level > 1.5 && rise > 0.0 ? wooded(groundAt(aside / span, vec2(0.0), vec2(0.0))) : 0.0;
+#endif
   gl_Position = rise <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : camera * vec4(spot, 1.0);
 }`;
 
@@ -892,6 +900,20 @@ in float level;
 flat in vec3 trait;
 flat in vec4 plan;
 out vec4 color;
+
+#ifndef PLAIN
+in float woods;
+// How far soot and moss have darkened a roof at a spot, in meters along the eave and up the slope: soft areas that run
+// down it, thicker toward the eave and where it stays damp. Nothing here follows the tiles.
+float aged(vec2 at, float up, float damp) {
+  vec2 w = at + 0.6 * (vec2(noise(at * 0.9), noise(at * 0.9 + 17.0)) - 0.5);
+  float broad = noise(vec2(w.x * 0.8, w.y * 0.25));
+  float middle = noise(vec2(dot(w, vec2(0.8, 0.6)), dot(w, vec2(-0.6, 0.8))) * vec2(1.9, 1.1) + 31.0);
+  float runs = noise(vec2(w.x * 6.0, w.y * 0.7) + 5.0);
+  float low = 1.0 - smoothstep(0.0, 1.1, up);
+  return smoothstep(0.36, 1.2, 0.46 * broad + 0.26 * middle + 0.28 * runs + 0.26 * low + 0.16 * damp);
+}
+#endif
 
 vec3 turned(vec3 v) { return vec3(v.x * plan.x + v.z * plan.y, v.y, -v.x * plan.y + v.z * plan.x); }
 
@@ -1092,20 +1114,24 @@ void main() {
       gain = 1.0 + ridges * (0.26 * sin(tile.x * 6.2831853) - 0.30 * smoothstep(0.80, 1.0, fract(tile.y)));
       clay *= 1.0 + 0.22 * (hash(floor(tile) + luck * 99.0) - 0.5) * ridges;
 #else
-      // Courses of tiles run down the slope, each with its own tone, fired clay up close, and moss in the channels of the older.
+      // Courses of tiles run down the slope, each with its own tone, fired clay up close.
       vec2 tile = slope / vec2(0.24, 0.38);
       // A tile here and there has slid down its column.
       float slid = step(0.965, hash(floor(tile) + luck * 41.0));
       tile.y += 0.3 * slid;
       float wave = sin(tile.x * 6.2831853), each = hash(floor(tile) + luck * 99.0) - 0.5;
       gain = 1.0 + ridges * (0.14 * wave - 0.30 * smoothstep(0.80, 1.0, 1.0 - fract(tile.y)));
-      // Some are far darker than their neighbors: newer, burnt or grown black.
-      clay *= 1.0 + (0.18 * each - 0.17 * step(0.46, -each)) * ridges;
+      // A tile here and there has a tone a little off its neighbors'.
+      clay *= 1.0 + 0.14 * each * ridges;
       if (grain < 0.03) clay *= 1.0 + 0.22 * (noise(slope * 38.0) - 0.5);
-      // Moss and black keep to the slopes the sun leaves alone.
-      float damp = step(sunlit, 0.0) + 1.0 - smoothstep(0.1, 0.6, dot(out3, sun));
-      float moss = smoothstep(0.66 - 0.12 * damp, 0.85 - 0.12 * damp, noise(slope * 1.3 + luck * 31.0)) * smoothstep(0.5, -0.8, wave);
-      clay = mix(clay, vec3(0.25, 0.26, 0.17), 0.8 * moss * ridges * clamp(damp + step(0.6, fract(luck * 13.7)), 0.0, 1.0));
+      // Soot and moss keep to what the sun and the trees leave damp.
+      // Too far to tell, a roof skips the noise this takes.
+      if (close > 0.0) {
+        float damp = clamp(1.0 - smoothstep(0.1, 0.6, dot(out3, sun)) + woods, 0.0, 1.0);
+        float old = aged(slope + luck * vec2(31.0, 57.0), local.y - trait.z + 0.12, damp);
+        old *= close * (0.55 + 0.45 * fract(luck * 13.7)) * (0.75 + 0.5 * noise(slope * 11.0));
+        clay *= mix(vec3(1.0), vec3(0.52, 0.53, 0.47), old);
+      }
 #endif
     }
 #ifdef PLAIN

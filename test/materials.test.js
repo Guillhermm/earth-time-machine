@@ -94,7 +94,7 @@ test('the light modes read no tile and take no memory for them', () => {
   });
   assert.match(expand(ROAD_FRAGMENT, false), /matter\(\d, spot\.xz/);
   const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
-  assert.match(scene, /light \? fragment\.replace\('\\n', '\\n#define PLAIN 1\\n'\) : fragment/);
+  assert.match(scene, /light \? shader\.replace\('\\n', '\\n#define PLAIN 1\\n'\) : shader/);
   assert.match(scene, /const materialsShown = light \? /);
 });
 
