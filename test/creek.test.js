@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
+import { front } from '../src/city/detail.js';
+import { RIVERSIDE, meadowSpots } from '../src/city/riverside.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const read = (name) => JSON.parse(readFileSync(new URL(name, folder)));
@@ -26,17 +28,19 @@ for (let i = 6; i < rows.length; i += 6) {
 }
 
 // Meters of dry bank left between a spot and the water, which wanders a few decimeters past its mapped width.
-const dry = ([lon, lat]) => {
-  const { x, z } = toWorld(city, { lon, lat });
-  return course.reduce((best, [cx, cz, half]) => Math.min(best, Math.hypot(x - cx, z - cz) - half), Infinity);
-};
+const flat = ([lon, lat]) => { const { x, z } = toWorld(city, { lon, lat }); return [x, z]; };
+const dryAt = ([x, z]) => course.reduce((best, [cx, cz, half]) => Math.min(best, Math.hypot(x - cx, z - cz) - half), Infinity);
+const dry = (spot) => dryAt(flat(spot));
 const BANK = 0.7;
 
 // These stand high over the water, or only say where trees are kept away.
-const OVERHEAD = ['crowns', 'cables', 'wiring', 'clearing'];
+const OVERHEAD = ['cables', 'wiring', 'clearing'];
+// Sown or built over a width of their own, so held to the water by what is made of them.
+const SPREAD = ['meadow', 'grass', 'clutter'];
 const CLOSED = ['ground', 'shed', 'gable', 'rubble', 'foot'];
 // Points a quarter of a meter or so apart along the piece, since a side can cross the water between two corners.
-const along = ({ kind, path }) => (path.length < 2 ? path : path.slice(0, CLOSED.includes(kind) ? path.length : -1).flatMap((a, i) => {
+// A trunk stands at each point of a row of crowns, and nothing between them.
+const along = ({ kind, path }) => (path.length < 2 || kind === 'crowns' ? path : path.slice(0, CLOSED.includes(kind) ? path.length : -1).flatMap((a, i) => {
   const b = path[(i + 1) % path.length];
   return Array.from({ length: 41 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / 40, a[1] + ((b[1] - a[1]) * k) / 40]);
 }));
@@ -45,10 +49,33 @@ test('nothing of the creek street lies over the water or on the foot of its bank
   assert.equal(creekStreet.length, 4);
   assert.ok(course.length > 100);
   const items = creekStreet.flatMap((l) => l.items.map((item, k) => ({ ...item, name: `${l.id} ${k} ${item.kind}` })))
-    .filter((item) => item.path && !OVERHEAD.includes(item.kind));
+    .filter((item) => item.path && !OVERHEAD.includes(item.kind) && !SPREAD.includes(item.kind));
   const nearest = items.map((item) => [item.name, Math.min(...along(item).map(dry))]);
   assert.ok(nearest.some(([, d]) => d < 1.5), 'the street does come to the water');
   assert.deepEqual(nearest.filter(([, d]) => d < BANK).map(([name, d]) => `${name} ${d.toFixed(2)}`), []);
+});
+
+// A clump of grass reaches some three decimeters from its foot.
+const CLUMP = 0.3;
+// Where the blades of a strip of grass stand, out to its far edge.
+const swath = ({ path: [a, b], from = 0, to = 0.6 }) => {
+  const F = front(flat(a), flat(b));
+  return Array.from({ length: 101 }, (_, i) => [from, (from + to) / 2, to].map((out) => { const [x, , z] = F.at((F.long * i) / 100, out, 0); return [x, z]; })).flat();
+};
+const sown = {
+  meadow: (item) => meadowSpots({ ...item, path: item.path.map(flat) }).map(({ at }) => dryAt(at) - CLUMP),
+  grass: (item) => swath(item).map((at) => dryAt(at) - CLUMP),
+  clutter: (item) => {
+    const mesh = RIVERSIDE.clutter({ ...item, path: item.path.map(flat) });
+    return Array.from({ length: mesh.length / 10 }, (_, i) => dryAt([mesh[i * 10], mesh[i * 10 + 2]]));
+  },
+};
+
+test('no meadow, strip of grass or thing lying about reaches into the creek', () => {
+  const wet = creekStreet.flatMap((l) => l.items.flatMap((item, k) => (SPREAD.includes(item.kind)
+    ? [[`${l.id} ${k} ${item.kind}`, sown[item.kind](item).filter((d) => d < 0).length]] : [])));
+  assert.ok(wet.length > 20);
+  assert.deepEqual(wet.filter(([, n]) => n), []);
 });
 
 test('every run of wire on the creek street starts, turns and ends at a pole', () => {
