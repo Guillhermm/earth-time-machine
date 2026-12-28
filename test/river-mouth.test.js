@@ -126,7 +126,7 @@ test('the face of a scarp is painted past the water and nowhere on the water or 
     const { run, grit, SAND_DRY, SAND_DAMP, SAND_SOAKED } = glsl(0.5);
     return run(between('vec3 wall =', '// Beyond the step'), {
       grit, SAND_DRY, SAND_DAMP, SAND_SOAKED, lit: [1, 1, 1], sunlit: 1, lightOn: () => [1, 1, 1], outward: [0, 1], p: [0, 0, 0], sun: [0, 1, 0], seen: 2, edge: 0,
-      deep, pixel: 0.05, water, sandy: 1, scarp, along: 0, moment: [2026, 0, 0, 0],
+      deep, pixel: 0.05, water, sandy: 1, scarp, along: 0, moment: [2026, 0, 0, 0], close: 0,
     }, ['cut']).cut;
   };
   assert.ok(painted(1, -1) > 0.95, 'the face');
@@ -381,4 +381,55 @@ test('a creek is read along a heading that turns evenly round each bend, not alo
   }
   assert.ok(Math.abs(heading(2, 4, 1) - heading(2, 1, 0)) > 0.3, 'it does turn');
   assert.match(STREAM_FRAGMENT, /vec2 course = normalize\(at\.course \+ 1e-6\);\s*vec4 near_ = creek\(p, dir, course, across < 0\.0 \? -off : off,/);
+});
+
+// The creek's own functions, run as they are written, counting what they read of the noise.
+const bed = (noise = 0.5) => {
+  const read = { count: 0 };
+  const functions = compile(STREAM_FRAGMENT, ['some', 'shore', 'bedUnder', 'lipSeen'], { noise: () => { read.count++; return noise; }, sign: Math.sign, float: Number });
+  return { ...functions, read };
+};
+const constant = (name) => Number(STREAM_FRAGMENT.match(new RegExp(`const float [^;]*\\b${name} = ([\\d.]+)`))[1]);
+
+test('a creek lies sunk some decimeters between banks that climb back to the land', () => {
+  const { bedUnder } = bed();
+  const half = 1.3, slope = constant('SLOPE');
+  assert.ok(Math.abs(bedUnder(0, 0, half, 1) + 0.34) < 1e-9, `${bedUnder(0, 0, half, 1)} in the middle`);
+  const on = bedUnder(half + slope / 2, 0, half, 1);
+  assert.ok(on < -0.05 && on > -0.3, `${on} half way up`);
+  assert.equal(bedUnder(half + slope + 0.1, 0, half, 1), 0);
+  assert.notEqual(bed(1).shore(1.3, 4, half, 1), bed(0).shore(1.3, 4, half, 1), 'the edge wanders');
+});
+
+test('the mud of a bank gives way to the land at its lip instead of ending on a line', () => {
+  const { lipSeen } = bed();
+  const slope = constant('SLOPE');
+  assert.equal(lipSeen(0.1, [0, 0], 1), 1);
+  const lip = lipSeen(slope + 0.1, [0, 0], 1);
+  assert.ok(lip > 0.05 && lip < 0.95, `${lip} at the lip`);
+  assert.equal(lipSeen(slope + 0.6, [0, 0], 1), 0);
+  assert.match(STREAM_FRAGMENT, /return vec4\(c, lipSeen\(e, at\.xz, detail\)\);/);
+});
+
+test('the fine grain of a creek is read only from near', () => {
+  const near = bed(), far = bed();
+  near.bedUnder(1.5, 0, 1.3, 1);
+  far.bedUnder(1.5, 0, 1.3, 0);
+  assert.deepEqual([near.read.count, far.read.count], [3, 1]);
+});
+
+test('water is claimed nearer than any bank, so no stretch paints its mud over the water of another', () => {
+  const [, claim] = STREAM_FRAGMENT.match(/float near = t \* \(([^;]+)\);/);
+  const at = new Function('deep', 'close', `return ${claim};`);
+  assert.ok(at(0.5, 1) < at(-0.5, 1));
+  assert.equal(at(-0.5, 0), at(0.5, 0), 'a river with no creek is claimed as before');
+});
+
+test('what stands in a creek is seen down to its water, below the land', () => {
+  assert.match(STREAM_FRAGMENT, /if \(close > 0\.0 && deep > 0\.0 && dir\.y < -0\.05\) ground = [^;]*\(SUNK - 0\.2\)/);
+});
+
+test('where the creek covers the plain strip whole, the strip is not worked out', () => {
+  assert.match(STREAM_FRAGMENT, /vec3 c = close < 1\.0 \? brook\(/);
+  assert.match(STREAM_FRAGMENT, /vec3 rgb = close < 1\.0 \? /);
 });

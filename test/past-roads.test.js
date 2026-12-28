@@ -278,7 +278,7 @@ test('a year of new roads sends only the patches it changes, and the lots over t
 });
 
 test('in the past a stream has earth banks with grass, and today the ones it had', () => {
-  const [, when, block] = /if \((moment\.x <= \d+\.0 && sandy < 1\.0)\) \{([^}]*)\}/.exec(STREAM_FRAGMENT);
+  const [, when, block] = /if \((moment\.x <= \d+\.0 && sandy < 1\.0) && close < 1\.0\) \{([^}]*)\}/.exec(STREAM_FRAGMENT);
   const stands = new Function('moment', 'sandy', `return ${when}`);
   assert.deepEqual([1975, 2000, 2026].map((x) => stands({ x }, 0)), [true, true, false]);
   assert.equal(stands({ x: 1975 }, 1), false, 'a beach keeps its sand');

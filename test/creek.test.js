@@ -19,8 +19,8 @@ const nextTrunks = landmarks.filter((l) => l.id?.startsWith('tabatingaSoares'))
 
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const gate = STREAM_FRAGMENT.slice(STREAM_FRAGMENT.lastIndexOf('void main()')).match(/float close = ([^;]+);/)[1];
-const run = new Function('float', 'smoothstep', 'lavish', 'sandy', 'atMouth', 'reach', 't', 'moment', `return ${gate};`);
-const creek = ({ lavish = 1, sandy = 0, atMouth = 0, reach = 1.3, t = 20, past = 0 } = {}) => run(Number, smoothstep, lavish, sandy, atMouth, reach, t, { z: past });
+const run = new Function('float', 'smoothstep', 'lavish', 'sandy', 'atMouth', 'reach', 't', 'moment', 'sized', `return ${gate};`);
+const creek = ({ lavish = 1, sandy = 0, atMouth = 0, reach = 1.3, t = 20, past = 0, dug = 0 } = {}) => run(Number, smoothstep, lavish, sandy, atMouth, reach, t, { z: past }, { z: dug });
 
 test('only a narrow stream seen from near, outside the light modes, is drawn as a sunk creek', () => {
   assert.equal(creek(), 1);
@@ -31,6 +31,7 @@ test('only a narrow stream seen from near, outside the light modes, is drawn as 
   assert.equal(creek({ atMouth: 1 }), 0);
   assert.equal(creek({ t: 220 }), 0);
   assert.equal(creek({ past: 30 }), 0, 'under a sea of the past');
+  assert.equal(creek({ dug: 1 }), 0, 'a canal, drain or ditch keeps its strip');
 });
 
 // The water bends round each corner of the mapped line, from the middle of one stretch to the middle of the next, so the

@@ -2,7 +2,9 @@
 // and the two after its end on the same river. Where a river begins or ends, the missing points repeat the last one known.
 // Last come the widths of the stretch before and the one after, so a river that widens does so without steps.
 export const STRIDE = 16;
-export const chained = (streams) => {
+// The distance along is told in decimeters, and added up from the head of each river across its ways: the meters of the
+// table, rounded at each stretch and starting again with each way, made whatever is drawn along the water jump.
+export const chained = (streams, { width, depth } = { width: 65535, depth: 65535 }) => {
   const count = streams.length / 6;
   const out = new Uint16Array(count * STRIDE);
   // A river mapped as several ways carries on in a row further off. It is followed only where one stretch ends and one starts:
@@ -33,6 +35,19 @@ export const chained = (streams) => {
     const n2 = later >= 0 ? point(later, 2) : n1;
     out.set([...p2, ...p1, ...n1, ...n2, streams[(one >= 0 ? one : i) * 6 + 4], streams[(next >= 0 ? next : i) * 6 + 4]], i * STRIDE + 6);
   }
+  const long = (i) => Math.hypot(((streams[i * 6 + 2] - streams[i * 6]) / 65535) * width, ((streams[i * 6 + 3] - streams[i * 6 + 1]) / 65535) * depth);
+  const told = new Set();
+  const tell = (head) => {
+    let total = streams[head * 6 + 5] % 32768;
+    for (let i = head; i >= 0 && !told.has(i); i = following(i)) {
+      out[i * STRIDE + 5] = (Math.round(total * 10) % 32768) + (streams[i * 6 + 5] >= 32768 ? 32768 : 0);
+      told.add(i);
+      total += long(i);
+    }
+  };
+  for (let i = 0; i < count; i++) if (previous(i) < 0) tell(i);
+  // A river that closes on itself has no head.
+  for (let i = 0; i < count; i++) if (!told.has(i)) tell(i);
   return out;
 };
 

@@ -506,7 +506,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The strips read the same joints: inRuns points them at its buffer, so they only need enabling.
   gl.bindVertexArray(strips.array);
   [4, 5].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
-  const streamCells = cellsOf(chained(streams), STRIDE, city);
+  const streamCells = cellsOf(chained(streams, city), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
   const bridge = mesh(deckMesh(), long, [[4, 0], [2, 8]], 12);

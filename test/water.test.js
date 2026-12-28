@@ -53,7 +53,7 @@ test('each stretch of river knows the two before and the two after it', () => {
   const out = chained(streams);
   assert.equal(out.length, 4 * STRIDE);
   const around = (i) => [...out.subarray(i * STRIDE + 6, i * STRIDE + STRIDE)];
-  assert.deepEqual([...out.subarray(STRIDE, STRIDE + 6)], [10, 0, 20, 5, 500, 2]);
+  assert.deepEqual([...out.subarray(STRIDE, STRIDE + 6)], [10, 0, 20, 5, 500, 110]);
   assert.deepEqual(around(0), [0, 0, 0, 0, 20, 5, 30, 5, 500, 500]);
   assert.deepEqual(around(1), [0, 0, 0, 0, 30, 5, 30, 5, 500, 500]);
   assert.deepEqual(around(2), [0, 0, 10, 0, 30, 5, 30, 5, 500, 500]);
@@ -74,4 +74,11 @@ test('a river mapped as two ways carries on across them, and a confluence does n
   const joining = row(10, 9, 10, 0, 300);
   assert.deepEqual(around([wide, other, narrow, other, joining], 0).slice(4), [10, 0, 10, 0, 2600, 2600], 'two ways end there');
   assert.deepEqual(around([wide, other, narrow, other, joining], 2).slice(0, 4), [10, 0, 10, 0]);
+});
+
+test('the distance along a river is told in decimeters and runs on across its ways and joins', () => {
+  // Two ways of one river, the second given first, and a ditch alone. The town is as wide as the table's steps, so they are meters.
+  const rows = [10, 0, 30, 0, 300, 0, 0, 0, 4, 0, 300, 100, 4, 0, 10, 0, 300, 4, 50, 50, 60, 50, 200, 32768 + 7];
+  const out = chained(new Uint16Array(rows));
+  assert.deepEqual([0, 1, 2, 3].map((i) => out[i * STRIDE + 5]), [1100, 1000, 1040, 32768 + 70]);
 });
