@@ -8,7 +8,7 @@ import { compile, expand } from './glsl.js';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, windowIn, doorIn } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -2025,6 +2025,26 @@ test('a pane eight millimeters before its wall stays before it, anywhere along t
   // The difference of two city coordinates is only exact if the processor takes it.
   assert.match(scene, /gl\.uniformMatrix4fv\(at\('nearby'\), false, casting \? seeing : fromEye\);/);
   assert.match(scene, /gl\.uniform3f\(at\('shift'\), \.\.\.\(casting \? \[x, 0, z\] : \[x - eye\[0\], -eye\[1\], z - eye\[2\]\]\)\);/);
+});
+
+// A camera can stand inside a modeled house and see its windows from behind, where hidden faces of one plane would flicker.
+test('neither the glass, the leaf nor the reveals of an opening share a plane with its frame', () => {
+  const F = wallFront([0, 0], [6, 0]);
+  const hole = { s: 1, wide: 1.6, low: 0.9, high: 2.1 };
+  const meshes = [windowIn(F, hole, 0, { frame: [0.6, 0.6, 0.6] }), doorIn(F, hole, 0, { color: [0.4, 0.2, 0.1] })];
+  for (const mesh of meshes) {
+    const tris = [];
+    for (let i = 0; i < mesh.length; i += 30) {
+      const spans = [0, 1, 2].map((a) => [0, 10, 20].map((o) => mesh[i + o + a])).map((v) => [Math.min(...v), Math.max(...v)]);
+      tris.push({ spans, role: Math.floor(mesh[i + 9]) });
+    }
+    // Only what stands in the opening itself: the sill and the head are on the wall.
+    const inside = tris.filter(({ spans: [, [low, high]] }) => low >= hole.low && high <= hole.high);
+    const shared = inside.flatMap((p, i) => inside.slice(i + 1).filter((q) => p.role !== q.role && [0, 1, 2].some((a) => p.spans[a][1] - p.spans[a][0] < 1e-6
+      && q.spans[a][1] - q.spans[a][0] < 1e-6 && Math.abs(p.spans[a][0] - q.spans[a][0]) < 0.001
+      && [0, 1, 2].filter((b) => b !== a).every((b) => Math.min(p.spans[b][1], q.spans[b][1]) - Math.max(p.spans[b][0], q.spans[b][0]) > 0.001))).map((q) => `${p.role} and ${q.role}`));
+    assert.deepEqual([...new Set(shared)], []);
+  }
 });
 
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
