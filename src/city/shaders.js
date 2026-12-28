@@ -3068,7 +3068,7 @@ vec3 trodden(vec3 dye, vec2 q, float near) {
   return dye * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5)) * dampEarth(q);
 }
 // Damp, runs, chips and the shade of the corner with the ground on a wall; soot and lichen on clay.
-vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float mid, bool flat_) {
+vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, vec3 n, float grain, float mid, bool flat_) {
   float h = p.y - heightAt(p.xz);
   vec3 grime = vec3(0.24, 0.21, 0.15);
   // Whitewash and pale paint give back more light than the sums below allow them on a face turned from the sun.
@@ -3077,8 +3077,19 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     // Fired clay: soot and lichen in blots over the tone of each tile.
     // Faded out with distance, or the soot of many tiles runs together into dark clouds.
     c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 6.0 + p.y)) * noise(p.xz * 29.0));
+#ifdef PLAIN
     // Specks no wider than a tile: broader ones cross the courses as flat patches with a hard rim.
     return mix(c, vec3(0.52, 0.53, 0.42), 0.3 * smoothstep(0.62, 0.86, noise(p.xz * 24.0 + p.y * 7.0)) * smoothstep(0.45, 0.75, noise(p.xz * 5.0 + 4.0)) * mid);
+#else
+    // Lichen and moss, soft at every edge, where the sun leaves the clay damp. The noise is laid on the world as it stands:
+    // turned by each pixel's own normal, coordinates this far from the origin land anywhere and speckle the roof.
+    vec2 at = mod(p.xz, 512.0) + vec2(0.0, p.y * 1.7);
+    float damp = 1.0 - smoothstep(0.1, 0.7, dot(n, sun));
+    float soft = 0.45 * noise(at * 1.6 + 31.0) + 0.35 * noise(at * 6.0 + 5.0) + 0.2 * noise(at * 19.0);
+    float old = smoothstep(0.36, 0.76, soft + 0.2 * damp) * mid;
+    c *= mix(vec3(1.0), vec3(0.6, 0.66, 0.54), 0.65 * old);
+    return mix(c, vec3(0.5, 0.52, 0.41), 0.24 * old * smoothstep(0.45, 0.85, noise(at * 27.0)));
+#endif
   }
   // Beaten sand (lane.js) has its damp and its tracks in its own colors.
   // Old concrete: the pebbles of its mix worn bare, pits, and hairline cracks that wander.
@@ -3273,7 +3284,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
   if (!flat_ && under > -0.5) c = streaked(c, q, under);
 #endif
-  return weathered(c, base, kind, q, p, grain, mid, flat_);
+  return weathered(c, base, kind, q, p, n, grain, mid, flat_);
 }
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
 vec3 parking(vec2 q) {

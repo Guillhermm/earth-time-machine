@@ -1851,6 +1851,15 @@ test('the soil round a tree lies on the floor its street lays there', () => {
   assert.ok(soil([tree]).every((y) => y > -0.01 && y < 0.04));
 });
 
+test('lichen takes a roof tile from its lower edge, more toward the eave', () => {
+  const made = corners(tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], 1)).filter((c) => c[9] === DETAIL_ROLE.tile);
+  const green = (list) => list.reduce((sum, c) => sum + c[7] / c[6], 0) / list.length;
+  // Cover tiles only: the channels under them are clay in shadow.
+  const covers = made.slice(10 * 6);
+  const rows = [0, 1, 2].map((j) => covers.slice(j * 10 * 18, (j + 1) * 10 * 18));
+  assert.ok(green(rows[2]) > green(rows[0]) * 1.05, `${green(rows[0])} ${green(rows[2])}`);
+});
+
 test('the strips of a roof tile share the corners between them', () => {
   const slope = (seed) => tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], seed);
   const made = corners(slope(1)).filter((c) => c[9] === DETAIL_ROLE.tile);

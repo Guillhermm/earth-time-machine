@@ -165,6 +165,7 @@ export const doorIn = (F, hole, out, { color, step = 0.34 }) => {
   ];
 };
 
+const LICHEN = [0.46, 0.47, 0.36];
 // Clay tiles one by one down a slope from the ridge (s, out, up) to the eave, each a rounded strip with its lower edge lifted.
 export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, seed = 1, light = false) => {
   // From afar the slope is one sheet of the same clay.
@@ -205,12 +206,15 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
     const [i, j] = [n % across, Math.floor(n / across)];
     const slip = j === down - 1 ? 0.35 * luck(n, seed) : 0.08 * luck(n, seed);
     const [t0, t1] = [j / down, (j + 1 + slip) / down];
-    const paint = coat(shade(color, 0.82 + 0.34 * luck(n, seed + 1)), 'tile');
+    const own = shade(color, 0.82 + 0.34 * luck(n, seed + 1));
+    // Lichen takes a tile from its lower edge, and more the nearer the tile lies to the eave.
+    const grown = (0.1 + 0.9 * Math.min(1, t1) ** 2) * (0.4 + 0.6 * luck(n, seed + 3));
+    const [high, low] = [0.05, 0.32].map((much) => coat(own.map((v, k) => v + (LICHEN[k] - v) * much * grown), 'tile'));
     return cross_.slice(1).flatMap(([u, h], k) => {
       const [pu, ph] = cross_[k];
       const [a, b] = [s0 + (i + pu) * wide, s0 + (i + u) * wide];
-      const [p, q, r, v] = [[at(a, t0, ph * 0.7), k], [at(b, t0, h * 0.7), k + 1], [at(b, t1, h + 0.035), k + 1], [at(a, t1, ph + 0.035), k]]
-        .map(([spot, side]) => [...spot, ...round[side], ...paint]);
+      const [p, q, r, v] = [[at(a, t0, ph * 0.7), k, high], [at(b, t0, h * 0.7), k + 1, high], [at(b, t1, h + 0.035), k + 1, low], [at(a, t1, ph + 0.035), k, low]]
+        .map(([spot, side, paint]) => [...spot, ...round[side], ...paint]);
       return [...p, ...q, ...r, ...p, ...r, ...v];
     });
   }).flat());
