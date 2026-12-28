@@ -11,7 +11,11 @@ const read = (name) => JSON.parse(readFileSync(new URL(name, folder)));
 const city = read('city.json');
 const file = readFileSync(new URL('streams.bin', folder));
 const rows = new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
-const creekStreet = read('landmarks.json').filter((l) => l.id?.startsWith('tabatingaPonte'));
+const landmarks = read('landmarks.json');
+const creekStreet = landmarks.filter((l) => l.id?.startsWith('tabatingaPonte'));
+// The next street meets the creek with its trees only.
+const nextTrunks = landmarks.filter((l) => l.id?.startsWith('tabatingaSoares'))
+  .flatMap((l) => l.items?.map((item, k) => ({ ...item, name: `${l.id} ${k} ${item.kind}` })).filter((item) => item.kind === 'crowns') ?? []);
 
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const gate = STREAM_FRAGMENT.slice(STREAM_FRAGMENT.lastIndexOf('void main()')).match(/float close = ([^;]+);/)[1];
@@ -87,6 +91,12 @@ const sown = {
     return Array.from({ length: mesh.length / 10 }, (_, i) => dryAt([mesh[i * 10], mesh[i * 10 + 2]]));
   },
 };
+
+test('no trunk of the next street stands in the creek', () => {
+  const nearest = nextTrunks.map((item) => [item.name, Math.min(...item.path.map(dry))]);
+  assert.ok(nearest.some(([, d]) => d < 1.5), 'the street does come to the water');
+  assert.deepEqual(nearest.filter(([, d]) => d < BANK).map(([name, d]) => `${name} ${d.toFixed(2)}`), []);
+});
 
 test('no meadow, strip of grass or thing lying about reaches into the creek', () => {
   const wet = creekStreet.flatMap((l) => l.items.flatMap((item, k) => (SPREAD.includes(item.kind)
