@@ -2,7 +2,7 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, front, luck, litter, tufts } from './detail.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, front, standingAt, luck, cracks, litter, tufts } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
@@ -115,10 +115,15 @@ const slice = (a, b, s0, s1, out, deep, low, high, coat) => {
   return turned(parts, dir[0], dir[1], a[0], a[1]);
 };
 
-const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [] }) => {
+const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [], light = false }) => {
   const ring = wound(path);
   const coat = paint(color, surface, tall);
-  const walls = ring.flatMap((a, i) => face(a, ring[(i + 1) % ring.length], -1, tall, coat));
+  // Only plaster cracks in hairlines: sheet and block have joints of their own.
+  const walls = ring.flatMap((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    // The outside of the ring is to the left of the walk, where a front has its positive out.
+    return [...face(a, b, -1, tall, coat), ...(surface === 'plaster' && !light ? cracks(front(a, b), 0, { top: tall, tone: color }) : [])];
+  });
   const cap = ears(ring).flatMap(([a, b, c]) => up([a[0], tall, a[1]], [b[0], tall, b[1]], [c[0], tall, c[1]], paint(roof, 'corrugated')));
   // Doors, bands and ribbed panels stand just proud of a wall, given along the side from path[from] to path[from + 1].
   // The inside of a ring wound this way is to the right of the walk.
@@ -512,8 +517,8 @@ const FLOOR = {
 };
 
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
-export const streetscape = ({ items }) => {
-  const body = (list) => list.flatMap((item) => BODY[item.kind]?.(item) ?? []);
+export const streetscape = ({ items, x = 0, z = 0 }) => {
+  const body = (list) => list.flatMap((item) => standingAt([x, z], () => BODY[item.kind]?.(item)) ?? []);
   const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
   return {
     floor: items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []),

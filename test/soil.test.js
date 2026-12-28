@@ -5,8 +5,18 @@ import { SURFACE } from '../src/city/street.js';
 import { DETAIL_ROLE } from '../src/city/detail.js';
 import { compile } from './glsl.js';
 
-const full = LANDMARK_FRAGMENT.replace(/\n#(ifndef PLAIN|endif)\b[^\n]*/g, '');
-const light = LANDMARK_FRAGMENT.replace(/\n#ifndef PLAIN\n[\s\S]*?\n#endif/g, '');
+// The shader as the compiler sees it, in the normal mode or in the light ones.
+const seen = (plain) => {
+  const open = [];
+  return LANDMARK_FRAGMENT.split('\n').filter((line) => {
+    const [, word, name] = /^#(ifdef|ifndef|else|endif)\b\s*(\w*)/.exec(line) ?? [];
+    if (word === 'else') open.push(!open.pop());
+    else if (word === 'endif') open.pop();
+    else if (word) open.push((name === 'PLAIN' && plain) === (word === 'ifdef'));
+    return !word && open.every(Boolean);
+  }).join('\n');
+};
+const [full, light] = [seen(false), seen(true)];
 const of = (text) => compile(text, ['hash', 'noise', 'dampEarth', 'trodden', 'weathered'], { heightAt: () => 0 });
 
 // The brightness of an earth of unit color every centimeter along 20 m, on three lines across a street's coordinates.

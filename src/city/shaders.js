@@ -2570,15 +2570,13 @@ vec3 glazed(vec3 base, vec2 q, vec3 p, vec3 n) {
   vec3 sky = mix(haze, zenith, clamp(back.y * 1.6, 0.0, 1.0));
   return mix(inside, sky, clamp(fresnel * (0.6 + 0.4 * smoothstep(-0.3, 0.6, back.y)), 0.0, 0.85));
 }
-// Smooth painted plaster: only the broad waves the trowel leaves, and a few hairline cracks.
+// Smooth painted plaster: only the broad waves the trowel leaves. Its cracks are pieces of the mesh (detail.js).
 float trowelled(vec2 q, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
   if (mid <= 0.0) return 0.0;
   vec2 r = q * vec2(3.0, 4.5);
   float here = noise(r);
   n = normalize(n - (along * (noise(r + vec2(0.3, 0.0)) - here) + across * (noise(r + vec2(0.0, 0.3)) - here)) * mid * 0.16);
-  if (near <= 0.0) return 0.0;
-  float line = noise(q * vec2(2.6, 1.1) + 17.0) - 0.5;
-  return -2.4 * near * smoothstep(0.008, 0.002, abs(line)) * smoothstep(0.62, 0.8, noise(q * 0.9 + 41.0));
+  return 0.0;
 }
 // Old paint by the sea: washed nearly white over large stretches, and come away in dark patches with a ragged rim.
 vec3 flaked(vec3 c, vec2 q, float pixel) {
@@ -2656,16 +2654,33 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   // Yards of earth, told from concrete by their role.
   if (flat_ && kind > ${(DETAIL_ROLE.soil - 0.03).toFixed(3)}) return c * dampEarth(q);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
-  // Damp climbing from the foot, the darker the nearer the ground; thin runs under whatever juts above; chips in old paint.
+  // Damp climbing from the foot and thin runs under whatever juts above.
+#ifdef PLAIN
   float damp = h < 1.0 ? smoothstep(0.7, -0.05, h - 0.22 * noise(q * vec2(2.2, 1.0))) : 0.0;
   c = mix(c, grime, 0.34 * damp);
   if (damp > 0.0) c = mix(c, vec3(0.3, 0.33, 0.18), 0.35 * damp * smoothstep(0.55, 0.75, noise(q * 6.0 + 3.0)));
-  if (mid > 0.0) {
-    // A wall painted not long ago (lane.js, 16.375) has no runs.
-    if (kind < 16.3 || kind > 16.5) c *= 1.0 - 0.07 * mid * smoothstep(0.62, 0.9, noise(vec2(q.x * 11.0, q.y * 0.55)));
-    // Old paint chips near the ground, where it is knocked.
-    if (h < 1.0 && kind < 16.2) c = mix(c, c * 0.8, smoothstep(0.78, 0.83, noise(q * 9.0 + 31.0)) * smoothstep(1.0, 0.2, h) * mid);
+#else
+  if (h < 1.3) {
+    // One band, its height uneven, densest at the ground and fading over most of it, broken by the grain of the wall.
+    float uneven = noise(q * vec2(1.7, 0.8) + 4.0);
+    // Two grains turned against each other, or the lattice shows as squares.
+    float grit = 0.5;
+    if (mid > 0.0) grit = 0.6 * noise(mat2(0.8, 0.6, -0.6, 0.8) * q * 31.0) + 0.4 * noise(mat2(0.6, -0.8, 0.8, 0.6) * q * 73.0);
+    float reach = 0.45 + 0.55 * uneven;
+    float damp = 1.0 - smoothstep(-0.05, reach, h);
+    damp *= 1.0 + mid * 0.6 * (grit - 0.5);
+    c = mix(c, mix(grime, vec3(0.27, 0.29, 0.17), 0.3 * uneven), clamp(0.55 * damp * (0.5 + 0.5 * damp), 0.0, 1.0));
+    // Earth thrown up by the rain, in grains, and here and there a small flake of paint gone.
+    c = mix(c, vec3(0.34, 0.25, 0.16), 0.5 * mid * smoothstep(0.6, 0.8, grit) * smoothstep(0.4, 0.02, h));
+    if (kind < 16.2 && h < 0.5) c *= 1.0 - 0.14 * mid * smoothstep(0.86, 0.89, noise(mat2(0.8, 0.6, -0.6, 0.8) * q * 23.0 + 31.0));
   }
+#endif
+  // A wall painted not long ago (lane.js, 16.375) has no runs.
+  if (mid > 0.0 && (kind < 16.3 || kind > 16.5)) c *= 1.0 - 0.07 * mid * smoothstep(0.62, 0.9, noise(vec2(q.x * 11.0, q.y * 0.55)));
+#ifdef PLAIN
+  // Old paint chips near the ground, where it is knocked.
+  if (mid > 0.0 && h < 1.0 && kind < 16.2) c = mix(c, c * 0.8, smoothstep(0.78, 0.83, noise(q * 9.0 + 31.0)) * smoothstep(1.0, 0.2, h) * mid);
+#endif
   // Less light reaches into the corner a wall makes with the ground.
   // Where the foot map is read, it darkens that corner instead.
   return c * mix(0.62 + 0.38 * smoothstep(-0.02, 0.4, h), 1.0, lampOn[3]);

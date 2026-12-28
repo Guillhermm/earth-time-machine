@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
-import { BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN } from '../src/city/detail.js';
+import { cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -785,8 +785,9 @@ test('a row is its data: openings, colors, heights, balcony, roof and wear all c
   // The house says more than its row, and the row more than the common style, field by field inside the balcony and roof too.
   const top = (more) => Math.max(...detail({ kind: 'villa', path: [[0, 0], [6, 0]], count: 1, part: 'balcony', ...more }).map((c) => c[1]));
   assert.ok(Math.abs(top({ style: { balcony: { floor: 3.4 } }, houses: [{ balcony: { rail: 0.9 } }] }) - 5.52) < 1e-9);
-  const wear = (value) => detail({ kind: 'villa', path: [[0, 0], [6, 0]], count: 1, part: 'walls', style: { wear: value } }).length;
-  assert.ok(wear(0) < wear(1), 'a fresh wall has no dirt under its sills');
+  const wear = (value) => detail({ kind: 'villa', path: [[0, 0], [6, 0]], count: 1, part: 'walls', style: { wear: value } });
+  assert.equal(wear(0).length, wear(1).length, 'no stain is a shape of its own');
+  assert.notDeepEqual(wear(0), wear(1), 'a worn wall has a darker plinth');
 });
 
 const triangleCount = (item) => detail(item).length / 3;
@@ -1557,3 +1558,67 @@ test('granite, which is cut off at the water, is painted by the program that can
   assert.ok(granite.length > 0);
   assert.deepEqual([...new Set(granite.map(({ model }) => model))], ['ledge']);
 });
+
+test('a crack is short angular runs from a corner, the foot or the top, thinning to nothing, and many walls have none', () => {
+  const F = wallFront([0, 0], [6, 0]);
+  const hole = { s: 2, wide: 1.2, low: 1, high: 2.2 };
+  const walls = Array.from({ length: 60 }, (_, k) => standingAt([k * 13, k * 7], () => cracks(F, 0, { top: 3, holes: [hole], tone: [1, 1, 1] })));
+  const quads = walls.map((w) => Array.from({ length: w.length / 60 }, (_, i) => Array.from({ length: 6 }, (__, k) => w.slice(i * 60 + k * 10, i * 60 + k * 10 + 3))));
+  assert.ok(walls.filter((w) => !w.length).length > 15, 'many walls have none');
+  assert.ok(Math.max(...quads.map((w) => w.length)) <= 60, 'few on a wall');
+  quads.flat().forEach(([a, b, c, , , d]) => {
+    const wide = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    assert.ok(wide(a, b) <= 0.0051 && wide(c, d) <= wide(a, b) + 1e-9, 'a hairline that only thins');
+    assert.ok(Math.hypot(c[0] - a[0], c[1] - a[1]) < 0.11, 'short straight runs');
+    [a, b, c, d].forEach(([x, y]) => {
+      assert.ok(x > 0 && x < 6 && y > -0.01 && y < 3.01, `${x} ${y}`);
+      assert.ok(!(x > 2.01 && x < 3.19 && y > 1.01 && y < 2.19), 'not across the opening');
+    });
+  });
+  assert.ok(walls.some((w) => w.length), 'and some have one');
+  assert.ok(new Set(walls.filter((w) => w.length).map(String)).size > 10, 'walls made alike in two places crack apart');
+});
+
+test('a crack runs on from where it starts and never comes back to it', () => {
+  const F = wallFront([0, 0], [6, 0]);
+  const hole = { s: 2, wide: 1.2, low: 1, high: 2.2 };
+  const walls = Array.from({ length: 200 }, (_, k) => standingAt([k * 13, k * 7], () => cracks(F, 0, { top: 3, holes: [hole], tone: [1, 1, 1] })));
+  const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-4;
+  walls.forEach((wall) => {
+    const runs = Array.from({ length: wall.length / 60 }, (_, i) => {
+      const [a, b, c, , , d] = Array.from({ length: 6 }, (__, k) => wall.slice(i * 60 + k * 10, i * 60 + k * 10 + 2));
+      return { from: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], to: [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2] };
+    });
+    runs.forEach((run) => {
+      let [back, long] = [run, 0];
+      for (let step = 0; back; step++) {
+        assert.ok(step < 40, 'a loop');
+        long += Math.hypot(back.to[0] - back.from[0], back.to[1] - back.from[1]);
+        const before = runs.find((one) => near(one.to, back.from));
+        if (!before) break;
+        back = before;
+      }
+      const away = Math.hypot(run.to[0] - back.from[0], run.to[1] - back.from[1]);
+      assert.ok(away > 0.35 * long, `${away} of ${long}`);
+    });
+  });
+});
+
+test('no stain hangs from a sill or the eaves as a triangle of the mesh', () => {
+  const items = streets.flatMap(({ items: all }) => all.filter(({ kind }) => kind === 'villa' || kind === 'rendered'));
+  assert.ok(items.length > 20);
+  const hung = items.flatMap((item) => {
+    const mesh = DETAIL[item.kind](item);
+    return Array.from({ length: mesh.length / 30 }, (_, i) => [0, 10, 20].map((k) => mesh.slice(i * 30 + k, i * 30 + k + 10))).filter((corners) => {
+      // Plaster or concrete on an upright face: two corners level, the third well under them and between.
+      const [p, q, low] = [...corners].sort((u, v) => v[1] - u[1]);
+      if (p[9] < 16 || p[9] >= 20 || Math.abs(p[4]) > 0.01 || p[1] - q[1] > 1e-6 || q[1] - low[1] < 0.25) return false;
+      const [x, z] = [q[0] - p[0], q[2] - p[2]];
+      const wide = Math.hypot(x, z);
+      const along = ((low[0] - p[0]) * x + (low[2] - p[2]) * z) / (wide * wide);
+      return wide > 0.04 && wide < 0.3 && along > 0.1 && along < 0.9;
+    });
+  });
+  assert.equal(hung.length, 0);
+});
+
