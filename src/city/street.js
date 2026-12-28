@@ -1103,13 +1103,27 @@ export const unburied = (mesh) => {
   return kept;
 };
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
+// The highest of the floor's triangles over a spot, or the bare terrain.
+const heightOf = (floor, x, z) => {
+  let top = 0;
+  for (let i = 0; i < floor.length; i += 30) {
+    const sides = [0, 10, 20].map((o) => {
+      const [a, b] = [i + o, i + ((o + 10) % 30)];
+      return (floor[b] - floor[a]) * (z - floor[a + 2]) - (floor[b + 2] - floor[a + 2]) * (x - floor[a]);
+    });
+    if (floor[i + 1] > top && (sides.every((v) => v >= 0) || sides.every((v) => v <= 0))) top = floor[i + 1];
+  }
+  return top;
+};
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
-  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
-  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
+  // What gathers round a trunk lies on whatever the street has laid there.
+  const rooted = items.map((item) => (item.kind === 'crowns' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)) } : item));
+  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
+  const [fine, light] = [body(rooted), items.some((item) => LIGHTENS.has(item.kind)) && body(rooted.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
   return {
     floor,

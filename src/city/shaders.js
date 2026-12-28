@@ -3409,16 +3409,18 @@ void main() {
     c = mix(c, vec3(0.56, 0.50, 0.40), 0.45 * lenticel + 0.3 * lip);
     c = mix(c, vec3(0.13, 0.095, 0.065), 0.8 * scar);
     c = mix(c, vec3(0.54, 0.57, 0.46), 0.5 * lichen);
-    // Moss and damp where it leaves the soil.
-    float damp = 1.0 - smoothstep(0.02, 0.3, local.y);
-    c = mix(c, vec3(0.16, 0.21, 0.08), damp * smoothstep(0.35, 0.65, noise3(vec3(ring * 0.9, up * 60.0))));
+    // Damp climbs it unevenly from the soil, mossy in places, and rain splashes earth on its foot.
+    float climbed = local.y - 0.16 * (noise(ring * 1.3 + 5.0) - 0.5);
+    float damp = 1.0 - smoothstep(0.04, 0.34, climbed);
+    c = mix(c, vec3(0.2, 0.24, 0.1), 0.7 * damp * smoothstep(0.45, 0.75, noise3(vec3(ring * 0.9, up * 60.0))));
+    c = mix(c, vec3(0.4, 0.3, 0.19), (1.0 - smoothstep(0.08, 0.22, climbed)) * smoothstep(0.3, 0.7, noise3(vec3(ring * 2.3, up * 70.0))));
     float height = 0.0012 * rim + 0.0007 * lenticel + (0.0006 * grain) * fine - 0.0022 * crack;
     vec3 dx = dFdx(ray), dy = dFdy(ray), own = normalize(cross(dx, dy));
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
     float det = dot(dx, r1);
     vec3 lit = normalize(abs(det) * n - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
     // One side in the sun and the other well out of it.
-    c *= mix(0.6, 1.0, 1.0 - damp) * (0.46 + 0.08 * lit.y + 0.72 * max(dot(lit, sun), 0.0));
+    c *= mix(0.82, 1.0, 1.0 - damp) * (0.46 + 0.08 * lit.y + 0.72 * max(dot(lit, sun), 0.0));
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }

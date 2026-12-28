@@ -1831,6 +1831,26 @@ test('a gas cylinder has round shoulders, a guard open on one side, a foot ring 
   });
 });
 
+test('a trunk swells unevenly into the ground, with roots and soil round it and no ring', () => {
+  const made = corners(standingAt([0, 0], () => stem([[0, -0.2, 0, 0.12], [0, 2, 0, 0.08]], 32, { sides: 7, ground: 0.13 })));
+  const wood = made.filter((c) => c[9] === DETAIL_ROLE.bark);
+  const base = wood.filter((c) => Math.abs(c[1] + 0.2) < 0.03 && Math.hypot(c[0], c[2]) > 0.1).map((c) => Math.hypot(c[0], c[2]));
+  assert.ok(Math.max(...base) - Math.min(...base) > 0.05, `${Math.min(...base)} to ${Math.max(...base)}`);
+  assert.ok(wood.some((c) => c[1] < 0 && Math.hypot(c[0], c[2]) > 0.28), 'roots run out and under');
+  const soil = made.filter((c) => c[9] === DETAIL_ROLE.soil);
+  assert.ok(soil.length > 30 && soil.every((c) => c[1] > 0.12 && c[1] < 0.17), 'crumbs lie on the floor given');
+  // A twig or a shoot of a shrub has none of it.
+  assert.ok(!corners(stem([[0, -0.1, 0, 0.02], [0, 1, 0, 0.01]], 3)).some((c) => c[9] === DETAIL_ROLE.soil));
+});
+
+test('the soil round a tree lies on the floor its street lays there', () => {
+  const tree = { kind: 'crowns', path: [[2, 2]], up: 4 };
+  const patch = { kind: 'ground', path: [[0, 0], [4, 0], [4, 4], [0, 4]], color: [0.5, 0.4, 0.3], y: 0.27 };
+  const soil = (items) => corners(streetscape({ items }).body).filter((c) => c[9] === DETAIL_ROLE.soil).map((c) => c[1]);
+  assert.ok(soil([tree, patch]).every((y) => y > 0.26 && y < 0.31));
+  assert.ok(soil([tree]).every((y) => y > -0.01 && y < 0.04));
+});
+
 test('the strips of a roof tile share the corners between them', () => {
   const slope = (seed) => tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], seed);
   const made = corners(slope(1)).filter((c) => c[9] === DETAIL_ROLE.tile);

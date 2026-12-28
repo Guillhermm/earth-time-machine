@@ -386,8 +386,8 @@ export const card = ([x, y, z], size, kind, color, seed) => {
 
 // A round of wood that wears bark: in place of a color, each corner says how far round the stem it is, how far up it and how
 // thick the stem is there, so that the bark keeps its size whatever the girth and shows no seam.
-export const wooden = (path, sides) => {
-  const c = limb(path, sides);
+export const wooden = (path, sides, knot) => {
+  const c = limb(path, sides, knot);
   const out = [];
   for (let i = 0; i < c.length; i += 9) out.push(c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5], c[i + 6] * 5 * Math.PI, c[i + 8], c[i + 7], DETAIL_ROLE.bark);
   return out;
@@ -399,9 +399,33 @@ const pointed = (path) => {
   const reach = Math.min(0.3, b[3] * 12) / (Math.hypot(...run) || 1);
   return [...path, [...run.map((v, k) => b[k] + v * reach), 0.001]];
 };
+// Where a trunk leaves the ground: a few roots run out and under, and crumbs of soil lie between them.
+const SOIL_CRUMB = [0.4, 0.31, 0.2];
+const foot = (x, z, r, seed, ground) => {
+  const many = 3;
+  return [
+    ...Array.from({ length: many }, (_, i) => {
+      const turn = ((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2;
+      const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
+      const reach = r * (1.9 + 0.7 * luck(seed, i + 115));
+      const bend = r * (luck(seed, i + 120) - 0.5);
+      // Half buried: only the back of a root shows, swelling out of the trunk and going under.
+      return wooden([[x + dx * r * 0.3, ground + 0.09, z + dz * r * 0.3, r * 0.7], [x + dx * r * 1.2 - dz * bend, ground - 0.004 + 0.01 * luck(seed, i + 125), z + dz * r * 1.2 + dx * bend, r * 0.48],
+        [x + dx * reach, ground - 0.045, z + dz * reach, 0.012]], 5);
+    }).flat(),
+    ...Array.from({ length: 6 }, (_, i) => {
+      const [turn, away, size] = [luck(seed, i + 130) * Math.PI * 2, r * (1.3 + 2.2 * luck(seed, i + 141)), 0.012 + 0.022 * luck(seed, i + 152)];
+      const [cx, cz] = [x + Math.cos(turn) * away, z + Math.sin(turn) * away];
+      const base = [0, 1, 2].map((k) => [cx + size * Math.cos(turn + k * 2.1), ground - 0.005, cz + size * Math.sin(turn + k * 2.1)]);
+      const top = [cx + size * 0.3, ground + size * 0.7, cz];
+      const paint = coat(shade(SOIL_CRUMB, 0.75 + 0.5 * luck(seed, i + 163)), 'soil');
+      return base.flatMap((a, k) => tri(a, top, base[(k + 1) % 3], paint));
+    }).flat(),
+  ];
+};
 // A stem near the eye: it splays into the soil, wanders off the straight, swells at its knots and thins, may fork, and throws
 // out thin twigs, each with a leaf at its end.
-export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color } = {}) => {
+export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color, ground = 0 } = {}) => {
   const [[x, y, z, r], next] = path;
   const off = (k) => luck(seed, k) - 0.5;
   const bent = path.slice(1).flatMap((b, i) => {
@@ -412,8 +436,14 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
   });
   const run = (next[1] - y) || 1;
   const above = (up) => [x + ((next[0] - x) * (up - y)) / run, up, z + ((next[2] - z) * (up - y)) / run];
-  const whole = [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
-  const out = wooden(pointed(whole), sides);
+  const trunk = y < 0 && r >= 0.04;
+  const whole = trunk ? [[x, y, z, r * 1.6], [...above(ground + 0.01), r * 1.3], [...above(ground + 0.13), r * 1.04], ...bent]
+    : [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
+  // A trunk swells unevenly into the ground, more where a root leaves it: round, it would stand in a ring.
+  const lobes = 2 + (seed % 3);
+  const knot = (t, i) => (trunk && i < 3 ? 1 + [0.6, 0.55, 0.12][i] * (Math.max(0, Math.cos(t * lobes + seed)) - 0.3 + 0.25 * Math.sin(t * 2 + seed * 3) + 0.15 * Math.sin(t * 5 + seed)) : 1);
+  const out = wooden(pointed(whole), sides, knot);
+  if (trunk) out.push(...foot(x, z, r, seed, ground));
   if (fork) {
     const [px, py, pz, pr] = whole[3];
     const turn = luck(seed, 64) * Math.PI * 2;
@@ -1717,7 +1747,7 @@ const crownCards = ({ k, x, z, up, round, cards, leaf, joins, boughs, color, flo
 });
 // A crown seen only from far has fewer cards, each larger.
 const crownMass = (light, many, size) => (light ? { cards: Math.ceil(many / 5), leaf: size * 2 } : { cards: many, leaf: size });
-const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, share = 0.75, deep: shaded = false, skip, behind, sown }) => path.flatMap(([x, z], k) => {
+const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, share = 0.75, deep: shaded = false, skip, behind, sown, under }) => path.flatMap(([x, z], k) => {
   if (skip?.includes(k)) return [];
   const light = far || behind?.includes(k);
   const { cards, leaf } = crownMass(light, many, size);
@@ -1727,7 +1757,7 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
   const trunk = [[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]];
   const bough = (tip, j) => [[...joins[j], 0.05], [...tip.map((q, i) => (q + joins[j][i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
   return [
-  ...(light ? rod(trunk, lean ? 4 : 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7 }), ...litter([x, z], 0.6, 16, k + 5)]),
+  ...(light ? rod(trunk, lean ? 4 : 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7, ground: under?.[k] }), ...litter([x, z], 0.6, 16, k + 5, under?.[k])]),
   ...boughs.flatMap((tip, j) => (light ? rod(lean ? [[...joins[j], 0.05], [...tip, 0.008]] : bough(tip, j), 3, wood) : wooden(pointed(bough(tip, j)), 4))),
   ...(sown ? [] : crownCards({ k, x, z, up, round, cards, leaf, joins, boughs, color, flower, share, shaded }).flatMap(({ at, size: wide, kind, tone, n }) => card(at, wide, kind, tone, n))),
   ];
