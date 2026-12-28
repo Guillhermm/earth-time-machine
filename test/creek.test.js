@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
 import { front } from '../src/city/detail.js';
 import { RIVERSIDE, meadowSpots } from '../src/city/riverside.js';
+import { STREAM_FRAGMENT } from '../src/city/shaders.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const read = (name) => JSON.parse(readFileSync(new URL(name, folder)));
@@ -11,6 +12,22 @@ const city = read('city.json');
 const file = readFileSync(new URL('streams.bin', folder));
 const rows = new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
 const creekStreet = read('landmarks.json').filter((l) => l.id?.startsWith('tabatingaPonte'));
+
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const gate = STREAM_FRAGMENT.slice(STREAM_FRAGMENT.lastIndexOf('void main()')).match(/float close = ([^;]+);/)[1];
+const run = new Function('float', 'smoothstep', 'lavish', 'sandy', 'atMouth', 'reach', 't', 'moment', `return ${gate};`);
+const creek = ({ lavish = 1, sandy = 0, atMouth = 0, reach = 1.3, t = 20, past = 0 } = {}) => run(Number, smoothstep, lavish, sandy, atMouth, reach, t, { z: past });
+
+test('only a narrow stream seen from near, outside the light modes, is drawn as a sunk creek', () => {
+  assert.equal(creek(), 1);
+  assert.equal(creek({ reach: 2.6 }), 1);
+  assert.equal(creek({ reach: 3.6 }), 0, 'a wider river keeps its strip');
+  assert.equal(creek({ lavish: 0 }), 0, 'light modes pay nothing');
+  assert.equal(creek({ sandy: 1 }), 0, 'a stream across the beach keeps its sand');
+  assert.equal(creek({ atMouth: 1 }), 0);
+  assert.equal(creek({ t: 220 }), 0);
+  assert.equal(creek({ past: 30 }), 0, 'under a sea of the past');
+});
 
 // The water bends round each corner of the mapped line, from the middle of one stretch to the middle of the next, so the
 // creek is followed along that curve. Only by the street, or every spot would be held against the whole city.
