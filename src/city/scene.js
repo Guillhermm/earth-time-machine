@@ -893,7 +893,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.useProgram(handle);
       gl.uniformMatrix4fv(at('camera'), false, seeing);
       gl.uniformMatrix4fv(at('nearby'), false, casting ? seeing : fromEye);
-      gl.uniform3fv(at('origin'), casting ? [0, 0, 0] : eye);
       sunMaps.upload(at, casting);
       groundMask.upload(at);
       gl.uniform1i(at('materials'), MATERIAL_UNIT);
@@ -1002,6 +1001,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
             }
             gl.uniform4f(at('band'), ...band);
             gl.uniform3f(at('place'), x, z, turn);
+            gl.uniform3f(at('shift'), ...(casting ? [x, 0, z] : [x - eye[0], -eye[1], z - eye[2]]));
             gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
             gl.uniform1f(at('floored'), part === 'floor' ? 1 + (one.rank ?? 0) : 0);
             runs.forEach(([array, first, length]) => {

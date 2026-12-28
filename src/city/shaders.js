@@ -2468,9 +2468,10 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
 uniform vec3 place;
 uniform float lies, floored;
-// The camera measured from a point, and that point: the eye, or the city's own corner for a lamp.
+// The camera measured from a point, and the street's place measured from it: the eye, or the city's own corner for a lamp.
+// The difference is taken on the processor in double precision, so a street does not step as the eye walks.
 uniform mat4 nearby;
-uniform vec3 origin;
+uniform vec3 shift;
 out vec3 spot;
 out vec3 ray;
 out vec3 local;
@@ -2488,10 +2489,10 @@ void main() {
   bool bank = paint.a > 5.5 && paint.a < 7.5;
   // Two meters under the ground, deeper than the nudge toward the eye below.
   if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
-  // The place is taken from the origin before the corner is added. At city coordinates single precision is millimeters, and
+  // The corner is added to the place as measured from the eye. At city coordinates single precision is millimeters, and
   // the depth of a corner put through the whole camera comes out wrong by decimeters: a pane lost to the wall behind it.
-  vec2 off = (place.xy - origin.xz) + spin * corner.xz;
-  vec3 from = vec3(off.x, spot.y - origin.y, off.y);
+  vec2 off = shift.xz + spin * corner.xz;
+  vec3 from = vec3(off.x, spot.y + shift.y, off.y);
   // From the eye, as for the leaves of the trees: card normals taken from city-wide places are noise up close.
   ray = spot - eye;
   local = corner;

@@ -539,8 +539,9 @@ export const lodKeeper = () => {
 };
 // The floors of two entries often lie in one plane, where the one drawn last would win, and that changes with the eye and
 // with what discards. Each entry's floor is instead drawn this much nearer, in shares of the floor's own nudge: a later
-// entry lies over an earlier one. It stays under a few millimeters seen from twelve meters.
-export const floorRank = (index) => (index % 32) / 1000;
+// entry lies over an earlier one. The bridges come after the modeled entries, and the last of some two hundred is drawn
+// about 2 cm nearer seen from twelve meters.
+export const floorRank = (index) => index / 1000;
 // What a mesh casts its shadow from: a lighter shape covers about as much at a fraction of the triangles.
 export const shadowOf = (one, part) => (part === 'body' ? one.caster || one.far || one.body : one[part]);
 // The close pieces are drawn after the rest, those without leaf cards first and each lot from the nearest, so that what is

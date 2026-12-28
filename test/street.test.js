@@ -942,7 +942,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     draws = [];
     program = null;
     run(code, {
-      shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
+      shadowOf, gl, eye, casting: Boolean(cast), clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
       use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', stony: 'stony', stonyCutout: 'stonyCutout', floor: 'floor', floorCutout: 'floorCutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
     });
     return draws;
@@ -1990,24 +1990,41 @@ test('two streets whose floors lie in one plane are never drawn at the same dept
   assert.ok(tied.size > 5, `${tied.size}`);
   const rank = (s) => floorRank(placed.indexOf(s));
   assert.deepEqual([...tied].filter(([, [a, b]]) => rank(a) === rank(b)).map(([ids]) => ids), []);
+  // Every entry the scene lists, the bridges after the modeled ones, lies over all those before it.
+  const listed = placed.length + json('city.json').bridges;
+  for (let i = 1; i < listed; i++) assert.ok(floorRank(i) > floorRank(i - 1), `${i}`);
 });
 
-// Put through the whole camera, a corner of the city lands centimeters from where it is in single precision.
-test('a pane eight millimeters before its wall stays before it, in single precision, anywhere in the city', () => {
-  const view = { x: 29041.9, z: 2983.4, distance: 12, yaw: 47.3, pitch: -6 };
-  const eye = eyeOf(view, () => 0).map(Math.fround);
-  const matrix = viewMatrix(view, [0, 0, 0], 1.7, 1.8);
+// The statements of the street vertex shader that place a corner, run in the single precision the card works in.
+test('a pane eight millimeters before its wall stays before it, anywhere along the view, at the city\'s coordinates', () => {
   const f = Math.fround;
-  const depth = (point) => {
-    const off = point.map((v, k) => f(f(v) - eye[k]));
-    const row = (r) => f(f(f(f(matrix[r] * off[0]) + f(matrix[4 + r] * off[1])) + f(matrix[8 + r] * off[2])) + matrix[12 + r]);
-    return f(row(2) / row(3));
+  const each = (op) => (a, b) => (Array.isArray(a) ? a.map((v, k) => f(op(v, Array.isArray(b) ? b[k] : b))) : Array.isArray(b) ? b.map((v) => f(op(a, v))) : f(op(a, b)));
+  const times = each((a, b) => a * b);
+  const mul = (a, b) => {
+    if (a?.turn) return [f(f(a.turn[0] * b[0]) + f(a.turn[2] * b[1])), f(f(a.turn[1] * b[0]) + f(a.turn[3] * b[1]))];
+    if (a?.length !== 16) return times(a, b);
+    return [0, 1, 2, 3].map((r) => f(f(f(f(a[r] * b[0]) + f(a[4 + r] * b[1])) + f(a[8 + r] * b[2])) + f(a[12 + r] * b[3])));
   };
-  const ahead = [Math.sin(47.3 * Math.PI / 180), 0, -Math.cos(47.3 * Math.PI / 180)];
-  for (let away = 2; away < 40; away += 0.37) {
-    const at = (back) => [eye[0] + ahead[0] * (away + back), 3, eye[2] + ahead[2] * (away + back)];
-    assert.ok(depth(at(0)) < depth(at(0.008)), `${away}`);
+  const { run } = compile('', [], { mul, add: each((a, b) => a + b), sub: each((a, b) => a - b), mat2: (...m) => ({ turn: m.map(f) }), heightAt: () => 0, surfaceOver: () => -1e4 });
+  const placing = SHADERS.LANDMARK_VERTEX.split('\n').filter((line) => /^\s*(mat2 spin|vec2 p |vec2 off |vec3 from |spot = |gl_Position = )/.test(line)).join('\n').replace('mat2 spin', 'vec4 spin');
+  const view = { x: 29041.9, z: 2983.4, distance: 12, yaw: 47.3, pitch: -6 };
+  const eye = eyeOf(view, () => 0);
+  const whole = { camera: viewMatrix(view, eye, 1.7, 1.8), nearby: viewMatrix(view, [0, 0, 0], 1.7, 1.8), eye: eye.map(f) };
+  const street = [29012.3, 2958.7, 0];
+  const depth = (x, y, z) => {
+    const { gl_Position: [, , deep, w] } = run(placing, { ...whole, place: street.map(f), shift: [street[0] - eye[0], -eye[1], street[1] - eye[2]].map(f), corner: [f(x - street[0]), y, f(z - street[1])], lies: 1, moment: [2026, 0, 0, 0] }, ['gl_Position']);
+    return deep / w;
+  };
+  const ahead = [Math.sin(view.yaw * Math.PI / 180), -Math.cos(view.yaw * Math.PI / 180)];
+  const lost = [];
+  for (let away = 4; away < 40; away += 0.37) {
+    const at = (back) => depth(eye[0] + ahead[0] * (away + back), 3, eye[2] + ahead[1] * (away + back));
+    if (!(at(0) < at(0.008))) lost.push(Math.round(away * 100) / 100);
   }
+  assert.deepEqual(lost, []);
+  // The difference of two city coordinates is only exact if the processor takes it.
+  assert.match(scene, /gl\.uniformMatrix4fv\(at\('nearby'\), false, casting \? seeing : fromEye\);/);
+  assert.match(scene, /gl\.uniform3f\(at\('shift'\), \.\.\.\(casting \? \[x, 0, z\] : \[x - eye\[0\], -eye\[1\], z - eye\[2\]\]\)\);/);
 });
 
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
