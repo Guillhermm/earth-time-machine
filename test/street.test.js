@@ -9,6 +9,7 @@ import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
 import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
+import { ALLEY } from '../src/city/lane.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { cardsLast, blocksOf, shareCorners, weaver } from '../src/city/cull.js';
@@ -2081,4 +2082,85 @@ test('the rubble at a wall foot is broken stone, none like the next', () => {
   for (let i = 1; i < made.length; i += 10) if (made[i] > 0.05) heights.add(made[i].toFixed(3));
   assert.ok(heights.size > 100, `${heights.size} heights`);
   assert.ok(made.some((v, i) => i % 10 === 9 && v === DETAIL_ROLE.concrete), 'with grain');
+});
+
+test('a narrow door in a wall keeps its leaf behind its jambs and fills the gap it was left', () => {
+  const made = corners(DETAIL.irondoor({ path: [[0, 0], [1.05, 0]] }));
+  const F = wallFront([0, 0], [1.05, 0]);
+  const front = Math.sign(F.at(0, 1, 0)[2]);
+  const iron = made.filter((c) => c[9] !== DETAIL_ROLE.timber && c[1] > 0.3 && c[1] < 1.8 && c[7] > c[6] * 2);
+  assert.ok(iron.length && iron.every((c) => c[2] * front < -0.015), 'the leaf stands back from the face');
+  const jambs = made.filter((c) => c[9] === DETAIL_ROLE.timber);
+  assert.ok(Math.min(...jambs.map((c) => c[0])) < 0.001 && Math.max(...jambs.map((c) => c[0])) > 1.049);
+  assert.ok(jambs.some((c) => c[2] * front > 0.08));
+});
+
+test('a cut sea almond keeps a pale trunk, pale cut ends and shoots of broad leaves leaning the way it is told', () => {
+  const made = corners(DETAIL.stump({ path: [[0, 0]], tall: 3.9, reach: [5, 0] }));
+  // Only the trunk reaches the ground: limbs and shoots leave it higher up.
+  assert.ok(made.filter((c) => c[1] < 0.5).every((c) => Math.hypot(c[0], c[2]) < 0.45));
+  assert.ok(made.some((c) => c[9] === DETAIL_ROLE.concrete && c[1] < 0.3));
+  assert.ok(made.filter((c) => c[9] === DETAIL_ROLE.timber && c[1] > 2.4).length >= 30, 'three cut ends');
+  const leaves = made.filter((c) => isLeafCard(c, 0));
+  assert.ok(leaves.length && leaves.every((c) => c[1] > 1.4), 'no leaf low on the trunk');
+  assert.ok(leaves.filter((c) => c[0] > 0.8).length > 3 * leaves.filter((c) => c[0] < -0.8).length);
+});
+
+test('a refuse skip stands on its casters, clear of the ground but for them', () => {
+  const made = corners(DETAIL.dumpster({ path: [[0, 0], [1.5, 0]] }));
+  const body = made.filter((c) => c[9] === DETAIL_ROLE.timber);
+  assert.ok(body.length && body.every((c) => c[1] >= 0.2 && c[1] <= 1.75 && Math.abs(c[2]) <= 0.95));
+  assert.ok(made.every((c) => c[1] > -0.01));
+});
+
+test('a shrub in flower takes one color or a list of them, and refuses anything else out loud', () => {
+  const made = (flower) => corners(shrub([0, 0], { cards: 200, flower, seed: 3 }));
+  assert.ok([[0.9, 0.1, 0.1], [[0.9, 0.1, 0.1]], [[0.9, 0.1, 0.1], [0.9, 0.8, 0.1]]].every((flower) => made(flower).every((c) => c.every(Number.isFinite))));
+  assert.throws(() => made([[0.9, 0.1]]), /flower/);
+  assert.throws(() => made('red'), /flower/);
+});
+
+test('the school corner has a mesh of its own, and neither it nor Benedito Serrado comes near 20 MB', () => {
+  const [corner, rest] = ['tabatingaEscolaCorner', 'tabatingaBenedito'].map((id) => streets.find((s) => s.id === id));
+  assert.ok(corner.items.some((i) => i.kind === 'porch') && corner.items.some((i) => i.kind === 'pylon'));
+  [corner, rest].forEach((one) => {
+    const bytes = Object.values(landmarkShapes(one)).flat().reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+    assert.ok(bytes < 20e6, `${one.id} ${bytes}`);
+  });
+});
+
+test('a moldy wall is thrown rough, on both faces', () => {
+  const wall = (moldy) => corners(ALLEY.limewall({ path: [[0, 0], [3, 0]], high: 2.2, color: [0.64, 0.5, 0.25], old: true, moldy }));
+  const rough = wall(true).filter((c) => c[9] === DETAIL_ROLE.roughcast);
+  assert.ok(rough.some((c) => c[2] > 0) && rough.some((c) => c[2] < 0));
+  assert.ok(!wall(false).some((c) => c[9] === DETAIL_ROLE.roughcast));
+});
+
+test('the school block has its ocher wall and pillared fence on the school side and houses only across the street, its two streets under 20 MB', () => {
+  const school = streets.find((s) => s.id === 'tabatingaEscola');
+  const across = streets.find((s) => s.id === 'tabatingaPereira');
+  assert.ok(school.sown && across.sown && school.from === 2021.15 && across.from === 2021.15);
+  assert.ok(school.items.filter((i) => i.kind === 'limewall' && i.old).length >= 5);
+  assert.equal(school.items.filter((i) => i.kind === 'irondoor').length, 1);
+  assert.ok(school.items.filter((i) => i.kind === 'railing').length >= 8);
+  // The one building on the school side is its own low range, seen over the wall only and so drawn light.
+  assert.ok(school.items.filter((i) => i.kind === 'villa').every((i) => i.tall < 3.5 && i.light));
+  assert.ok(across.items.some((i) => i.kind === 'villa') && across.items.some((i) => i.kind === 'limewall' && i.stripe));
+  // The corner and the lots behind are not in this figure: with them the block is near 27 MB, and fitting it all in
+  // 20 MB would take detail out. They are meshes of their own, held to the same ceiling between them.
+  const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+  const meshes = (list) => weigh(list.flatMap((one) => Object.values(landmarkShapes(one)).flat()));
+  const apart = ['tabatingaEscolaCorner', 'tabatingaEscolaBacks'].map((id) => streets.find((s) => s.id === id));
+  const shapes = weigh([...new Set(sow([school, across, apart[1]]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+  assert.ok(meshes([school, across]) + shapes < 20e6, `${meshes([school, across])} ${shapes}`);
+  assert.ok(meshes(apart) + shapes < 20e6, `${meshes(apart)} ${shapes}`);
+});
+
+test('the house backs that look onto the school block lots have openings, a lawn and blades', () => {
+  const rows = ['tabatingaPereira', 'tabatingaEscolaBacks'].flatMap((id) => streets.find((s) => s.id === id).items.filter((i) => i.kind === 'villa'));
+  assert.ok(rows.length >= 5);
+  rows.forEach((row) => {
+    assert.ok(backsOf(row).every(({ list }) => list.some((o) => o.kind === 'door')));
+    assert.ok(streetscape({ items: [row] }).floor.length > 0 && yardBlades(row).length > 100);
+  });
 });

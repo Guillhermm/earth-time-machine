@@ -2764,7 +2764,20 @@ vec3 clouded(vec3 c, vec2 q) {
   return mix(c, c * vec3(0.68, 0.56, 0.41), splash * 0.85);
 }
 // Turns the normal by the lumps of wood, clay or concrete and returns their grain.
+// Lumps of mortar thrown on by the trowel, two sizes of them, each on its own slant so that no lattice shows, and each
+// fading out before a pixel grows as wide as it is.
+float roughcast(vec2 q, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+  float pixel = max(fwidth(q.x), fwidth(q.y));
+  float big = smoothstep(0.032, 0.012, pixel), fine = smoothstep(0.013, 0.005, pixel);
+  vec2 r = mat2(0.86, 0.5, -0.5, 0.86) * q * 24.0 + 0.6 * noise(q * 9.0), s = mat2(0.6, -0.8, 0.8, 0.6) * q * 57.0;
+  float lump = noise(r), grit = noise(s);
+  vec2 turned = (vec2(noise(r + vec2(0.3, 0.0)), noise(r + vec2(0.0, 0.3))) - lump) * 1.5 * big;
+  vec2 slope = mat2(0.86, -0.5, 0.5, 0.86) * turned + (vec2(noise(s + vec2(0.3, 0.0)), noise(s + vec2(0.0, 0.3))) - grit) * 0.9 * fine;
+  n = normalize(n - along * slope.x - across * slope.y);
+  return (lump - 0.5) * 1.1 * big + (grit - 0.5) * 0.8 * fine + (noise(q * 4.3 + 2.0) - 0.5) * 0.8;
+}
 float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+  if (abs(kind - ${DETAIL_ROLE.roughcast.toFixed(5)}) < 0.02) return roughcast(q, near, mid, along, across, n);
   if (kind < 16.2) return trowelled(q, near, mid, along, across, n);
   if (kind < 16.5) {
     trowelled(q, near, mid, along, across, n);

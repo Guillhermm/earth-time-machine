@@ -12,7 +12,7 @@ import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.j
 export { WIRE };
 
 export const LAWN_ROLE = 8;
-export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil };
+export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, slab: DETAIL_ROLE.slab };
 // flat is the plain color, with no surface.
 const paint = (color, surface = 'flat', top = 0) => {
   if (surface === 'flat') return [...color, 0];
@@ -369,7 +369,7 @@ const signpost = ({ path: [p], turn = 0 }) => facing([
   ...[[3.35, 0.14, 0.95, WHITE], [2.65, 0.14, 0.95, WHITE], [3.0, -1.35, -0.2, plain([0.10, 0.09, 0.09])]].flatMap(([y, z0, z1, coat]) => box([-0.03, y, z0], [0.04, y + (z1 < 0 ? 0.95 : 0.55), z1], coat)),
 ], turn, p);
 // On its own post, or without one, fixed to the face of the pole that stands at the same place.
-const noParking = ({ path: [p], turn = 0, radius = 0.36, post = true }) => {
+const noParking = ({ path: [p], turn = 0, radius = 0.36, post = true, mark }) => {
   const [k, out] = [radius / 0.36, post ? 0.05 : 0.19];
   return facing([
     ...(post ? rod([[0, -0.3, 0, 0.035], [0, 2.3, 0, 0.035]], 6, STEEL) : []),
@@ -377,7 +377,8 @@ const noParking = ({ path: [p], turn = 0, radius = 0.36, post = true }) => {
       const at = (j, r) => [out, 2.6 + r * k * Math.sin((j / 16) * Math.PI * 2), r * k * Math.cos((j / 16) * Math.PI * 2)];
       return [...quad(at(i, 0.36), at(i + 1, 0.36), at(i + 1, 0.28), at(i, 0.28), RED), ...tri([out - 0.005, 2.6, 0], at(i, 0.3), at(i + 1, 0.3), WHITE)];
     }).flat(),
-    ...rod([[out + 0.015, 2.6 + 0.23 * k, -0.23 * k, 0.035 * k], [out + 0.015, 2.6 - 0.23 * k, 0.23 * k, 0.035 * k]], 4, RED),
+    // The stroke across it: red from corner to corner, or a level dark bar, as some signs carry.
+    ...rod([[out + 0.015, 2.6 + (mark ? 0 : 0.23 * k), -0.23 * k, 0.035 * k], [out + 0.015, 2.6 - (mark ? 0 : 0.23 * k), 0.23 * k, 0.035 * k]], 4, mark ? DARK : RED),
   ], turn, p);
 };
 

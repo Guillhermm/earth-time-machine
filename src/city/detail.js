@@ -14,7 +14,9 @@ export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, conc
   // to the role as meters / 32.
   ribbed: 15.625, eaved: 15.75,
   // Field stone laid in mortar, the shader cutting the joints; and one loose stone of the same wall, with none across it.
-  stone: 17.375, boulder: 17.625 };
+  stone: 17.375, boulder: 17.625,
+  // Plaster thrown on rough and left in its lumps: the shader raises them, so they cost no triangles.
+  roughcast: 16.125 };
 export const LEAF_CARD = 22;
 // Ground with a broken edge, its cover added. Where the cover is full nothing is cut away, and only the rim goes with the
 // leaf cards to the program that may discard.
@@ -445,6 +447,10 @@ export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: 
     const t = Math.max(0, Math.min(1, (y - p[1]) / (q[1] - p[1])));
     return [p[0] + (q[0] - p[0]) * t, p[2] + (q[2] - p[2]) * t];
   };
+  // One color or a list of them, a plant taking one. Anything else would make corners that are not numbers, on which the
+  // sharing of corners never ends.
+  const bloom = Array.isArray(flower?.[0]) ? flower[Math.floor(luck(seed, 8) * flower.length)] : flower;
+  if (flower && !(Array.isArray(bloom) && bloom.length === 3 && bloom.every(Number.isFinite))) throw new Error(`shrub flower is not a color or a list of colors: ${JSON.stringify(flower)}`);
   return [
   ...shoots.flatMap(({ dx, dz, path }, i) => {
     // From afar one stands for them all, and the leaves still gather where each grows.
@@ -468,7 +474,7 @@ export const shrub = ([x, z], { wide = 1.2, tall = 1.4, cards: many = 60, leaf: 
     }
     const green = color ?? GREENS[Math.floor(luck(n, 4) * GREENS.length)];
     const bloomed = flower && v > 0.45 && luck(n, 5) < 0.28;
-    return card(at, bloomed ? leaf * 0.55 : leaf * CUT_OF[kind] * (0.75 + 0.5 * luck(n, 6)), bloomed ? 1 : kind, bloomed ? flower : shade(green, 0.75 + 0.55 * v), n);
+    return card(at, bloomed ? leaf * 0.55 : leaf * CUT_OF[kind] * (0.75 + 0.5 * luck(n, 6)), bloomed ? 1 : kind, bloomed ? bloom : shade(green, 0.75 + 0.55 * v), n);
   }).flat(),
   ];
 };
@@ -1643,4 +1649,175 @@ const areca = ({ path, tall = 6.5, color = [0.24, 0.38, 0.1], light = false }) =
 
 // The kinds that have a lighter shape, for when the eye is not near.
 export const LIGHTENS = new Set(['meadow', 'thicket', 'palms', 'flats', 'ruin', 'veranda', 'villa', 'palings', 'rendered', 'blockwork', 'tiers', 'boards', 'clipped', 'drape', 'shrubs', 'crowns', 'grass', 'areca']);
-export const DETAIL = { villa, villaShell, palings, rendered, blockwork, tiers, louvers, boards, pylon, wiring, cables, clipped, drape, shrubs, crowns, grass, kerb, areca };
+// A narrow sheet door in a wall: deep jambs, the leaf set back with its panels, a handle and a worn step, rust at the foot.
+const irondoor = ({ path: [a, b], high = 2.2, color = [0.07, 0.19, 0.13], wall = [0.79, 0.6, 0.17], seed = 1, light = false }) => {
+  const F = front(a, b);
+  const jamb = 0.09;
+  const frame = coat(shade(color, 0.8), 'timber');
+  const leaf = coat(color, 'paint');
+  const top = high - 0.16;
+  const panel = (low, up) => [...F.block(jamb + 0.09, F.long - jamb - 0.09, -0.05, -0.032, low, up, coat(shade(color, 1.18), 'paint')),
+    ...F.block(jamb + 0.14, F.long - jamb - 0.14, -0.034, -0.02, low + 0.05, up - 0.05, leaf)];
+  return [
+    ...[0, F.long - jamb].flatMap((s) => F.block(s, s + jamb, -0.1, 0.09, -0.3, top + 0.08, frame)),
+    ...F.block(0, F.long, -0.1, 0.09, top, top + 0.08, frame),
+    ...F.block(0, F.long, -0.13, 0.13, top + 0.08, high + 0.02, coat(shade(wall, 0.9), 'plaster')),
+    ...F.block(jamb, F.long - jamb, -0.07, -0.05, 0.14, top, leaf),
+    ...(light ? [] : [...panel(0.22, 0.92), ...panel(1.04, top - 0.12),
+      ...F.bar([[F.long - jamb - 0.13, -0.03, 0.98, 0.016], [F.long - jamb - 0.13, 0.02, 0.98, 0.016], [F.long - jamb - 0.22, 0.02, 0.98, 0.012]], 6, coat([0.5, 0.49, 0.45], 'concrete')),
+      // Rust creeping up from the foot, no two tongues of it alike.
+      ...Array.from({ length: 14 }, (_, i) => {
+        const [x, w, h] = [jamb + 0.03 + luck(seed, i) * (F.long - jamb * 2 - 0.1), 0.02 + 0.05 * luck(seed, i + 20), 0.04 + 0.2 * luck(seed, i + 40) ** 2];
+        return tri(F.at(x - w, -0.0495, 0.145), F.at(x + w, -0.0495, 0.145), F.at(x + w * (luck(seed, i + 60) - 0.5), -0.0495, 0.145 + h), coat([0.34, 0.17, 0.08], 'concrete'));
+      }).flat()]),
+    // The step, its nosing worn and proud of the riser.
+    ...F.block(-0.06, F.long + 0.06, -0.16, 0.38, -0.3, 0.11, coat([0.52, 0.5, 0.45], 'concrete')),
+    ...F.block(-0.09, F.long + 0.09, -0.16, 0.42, 0.11, 0.15, coat([0.62, 0.6, 0.54], 'concrete')),
+  ];
+};
+
+const times = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
+
+// A sea almond cut back to its trunk and the stubs of its limbs, their ends pale, with long shoots of broad leaves breaking
+// from them, most of them leaning the way of reach, a point on the ground.
+const stump = ({ path, tall = 3, reach, seed = 3, light = false }) => path.flatMap(([x, z], k) => {
+  const at = seed + k * 41;
+  const fork = [x + 0.05, tall * 0.62, z - 0.03];
+  const lean = reach ? Math.atan2(reach[1] - z, reach[0] - x) : 6 * luck(at, 1);
+  const limbs = Array.from({ length: 3 }, (_, i) => {
+    const turn = i * 2.2 + 6 * luck(at, i);
+    const [out, up] = [0.22 + 0.3 * luck(at, i + 10), tall * (0.78 + 0.24 * luck(at, i + 20))];
+    const mid = [fork[0] + Math.cos(turn) * out * 0.8, (fork[1] + up) / 2, fork[2] + Math.sin(turn) * out * 0.8];
+    return { turn, mid, end: [fork[0] + Math.cos(turn) * out, up, fork[2] + Math.sin(turn) * out], r: 0.08 - 0.012 * i };
+  });
+  const sides = light ? 5 : 10;
+  // Pale gray bark, so not the role of bark, whose brown is the shader's.
+  const skin = coat([0.5, 0.47, 0.41], 'concrete');
+  const shoots = Array.from({ length: light ? 4 : 7 }, (_, i) => {
+    const turn = lean + (i < 5 ? (luck(at, i + 700) - 0.5) * 1.7 : Math.PI + (luck(at, i + 700) - 0.5) * 2);
+    const [long, high] = [(i < 5 ? 1.5 : 0.6) + 0.9 * luck(at, i + 720), tall * (0.6 + 0.34 * luck(at, i + 740))];
+    const point = (t) => [x + Math.cos(turn) * long * t, high + 0.9 * t - 0.55 * t * t + 0.25 * luck(at, i + 760) * t, z + Math.sin(turn) * long * t];
+    return { point };
+  });
+  // Knotted and swollen where limbs were taken off, never quite plumb.
+  const trunk = Array.from({ length: light ? 5 : 16 }, (_, i, all) => i).map((i) => {
+    const t = i / (light ? 4 : 15);
+    const lump = (luck(at, i + 660) - 0.5) * (light ? 0 : 1);
+    return [x + 0.09 * Math.sin(t * 4.1) * t * (1 - t) * 2 + 0.035 * lump, -0.2 + (fork[1] + 0.2) * t + (i === (light ? 4 : 15) ? 0 : 0.02 * lump), z + 0.07 * Math.sin(t * 6.3) * t * (1 - t) * 2,
+      (i ? 0.17 - 0.055 * t : 0.23) * (1 + 0.28 * lump)];
+  });
+  return [
+    ...rod(trunk, sides, skin),
+    // Bark that has not yet fallen, in ragged patches a shade off the skin under it, and the short level lines of its pores.
+    ...(light ? [] : times(260, (i) => {
+      const t = luck(at, i + 870) ** 1.3;
+      const [cx, cy, cz, r] = trunk[Math.round(t * 15)];
+      const pore = i % 3 === 0;
+      const [a, y] = [luck(at, i + 800) * Math.PI * 2, cy + 0.1 * (luck(at, i + 830) - 0.5)];
+      const [wide, high] = pore ? [0.12 + 0.2 * luck(at, i + 940), 0.006] : [0.25 + 0.6 * luck(at, i + 940), 0.03 + 0.16 * luck(at, i + 970)];
+      const paint = coat(shade([0.5, 0.47, 0.41], pore ? 0.62 : 0.8 + 0.34 * luck(at, i + 1010)), 'concrete');
+      const out = pore ? 1.045 : 1.012 + 0.02 * luck(at, i + 1040);
+      const p = (da, dy) => [cx + Math.cos(a + da) * r * out, Math.max(0, y + dy), cz + Math.sin(a + da) * r * out];
+      const rim = Array.from({ length: 6 }, (_, j) => p(Math.cos(j * 1.05) * wide * (0.5 + luck(at + j, i)), Math.sin(j * 1.05) * high * (0.5 + luck(at + i, j))));
+      return rim.flatMap((q, j) => tri(p(0, 0), rim[(j + 1) % 6], q, paint));
+    })),
+    ...limbs.flatMap(({ mid, end, r, turn }, i) => [
+      ...rod([[...fork, r * 1.15], [...mid, r], [...end, r * 0.85]], light ? 4 : 8, skin),
+      // The cut end, weathered at its rim and paler at the heart.
+      ...times(sides, (j) => {
+        const rim = (n) => [end[0] + Math.cos((n / sides) * Math.PI * 2) * r * 0.9, end[1] + 0.008 + 0.02 * Math.cos((n / sides) * Math.PI * 2 - turn), end[2] + Math.sin((n / sides) * Math.PI * 2) * r * 0.9];
+        return tri([end[0], end[1] + 0.035, end[2]], rim(j + 1), rim(j), coat(shade([0.6, 0.47, 0.31], 0.8 + 0.3 * luck(at, j + 30)), 'timber'));
+      }),
+    ]),
+    ...shoots.flatMap(({ point }, i) => wooden(pointed([0, 0.35, 0.7, 1].map((t) => [...point(t), 0.04 * (1 - 0.75 * t)])), light ? 3 : 5)),
+    // Sea almond leaves gather in rosettes toward the ends of the shoots and the cut limbs.
+    ...times(light ? 70 : 520, (i) => {
+      const own = i % 6 === 0;
+      const c = own ? limbs[i % 3].end : shoots[i % shoots.length].point(0.35 + 0.65 * Math.floor(1 + 4 * luck(at, i + 50)) / 4);
+      const [a, far] = [luck(at, i + 170) * Math.PI * 2, 0.05 + 0.3 * luck(at, i + 290)];
+      return card([c[0] + Math.cos(a) * far, c[1] - 0.12 + 0.34 * luck(at, i + 350), c[2] + Math.sin(a) * far], (light ? 0.55 : 0.27) * (0.7 + 0.6 * luck(at, i + 410)), 3, shade([0.3, 0.47, 0.12], 0.8 + 0.6 * luck(at, i + 530)), at * 131 + i);
+    }),
+  ];
+});
+
+// A steel refuse skip on casters, wider at the mouth, ribbed, its lid propped a little open.
+// Noise with no edges, about one blob to a unit.
+const smoothNoise = (x, y, seed) => {
+  const [i, j] = [Math.floor(x), Math.floor(y)];
+  const [u, v] = [x - i, y - j].map((t) => t * t * (3 - 2 * t));
+  const at = (a, b) => luck(seed + a * 57 + b * 131, 17);
+  return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+};
+const blend = (a, b, t) => a.map((v, i) => v + (b[i] - v) * Math.min(1, Math.max(0, t)));
+// A painted sheet between four corners, cut fine so that its wear shades from one point to the next. colorAt takes
+// metres along the sheet, its whole length, and metres from the bottom.
+const worn = ([p, q, r, s], colorAt) => {
+  const long = Math.hypot(...q.map((v, i) => v - p[i]));
+  const tall = Math.hypot(...s.map((v, i) => v - p[i]));
+  const [nu, nv] = [Math.ceil(long / 0.035), Math.ceil(tall / 0.035)];
+  const at = (u, v) => blend(blend(p, q, u), blend(s, r, u), v);
+  return times(nu * nv, (n) => {
+    const cell = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([du, dv]) => [((n % nu) + du) / nu, (Math.floor(n / nu) + dv) / nv]);
+    return [[0, 1, 2], [0, 2, 3]].flatMap((three) => {
+      const made = tri(...three.map((k) => at(...cell[k])), coat([0, 0, 0], 'timber'));
+      three.forEach((k, i) => made.splice(i * 10 + 6, 3, ...colorAt(cell[k][0] * long, cell[k][1] * tall, long)));
+      return made;
+    });
+  });
+};
+
+const dumpster = ({ path: [a, b], color = [0.1, 0.18, 0.36], seed = 5, light = false }) => {
+  const F = front(a, b);
+  const paint = (k) => coat(shade(color, k), 'timber');
+  const [low, top, foot, mouth] = [0.24, 1.22, 0.4, 0.56];
+  const out = (y) => foot + ((mouth - foot) * (y - low)) / (top - low);
+  // Paint chalked by the sun, mud splashed up from the ground, and rust from the corners and the foot.
+  const weather = (k, part, sunned = 0) => (u, v, long) => {
+    const n = (scale, own) => smoothNoise(u / scale, v / scale, seed * 131 + part * 977 + own);
+    const chalk = blend(shade(color, k), [0.2, 0.27, 0.4], sunned + 1.6 * (n(0.3, 1) * 0.7 + n(0.09, 2) * 0.3 - 0.45));
+    const muddy = blend(chalk, [0.3, 0.24, 0.16], sunned ? 0 : (0.2 + 0.14 * n(0.12, 3) - v) * 6 + n(0.035, 4) - 0.6);
+    const near = Math.max(1 - Math.min(u, long - u) / 0.2, sunned ? 0 : 0.8 * (1 - v / 0.16), 0);
+    const eaten = near + 0.7 * (n(0.07, 5) * 0.6 + n(0.03, 6) * 0.4) - 0.95;
+    const run = Math.max(0, smoothNoise(u / 0.045, 0.5, seed + part) - 0.68) * Math.max(0, v - 0.45) * 2.4;
+    const stained = blend(muddy, [0.27, 0.15, 0.09], run);
+    return blend(stained, blend([0.34, 0.16, 0.06], [0.16, 0.08, 0.05], n(0.04, 7)), eaten * 3.5);
+  };
+  const panel = (side, k) => worn([F.at(0.08, side * foot, low), F.at(F.long - 0.08, side * foot, low), F.at(F.long, side * mouth, top), F.at(0, side * mouth, top)], weather(k, side + 2));
+  return [
+    ...panel(1, 1), ...panel(-1, 0.9),
+    ...[[0.08, 0], [F.long - 0.08, F.long]].flatMap(([s0, s1], end) => worn([F.at(s0, -foot, low), F.at(s0, foot, low), F.at(s1, mouth, top), F.at(s1, -mouth, top)], weather(0.8, end + 4))),
+    ...quad(F.at(0.08, -foot, low), F.at(F.long - 0.08, -foot, low), F.at(F.long - 0.08, foot, low), F.at(0.08, foot, low), paint(0.4)),
+    ...[-1, 1].flatMap((side) => F.bar([[0, side * mouth, top, 0.035], [F.long, side * mouth, top, 0.035]], 6, paint(1.15))),
+    ...[0, F.long].flatMap((s) => F.bar([[s, -mouth, top, 0.035], [s, mouth, top, 0.035]], 6, paint(1.15))),
+    // The dark of the mouth, a little under the rim, and what was thrown in.
+    ...quad(F.at(0.05, -mouth + 0.05, top - 0.09), F.at(F.long - 0.05, -mouth + 0.05, top - 0.09), F.at(F.long - 0.05, mouth - 0.05, top - 0.09), F.at(0.05, mouth - 0.05, top - 0.09), coat([0.035, 0.035, 0.04], 'concrete')),
+    ...(light ? [] : [
+      ...[-1, 1].flatMap((side) => [0.22, 0.5, 0.78].flatMap((t) => F.bar([[0.08 + t * (F.long - 0.16), side * (foot + 0.012), low, 0.022], [t * F.long, side * (mouth + 0.012), top - 0.03, 0.022]], 4, paint(1.45)))),
+      // The lid, hinged on the far rim and thrown back, with its own lip.
+      ...worn([F.at(0, -mouth, top + 0.03), F.at(F.long, -mouth, top + 0.03), F.at(F.long, -mouth - 0.34, top + 0.46), F.at(0, -mouth - 0.34, top + 0.46)], weather(0.95, 6, 0.3)),
+      ...[[0, -mouth, top + 0.03], [F.long, -mouth, top + 0.03]].flatMap(([s0, o, y]) => F.bar([[s0, o, y, 0.022], [s0, o - 0.34, y + 0.43, 0.022]], 6, paint(1.3))),
+      ...F.bar([[0, -mouth - 0.34, top + 0.46, 0.025], [F.long, -mouth - 0.34, top + 0.46, 0.025]], 6, paint(1.3)),
+      ...[0.14, F.long - 0.14].flatMap((s) => [-1, 1].flatMap((side) => [
+        ...F.block(s - 0.05, s + 0.05, side * 0.3 - 0.05, side * 0.3 + 0.05, 0.16, low, coat([0.2, 0.2, 0.21], 'concrete')),
+        ...F.bar([[s - 0.035, side * 0.3, 0.085, 0.085], [s + 0.035, side * 0.3, 0.085, 0.085]], 10, coat([0.04, 0.04, 0.04], 'concrete')),
+      ])),
+      // Lifting pockets at the ends.
+      ...[-0.05, F.long - 0.01].flatMap((s) => F.block(s, s + 0.06, -0.24, 0.24, 0.86, 0.98, paint(0.75))),
+      // Scratches down to the primer where the truck and the sacks have dragged along it.
+      ...times(22, (i) => {
+        const [side, at, y] = [i % 2 ? 1 : -1, 0.15 + luck(seed, i + 1400) * (F.long - 0.55), low + 0.2 + (top - low - 0.34) * luck(seed, i + 1500)];
+        const [along, rise] = [0.07 + 0.2 * luck(seed, i + 1600), (luck(seed, i + 1700) - 0.6) * 0.1];
+        const on = (ds, dy) => F.at(at + ds, side * (out(y + dy) + 0.004), y + dy);
+        return tri(on(0, 0), on(along, rise), on(along * 0.3, rise * 0.3 + 0.006), coat(luck(seed, i + 1800) < 0.5 ? [0.45, 0.47, 0.5] : [0.3, 0.17, 0.1], 'concrete'));
+      }),
+      ...[0.14, F.long - 0.14].flatMap((s) => [-1, 1].flatMap((side) => F.bar([[s - 0.05, side * 0.3, 0.15, 0.045], [s + 0.05, side * 0.3, 0.17, 0.045]], 6, coat([0.26, 0.13, 0.06], 'concrete')))),
+      // Grit and scraps that gather round its casters.
+      ...times(40, (i) => {
+        const [s, o, r] = [luck(seed, i + 600) * F.long, (luck(seed, i + 700) - 0.5) * 1.5, 0.012 + 0.03 * luck(seed, i + 800)];
+        return tri(F.at(s - r, o, 0.275), F.at(s + r, o + r * 0.3, 0.278), F.at(s, o + r, 0.285), coat(shade([0.24, 0.2, 0.14], 0.7 + luck(seed, i + 900)), 'concrete'));
+      }),
+    ]),
+  ];
+};
+
+export const DETAIL = { irondoor, stump, dumpster, villa, villaShell, palings, rendered, blockwork, tiers, louvers, boards, pylon, wiring, cables, clipped, drape, shrubs, crowns, grass, kerb, areca };

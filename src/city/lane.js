@@ -184,7 +184,8 @@ const pebble = ([x, y, z], r, color, seed) => {
 // One face of old plaster, as crisp as a clean one and drawn with its grain by the shader. Rain has washed gray brown down
 // it from the coping: a band that joins the runs under the slabs, and soft runs of their own width, length and strength, a
 // few of them strong. Damp stands in a ragged band at its foot.
-const aged = (F, out, high, color, seed) => {
+// A moldy one is black green along its top, where the wet stays.
+const aged = (F, out, high, color, seed, moldy = false) => {
   const runs = [];
   for (let s = 0.2, i = 0; s < F.long - 0.2; i++) {
     const half = 0.025 + 0.11 * luck(seed + i, 84) ** 2;
@@ -197,23 +198,23 @@ const aged = (F, out, high, color, seed) => {
     ...runs.flatMap((r) => [{ s: r.s - r.half }, { s: r.s, ...r }, { s: r.s + r.half }])].sort((p, q) => p.s - q.s);
   const wave = (s, long, k) => { const i = Math.floor(s / long); const t = s / long - i; return luck(seed + i, k) + (luck(seed + i + 1, k) - luck(seed + i, k)) * t; };
   const toward = (from, to, share) => from.map((c, n) => c + (to[n] - c) * share);
-  const wash = [0.33, 0.27, 0.19];
+  const wash = moldy ? [0.2, 0.22, 0.15] : [0.33, 0.27, 0.19];
   const rows = columns.map(({ s, dark = 0, long = 0.3 }) => {
     const damp = 0.18 + 0.2 * wave(s, 1.4, 89) + 0.04 * wave(s, 0.21, 88);
     // How much has run together under the slabs here, and how far down.
-    const joined = 0.16 + 0.34 * wave(s, 0.7, 90) * wave(s, 0.23, 92);
-    const depth = 0.07 + 0.2 * wave(s, 0.5, 93);
+    const joined = (moldy ? 0.42 : 0.16) + 0.34 * wave(s, 0.7, 90) * wave(s, 0.23, 92);
+    const depth = (0.07 + 0.2 * wave(s, 0.5, 93)) * (moldy ? 1.8 : 1);
     const own = shade(color, 0.93 + 0.14 * wave(s, 1.3, 91));
     const start = Math.min(Math.max(high - long, damp + 0.04), high - depth - 0.06);
     const middle = (start + high - depth) / 2;
-    const foot = toward(own, [0.2, 0.19, 0.11], 0.45);
+    const foot = toward(own, moldy ? [0.2, 0.22, 0.14] : [0.2, 0.19, 0.11], moldy ? 0.68 : 0.45);
     return [[-0.3, foot], [damp - 0.09, foot], [damp + 0.07, own], [start, own], [middle, toward(own, wash, dark * 0.65)],
-      [high - depth, toward(own, wash, Math.min(0.6, dark + 0.05))], [high, toward(own, wash, Math.min(0.62, dark + joined))]]
+      [high - depth, toward(own, wash, Math.min(0.6, dark + 0.05))], [high, toward(own, wash, Math.min(moldy ? 0.85 : 0.62, dark + joined))]]
       .map(([y, tone]) => ({ at: F.at(s, out, y), tone }));
   });
   return many(columns.length - 1, (i) => many(rows[i].length - 1, (k) => {
     const four = [rows[i][k], rows[i + 1][k], rows[i + 1][k + 1], rows[i][k + 1]];
-    return tinted(four.map((p) => p.at), four.map((p) => p.tone), 'clean');
+    return tinted(four.map((p) => p.at), four.map((p) => p.tone), moldy ? 'roughcast' : 'clean');
   }));
 };
 
@@ -232,10 +233,10 @@ const castCoping = (F, high, half, color, seed) => {
 
 // A painted wall with its thickness. holes gives it a band of openings, dark behind; blocks lets the courses show through
 // the paint; clean leaves it nearly untouched and worn breaks its paint low down.
-const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 : 0.22, blocks = false, clean = false, worn = false, old = false, cap, seed = 3, light = false }) => {
+const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 : 0.22, blocks = false, clean = false, worn = false, old = false, cap, stripe, moldy, seed = 3, light = false }) => {
   const F = front(a, b);
   const half = thick / 2;
-  const kind = clean ? 'clean' : 'paint';
+  const kind = clean ? 'clean' : moldy ? 'roughcast' : 'paint';
   const tone = toneOf(color, { high: () => high, seed, ...(clean ? { foot: 0.4, top: 0.05 } : blocks && { foot: 1.5, bare: 0.8, top: worn ? 1.6 : 0.4 }) });
   const holes = band ? lattice({ from: 0.2, to: F.long - 0.2, ...band }) : [];
   const caps = [0, F.long].flatMap((s) => quad(F.at(s, -half, -0.3), F.at(s, half, -0.3), F.at(s, half, high), F.at(s, -half, high), coat(shade(color, 0.92), 'plaster')));
@@ -248,7 +249,7 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
     return [...[half, -half].flatMap((out) => washed(F, out, () => high, tone, { step: 4, rise: 1.4 })), ...caps, ...coping, ...spots];
   }
   const [low, top] = band ? [band.low, band.high] : [high, high];
-  const front_ = old ? aged(F, half, high, color, seed) : !blocks ? washed(F, half, () => high, tone, { holes, kind })
+  const front_ = old ? aged(F, half, high, color, seed, moldy) : !blocks ? washed(F, half, () => high, tone, { holes, kind })
     : [...coursed(F, half, 1, 0, F.long, -0.3, low, tone, seed), ...(band ? [...washed(F, half, () => top, tone, { holes, low, step: 0.6 }), ...coursed(F, half, 1, 0, F.long, top, high, tone, seed + 7)] : [])];
   return [
     ...front_,
@@ -261,6 +262,8 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
     ]),
     ...caps,
     ...coping,
+    // A painted stripe under the top, proud of the plaster on both faces.
+    ...(stripe ? [half, -half - 0.006].flatMap((out) => F.block(0, F.long, out, out + 0.006, high - 0.24, high - 0.1, coat(stripe, 'paint'))) : []),
     ...(clean ? [] : worn ? [half, -half].flatMap((out, k) => harm(F, out, Math.sign(out), tone, seed + 211 * k, 3)) : []),
     ...many(Math.round(F.long * 7), (i) => pebble(F.at(luck(seed + i, 28) * F.long, (i % 2 ? 1 : -1) * (half + 0.03 + 0.22 * luck(seed + i, 29) ** 2), GROUND), 0.012 + 0.03 * luck(seed + i, 30) ** 3, [0.66, 0.58, 0.45], seed * 7 + i)),
   ];

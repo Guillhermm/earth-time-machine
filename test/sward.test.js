@@ -97,11 +97,13 @@ test('plants are whole up close, simple and fewer farther off, and grass gives w
 });
 
 test('the sown streets of the creek weigh under 20 MB, meshes and shapes together', () => {
-  const bytes = sownStreets.reduce((sum, one) => sum + Object.values(landmarkShapes(one)).flat()
+  // The school block is sown too and has a budget of its own (street.test.js).
+  const creek = sownStreets.filter(({ id }) => !/^tabatinga(Escola|Pereira|EscolaBacks)$/.test(id));
+  const bytes = creek.reduce((sum, one) => sum + Object.values(landmarkShapes(one)).flat()
     .reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0), 0);
-  const shapes = [...new Set(plants.map(({ name }) => name))].flatMap(shapeOf)
+  const shapes = [...new Set(sow(creek).map(({ name }) => name))].flatMap(shapeOf)
     .map((points) => shareCorners(new Float32Array(points), 10)).reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0);
-  assert.ok(sownStreets.length === 4 && bytes + shapes < 20e6, `${bytes} ${shapes}`);
+  assert.ok(creek.length === 4 && bytes + shapes < 20e6, `${bytes} ${shapes}`);
 });
 
 test('blades thin as the eye climbs, shrinking before they go, and shrubs stay', () => {
