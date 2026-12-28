@@ -894,7 +894,7 @@ test('every wire of a span hangs below the straight line between its ends', () =
 // The pass that draws the landmarks, run over a card that notes what each draw was given.
 const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`, more = {}) => {
   let [draws, program, band, clock] = [[], null, null, 0];
-  const one = { model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, leafy, box: [-15, 15, -1, 1], place: {}, body: [{ array: 'fine', count: 9, cards: leafy ? 3 : 0 }, { array: 'fine2', count: 3, cards: 0 }], far: [{ array: 'light', count: 6, cards: leafy ? 3 : 0 }], caster: cast ? [{ array: 'masses', count: 3, cards: 0 }] : undefined };
+  const one = { model: more.one?.model ?? 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, leafy, box: [-15, 15, -1, 1], place: {}, body: [{ array: 'fine', count: 9, cards: leafy ? 3 : 0 }, { array: 'fine2', count: 3, cards: 0 }], far: [{ array: 'light', count: 6, cards: leafy ? 3 : 0 }], caster: cast ? [{ array: 'masses', count: 3, cards: 0 }] : undefined };
   const gl = { colorMask: (...v) => more.mask?.colorMask(...v), uniform4f: (_, ...v) => { band = v; }, uniform3f: () => {}, uniform1f: () => {}, bindVertexArray: (array) => draws.push({ array, program, band }), drawElements: (_, count, type, offset) => Object.assign(draws.at(-1), { count, offset }) };
   const code = `${part('// The bands of a mesh that stays', "// The walls lay their depth first")}${then}`;
   const lodAt = lodKeeper();
@@ -904,7 +904,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     program = null;
     run(code, {
       shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { landmark: 'solid', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, ...more,
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, ...more,
     });
     return draws;
   });
@@ -1521,4 +1521,36 @@ test('a street that is not yet shaped is not swapped in, so its estimated houses
   assert.equal(update([0, 0, 0], 0).shown.size, 0);
   there = true;
   assert.deepEqual(update([0, 0, 0], 0), { shown: new Set([one]), changed: true });
+});
+
+test('the full inside of loose ground is solid, and only its broken rim is cut out', () => {
+  const corner = (cover) => [0, 0, 0, 0, 1, 0, 0.5, 0.4, 0.3, LOOSE + cover];
+  const points = new Float32Array([...corner(0.98), ...corner(0.98), ...corner(0.98), ...corner(0)]);
+  const sorted = cardsLast({ points, order: Uint16Array.of(0, 1, 3, 0, 1, 2) }, 10, isLeafCard);
+  assert.deepEqual([...sorted.order], [0, 1, 2, 0, 1, 3]);
+  assert.equal(sorted.cards, 3);
+});
+
+test('the floors are painted after the ground, the river and the roads, which they cover only where they are drawn', () => {
+  const code = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+  const frame = code.slice(code.indexOf('    layWalls();\n'), code.indexOf("lap('bridges and floors')"));
+  const calls = [];
+  const honor = (part) => calls.push(part);
+  run(frame, { surveyed: true, layWalls: () => {}, lap: () => {}, honor, paintGround: () => calls.push('ground'), paintWays: () => calls.push('rivers and roads') });
+  assert.deepEqual(calls, ['ground', 'rivers and roads', 'floor']);
+});
+
+test('what is solid is seen through the program without discards, and casts through the one that has them', () => {
+  const programs = (cast) => honored([[0, 0, 0]], true, cast)[0].map(({ program }) => program);
+  assert.deepEqual(programs(0), ['solid', 'solid', 'cutout']);
+  assert.ok(programs(1).includes('caster') && !programs(1).includes('solid'));
+});
+
+test('granite, which is cut off at the water, is painted by the program that can cut it, and only ledges have it', () => {
+  const programs = (model) => honored([[0, 0, 0]], false, 0, "honor('body', 0);", { one: { model } })[0].map(({ program }) => program);
+  assert.deepEqual(programs('ledge'), ['caster', 'caster']);
+  assert.deepEqual(programs('pool'), ['solid', 'solid']);
+  const granite = placed.filter((one) => Object.values(landmarkShapes(one)).flat().some(({ points }) => points.some((role, i) => i % 10 === 9 && role > 5.5 && role <= 7.5)));
+  assert.ok(granite.length > 0);
+  assert.deepEqual([...new Set(granite.map(({ model }) => model))], ['ledge']);
 });

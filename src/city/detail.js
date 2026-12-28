@@ -11,12 +11,16 @@ export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, gl
   // to the role as meters / 32.
   ribbed: 15.625, eaved: 15.75 };
 export const LEAF_CARD = 22;
-// Ground with a broken edge. It discards, so it goes with the leaf cards to the program that may.
+// Ground with a broken edge, its cover added. Where the cover is full nothing is cut away, and only the rim goes with the
+// leaf cards to the program that may discard.
 export const LOOSE = 40;
 // Beaten sand, which thins out in grains over what lies under it: the share of it left is added. Over pavers it lingers
 // in the joints.
 export const STREWN = { soil: 42, pavers: 44 };
-export const isLeafCard = (points, at) => points[at + 9] >= LEAF_CARD;
+export const isLeafCard = (points, at) => {
+  const role = points[at + 9];
+  return role >= LEAF_CARD && !(role > LOOSE + 0.95 && role < LOOSE + 1);
+};
 // The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades and paddles.
 export const LAYER = [0, 4, 2, 3, 6, 7];
 

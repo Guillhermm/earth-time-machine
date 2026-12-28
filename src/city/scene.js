@@ -236,6 +236,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     leafy: build(gl, source.LEAFY_VERTEX, inMode(source.LEAFY_FRAGMENT)),
     landmark: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', ''))),
     // A shader that discards costs every surface drawn with it, so only leaf cards and meshes giving way to lighter ones use it.
+    // Seen, what is solid has nothing to cut away: a program with no discard at all lets the card leave out what lies behind.
+    solid: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT.replaceAll('discard;', '{}'))),
     cutout: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT)),
     thing: build(gl, source.THING_VERTEX, inMode(source.THING_FRAGMENT)),
     rock: build(gl, source.ROCK_VERTEX, inMode(source.ROCK_FRAGMENT)),
@@ -860,7 +862,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const takes = (kept) => [-kept * 1e7, (1 - kept) * 1e7, 1e8, 2e8];
     const now = performance.now() / 1000;
     const honor = (part, cast, solidOnly) => {
-      let cutting = null;
+      let current = null;
       drawOrder(monuments, eye).forEach((one) => {
         const { model, x, z, turn, from, to, lies, reach } = one;
         const lod = part === 'body' && one.far && !cast ? lodAt(one, eye, clearance, now) : { shape: 'body', kept: 1 };
@@ -884,9 +886,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
               return discards ? [array, count - solid, solid] : [array, solid, 0];
             }).filter(([, length]) => length);
             if (!runs.length) return;
-            if (cutting !== discards) {
-              cutting = discards;
-              at = use(cutting ? programs.cutout : programs.landmark, cast);
+            // The granite of a ledge reaches under the river and is cut off at the water, so it keeps the program that can.
+            const program = discards ? programs.cutout : cast || model === 'ledge' ? programs.landmark : programs.solid;
+            if (current !== program) {
+              current = program;
+              at = use(program, cast);
               // Laid for its depth alone, a wall is shaded as for a sun map: not at all.
               if (solidOnly) gl.uniform1f(at('thrown'), 1);
             }

@@ -99,15 +99,16 @@ export const shareCorners = (points, each) => {
   return mesh;
 };
 
-// The same mesh with the triangles isCard picks, by their first corner, after all the others, and how many indices those are.
+// The same mesh with the triangles that have a corner isCard picks after all the others, and how many indices those are.
 export const cardsLast = ({ points, order }, each, isCard) => {
   const sorted = new Uint16Array(order.length);
   let cards = 0;
-  for (let t = 0; t < order.length; t += 3) if (isCard(points, order[t] * each)) cards += 3;
+  const picked = (t) => isCard(points, order[t] * each) || isCard(points, order[t + 1] * each) || isCard(points, order[t + 2] * each);
+  for (let t = 0; t < order.length; t += 3) if (picked(t)) cards += 3;
   let [solid, card] = [0, order.length - cards];
   for (let t = 0; t < order.length; t += 3) {
     const triangle = order.subarray(t, t + 3);
-    if (isCard(points, order[t] * each)) [sorted[card], sorted[card + 1], sorted[card + 2], card] = [...triangle, card + 3];
+    if (picked(t)) [sorted[card], sorted[card + 1], sorted[card + 2], card] = [...triangle, card + 3];
     else [sorted[solid], sorted[solid + 1], sorted[solid + 2], solid] = [...triangle, solid + 3];
   }
   return { points, order: sorted, cards };
