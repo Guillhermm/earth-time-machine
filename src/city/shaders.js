@@ -1657,8 +1657,8 @@ void main() {
   // The ground is drawn in triangles 28 m wide, which bridge a narrow bed. The water is pulled halfway to the eye to stand above them,
   // and ground that truly rises between it and the eye hides it all the same.
   // Where two streams meet neither knows the other, so water is claimed nearer than any bank, or the mud of one lies over the
-  // water of the other.
-  float near = t * (deep < -0.15 && close > 0.0 ? 0.6 : 0.5);
+  // water of the other. A creek's water stops some 0.3 m inside the mapped width.
+  float near = t * (deep < 0.3 && close > 0.0 ? 0.6 : 0.5);
   vec4 q = camera * vec4(eye + dir * max(near, 0.2), 1.0);
   gl_FragDepth = clamp(q.z / q.w * 0.5 + 0.5 - (step > 0.5 ? 2e-7 : 0.0), 0.0, 1.0);
   if (step < 0.5) {
