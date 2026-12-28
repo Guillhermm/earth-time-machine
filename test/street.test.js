@@ -7,7 +7,7 @@ import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../sr
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -2093,4 +2093,12 @@ test('the rubble at a wall foot is broken stone, none like the next', () => {
   for (let i = 1; i < made.length; i += 10) if (made[i] > 0.05) heights.add(made[i].toFixed(3));
   assert.ok(heights.size > 100, `${heights.size} heights`);
   assert.ok(made.some((v, i) => i % 10 === 9 && v === DETAIL_ROLE.concrete), 'with grain');
+});
+
+test('field stone goes just before the cards, to be drawn by the one program that knows it', () => {
+  const points = new Float32Array([1, DETAIL_ROLE.plaster, DETAIL_ROLE.stone, LEAF_CARD, DETAIL_ROLE.boulder].flatMap((role) => [0, 0, 0, 0, 1, 0, 0, 0, 0, role]));
+  const sorted = cardsLast({ points, order: Uint16Array.of(2, 2, 2, 3, 3, 3, 1, 1, 1, 4, 4, 4) }, 10, isLeafCard, isStone);
+  assert.deepEqual([...sorted.order], [1, 1, 1, 2, 2, 2, 4, 4, 4, 3, 3, 3]);
+  assert.deepEqual([sorted.cards, sorted.rare], [3, 6]);
+  assert.match(LANDMARK_FRAGMENT, /#ifdef STONE\n {2}if [^\n]*return fieldstone\([^\n]*\n#endif/);
 });

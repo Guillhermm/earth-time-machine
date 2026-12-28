@@ -26,6 +26,9 @@ export const isLeafCard = (points, at) => {
   const role = points[at + 9];
   return role >= LEAF_CARD && !(role > LOOSE + 0.95 && role < LOOSE + 1);
 };
+// Field stone is in a few walls, and its joints make the shader larger for every pixel drawn with it, so only these
+// triangles are drawn by the program that knows them.
+export const isStone = (points, at) => points[at + 9] > DETAIL_ROLE.stone - 0.01 && points[at + 9] < DETAIL_ROLE.boulder + 0.01;
 // The drawing of sprigs() for each kind a street asks for: tufts, flowers, hands, twigs, blades, paddles and willow leaves.
 export const LAYER = [0, 4, 2, 3, 6, 7, 8];
 

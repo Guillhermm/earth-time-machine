@@ -7,6 +7,7 @@ import { PLANT, arrange, gather, shapeOf } from '../src/city/sward.js';
 import { DETAIL_ROLE } from '../src/city/detail.js';
 import { BRIDGE_VERTEX, LANDMARK_FRAGMENT } from '../src/city/shaders.js';
 import { SURFACE } from '../src/city/street.js';
+import { expand } from './glsl.js';
 
 const at = (name) => new URL(`../data/city/caraguatatuba/${name}`, import.meta.url);
 const city = JSON.parse(readFileSync(at('city.json')));
@@ -216,7 +217,7 @@ test('no surface or role comes near the role of the asphalt', () => {
 });
 
 test('the landmark shader paints the asphalt’s role as asphalt, not as the cobbles its number passes', () => {
-  const [, head] = /\nvec3 detailed\(vec3 base, float kind, vec3 p, inout vec3 n\) \{\n([\s\S]*?)\n  bool flat_/.exec(LANDMARK_FRAGMENT);
+  const [, head] = /\nvec3 detailed\(vec3 base, float kind, vec3 p, inout vec3 n\) \{\n([\s\S]*?)\n  bool flat_/.exec(expand(LANDMARK_FRAGMENT, false));
   const painted = new Function('base', 'kind', 'p', 'n', 'ribbed', 'asphalted', 'heightAt', `${head.replace(/float /g, 'let ').replace(/abs\(/g, 'Math.abs(')}\n  return 'on to the other roles';`);
   const paint = (role) => painted(0, role, { xz: 0, y: 0 }, 0, () => 'ribbed', () => 'asphalted', () => 0);
   assert.equal(paint(DETAIL_ROLE.asphalt), 'asphalted');

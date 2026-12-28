@@ -2966,7 +2966,9 @@ vec3 fieldstone(vec3 base, vec3 p, inout vec3 n, bool jointed) {
 }
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (kind < 15.7) return ribbed(base, p, n);
+#ifdef STONE
   if (kind > ${(DETAIL_ROLE.stone - 0.01).toFixed(3)} && kind < ${(DETAIL_ROLE.boulder + 0.01).toFixed(3)}) return fieldstone(base, p, n, kind < ${(DETAIL_ROLE.boulder - 0.01).toFixed(3)});
+#endif
   // Plaster with runs under its top, told by the fraction of its role.
   float under = -1.0;
   if (kind < 16.0) {
