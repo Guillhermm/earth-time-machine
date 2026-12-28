@@ -80,7 +80,7 @@ test('the scene hands the cut to the graphics card and reads the camera ground f
 test('the sidewalks are cut once the streets on their way have laid their ground, and not before', async () => {
   const cuts = [], held = [];
   const floor = () => ({ floor: [{ points: Float32Array.from({ length: 30 }, (_, i) => [0, 3, 6][Math.floor(i / 10)] * (i % 10 === 0) + (i === 22 ? 3 : 0)), order: Uint16Array.of(0, 1, 2) }] });
-  // Everything that stands from the opening answers at once; the streets wait to be let through.
+  // Everything that stands from the opening answers at once; the streets and bridges near the view wait to be let through.
   globalThis.Worker = class {
     constructor(url) { this.url = String(url); }
     postMessage(message) {
@@ -89,7 +89,7 @@ test('the sidewalks are cut once the streets on their way have laid their ground
       message.placed.forEach((one, k) => {
         const street = one.model === 'street';
         const answer = () => this.onmessage({ data: { i: message.at[k], parts: street ? floor() : {} } });
-        if (street) held.push(answer);
+        if (street || one.model === 'bridge') held.push(answer);
         else setImmediate(answer);
       });
     }

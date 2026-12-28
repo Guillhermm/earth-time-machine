@@ -236,7 +236,8 @@ export const createSward = ({ now = () => performance.now(), slice = SOW_SLICE }
     if (standing.has(street)) return true;
     let job = rising.get(street);
     if (!job) {
-      job = { todo: street.items.filter((item) => sowable(item) || item.kind === 'crowns' || item.kind === 'thicket'), waiting: [], lots: [], count: 0 };
+      // The pieces of a bridge are few, and are had at once.
+      job = { todo: street.items.filter((item) => sowable(item) || item.kind === 'crowns' || item.kind === 'thicket'), waiting: street.model === 'bridge' ? sow([street]) : [], lots: [], count: 0 };
       rising.set(street, job);
     }
     const until = now() + slice;
@@ -257,11 +258,6 @@ export const createSward = ({ now = () => performance.now(), slice = SOW_SLICE }
   };
   return {
     raise,
-    // What is light enough to be sorted at once, as the pieces of the bridges at the opening.
-    stand: (key, plants) => {
-      standing.set(key, [arrange(plants)]);
-      version += 1;
-    },
     drop: (street) => {
       rising.delete(street);
       if (standing.delete(street)) version += 1;

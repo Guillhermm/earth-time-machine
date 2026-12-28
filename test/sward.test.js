@@ -166,8 +166,8 @@ const loader = (sward) => {
   const code = scene.slice(scene.indexOf('const onDemand = createStreets('), scene.indexOf('// Those wholly arrived.'));
   const joined = [];
   const monuments = [];
-  const hooks = new Function('createStreets', 'placed', 'GATES', 'workers', 'rising', 'born', 'sward', 'weave', 'join', 'assemble', 'groundsOf', 'monuments', 'free', 'open', 'UPLOAD', 'performance', `${code} return onDemand;`)(
-    (list, given) => given, [], 1, 1, new Map(), new Map(), sward, (mesh) => mesh, (one) => joined.push(one), (one) => one, () => [], monuments, () => {}, false, 1000, performance);
+  const hooks = new Function('createStreets', 'coming', 'placed', 'GATES', 'workers', 'rising', 'born', 'sward', 'weave', 'join', 'assemble', 'groundsOf', 'monuments', 'free', 'open', 'UPLOAD', 'performance', `${code} return onDemand;`)(
+    (list, given) => given, () => true, [], 1, 1, new Map(), new Map(), sward, (mesh) => mesh, (one) => joined.push(one), (one) => one, () => [], monuments, () => {}, false, 1000, performance);
   return { hooks, joined };
 };
 
@@ -187,13 +187,13 @@ test('a sown street joins only once its plants are sorted, and takes them with i
   assert.deepEqual(calls.at(-1), 'drop a');
 });
 
-test('the pieces of the bridges stand from the opening, though no street has arrived', () => {
-  const scene = sceneText();
-  const code = scene.slice(scene.indexOf('// The pieces of the bridges are sown'), scene.indexOf('const free = (array)'));
+test('the pieces of a bridge stand once it is raised, and go when it is dropped', () => {
+  const bridge = { model: 'bridge', sown: true, items: [{ kind: 'span' }], seed: 1, x: 100, z: 200, turn: 0, wide: 2.5, long: 9, base: 1, from: 1901, to: Infinity, under: [0, -1, 0], approach: [[0, 0, 0], [0, 0, 0]], beyond: [0, 0] };
   const sward = createSward();
-  const bridge = { model: 'bridge', seed: 1, x: 100, z: 200, turn: 0, wide: 2.5, long: 9, base: 1, from: 1901, to: Infinity, under: [0, -1, 0], approach: [[0, 0, 0], [0, 0, 0]], beyond: [0, 0] };
-  new Function('sward', 'sow', 'fixed', code)(sward, sow, [bridge]);
+  while (!sward.raise(bridge));
   assert.ok(sown(sward.gather([100, 2, 200], 2026, 1)) > 50);
+  sward.drop(bridge);
+  assert.equal(sown(sward.gather([100, 2, 200], 2026, 1)), 0);
 });
 
 test('a street of one mesh with its plants in it joins at once', () => {

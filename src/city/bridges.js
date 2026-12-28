@@ -17,6 +17,10 @@ const EARTH = [0.42, 0.33, 0.22];
 const STONE = [0.43, 0.41, 0.37];
 // Past this distance in meters from the eye an approach is a few pixels, and not worth a draw.
 export const APPROACH_NEAR = 400;
+// A bridge is shaped as the eye comes this near, as a street is; until then, and well past it, the road's surface stands.
+export const BRIDGE_WITHIN = 800;
+// The rail of a long one still draws a line far off, and would be seen to appear: it is shaped as far as its pieces show.
+export const LONG_BRIDGE = 60;
 const FORM = {
   foot: { lift: 0.62, thick: 0.16, ramp: 2.4, rail: 1, every: 1.5 },
   road: { lift: 0.62, thick: 0.34, ramp: 6, rail: 0.92, every: 2.2 },
@@ -39,7 +43,7 @@ export const readBridges = (data, { width, depth }, heightAt) => Array.from({ le
   const reach = half + ramp;
   const items = [{ kind: 'span', path: [[-cos * reach, -sin * reach], [cos * reach, sin * reach]] }];
   return {
-    model: 'bridge', near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, from: SINCE, to: Infinity, items,
+    model: 'bridge', sown: true, within: long > LONG_BRIDGE ? PIECES_FAR : BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, from: SINCE, to: Infinity, items,
     under: Array.from({ length: steps + 1 }, (_, k) => at((k / steps) * long - half)),
     approach: [-1, 1].map((side) => [0, 0.5, 1].map((f) => at(side * (half + f * ramp)))),
     beyond: [at(-half - 12), at(half + 12)],

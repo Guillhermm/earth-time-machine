@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createScene } from '../src/city/scene.js';
 import { cutWalks, walkSets } from '../src/city/walks.js';
 import { settle, toWorld } from '../src/city/camera.js';
-import { LANDING } from '../src/city/streets.js';
+import { AHEAD, LANDING } from '../src/city/streets.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const raw = (name, Type) => { const b = readFileSync(new URL(name, folder)); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -57,6 +57,7 @@ const open = async (light = 0) => {
   const sources = [];
   const { gl, counts } = stand(sources);
   const asked = [];
+  const bridges = [];
   const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
   globalThis.requestAnimationFrame = (done) => setImmediate(done);
@@ -70,6 +71,7 @@ const open = async (light = 0) => {
       if (!this.url.includes('landmark')) return;
       message.placed.forEach((one, k) => {
         if (one.model === 'street') asked.push(one);
+        if (one.model === 'bridge') bridges.push(one);
         const parts = one.model === 'street' ? { floor: [triangle()], body: [triangle()] } : {};
         setImmediate(() => this.onmessage({ data: { i: message.at[k], parts } }));
       });
@@ -86,7 +88,7 @@ const open = async (light = 0) => {
     ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light,
   });
   const at = (lon, lat) => settle({ ...toWorld(city, { lon, lat }), distance: 14, yaw: 200, pitch: 0 }, city);
-  return { scene, counts, asked, city, at, sources };
+  return { scene, counts, asked, bridges, city, at, sources };
 };
 const moment = { sea: 0, year: 2026, from: null, to: null, blend: 0, sand: 0, ice: 0, lava: 0, natural: 0, cool: 0, beasts: 0 };
 
@@ -148,4 +150,17 @@ test('the light modes spare the reading of trees beside each roof corner', async
     assert.equal(roofs.length, 1);
     assert.equal(roofs[0].includes('#define PLAIN 1'), light > 0);
   }
+});
+
+test('a bridge is shaped only as the eye comes near it', async () => {
+  const { scene, bridges, city, at } = await open();
+  assert.equal(bridges.length, 0, 'none at the opening');
+  const view = at(-45.27532, -23.57537);
+  for (let i = 0; i < 300; i++) {
+    scene.follow(view, moment);
+    await new Promise((done) => setImmediate(done));
+  }
+  assert.ok(bridges.length > 0 && bridges.length < 12, `${bridges.length}`);
+  const goal = toWorld(city, { lon: -45.27532, lat: -23.57537 });
+  bridges.forEach(({ x, z, long, within }) => assert.ok(Math.hypot(x - goal.x, z - goal.z) - long / 2 < within + AHEAD + 60));
 });

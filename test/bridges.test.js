@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { APPROACH_NEAR, FOOT_WIDE, PIECES_NEAR, bridge, bridgePieces, deckOf, readBridges } from '../src/city/bridges.js';
+import { APPROACH_NEAR, BRIDGE_WITHIN, LONG_BRIDGE, FOOT_WIDE, PIECES_NEAR, bridge, bridgePieces, deckOf, readBridges } from '../src/city/bridges.js';
 import { shareChunks } from '../src/city/cull.js';
 import { PLANT, arrange, gather, shapeOf } from '../src/city/sward.js';
 
@@ -133,4 +133,11 @@ test('what stains the slab is flat, uneven and lit as the slab is', () => {
     points.forEach(([x, , z, , , , tone]) => assert.ok(tone >= 0.9 && (tone === 1 || Math.hypot(x, z) < far * 0.95)));
     assert.ok(points.some(([, , , , , , tone]) => tone === 1) && points.some(([, , , , , , tone]) => tone < 0.98));
   });
+});
+
+test('every bridge is sown, or no deck would ever show, and a long one is shaped from farther off', () => {
+  assert.ok(crossings.every(({ sown }) => sown === true));
+  const long = crossings.filter((one) => one.long > LONG_BRIDGE);
+  assert.ok(long.length > 0 && long.length < crossings.length / 8, `only the few: ${long.length}`);
+  crossings.forEach((one) => assert.equal(one.within > BRIDGE_WITHIN, one.long > LONG_BRIDGE));
 });

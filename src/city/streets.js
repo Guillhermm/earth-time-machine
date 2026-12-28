@@ -35,7 +35,7 @@ const start = () => new Worker(new URL('./landmark-worker.js', import.meta.url),
 // shaped street to add, which puts some of it on the GPU and returns false until all of it is there. A street that fails twice in its worker, or cannot be added, is left
 // out, and the map's houses and road stand in its place: shaping it on the page would stall a city already open.
 export const createStreets = (placed, { limit, workers = 2, make = start, add, drop, whole = () => true, now = () => performance.now() }) => {
-  const streets = new Map(placed.map((one) => [one, { one, reach: reachOf(one), draw: Math.min(one.near ?? Infinity, swapped(one) ? SWAP.far : limit), ways: [one.path, ...(one.items ?? []).map((item) => item.path)].filter((way) => way?.length), state: 'gone', parts: null, failed: 0 }]));
+  const streets = new Map(placed.map((one) => [one, { one, reach: reachOf(one), draw: one.within ?? Math.min(one.near ?? Infinity, swapped(one) ? SWAP.far : limit), ways: [one.path, ...(one.items ?? []).map((item) => item.path)].filter((way) => way?.length), state: 'gone', parts: null, failed: 0 }]));
   let pool = [];
   let failures = 0;
   let busyAt = 0;

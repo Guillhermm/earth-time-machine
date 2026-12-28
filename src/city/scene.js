@@ -10,7 +10,7 @@ import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
 import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
-import { PLANT, createSward, shapeOf, sow } from './sward.js';
+import { PLANT, createSward, shapeOf } from './sward.js';
 import { readBridges } from './bridges.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
@@ -300,8 +300,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The bridges of the map are built on the measured ground and drawn with the other landmarks.
   const crossings = readBridges(bridges, city, (x, z) => groundHeight(notches, measured, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, 0, true));
   const placed = [...placeLandmarks(landmarks, city), ...crossings];
-  // The modeled streets are shaped as the viewer comes near them; everything else stands from the opening.
-  const fixed = placed.filter((one) => one.model !== 'street');
+  // The modeled streets and the bridges are shaped as the viewer comes near them; everything else stands from the opening.
+  const coming = (one) => one.model === 'street' || one.model === 'bridge';
+  const fixed = placed.filter((one) => !coming(one));
   const workers = shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches);
   const shaped = shapeLandmarks(fixed, { workers });
   // Files the roads by cell now, so that the first step does not wait for it.
@@ -653,8 +654,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     await breathe(0.6 + (0.34 * i) / fixed.length);
     await take(i);
   }
-  // The pieces of the bridges are sown like plants, and stand from the opening as their bridges do.
-  sward.stand('fixed', sow(fixed));
   const free = (array) => {
     gl.bindVertexArray(array);
     const buffers = [gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING), ...[0, 1, 2].map((i) => gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING))];
@@ -668,7 +667,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // Set once the city has its first view, before which a street may appear whole.
   let open = false;
   const arrived = (one) => Math.min(1, (performance.now() / 1000 - (born.get(one) ?? -Infinity)) / ARRIVE);
-  const onDemand = createStreets(placed.filter((one) => one.model === 'street'), {
+  const onDemand = createStreets(placed.filter(coming), {
     limit: GATES,
     workers,
     add: (one, shapes, grounds) => {
