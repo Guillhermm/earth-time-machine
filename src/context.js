@@ -5,6 +5,21 @@ export const watchContext = (canvas, { lost, reload = () => location.reload() })
   canvas.addEventListener('webglcontextrestored', () => reload());
 };
 
+// Whether a program linked. Safari now and then turns a sound shader into a faulty Metal one, and gets it right when asked again,
+// so shaders that compiled get two more tries. The added line keeps a cache from handing back the faulty translation.
+export const linked = (gl, handle, shaders) => {
+  for (let tries = 0; ; tries++) {
+    if (gl.getProgramParameter(handle, gl.LINK_STATUS)) return true;
+    if (tries === 2 || gl.isContextLost() || !shaders.every((shader) => gl.getShaderParameter(shader, gl.COMPILE_STATUS))) return false;
+    console.warn('A shader failed to link and is compiled again.');
+    shaders.forEach((shader) => {
+      gl.shaderSource(shader, `${gl.getShaderSource(shader)}\n// ${tries}`);
+      gl.compileShader(shader);
+    });
+    gl.linkProgram(handle);
+  }
+};
+
 // What the device draws with, as the browser names it, and its memory, for the small print under a failure, and whether it
 // takes ETC2 pictures as they are. Read once, early: after a context is lost the browser may refuse a new one.
 let probed = null;

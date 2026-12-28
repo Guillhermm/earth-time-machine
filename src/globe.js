@@ -1,3 +1,5 @@
+import { linked } from './context.js';
+
 export const VERTEX = `#version 300 es
 in vec2 corner;
 void main() { gl_Position = vec4(corner, 0.0, 1.0); }`;
@@ -41,11 +43,11 @@ const compile = (gl, type, source) => {
 
 export const program = (gl, fragment) => {
   const handle = gl.createProgram();
-  gl.attachShader(handle, compile(gl, gl.VERTEX_SHADER, VERTEX));
-  gl.attachShader(handle, compile(gl, gl.FRAGMENT_SHADER, fragment));
+  const shaders = [compile(gl, gl.VERTEX_SHADER, VERTEX), compile(gl, gl.FRAGMENT_SHADER, fragment)];
+  shaders.forEach((shader) => gl.attachShader(handle, shader));
   gl.bindAttribLocation(handle, 0, 'corner');
   gl.linkProgram(handle);
-  if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(handle));
+  if (!linked(gl, handle, shaders)) throw new Error(gl.getProgramInfoLog(handle));
   const locations = new Map();
   const set = (name, ...v) => {
     if (!locations.has(name)) locations.set(name, gl.getUniformLocation(handle, name));

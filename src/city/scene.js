@@ -2,6 +2,7 @@ import * as source from './shaders.js';
 import { growthWeights } from './timeline.js';
 import { shapeGround } from './relief.js';
 import { createPace, fit } from '../pace.js';
+import { linked } from '../context.js';
 import { readKtx } from './ktx.js';
 import { createMaterials, MATERIAL_SIZE, MATERIAL_UNIT } from './materials.js';
 import { budgetFor } from './budget.js';
@@ -97,7 +98,7 @@ const build = (gl, vertex, fragment) => {
   const places = new Map();
   const at = (name) => places.get(name) ?? places.set(name, gl.getUniformLocation(handle, name)).get(name);
   const check = () => {
-    if (gl.getProgramParameter(handle, gl.LINK_STATUS)) return;
+    if (linked(gl, handle, shaders)) return;
     if (gl.isContextLost()) throw new Error('WebGL context lost');
     const broken = shaders.find((shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS));
     throw new Error(broken ? gl.getShaderInfoLog(broken) : gl.getProgramInfoLog(handle));
