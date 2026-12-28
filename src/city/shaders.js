@@ -1367,6 +1367,8 @@ layout(location = 4) in vec4 downstream;
 layout(location = 5) in vec2 beside;
 out vec3 spot;
 flat out vec2 halves;
+// The end of a river that goes on into wide water, and the way it goes on.
+flat out vec4 meets;
 // The strip as drawn, pulled toward the eye: unlike spot, what is interpolated of it lies on the pixel's own ray.
 out vec3 drawn;
 // The stretch and two more on each side of it, so that where stretches overlap each reads the same river.
@@ -1384,6 +1386,13 @@ float woodedAt(vec2 w) {
   float mapped = float(abs(texelFetch(taken, ivec2(floor(w / 8.0)), 0).r * 255.0 - ${WOODS}.0) < 0.5);
   return mapped;
 }
+// Rivers narrower than this run on into wide water that is within BESIDE meters of their end, over ONWARD meters.
+const float NARROW = 8.0, BESIDE = 8.0, ONWARD = 5.0;
+// Which way the wide water lies from a point, and straight on where it cannot be told.
+vec2 toWater(vec2 p, vec2 onward) {
+  vec2 down = vec2(bankAt((p - vec2(3.0, 0.0)) / span).y - bankAt((p + vec2(3.0, 0.0)) / span).y, bankAt((p - vec2(0.0, 3.0)) / span).y - bankAt((p + vec2(0.0, 3.0)) / span).y);
+  return normalize(length(down) > 1.0 && bankAt(p / span).y > 0.0 ? down : onward + vec2(1e-6));
+}
 // The bank on the north side of the current less that on the south, at the middle of a stretch.
 float unlike(vec2 from, vec2 to, float beyond) {
   vec2 way = to - from, mid = (from + to) * 0.5;
@@ -1393,12 +1402,13 @@ float unlike(vec2 from, vec2 to, float beyond) {
 }
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
+  float wide = wideAlong.x * 655.35;
   back = upstream * span.xyxy;
   middle = vec4(a, b);
   ahead = downstream * span.xyxy;
   lowBack = vec3(waterAt(back.xy), waterAt(back.zw), waterAt(a));
   lowAhead = vec3(waterAt(b), waterAt(ahead.xy), waterAt(ahead.zw));
-  float size = max(distance(a, b), 0.01), wide = wideAlong.x * 655.35, rim = wide * 0.5 + 5.0, s = wideAlong.y * 65535.0;
+  float size = max(distance(a, b), 0.01), rim = wide * 0.5 + 5.0, s = wideAlong.y * 65535.0;
   bool dug = s >= 32768.0;
   sized = vec3(wide * 0.5, mod(s, 32768.0) * 0.1, float(dug));
   halves = beside * 655.35 * 0.5;
@@ -1408,6 +1418,25 @@ void main() {
   lopBack = broad ? vec3(unlike(back.xy, back.zw, beyond), unlike(back.zw, a, beyond), unlike(a, b, beyond)) : vec3(0.0);
   lopAhead = broad ? vec2(unlike(b, ahead.xy, beyond), unlike(ahead.xy, ahead.zw, beyond)) : vec2(0.0);
   vec2 flow = (b - a) / size;
+  // Where the river is chained to nothing more, chained() repeats its last point. A creek whose end is on or beside wide
+  // water (water.webp) goes on into it, or it would stop short in a round cap.
+  bool footHere = distance(ahead.xy, b) < 0.01, headHere = distance(back.zw, a) < 0.01;
+  bool footNext = !footHere && distance(ahead.zw, ahead.xy) < 0.01, headNext = !headHere && distance(back.xy, back.zw) < 0.01;
+  vec2 foot = footHere ? b : ahead.xy, head = headHere ? a : back.zw;
+  meets = vec4(-1e6);
+  if (surveyed > 0.0 && wide < NARROW) {
+    if ((footHere || footNext) && bankAt(foot / span).y < BESIDE) {
+      meets = vec4(foot, toWater(foot, footHere ? b - a : ahead.xy - b));
+      vec2 on = foot + meets.zw * ONWARD;
+      if (footHere) ahead = vec4(on, on);
+      else ahead.zw = on;
+    } else if ((headHere || headNext) && bankAt(head / span).y < BESIDE) {
+      meets = vec4(head, toWater(head, headHere ? a - b : back.zw - a));
+      vec2 on = head + meets.zw * ONWARD;
+      if (headHere) back = vec4(on, on);
+      else back.xy = on;
+    }
+  }
   float along = mix(-rim, size + rim, corner.x), across = corner.z * 2.0 * rim;
   vec2 p = a + flow * along + vec2(-flow.y, flow.x) * across;
   float h = mix(lowBack.z, lowAhead.x, clamp(along / size, 0.0, 1.0));
@@ -1425,12 +1454,13 @@ flat in vec4 back, middle, ahead;
 flat in vec3 lowBack, lowAhead, lopBack;
 flat in vec3 sized;
 flat in vec2 lopAhead, halves;
+flat in vec4 meets;
 // Stretches overlap where they meet. Step 0 marks the spots any of them covers, step 1 paints each spot once,
 // step 2 gives the ground back its own depth, so nothing standing by the river is cut by the water drawn in front of it.
 uniform float step;
 uniform vec4 mouth, shoals[2];
 out vec4 color;
-const float CUT = 0.3;
+const float CUT = 0.3, ONWARD = 5.0;
 struct Near { float off, along, level; vec2 axis, flow; float woods; vec2 course; };
 vec2 pts[6];
 float low[6], s[6], lop[5];
@@ -1649,6 +1679,8 @@ void main() {
   if (atMouth > 0.0) seaward += 9.0 * (noise(p.xz * 0.09) - 0.5) + 4.0 * (grit(p.xz * 0.35 + 7.0) - 0.5);
   float spread = atMouth * smoothstep(-32.0, 0.0, seaward);
   deep += 3.5 * spread;
+  // Over its last meters into wide water the banks open, and water and banks thin out over the other's.
+  float past_ = dot(p.xz - meets.xy, meets.zw), joining = distance(p.xz, meets.xy) < 2.0 * ONWARD ? smoothstep(-3.0, ONWARD, past_ + 1.5 * (noise(p.xz * 0.9) - 0.5)) : 0.0;
   // It waves a little over some meters.
   if (sandy > 0.0) deep += sandy * 0.45 * (noise(vec2(along / 6.0, north * 5.0)) - 0.5);
   if (deep < -1.8 - 4.0 * spread - 2.4 * sandy) discard;
@@ -1761,12 +1793,16 @@ void main() {
   if (close > 0.0) {
     // Its banks are read along the curve's own heading, or they step where one chord hands over to the next.
     vec2 course = normalize(at.course + 1e-6);
-    vec4 near_ = creek(p, dir, course, across < 0.0 ? -off : off, along, max(reach + shift - 0.3, 0.35));
+    // Past the end of a river the distance to it runs in circles, and rings with it: there the bank is read by the ground.
+    bool over = beyond > 0.0;
+    vec2 aside = p.xz - axis;
+    vec4 near_ = creek(p, dir, course, over ? dot(aside, vec2(-course.y, course.x)) : across < 0.0 ? -off : off, over ? along + dot(aside, course) : along, max(reach + shift - 0.3, 0.35) + 1.8 * joining);
     rgb = mix(rgb, hazed(shaded(near_.rgb, p, 0.2), p), close);
-    // The bank round the end of a river, its mud drawn out into arcs, gives way to the ground.
-    float ended = deep < 0.3 ? 1.0 - smoothstep(0.35, 1.1, beyond) : 1.0;
-    a = mix(a, near_.a * fade * ended, close);
+    a = mix(a, near_.a * fade, close);
   }
+  // Past a true end water and bank give way to the ground, along a ragged line.
+  float ended = 1.0 - smoothstep(0.35, 1.1, beyond * (1.0 + 0.6 * (noise(p.xz * 2.1) - 0.5)));
+  a *= ended * (1.0 - joining);
   if (a < 0.003) discard;
   color = vec4(rgb, a);
 }`;
