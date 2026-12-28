@@ -2004,6 +2004,11 @@ void main() {
     vec3 green = tint * (0.9 + 0.22 * vary) * drawn.g * 1.35;
     // Some sprays are of young leaves, lighter and yellower.
     green *= mix(vec3(1.0), vec3(1.16, 1.1, 0.82), step(0.9, vary));
+    // A leaf the sun reaches is a yellow green in the photos, the sea almond (species 3 to 5) most of all. The forest trees
+    // below it keep their green, as do hills seen from afar and the years before the photos' own.
+    float warmed = sunlit * (species < 2.5 ? 0.0 : species < 5.5 ? 1.0 : 0.45) * (0.4 + 0.6 * max(dot(lit, sun), 0.0))
+      * (1.0 - smoothstep(60.0, 180.0, distance(eye, spot))) * smoothstep(2010.0, 2020.0, moment.x) * (1.0 - moment.y);
+    green *= mix(vec3(1.0), vec3(1.42, 1.34, 0.74), warmed);
     // Leaves drawn yellow or red are old almond leaves about to fall; drawn pink or white, flowers. Only one spray in four
     // carries an old one, or every card would repeat it and the crown would read as speckled.
     float aged = layer > 3.5 ? 1.0 : step(0.75, fract(leaf.z * 31.0));

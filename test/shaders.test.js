@@ -20,3 +20,8 @@ test('every input of a fragment shader comes out of its vertex shader, of the sa
     passed(fragment, 'in').forEach((type, input) => assert.equal(out.get(input), type, `${name}: ${input}`));
   });
 });
+
+test('sunlit leaves are warmed near the eye and today, and neither the forest trees nor the past', () => {
+  const warmed = source.LEAFY_FRAGMENT.slice(source.LEAFY_FRAGMENT.indexOf('float warmed'), source.LEAFY_FRAGMENT.indexOf('warmed);'));
+  ['species < 2.5 ? 0.0', 'distance(eye, spot)', 'smoothstep(2010.0, 2020.0, moment.x)', '1.0 - moment.y'].forEach((gate) => assert.ok(warmed.includes(gate), gate));
+});
