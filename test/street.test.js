@@ -2,7 +2,7 @@ import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap, awayFrom } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
@@ -940,7 +940,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     program = null;
     run(code, {
       shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', stony: 'stony', stonyCutout: 'stonyCutout', floor: 'floor', floorCutout: 'floorCutout', floorFar: 'floorFar' }, farPast: Infinity, awayFrom, boxOf, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', stony: 'stony', stonyCutout: 'stonyCutout', floor: 'floor', floorCutout: 'floorCutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
     });
     return draws;
   });
@@ -1899,17 +1899,6 @@ test('what is solid is seen through the program without discards, and casts thro
   assert.ok(programs(1).includes('caster') && !programs(1).includes('solid'));
 });
 
-// What stands in for the parts of the shader that no floor test reads.
-const floorStubs = (pixel) => {
-  const hashed = (...v) => { const x = Math.sin(v.flat().reduce((sum, a, i) => sum + a * (12.9898 + 65.23 * i), 0)) * 43758.5453; return x - Math.floor(x); };
-  return {
-    noise: hashed, hash: hashed, solid: hashed, matter: () => [0.9, 0.8, 0.7, 0.1], heightAt: () => 0, fwidth: () => pixel, lampOn: [1, 1, 1, 0.5], distance: () => 10, eye: [0, 1, 0],
-    mod: (a, b) => (Array.isArray(a) ? a.map((v, i) => v - (b[i] ?? b) * Math.floor(v / (b[i] ?? b))) : a - b * Math.floor(a / b)),
-    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mat2: () => 1,
-    asphalted: () => [0.2, 0.2, 0.2],
-  };
-};
-
 // What each surface a floor may have comes to in the floor program has to be what it comes to in the whole one.
 test('the floor program paints every surface a floor may have as the whole shader does', () => {
   const roles = [0, ...Object.values(SURFACE), ...Object.values(DETAIL_ROLE), LOOSE + 0.5, STREWN.soil + 0.5, STREWN.pavers + 0.5].filter(onFloor);
@@ -1939,31 +1928,6 @@ test('the floor program paints every surface a floor may have as the whole shade
   const [whole, floor] = [reached([]), reached(['FLOOR'])];
   assert.ok(roles.length > 6);
   roles.forEach((role) => assert.deepEqual(floor(role), whole(role)));
-});
-
-test('a street floor past telling its joints apart is painted by the far program, its patches by the one that discards', () => {
-  const floor = [{ array: 'paving', count: 9, cards: 3 }];
-  const one = { floor, body: [] };
-  const drawn = (eye, more) => honored([eye], false, 0, "honor('floor', 0);", { one, farPast: 60, ...more })[0].map((d) => [d.program, d.count]);
-  assert.deepEqual(drawn([0, 0, 0]), [['floor', 6], ['floorCutout', 3]]);
-  assert.deepEqual(drawn([300, 0, 0]), [['floorFar', 6], ['floorCutout', 3]]);
-  assert.deepEqual(drawn([0, 0, 0], { clearance: 90 }), [['floorFar', 6], ['floorCutout', 3]], 'height counts as distance');
-  assert.match(scene, /const farPast = source\.FLOOR_FAR_PIXEL \/ footprint\(w \/ h, h\);/);
-});
-
-// The far program has the fine terms compiled out, so it has to take over only where the whole one has faded them to nothing.
-test('near and far floors come to the same color where one hands over to the other, for every surface', () => {
-  const roles = [0, ...Object.values(SURFACE), ...Object.values(DETAIL_ROLE)].filter((role) => role > 8.5 && onFloor(role));
-  const color = (names, pixel) => {
-    const made = compile(expand(SHADERS.LANDMARK_FRAGMENT, false, names), ['surface', 'relief', 'weathered', 'detailed', 'paved', 'dampEarth'], floorStubs(pixel));
-    return (role) => [[1.3, 0.2, 2.1], [17.9, 0.2, 44.4], [230.7, 0.2, 3.3]].map((spot) => (role > 15.5 ? made.detailed : made.surface)([0.5, 0.4, 0.3], role, spot, [0, 1, 0]));
-  };
-  for (const pixel of [SHADERS.FLOOR_FAR_PIXEL, 0.3]) {
-    const [near, far] = [color(['FLOOR'], pixel), color(['FLOOR', 'FAR'], pixel)];
-    roles.forEach((role) => near(role).forEach((got, i) => got.forEach((v, k) => assert.ok(Math.abs(v - far(role)[i][k]) < 1e-9, `${role} at ${pixel}: ${got} against ${far(role)[i]}`))));
-  }
-  // And nearer than that they do differ, or nothing was left out.
-  assert.notDeepEqual(color(['FLOOR'], 0.01)(DETAIL_ROLE.cobbles), color(['FLOOR', 'FAR'], 0.01)(DETAIL_ROLE.cobbles));
 });
 
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {

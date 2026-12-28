@@ -2528,9 +2528,6 @@ void main() {
   shining = thrown <= 0.0 && dye.a > 21.5 ? sunAt(spot, vec3(0.0, 1.0, 0.0)) : 1.0;
   gl_Position = camera * vec4(spot, 1.0);
 }`;
-// Meters of floor to a pixel past which its joints, grain and pebbles are gone. The whole shader fades them out by there, so
-// that the far floor program, which has none of them compiled in, takes over with nothing to show the change.
-export const FLOOR_FAR_PIXEL = 0.07;
 export const LANDMARK_FRAGMENT = `${COMMON}${MATERIALS}
 in vec3 spot;
 in vec3 ray;
@@ -2598,11 +2595,7 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
 #ifdef PLAIN
     // The street is old and pale: past a few meters the joints are gone.
 #endif
-#ifdef FAR
-    float near = 0.0;
-#else
     float near = smoothstep(0.045, 0.012, pixel);
-#endif
 #ifdef PLAIN
     float joint = smoothstep(0.012 + pixel, 0.004, edge);
     vec3 c = base * (0.90 + 0.12 * noise(q * 0.7) + 0.10 * (hash(floor((q - g) * 7.0)) - 0.5) * near);
@@ -2621,15 +2614,11 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
   }
 #ifdef PLAIN
   if (kind < 10.5) {
-    float crack = smoothstep(0.025, 0.0, abs(noise(q * 0.4 + 11.0) - 0.5)) * smoothstep(${FLOOR_FAR_PIXEL}, 0.03, pixel);
+    float crack = smoothstep(0.025, 0.0, abs(noise(q * 0.4 + 11.0) - 0.5)) * smoothstep(0.10, 0.03, pixel);
     return base * (0.82 + 0.24 * noise(q * 0.9) + 0.12 * noise(q * 0.17) - 0.16 * crack * smoothstep(0.55, 0.75, noise(q * 0.7 + 3.0)));
   }
   if (kind < 11.5) {
-#ifdef FAR
-    float grain = 0.0, near = 0.0;
-#else
-    float grain = noise(q * 17.0) - 0.5, near = smoothstep(${FLOOR_FAR_PIXEL}, 0.02, pixel);
-#endif
+    float grain = noise(q * 17.0) - 0.5, near = smoothstep(0.09, 0.02, pixel);
     return base * (0.86 + 0.16 * noise(q * 0.8) + 0.14 * noise(q * 0.11) + 0.5 * grain * near);
   }
 #else
@@ -3005,11 +2994,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   vec3 along = flat_ ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.z, 0.0, n.x)), across = normalize(cross(n, along));
   vec2 q = flat_ ? mod(p.xz, 512.0) : vec2(mod(dot(p.xz, along.xz), 512.0), p.y - heightAt(p.xz));
   float pixel = max(fwidth(q.x), fwidth(q.y));
-#ifdef FAR
-  float near = 0.0, mid = 0.0;
-#else
-  float near = smoothstep(0.024, 0.007, pixel), mid = smoothstep(flat_ ? ${FLOOR_FAR_PIXEL} : 0.11, 0.035, pixel);
-#endif
+  float near = smoothstep(0.024, 0.007, pixel), mid = smoothstep(0.11, 0.035, pixel);
   if (kind > 20.5) return paved(base, q, pixel, near, mid, along, across, n);
 #ifndef FLOOR
   if (kind > 19.5) return glazed(base, q, p, n);
@@ -3052,7 +3037,6 @@ float emerged(vec3 p) {
 in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
-#ifndef FAR
   if (dye.a > ${STREWN.soil - 0.5}) {
     // Beaten sand thins out in grains over what lies under it.
     vec2 q = mod(spot.xz, 512.0);
@@ -3103,7 +3087,6 @@ void main() {
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
-#endif
 #ifndef FLOOR
   if (dye.a > 21.5) {
     // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
