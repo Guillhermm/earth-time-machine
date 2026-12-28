@@ -940,7 +940,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     program = null;
     run(code, {
       shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, stencil: true, ...more,
     });
     return draws;
   });
@@ -961,7 +961,7 @@ test('before the ground the walls lay their depth alone: no color, nothing that 
 test('walls and floors are both laid for depth under the stencil mark that holds the rivers off them', () => {
   const calls = [];
   const gl = new Proxy({}, { get: (_, name) => (/^[A-Z_]+$/.test(name) ? name : (...args) => calls.push(`${name} ${args}`)) });
-  run(`${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, gl, UNDERLAID: 128, honor: (name) => calls.push(`lay ${name}`) });
+  run(`${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, stencil: true, gl, UNDERLAID: 128, honor: (name) => calls.push(`lay ${name}`) });
   assert.deepEqual(calls.filter((c) => /^(lay |enable|disable|stencil)/.test(c)), [
     'enable STENCIL_TEST', 'stencilMask 128', 'stencilFunc ALWAYS,128,128', 'stencilOp KEEP,KEEP,REPLACE',
     'lay body', 'lay floor', 'disable STENCIL_TEST', 'stencilMask 255',
