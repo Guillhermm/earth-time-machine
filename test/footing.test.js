@@ -36,17 +36,14 @@ const atHouse = ([x, z], y) => buildings.some(({ ring, tall }) => y <= tall + 0.
   return (az > z) !== (bz > z) && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !odd : odd;
 }, false) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < 0.5)));
 
-// The Muniz and Soares streets still have drop lines that end in the air.
-const kept = ({ sown, name }) => sown || name.startsWith('tabatingaEscola');
-
-test('every run of wire on a sown street and by the school starts, turns and ends at a pole', () => {
-  const bare = items.filter((i) => kept(i) && i.kind === 'wiring')
+test('every run of wire on every street starts, turns and ends at a pole', () => {
+  const bare = items.filter((i) => i.kind === 'wiring')
     .flatMap((i) => i.path.filter((p) => !atPole(world(p))).map((p) => `${i.name} ${p}`));
   assert.deepEqual(bare, []);
 });
 
-test('every line those streets drop ends at a pole or on the wall of a building', () => {
-  const loose = items.filter((i) => kept(i) && i.kind === 'cables').flatMap((i) => i.lines
+test('every line a street drops ends at a pole or on the wall of a building', () => {
+  const loose = items.filter((i) => i.kind === 'cables').flatMap((i) => i.lines
     .flatMap(([from, up, to, down]) => [[from, up], [to, down]])
     .filter(([k, y]) => !atPole(world(i.path[k])) && !atHouse(world(i.path[k]), y))
     .map(([k, y]) => `${i.name} point ${k} at ${y} m`));
