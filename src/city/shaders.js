@@ -2657,12 +2657,33 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
   float t = abs(n.y) > 0.7 ? dot(q, vec2(0.87, 0.5)) : dot(q, vec2(-n.z, n.x) / max(length(n.xz), 0.01));
   float fine = max(fwidth(t), 1e-4);
   if (kind < 12.5) {
-    float wave = sin(t * 6.2832 / 0.26) * smoothstep(0.11, 0.04, fine);
+    // Waves 26 cm apart: light on each crest and shade in each trough whatever the angle, the normal turning with them.
+    float u = fract(t / 0.26), seen = smoothstep(0.11, 0.04, fine);
+    float wave = sin(u * 6.2832) * seen;
+    bool roof = abs(n.y) > 0.7;
+    n = normalize(n - (roof ? vec3(0.87, 0.0, 0.5) : vec3(-n.z, 0.0, n.x) / max(length(n.xz), 0.01)) * 0.55 * cos(u * 6.2832) * seen);
     float stain = smoothstep(0.55, 0.85, noise(vec2(t * 1.3, p.y * 0.35)));
     // Seen from above, the sheets of a roof overlap in long rows.
-    float row = abs(n.y) > 0.7 ? smoothstep(0.08, 0.0, abs(fract((q.x * 0.5 - q.y * 0.87) / 2.2) - 0.5) * 2.2) * smoothstep(0.6, 0.2, pixel) : 0.0;
+    float row = roof ? smoothstep(0.08, 0.0, abs(fract((q.x * 0.5 - q.y * 0.87) / 2.2) - 0.5) * 2.2) * smoothstep(0.6, 0.2, pixel) : 0.0;
     vec3 sheet = base * (0.98 + 0.17 * wave - 0.14 * stain - 0.14 * row);
-    return abs(n.y) > 0.7 ? sheet : mix(sheet, grime, max(0.55 * foot, 0.5 * eaves));
+    if (roof) return sheet;
+    // Nailed on through the crests about every meter, not every nail where it should be, and some weeping rust, each its own
+    // length and strength. The sheets lap, and their lower edges follow the waves.
+#ifndef PLAIN
+    float tight = smoothstep(0.02, 0.006, fine), cell = floor(t / 0.26), course = floor(h / 1.1 + 0.5);
+    float luck = hash(vec2(cell, course)), other = hash(vec2(cell + 31.0, course * 7.0));
+    float below = course * 1.1 + 0.09 * (other - 0.5) - h;
+    float off = abs(u - 0.25 - 0.08 * (luck - 0.5)) * 0.26;
+    float nail = tight * step(0.45, luck) * smoothstep(0.014, 0.008, length(vec2(off, below)));
+    float run = 0.05 + 0.5 * other * other;
+    float weep = tight * step(0.45, luck) * step(0.35, hash(vec2(cell, course + 13.0))) * smoothstep(0.011, 0.002, off) * step(0.0, below) * smoothstep(run, 0.0, below);
+    sheet = mix(mix(sheet, vec3(0.38, 0.2, 0.1), (0.3 + 0.55 * luck) * weep), vec3(0.24, 0.22, 0.2), nail);
+#endif
+    float edge = h - 2.4 - 0.022 * wave;
+    float lap = smoothstep(0.035, 0.0, -edge) * step(edge, 0.0) * seen, lit = smoothstep(0.025, 0.0, edge) * step(0.0, edge) * seen;
+    sheet *= 1.0 - 0.42 * lap + 0.16 * lit;
+    sheet = mix(sheet, vec3(0.1, 0.085, 0.065), smoothstep(0.012, -0.012, h - 0.17 - 0.03 * wave));
+    return mix(sheet, grime, max(0.55 * foot, 0.5 * eaves));
   }
   float seam = smoothstep(0.025 + fine, 0.008, abs(fract(t / 0.19) - 0.5) * 0.19);
   // Old boards: each its own shade, some gone gray, darker where the rain splashes.

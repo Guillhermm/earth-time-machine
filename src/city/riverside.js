@@ -1,6 +1,6 @@
 // What stands along the creek in Tabatinga and no other street has yet: the meadow of the bank, the feathery tree at its
 // bend, the block of flats, the unfinished wall, a timber veranda and the things left about the yards.
-import { card, coat, conditioner, front, lathe, luck, pierced, shade, stem, tiles, tufts, windowIn, wooden } from './detail.js';
+import { barrels, card, coat, conditioner, front, lathe, luck, pierced, shade, stem, tiles, tufts, windowIn, wooden } from './detail.js';
 import { plain, quad, tri } from './shapes.js';
 
 const BLADES = [[0.38, 0.54, 0.14], [0.45, 0.6, 0.17], [0.32, 0.46, 0.12], [0.55, 0.6, 0.24]];
@@ -244,17 +244,81 @@ const veranda = ({ path: [a, b], high = 2.75, out = 1.5, color = [0.92, 0.9, 0.8
     ...Array.from({ length: Math.floor(F.long / (light ? 0.6 : 0.16)) }, (_, i) => F.bar([[i * (light ? 0.6 : 0.16) + 0.08, out - 0.07, high, 0.018], [i * (light ? 0.6 : 0.16) + 0.08, out - 0.07, high + 0.9, 0.018]], 3, wood)).flat(),
     // The boards under the roof, which is all that shows of it from the street.
     ...quad(F.at(-0.2, 0.02, eave + 0.52), F.at(F.long + 0.2, 0.02, eave + 0.52), F.at(F.long + 0.2, out + 0.45, eave - 0.09), F.at(-0.2, out + 0.45, eave - 0.09), coat([0.5, 0.37, 0.25], 'timber')),
-    ...tiles(F, -0.2, F.long + 0.2, [0.02, eave + 0.55], [out + 0.45, eave - 0.06], [0.6, 0.34, 0.24], 7, light),
+    ...(light ? tiles : barrels)(F, -0.2, F.long + 0.2, [0.02, eave + 0.55], [out + 0.45, eave - 0.06], [0.6, 0.34, 0.24], 7, light),
     // Pots along the rail.
     ...(light ? [] : posts.slice(1).flatMap((s, i) => lathe(F.at(s - 0.7, out - 0.35, high), [[0.001, 0], [0.11, 0.01], [0.15, 0.24], [0.001, 0.25]], 8, coat(i % 2 ? [0.62, 0.32, 0.2] : [0.3, 0.32, 0.34], 'tile')))),
   ];
 };
 
+// A leg, rail or slat of the things below, from one place along, out and up to another.
+const stick = (F, a, b, r, paint, sides = 4) => F.bar([[...a, r], [...b, r * 0.85]], sides, paint);
+
+// A plastic garden chair: splayed legs, a seat and a back of slats with gaps between them and two armrests.
+const chair = (F, color) => [
+  ...[[0.02, 0.02], [0.43, 0.02], [0.02, 0.43], [0.43, 0.43]].flatMap(([s, o]) => stick(F, [s < 0.2 ? s - 0.035 : s + 0.035, o < 0.2 ? o - 0.035 : o + 0.035, 0], [s, o, 0.43], 0.019, color)),
+  ...[0, 1, 2, 3, 4].flatMap((i) => quad(F.at(0, 0.02 + i * 0.09, 0.44), F.at(0.45, 0.02 + i * 0.09, 0.44), F.at(0.45, 0.085 + i * 0.09, 0.44 - (i === 4 ? 0.012 : 0)), F.at(0, 0.085 + i * 0.09, 0.44 - (i === 4 ? 0.012 : 0)), color)),
+  ...[[[0, 0], [0.45, 0]], [[0, 0.45], [0.45, 0.45]], [[0, 0], [0, 0.45]], [[0.45, 0], [0.45, 0.45]]].flatMap(([a, b]) => stick(F, [...a, 0.43], [...b, 0.43], 0.016, color)),
+  ...[0.02, 0.43].flatMap((s) => stick(F, [s, 0.02, 0.43], [s, -0.07, 0.88], 0.018, color)),
+  ...[0.62, 0.74, 0.86].flatMap((y) => {
+    const out = 0.02 - (y - 0.43) * 0.2;
+    return F.bar([[0.02, out, y, 0.026], [0.13, out - 0.022, y, 0.026], [0.32, out - 0.022, y, 0.026], [0.43, out, y, 0.026]], 6, color);
+  }),
+  ...[0.02, 0.43].flatMap((s) => [...stick(F, [s, -0.045, 0.66], [s, 0.4, 0.65], 0.022, color), ...stick(F, [s, 0.4, 0.43], [s, 0.4, 0.65], 0.016, color)]),
+];
+
+// A crate of thin boards on corner posts, with the gaps between them, and a bucket with its rim and wire handle beside it.
+const crate = (F) => {
+  const wood = (k) => coat(shade([0.62, 0.49, 0.32], 0.75 + 0.45 * luck(k, 151)), 'timber');
+  const slat = (s0, o0, s1, o1, y, k) => quad(F.at(s0, o0, y), F.at(s1, o1, y), F.at(s1, o1, y + 0.075 - 0.012 * luck(k, 152)), F.at(s0, o0, y + 0.075), wood(k));
+  return [
+    ...[[0, 0], [0.56, 0], [0, 0.38], [0.56, 0.38]].flatMap(([s, o], k) => stick(F, [s + 0.015, o + 0.015, 0], [s + 0.015, o + 0.015, 0.34], 0.022, wood(k + 9))),
+    ...[0.02, 0.135, 0.25].flatMap((y, j) => [slat(0, 0, 0.59, 0, y, j), slat(0, 0.41, 0.59, 0.41, y + 0.004 * (j - 1), j + 3), slat(0, 0, 0, 0.41, y, j + 6), slat(0.59, 0, 0.59, 0.41, y, j + 12)].flat()),
+    ...[0.02, 0.16, 0.3].flatMap((o, k) => quad(F.at(0.01, o, 0.03), F.at(0.58, o, 0.03), F.at(0.58, o + 0.1, 0.03), F.at(0.01, o + 0.1, 0.03), wood(k + 20))),
+  ];
+};
+const bucket = (F, color) => [
+  ...lathe(F.at(0.95, 0.2, 0), [[0.001, 0.012], [0.125, 0], [0.133, 0.02], [0.172, 0.29], [0.19, 0.3], [0.19, 0.315], [0.163, 0.31], [0.128, 0.05], [0.001, 0.045]], 20, color),
+  ...F.bar(Array.from({ length: 9 }, (_, i) => {
+    const turn = (i / 8) * Math.PI;
+    return [0.95 + 0.18 * Math.cos(turn), 0.2 + 0.11 * Math.sin(turn), 0.3 - 0.07 * Math.sin(turn), 0.005];
+  }), 3, plain([0.45, 0.46, 0.47])),
+];
+
+// A line of washing sagging between two poles: each cloth hangs in folds from two pegs, dipping between them, and its hem
+// is nowhere straight.
+const washing = (F) => {
+  const line = (s) => 1.73 - (0.04 * s) / 2.2 - 0.07 * Math.sin((Math.PI * s) / 2.2);
+  const [side, along] = [F.at(0, 1, 0), F.at(1, 0, 0)].map((v) => v.map((c, i) => c - F.at(0, 0, 0)[i]));
+  const cloth = (s0, wide, long, color, k) => {
+    const [across, down] = [8, 4];
+    const fold = (u, v) => v ** 0.6 * (0.05 * Math.sin(u * 11 + k * 2.3) + 0.022 * Math.sin(u * 23 + v * 3 + k));
+    const corner = (i, j) => {
+      const [u, v] = [i / across, j / down];
+      const s = s0 + wide * (0.5 + (u - 0.5) * (1 - 0.1 * Math.sin(Math.PI * v) * (0.5 + luck(k, 153))));
+      const hem = j === down ? 0.05 * (luck(k * 17 + i, 154) - 0.5) : 0;
+      const slope = (fold(u + 0.03, v) - fold(u - 0.03, v)) / (0.06 * wide);
+      const n = side.map((c, a) => c - along[a] * slope);
+      const size = Math.hypot(...n);
+      const tone = shade(color, 0.92 + 0.1 * Math.cos(u * 11 + k * 2.3) * v);
+      return [...F.at(s, fold(u, v), line(s) - 0.012 - 0.035 * Math.sin(Math.PI * u) * (1 - v) - long * v + hem), ...n.map((c) => c / size), ...coat(tone, 'plaster')];
+    };
+    return [
+      ...Array.from({ length: across }, (_, i) => Array.from({ length: down }, (__, j) => [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j), corner(i + 1, j + 1), corner(i, j + 1)].flat()).flat()).flat(),
+      ...[0.02, wide - 0.035].flatMap((x) => F.block(s0 + x, s0 + x + 0.014, -0.012, 0.012, line(s0 + x) - 0.035, line(s0 + x) + 0.035, coat([0.6, 0.47, 0.3], 'timber'))),
+    ];
+  };
+  return [
+    ...[0, 2.2].flatMap((s) => F.bar([[s, 0, -0.1, 0.038], [s + 0.02, 0.01, 0.9, 0.033], [s, 0, 1.78, 0.028]], 6, coat([0.45, 0.34, 0.24], 'timber'))),
+    ...F.bar(Array.from({ length: 7 }, (_, i) => [(i * 2.2) / 6, 0, line((i * 2.2) / 6), 0.005]), 3, plain([0.2, 0.2, 0.2])),
+    ...cloth(0.12, 0.48, 0.72, [0.85, 0.84, 0.8], 1),
+    ...cloth(0.72, 0.62, 0.5, [0.72, 0.31, 0.27], 2),
+    ...cloth(1.5, 0.44, 0.63, [0.28, 0.39, 0.55], 3),
+  ];
+};
+
 // One of the things left about a yard, at p and turned by turn.
 const THINGS = [
-  // A plastic chair.
-  (F, color) => [...F.block(0, 0.45, 0, 0.45, 0.42, 0.46, color), ...F.block(0, 0.45, 0, 0.05, 0.46, 0.86, color),
-    ...[0.02, 0.39].flatMap((s) => [0.02, 0.39].flatMap((o) => F.block(s, s + 0.04, o, o + 0.04, 0, 0.42, color)))],
+  chair,
   // A table of boards.
   (F) => [...[0, 0.27, 0.54].flatMap((o) => F.block(0, 1.3, o, o + 0.25, 0.72, 0.77, coat([0.5, 0.38, 0.26], 'timber'))),
     ...[0.05, 1.17].flatMap((s) => [0.05, 0.68].flatMap((o) => F.block(s, s + 0.08, o, o + 0.08, 0, 0.72, coat([0.4, 0.3, 0.2], 'timber'))))],
@@ -267,13 +331,8 @@ const THINGS = [
   }).flat(),
   // Two old tires, one leaning on the other.
   (F) => [0, 0.16].flatMap((up) => lathe(F.at(0, 0, up), [[0.2, 0.02], [0.31, 0.03], [0.33, 0.09], [0.31, 0.16], [0.2, 0.17], [0.19, 0.09], [0.2, 0.02]], 12, coat([0.09, 0.09, 0.09], 'concrete'))),
-  // Washing on a line between two poles.
-  (F) => [...[0, 2.2].flatMap((s) => F.bar([[s, 0, -0.1, 0.035], [s, 0, 1.75, 0.03]], 5, coat([0.45, 0.34, 0.24], 'timber'))),
-    ...F.bar([[0, 0, 1.72, 0.006], [2.2, 0, 1.68, 0.006]], 3, plain([0.2, 0.2, 0.2])),
-    ...[0.15, 0.7, 1.45].flatMap((s, k) => Array.from({ length: 5 }, (_, i) => quad(F.at(s + i * 0.09, 0, 1.7), F.at(s + (i + 1) * 0.09, 0, 1.7), F.at(s + (i + 1) * 0.09, i % 2 ? -0.03 : 0.03, 0.9 + 0.12 * k), F.at(s + i * 0.09, i % 2 ? 0.03 : -0.03, 0.9 + 0.12 * k), coat(shade([[0.85, 0.84, 0.8], [0.75, 0.3, 0.26], [0.26, 0.38, 0.56]][k], i % 2 ? 0.84 : 1), 'plaster'))).flat())],
-  // A wooden crate and a bucket.
-  (F, color) => [...[0.02, 0.18, 0.34].flatMap((y) => F.block(0, 0.6, 0, 0.4, y, y + 0.11, coat([0.62, 0.49, 0.32], 'timber'))),
-    ...lathe(F.at(0.95, 0.2, 0), [[0.001, 0], [0.13, 0.01], [0.17, 0.3], [0.185, 0.31], [0.001, 0.2]], 10, color)],
+  washing,
+  (F, color) => [...crate(F), ...bucket(F, color)],
 ];
 const COLORS = [[0.9, 0.9, 0.87], [0.2, 0.34, 0.56], [0.72, 0.24, 0.2], [0.3, 0.45, 0.35]];
 const clutter = ({ path, seed = 1, y = 0.12 }) => path.flatMap(([x, z], i) => {

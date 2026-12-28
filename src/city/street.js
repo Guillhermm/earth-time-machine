@@ -2,7 +2,7 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, cradle, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, front, leanly, standingAt, luck, cracks, litter, pierced, tufts, windowIn } from './detail.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, luck, cracks, litter, pierced, tufts, windowIn } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
@@ -174,7 +174,29 @@ const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [], l
   const [out, deep] = outward ? [0.08, -0.01] : [-0.01, 0.08];
   const extra = details.filter((d) => !d.window && d.surface !== 'window')
     .flatMap(({ from, at, wide, low, high, color: own, surface: kind }) => slice(path[from], path[(from + 1) % path.length], at, at + wide, out, deep, low, high, paint(own, kind, tall)));
-  return [...walls, ...cap, ...glazed, ...extra];
+  return [...walls, ...cap, ...glazed, ...windows.flatMap(({ F, hole }, k) => mended(F, hole, k)), ...extra];
+};
+
+// A boat shed's windows are barred, and no two panes have weathered alike: the glass is of several tones, one pane here
+// and there is boarded up, and a top light stands open.
+const mended = (F, { s, wide, low, high }, k) => {
+  const panes = Math.max(2, Math.round(wide / 0.55));
+  const [sill, rail] = [low + 0.06, low + (high - low) * 0.68];
+  const lights = Array.from({ length: panes }, (_, i) => {
+    const [a, b] = [s + (i * wide) / panes + 0.04, s + ((i + 1) * wide) / panes - 0.04];
+    const lot = (i * 5 + k * 3) % 7;
+    const tone = 0.7 + 0.11 * lot;
+    if (lot === 4) return F.face(a, b, -0.19, sill, rail, coat([0.5, 0.4, 0.27], 'timber'));
+    const pane = F.face(a, b, -0.19, sill, rail, coat([0.16 * tone, 0.22 * tone, 0.24 * tone], 'glass'));
+    return lot === 1 ? [...pane, ...quad(F.at(a, -0.14, high - 0.07), F.at(b, -0.14, high - 0.07), F.at(b, -0.02, rail + 0.08), F.at(a, -0.02, rail + 0.08), coat([0.3, 0.38, 0.4], 'glass'))] : pane;
+  });
+  const iron = plain([0.3, 0.22, 0.17]);
+  return [
+    ...lights.flat(),
+    ...F.block(s, s + wide, -0.19, -0.13, rail, rail + 0.045, plain([0.66, 0.65, 0.6])),
+    ...Array.from({ length: panes * 2 - 1 }, (_, i) => F.block(s + ((i + 1) * wide) / (panes * 2) - 0.008, s + ((i + 1) * wide) / (panes * 2) + 0.008, -0.075, -0.06, low, high, iron)).flat(),
+    ...[0.2, 0.8].flatMap((t) => F.block(s, s + wide, -0.085, -0.07, low + (high - low) * t, low + (high - low) * t + 0.02, iron)),
+  ];
 };
 
 // The two slopes of a roof over the flat top of a shed, from one end of the ridge to the other, with its gable ends.
@@ -299,7 +321,32 @@ const pile = ({ path, radius = 1.6, tall = 0.9, color }) => path.flatMap(([x, z]
 const tires = ({ path }) => path.flatMap(([x, z], i) => [RED, plain([0.16, 0.45, 0.30]), RED].slice(0, 2 + (i % 2))
   .flatMap((coat, k) => rod([[x, k * 0.24, z, 0.36], [x, k * 0.24 + 0.22, z, 0.36]], 9, coat)));
 
-const curb = ({ path, wide = 0.25, high = 0.22, color = [0.70, 0.69, 0.64] }) => path.slice(1).flatMap((b, i) => slice(path[i], b, 0, along(path[i], b).long, wide / 2, wide / 2, -0.3, high, plain(color)));
+// Cast kerb stones a meter long, laid with a gap of earth between them: none sits quite level, the arrises are knocked off,
+// each has its own gray and the splash of the gutter darkens its foot.
+const curb = ({ path, wide = 0.25, high = 0.22, color = [0.70, 0.69, 0.64], light }) => path.slice(1).flatMap((b, i) => {
+  const a = path[i];
+  const { long, dir: [dx, dz] } = along(a, b);
+  if (light || !long) return slice(a, b, 0, long, wide / 2, wide / 2, -0.3, high, plain(color));
+  const stones = Math.max(1, Math.round(long));
+  const at = (s, out, y) => [a[0] + dx * s + dz * out, y, a[1] + dz * s - dx * out];
+  return Array.from({ length: stones }, (_, k) => {
+    const n = Math.round(a[0] * 13 + a[1] * 7) + k;
+    const [s0, s1] = [(k * long) / stones + 0.008, ((k + 1) * long) / stones - 0.008];
+    const tone = luck(n, 171) < 0.3 ? color : shade(color, 0.8 + 0.3 * luck(n, 175));
+    const top = high + 0.02 * (luck(n, 172) - 0.5);
+    const chip = (j) => 0.03 * luck(n * 8 + j, 173) ** 2;
+    // Seen from above: the two ends, each with its two arrises.
+    const ring = [[s0, -1], [s1, -1], [s1, 1], [s0, 1]].map(([s, side], j) => ({ s: s + (s === s0 ? chip(j) : -chip(j)), out: (side * wide) / 2, up: top - chip(j + 4) }));
+    const crown = ring.map((c) => at(c.s, c.out * 0.84, c.up + 0.012));
+    const rim = ring.map((c) => at(c.s, c.out, c.up - 0.018));
+    const waist = ring.map((c) => at(c.s, c.out * 1.01, 0.05 + 0.04 * luck(n + Math.round(c.s * 9), 174)));
+    const foot = ring.map((c) => at(c.s, c.out * 1.01, -0.3));
+    const paint = plain(tone);
+    const damp = plain(shade(tone, 0.62));
+    const band = (upper, lower, coat) => upper.flatMap((p, j) => quad(lower[j], lower[(j + 1) % 4], upper[(j + 1) % 4], p, coat));
+    return [...quad(...crown, paint), ...band(crown, rim, plain(shade(tone, 1.08))), ...band(rim, waist, paint), ...band(waist, foot, damp)];
+  }).flat();
+});
 const bollards = ({ path, every = 1.3 }) => spots(path, every).flatMap(({ x, z }) => rod([[x, -0.1, z, 0.07], [x, 0.8, z, 0.06]], 6, DARK));
 // Where the shrubs of hedges and of tire planters stand, with their height and how far above the ground: they are drawn
 // with the trees, leaf by leaf. Set a little off the line and uneven, so that a hedge does not read as a row of equals.
@@ -388,6 +435,35 @@ const poles = ({ path, concrete = false }) => {
 };
 
 const rocks = ({ path }) => path.flatMap(([x, z], i) => blob([x, 0.15, z], [0.9 - 0.2 * (i % 2), 0.55, 0.6 + 0.2 * (i % 3)], plain([0.72, 0.70, 0.64]), 7, 4));
+
+// River stones along a wall's foot to hold the bank: two uneven rows on a bed of wet mud, each stone worn round, no two
+// alike, dark where the water wets it and some gone green.
+const rubble = ({ path: [a, b] }) => {
+  const { long, dir: [dx, dz] } = along(a, b);
+  const spot = (s, out, y) => [a[0] + dx * s + dz * out, y, a[1] + dz * s - dx * out];
+  const bed = quad(spot(-0.2, -0.5, 0.115), spot(long + 0.2, -0.5, 0.115), spot(long + 0.2, 0.75, 0.115), spot(-0.2, 0.75, 0.115), coat([0.2, 0.16, 0.11], 'earth'));
+  return [...bed, ...Array.from({ length: Math.round(long / 0.14) }, (_, k) => {
+    const n = k + Math.round(a[0] * 11 + a[1] * 5);
+    const row = k % 2;
+    const middle = spot(k * 0.14 + 0.08 * (luck(n, 181) - 0.5), (row ? 0.3 : -0.06) + 0.16 * (luck(n, 182) - 0.5), row ? 0.14 : 0.19);
+    const [wide, high, deep] = [0.11 + 0.11 * luck(n, 183), 0.07 + 0.09 * luck(n, 184), 0.09 + 0.09 * luck(n, 187)];
+    const turn = luck(n, 185) * 6.3;
+    const [c, q] = [Math.cos(turn), Math.sin(turn)];
+    const tone = shade(luck(n, 195) < 0.22 ? [0.27, 0.3, 0.18] : [0.4, 0.35, 0.28], 0.75 + 0.5 * luck(n, 196));
+    const corner = (i, j) => {
+      const [around, up] = [(i / 7) * Math.PI * 2, (j / 4 - 0.5) * Math.PI];
+      const lump = 1 + 0.28 * (luck(n * 40 + (i % 7) * 5 + j, 188) - 0.5);
+      const [u, v, w] = [Math.cos(around) * Math.cos(up), Math.sin(up), Math.sin(around) * Math.cos(up)];
+      const [px, py, pz] = [u * wide * lump, v * high * lump, w * deep * lump];
+      const size = Math.hypot(u / wide, v / high, w / deep);
+      const [nx, nz] = [u / wide / size, w / deep / size];
+      const at = [middle[0] + px * c - pz * q, middle[1] + py, middle[2] + px * q + pz * c];
+      const wet = at[1] < 0.21 ? 0.4 : 1;
+      return [...at, nx * c - nz * q, v / high / size, nx * q + nz * c, ...coat(shade(tone, wet), 'concrete')];
+    };
+    return Array.from({ length: 7 }, (_, i) => [0, 1, 2, 3].flatMap((j) => [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j), corner(i + 1, j + 1), corner(i, j + 1)].flat())).flat();
+  }).flat()];
+};
 
 // Tables with a bench on each side, under the roof of an open shed.
 const tables = ({ path }) => path.flatMap(([x, z]) => [
@@ -528,6 +604,19 @@ const heap = ([x, z], wide, deep, [dx, dz], seed) => Array.from({ length: 11 }, 
   return [x + dx * u - dz * v, z + dz * u + dx * v];
 });
 
+// Where paving gives way to asphalt nobody saws it straight: sand lies over the joint in heaps.
+const ragged = ({ path, width, y, ragged: ends = [] }) => ends.flatMap((end) => {
+  const [p, q] = end === 'start' ? [path[1], path[0]] : [path.at(-2), path.at(-1)];
+  const { dir } = along(p, q);
+  const at = (s, out) => [q[0] - dir[1] * s + dir[0] * out, q[1] + dir[0] * s + dir[1] * out];
+  const heaps = Array.from({ length: 16 }, (_, i) => {
+    const s = width * ((i + 0.5) / 16 - 0.5) + 0.3 * (luck(i, 71) - 0.5);
+    const color = Math.abs(s) > width * 0.33 && i % 2 ? LAWN : SAND;
+    return loose(heap(at(s, 0.7 * (luck(i, 72) - 0.55)), 0.25 + 0.4 * luck(i, 73), 0.5 + 0.6 * luck(i, 74), [-dir[1], dir[0]], 40 + i), y + 0.003 + 0.0005 * (i % 4), color);
+  }).flat();
+return heaps;
+});
+
 // The ground of one side of a street: path is the edge toward the paving, side the hand the verge lies on, width how far it
 // reaches. gates and poles are distances along the path where the ground is worn bare.
 const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles = [] }) => {
@@ -622,7 +711,7 @@ const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loos
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
 const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'leaves', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
   verge: vergeFloor,
@@ -632,7 +721,10 @@ const FLOOR = {
     const ring = ragged ? frayed(path, ragged) : path;
     return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
   },
-  paving: ({ path, width, color, surface = 'pavers', y }) => (surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))),
+  paving: (item) => {
+    const { path, width, color, surface = 'pavers', y } = item;
+    return [...(surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))), ...ragged(item)];
+  },
 };
 
 // What no eye can find: a triangle with no area, or one wholly under the ground.
