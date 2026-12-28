@@ -43,6 +43,11 @@ export const leanly = (on, build) => {
   lean = on;
   try { return build(); } finally { lean = false; }
 };
+// A number of its own for whatever stands at a spot of a front.
+const standing = (F, s, out) => {
+  const [x, , z] = F.at(s, out, 0);
+  return Math.floor(luck(Math.round((ground[0] + x) * 10), Math.round((ground[1] + z) * 10)) * 9973);
+};
 export const coat = (color, kind) => [...color, kind ? DETAIL_ROLE[kind] : 0];
 export const shade = (color, k) => color.map((v) => Math.min(1, v * k));
 // The same number for the same seed, from 0 to 1.
@@ -591,29 +596,50 @@ const rearOf = (F, s0, s1, deep) => front(...[s1, s0].map((s) => { const [x, , z
 
 // What opens in a back wall, along from its own corner: the door and the kitchen window on one side, a high bathroom window
 // on the other, and upstairs a bathroom and a bedroom. Each house has its own places, some of them mirrored.
-export const backOpenings = (wide, tall, seed) => {
+export const backOpenings = (wide, tall, seed, dressed = false) => {
   const roll = (n) => luck(seed * 13 + n, 47);
   const flip = roll(1) < 0.5;
   const set = (s, size, low, high, kind) => ({ s: flip ? wide - s - size : s, wide: size, low, high, kind });
-  const door = 0.3 + 0.35 * roll(2);
+  // A dressed house may have its kitchen window before the door, and more room to set each thing in.
+  const swapped = dressed && roll(11) < 0.45;
+  const door = 0.3 + (dressed ? 0.9 : 0.35) * roll(2);
+  const cook = 0.9 + (dressed ? 0.7 : 0.35) * roll(4);
+  const pane = dressed ? 0.45 + 0.6 * roll(14) : 0.55;
+  const bath = wide - 0.5 - pane - (dressed ? 1.3 : 0.4) * roll(6);
   const list = [
-    set(door, 0.82, 0.05, 2.12, 'door'),
-    set(door + 1.15 + 0.25 * roll(3), 0.9 + 0.35 * roll(4), 1.3 + 0.15 * roll(5), 2.1, 'kitchen'),
-    set(wide - 1.05 - 0.4 * roll(6), 0.55, 1.65, 2.15, 'bath'),
+    set(swapped ? door + cook + 0.3 + 0.3 * roll(3) : door, 0.82, 0.05, 2.12, 'door'),
+    set(swapped ? door : door + 1.15 + 0.25 * roll(3), cook, 1.3 + 0.15 * roll(5), 2.1, 'kitchen'),
+    set(bath, pane, 1.65, 2.15, 'bath'),
+    ...(dressed && roll(12) < 0.3 ? [set(bath - 0.8, 0.55, 1.65, 2.15, 'bath')] : []),
     ...(tall > 4.5 ? [
       set(0.5 + 0.7 * roll(7), 0.6, tall - 1.55, tall - 0.95, 'bath'),
       set(wide * 0.5 + 0.1 + 0.5 * roll(8), 1 + 0.2 * roll(9), tall - 2.05 + 0.2 * roll(10), tall - 0.95, 'room'),
     ] : []),
   ];
-  return { flip, door, list: list.filter((o) => o.s > 0.1 && o.s + o.wide < wide - 0.1 && o.high < tall - 0.2) };
+  const inside = list.filter((o) => o.s > 0.1 && o.s + o.wide < wide - 0.1 && o.high < tall - 0.2);
+  // The side of the door the kitchen is not on, which is where a lean-to reaches from.
+  const toward = flip !== swapped;
+  if (!dressed) return { toward, list: inside };
+  const apart = (o, p) => o.s > p.s + p.wide + 0.1 || p.s > o.s + o.wide + 0.1 || o.low > p.high || p.low > o.high;
+  const kept = inside.filter((o, i) => inside.slice(0, i).every((p) => apart(o, p)));
+  // A long wall is not left blank between those: a bedroom window in each wide stretch, and on some a second door.
+  const spare = (under, over) => stretches(kept.filter((o) => o.low < over && o.high > under), wide)
+    .flatMap(([p, q], n) => Array.from({ length: Math.floor((q - p) / 2.6) }, (_, i) => {
+      const own = n * 17 + i + (under > 2.5 ? 200 : 0);
+      const size = 0.9 + 0.3 * roll(20 + own);
+      const at = p + ((i + 0.3 + 0.4 * roll(50 + own)) * (q - p)) / Math.floor((q - p) / 2.6) - size * 0.5 + 0.5;
+      if (under < 2.5 && roll(80 + own) < 0.18) return { s: at, wide: 0.8, low: 0.05, high: 2.08, kind: 'door' };
+      return { s: at, wide: size, low: under + 0.95, high: under + 2.1 - 0.15 * roll(90 + own), kind: 'room' };
+    })).filter((o) => o.s > 0.1 && o.s + o.wide < wide - 0.1 && o.high < tall - 0.2);
+  const more = [...spare(0, 2.4), ...(tall > 4.5 ? spare(tall - 2.95, tall) : [])];
+  return { toward, list: [...kept, ...more.filter((o) => kept.every((p) => apart(o, p)))] };
 };
 
 // Hairline cracks in plaster, on the face at out and proud toward its side: short straight runs that turn at an angle, now
 // and then forked, starting at a corner of an opening, at the foot or at the top, and thinning to nothing. Many walls have
 // none.
 export const cracks = (F, out, { from = 0, to = F.long, foot = 0, top, holes = [], tone }) => {
-  const [wx, , wz] = F.at(from, out, 0);
-  const seed = Math.floor(luck(Math.round((ground[0] + wx) * 10), Math.round((ground[1] + wz) * 10)) * 9973);
+  const seed = standing(F, from, out);
   const many = [0, 0, 0, 0, 1, 1, 2][Math.floor(luck(seed, 131) * 7)];
   const proud = out + (out < 0 ? -0.003 : 0.003);
   const paint = coat(shade(tone, 0.5), 'concrete');
@@ -649,6 +675,53 @@ export const cracks = (F, out, { from = 0, to = F.long, foot = 0, top, holes = [
     const low = luck(n, 143) < 0.5;
     return run(from + (to - from) * (0.1 + 0.8 * luck(n, 144)), low ? foot : top, (low ? 1 : -1) * Math.PI / 2 + 0.8 * (luck(n, 145) - 0.5), steps, 0.005, n);
   }).flat();
+};
+
+// The stretches of a wall, from 0 to long, that none of the openings takes, with room to spare beside each.
+const stretches = (openings, long) => [...openings].sort((p, q) => p.s - q.s)
+  .reduce((list, o) => [...list.slice(0, -1), [list.at(-1)[0], o.s - 0.25], [o.s + o.wide + 0.25, long - 0.2]], [[0.2, long - 0.2]])
+  .filter(([p, q]) => q > p);
+
+// The newer mortar some back walls were mended with: where it would cross an opening it goes to the next clear stretch,
+// and a wall with none has no patch.
+export const mortarPatch = (long, list, seed) => {
+  if (luck(seed, 64) >= 0.45) return null;
+  const [wide, low, high] = [0.7 + 0.5 * luck(seed, 65), 0.55, 1.05 + 0.3 * luck(seed, 66)];
+  const near = list.filter((o) => o.low < high && o.high > low);
+  const s = [long * 0.42, ...stretches(near, long).map(([p]) => p)]
+    .find((at) => at + wide < long - 0.1 && near.every((o) => at > o.s + o.wide + 0.05 || at + wide < o.s - 0.05));
+  return s === undefined ? null : { s, wide, low, high };
+};
+
+// What is fixed to a back wall between its openings, a different thing from house to house: a tap over its drain, a meter
+// box, a pipe down from a bathroom, a small stone sink.
+const fixtures = (G, list, seed, tall, taken) => {
+  const metal = coat([0.5, 0.51, 0.5], 'concrete');
+  const stone = coat([0.66, 0.65, 0.6], 'concrete');
+  const free = stretches([...list.filter((o) => o.low < 2.4), ...taken], G.long).flatMap(([p, q]) =>
+    Array.from({ length: Math.ceil((q - p) / 2.2) }, (_, i) => [p + ((q - p) * i) / Math.ceil((q - p) / 2.2), p + ((q - p) * (i + 1)) / Math.ceil((q - p) / 2.2)]))
+    .filter(([p, q]) => q - p > 0.7);
+  return free.flatMap(([p, q], i) => {
+    const s = p + 0.15 + (q - p - 0.7) * luck(seed * 11 + i, 70);
+    const kind = (seed + i + Math.floor(luck(seed, 71) * 4)) % 4;
+    if (kind === 0) {
+      // A tap on its pipe, and the drain under it.
+      return [...G.bar([[s, 0.03, -0.2, 0.014], [s, 0.03, 0.62, 0.014], [s, 0.12, 0.66, 0.014], [s, 0.13, 0.59, 0.012]], 4, metal),
+        ...G.block(s - 0.16, s + 0.16, 0.03, 0.34, -0.3, 0.03, stone)];
+    }
+    if (kind === 1) return meter(G, s, 0.01, 1.05 + 0.3 * luck(seed + i, 72));
+    if (kind === 2) {
+      // A waste pipe from high on the wall to the ground, held by two collars.
+      const top = Math.min(tall - 0.6, 1.7 + 1.6 * luck(seed + i, 73));
+      return [...G.bar([[s, 0.0, top + 0.1, 0.038], [s, 0.08, top, 0.038], [s, 0.08, 0.12, 0.038], [s, 0.2, 0.02, 0.038]], 6, metal),
+        ...[0.45, top - 0.3].flatMap((y) => G.block(s - 0.06, s + 0.06, 0, 0.13, y, y + 0.035, metal))];
+    }
+    return [...G.block(s, s + 0.5, 0, 0.36, 0.7, 0.75, stone), ...G.block(s, s + 0.5, 0.32, 0.36, 0.75, 0.9, stone),
+      ...[s, s + 0.45].flatMap((x) => [...G.block(x, x + 0.05, 0, 0.36, 0.75, 0.9, stone), ...G.block(x, x + 0.05, 0.02, 0.3, -0.3, 0.7, stone)]),
+      ...G.bar([[s + 0.25, 0.01, 1.12, 0.014], [s + 0.25, 0.12, 1.12, 0.014], [s + 0.25, 0.13, 1.04, 0.012]], 4, metal),
+      // Its waste: down from the bowl, bent back into the wall.
+      ...G.bar([[s + 0.25, 0.2, 0.75, 0.028], [s + 0.25, 0.2, 0.42, 0.028], [s + 0.25, 0.14, 0.34, 0.028], [s + 0.25, 0.0, 0.34, 0.028]], 6, coat([0.36, 0.37, 0.37], 'concrete'))];
+  });
 };
 
 // A roof of corrugated sheets on two posts over the laundry by the back door, or a short one of tiles.
@@ -713,17 +786,17 @@ const dividing = (F, s, deep, tone, seed, parting = Infinity) => {
 };
 
 // The back wall with its door and windows set into it.
-const rearWall = (F, s0, s1, { tone, door }, { deep, tall, seed, light }) => {
+const rearWall = (F, s0, s1, { tone, door, dressed }, { deep, tall, mark, light }) => {
   const G = rearOf(F, s0, s1, deep);
-  const { list } = backOpenings(G.long, tall, seed);
-  const own = shade(tone, 0.9 + 0.08 * luck(seed, 67));
+  const { list } = backOpenings(G.long, tall, mark, dressed);
+  const own = shade(tone, 0.9 + 0.08 * luck(mark, 67));
   return [
     ...pierced(G, 0, G.long, 0, -0.4, tall, list, coat(own, 'plaster')),
     ...(light ? [] : cracks(G, 0, { top: tall, holes: list, tone: own })),
-    ...list.flatMap((o) => (o.kind === 'door' ? doorIn(G, o, 0, { color: door })
+    ...list.flatMap((o) => (o.kind === 'door' ? [...doorIn(G, o, 0, { color: door }), ...(dressed ? G.block(o.s - 0.1, o.s + o.wide + 0.1, -0.02, 0.32, -0.3, 0.23 + 0.04 * luck(mark, 74), coat([0.6, 0.58, 0.53], 'concrete')) : [])]
       : [...windowIn(G, o, 0, { frame: o.kind === 'room' ? [0.36, 0.24, 0.15] : [0.62, 0.63, 0.62], leaves: 0.36 }),
         // Bars over the kitchen window.
-        ...(o.kind === 'kitchen' && luck(seed, 68) < 0.6 ? Array.from({ length: 5 }, (_, i) => G.bar([[o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.low, 0.008], [o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.high, 0.008]], 4, plain([0.2, 0.2, 0.19]))).flat() : [])])),
+        ...(o.kind === 'kitchen' && luck(mark, 68) < 0.6 ? Array.from({ length: 5 }, (_, i) => G.bar([[o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.low, 0.008], [o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.high, 0.008]], 4, plain([0.2, 0.2, 0.19]))).flat() : [])])),
   ];
 };
 
@@ -753,20 +826,20 @@ const HOUSE = {
     ];
   },
   // What a house seen from behind has besides its openings. No photo shows any back.
-  back: (F, s0, s1, house, { deep, tall, seed, last, light }) => {
+  back: (F, s0, s1, house, { deep, tall, seed, mark, last, light }) => {
     if (!house.back) return [];
     const { tone, roof } = house;
     const G = rearOf(F, s0, s1, deep);
-    const { flip, list } = backOpenings(G.long, tall, seed);
+    const { toward, list } = backOpenings(G.long, tall, mark, house.dressed);
     const door = list.find((o) => o.kind === 'door');
     const eave = tall - (roof.hip ? 0.15 : 0.1);
     const reach = roof.hip ? 0.9 : 0.45;
     const wood = [0.6, 0.53, 0.43];
     const board = coat(wood, 'timber');
     const pipe = coat([0.55, 0.57, 0.57], 'concrete');
-    const [a, b] = door ? (flip ? [door.s - 1.75, door.s + door.wide + 0.15] : [door.s - 0.15, door.s + door.wide + 1.75]) : [0, 0];
-    const covered = door && !house.parting && b - a > 1.5 && a > 0 && b < G.long && luck(seed, 61) < 0.8;
-    const drop = flip ? 0.14 : G.long - 0.14;
+    const [a, b] = door ? (toward ? [door.s - 1.75, door.s + door.wide + 0.15] : [door.s - 0.15, door.s + door.wide + 1.75]) : [0, 0];
+    const covered = door && !house.parting && b - a > 1.5 && a > 0 && b < G.long && luck(mark, 61) < 0.8;
+    const drop = toward ? 0.14 : G.long - 0.14;
     const courses = (side) => [0.18, 0.4, 0.62, 0.84].flatMap((t) => {
       const [out, up] = [-deep / 2 + side * t * (deep / 2 + (side > 0 ? 0.55 : 0.45)) , tall + roof.rise - t * (roof.rise + 0.1)];
       return quad(F.at(s0 - 0.3, out, up + 0.075), F.at(s1 + 0.3, out, up + 0.075), F.at(s1 + 0.3, out + side * 0.09, up + 0.05), F.at(s0 - 0.3, out + side * 0.09, up + 0.05), coat(shade(roof.color, 0.68), 'tile'));
@@ -781,12 +854,15 @@ const HOUSE = {
         ...(light ? [...courses(1), ...courses(-1)] : [])]),
       ...F.bar([[s0 - 0.3, -deep - reach - 0.09, eave - 0.07, 0.055], [s1 + 0.3, -deep - reach - 0.09, eave - 0.11, 0.055]], light ? 4 : 7, pipe),
       ...G.bar([[drop, reach + 0.09, eave - 0.12, 0.045], [drop, 0.09, eave - 0.55, 0.045], [drop, 0.09, 0.2, 0.045], [drop, house.parting === 0 ? 0.09 : 0.28, 0.06, 0.045]], light ? 4 : 7, pipe),
-      ...(covered ? [...leanTo(G, a, b, seed, light), ...laundry(G, flip ? a : door.s + door.wide, flip ? door.s : b, seed, light)] : []),
+      ...(covered ? [...leanTo(G, a, b, mark, light), ...laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light)] : []),
+      // A dressed wall has things fixed to it.
+      ...(!house.dressed || light ? [] : fixtures(G, list, mark, tall, covered ? [{ s: a, wide: b - a }] : [])),
       // On some walls a patch of newer mortar.
-      ...(luck(seed, 64) < 0.45 ? G.face(G.long * 0.42, G.long * 0.42 + 0.7 + 0.5 * luck(seed, 65), 0.005, 0.55, 1.05 + 0.3 * luck(seed, 66), coat(shade(tone, 0.84), 'concrete')) : []),
+      ...[mortarPatch(G.long, list, mark)].flatMap((o) => (o ? G.face(o.s, o.s + o.wide, 0.005, o.low, o.high, coat(shade(tone, 0.84), 'concrete')) : [])),
       ...dividing(F, s0 - 0.45, deep, tone, seed, house.parting),
       ...(ends ? [...dividing(F, s1 + 0.45, deep, tone, seed + 1, house.parting), ...stuck(ends, deep * 0.55, 0.6, 1.65, 2.2), ...(tall > 4.5 ? stuck(ends, deep * 0.3, 0.8, tall - 1.8, tall - 0.95) : []),
-        ...ends.bar([[deep - 0.2, 0.08, -0.1, 0.045], [deep - 0.2, 0.08, tall - 0.2, 0.045]], light ? 4 : 7, pipe)] : []),
+        ...ends.bar([[deep - 0.2, 0.08, -0.1, 0.045], [deep - 0.2, 0.08, tall - 0.2, 0.045]], light ? 4 : 7, pipe),
+        ...(!house.dressed || light ? [] : meter(ends, 1 + (deep - 2.5) * luck(mark, 75), 0.012, 0.95 + 0.3 * luck(mark, 76)))] : []),
     ];
   },
   balcony: (F, s0, s1, { tone, balcony }, { light }) => {
@@ -867,13 +943,29 @@ const houseFront = ([a, b], step, i) => {
   const moved = ([u, v]) => [u - z * step * i, v + x * step * i];
   return front(moved(a), moved(b));
 };
+// What a house's back is made after: where it stands on a dressed row, so that no two are alike, and on the others its
+// place in the row.
+const markOf = (F, s0, house, deep, seed) => (house.dressed ? standing(F, s0, -deep) : seed);
+// The openings in the back of each house of a row.
+export const backsOf = ({ path, count, deep = 6, tall = 5.7, step = 0, ...item }) => {
+  const wide = front(...path).long / count;
+  return Array.from({ length: count }, (_, i) => {
+    const house = houseOf(item, i);
+    const mark = markOf(houseFront(path, step, i), i * wide + 0.45, house, deep, i + 1);
+    return { wide: wide - 0.9, tall, mark, list: backOpenings(wide - 0.9, tall, mark, house.dressed).list };
+  });
+};
 const villa = (item) => {
   const { path, count, part, deep = 6, yard = 2.2, tall = 5.7, step = 0, light = false } = item;
   const F = front(...path);
   const wide = F.long / count;
   // Without a part the whole row is made; the mesh is split later if it is more than one can hold.
   const asked = part ? [part] : Object.keys(HOUSE);
-  return Array.from({ length: count }, (_, i) => asked.flatMap((name) => HOUSE[name](houseFront(path, step, i), i * wide + 0.45, (i + 1) * wide - 0.45, houseOf(item, i), { deep, tall, yard, light, seed: i + 1, last: i === count - 1 }))).flat()
+  return Array.from({ length: count }, (_, i) => {
+    const [front_, house] = [houseFront(path, step, i), houseOf(item, i)];
+    const size = { deep, tall, yard, light, seed: i + 1, mark: markOf(front_, i * wide + 0.45, house, deep, i + 1), last: i === count - 1 };
+    return asked.flatMap((name) => HOUSE[name](front_, i * wide + 0.45, (i + 1) * wide - 0.45, house, size));
+  }).flat()
     // The recess between each house and the next, set back and lower.
     .concat(!asked.includes('walls') ? [] : Array.from({ length: count - 1 }, (_, i) => {
       const s = (i + 1) * wide - 0.45;

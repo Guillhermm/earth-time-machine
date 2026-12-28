@@ -6,7 +6,7 @@ import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, bey
 import { LAWN_ROLE, SURFACE, WIRE, streetscape } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -1488,7 +1488,52 @@ test('each back wall has its own door and windows, inside the wall and clear of 
     assert.ok(list.every((o) => o.s > 0 && o.s + o.wide < wide && o.high < tall));
     list.forEach((o) => assert.ok(list.every((p) => p === o || p.s >= o.s + o.wide || o.s >= p.s + p.wide || p.low >= o.high || o.low >= p.high)));
   });
-  assert.ok(new Set(walls.map((w) => JSON.stringify(w.list))).size === walls.length && new Set(walls.map((w) => w.flip)).size === 2);
+  assert.ok(new Set(walls.map((w) => JSON.stringify(w.list))).size === walls.length && new Set(walls.map((w) => w.toward)).size === 2);
+});
+
+test('a long back wall has no blank stretch: openings along it, and something fixed between them', () => {
+  [8, 12, 14].forEach((wide) => [1, 2, 3, 4, 5, 6].forEach((seed) => {
+    const along = [0, ...backOpenings(wide, 3, seed, true).list.sort((p, q) => p.s - q.s).flatMap((o) => [o.s, o.s + o.wide]), wide];
+    const blank = along.filter((_, i) => i % 2 === 0).map((s, i) => along[2 * i + 1] - s);
+    assert.ok(Math.max(...blank) < 4, `${wide} ${seed} ${blank.map((v) => v.toFixed(1))}`);
+  }));
+  const back = detail({ ...rowBack, style: { back: true, dressed: true }, part: 'back' });
+  assert.ok(back.some((c) => c[1] > 0.6 && c[1] < 1.6 && c[2] > 6.1 && c[2] < 6.45), 'taps, meters, pipes and sinks on the wall');
+});
+
+test('only a dressed back gets more openings and the things on its wall', () => {
+  const [plain, dressed] = [false, true].map((on) => backOpenings(14, 3, 2, on).list);
+  assert.ok(dressed.length > plain.length);
+  assert.ok(plain.every((o) => o.kind !== 'room'), `${plain.map((o) => o.kind)}`);
+});
+
+test('no two backs of the dressed streets are laid out alike, whatever their width', () => {
+  const list = json('landmarks.json');
+  const houses = placed.filter((_, i) => /^tabatinga(Apolinario|Benedito)$/.test(list[i].id))
+    .flatMap(({ items, x, z }) => standingAt([x, z], () => items.filter(({ kind }) => kind === 'villa').flatMap(backsOf)));
+  assert.equal(houses.length, 16);
+  houses.forEach(({ wide, tall, list: openings }) => {
+    assert.ok(openings.some((o) => o.kind === 'door') && openings.some((o) => o.kind === 'kitchen'));
+    openings.forEach((o) => assert.ok(o.s > 0 && o.s + o.wide < wide && o.high < tall
+      && openings.every((p) => p === o || p.s >= o.s + o.wide || o.s >= p.s + p.wide || p.low >= o.high || o.low >= p.high)));
+  });
+  // Along from the nearer corner, so that a wall which is only longer in the middle counts as the same.
+  const laid = ({ wide, list: openings }) => [...openings].sort((p, q) => p.s - q.s).map((o) => ({ kind: o.kind, wide: o.wide, gap: Math.min(o.s, wide - o.s - o.wide) }));
+  const alike = (p, q) => p.length === q.length && p.every((o, i) => o.kind === q[i].kind && Math.abs(o.gap - q[i].gap) < 0.3 && Math.abs(o.wide - q[i].wide) < 0.3);
+  const made = houses.map(laid);
+  made.forEach((p, i) => made.slice(i + 1).forEach((q, j) => assert.ok(!alike(p, q), `houses ${i} and ${i + 1 + j}: ${JSON.stringify(p)}`)));
+});
+
+test('no patch of newer mortar lies over an opening', () => {
+  const list = json('landmarks.json');
+  const houses = placed.filter((_, i) => /^tabatinga(Apolinario|Benedito)$/.test(list[i].id))
+    .flatMap(({ items, x, z }) => standingAt([x, z], () => items.filter(({ kind }) => kind === 'villa').flatMap(backsOf)));
+  const patches = houses.map(({ wide, mark, list: openings }) => [mortarPatch(wide, openings, mark), wide, openings]).filter(([patch]) => patch);
+  assert.ok(patches.length > 3, `${patches.length}`);
+  patches.forEach(([p, wide, openings]) => {
+    assert.ok(p.s > 0 && p.s + p.wide < wide);
+    openings.forEach((o) => assert.ok(p.s + p.wide < o.s || p.s > o.s + o.wide || p.high < o.low || p.low > o.high, `${p.s.toFixed(2)} over ${o.kind}`));
+  });
 });
 
 test('a row told of its back gets openings set into it, an eave, the laundry and the walls between the yards', () => {
