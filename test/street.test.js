@@ -2283,3 +2283,14 @@ test('the far form of a house row and of the skip keeps its openings and drops w
   const glass = corners(DETAIL.villa({ ...row, afar: true, part: 'walls' })).filter((c) => c[1] > 1 && c[1] < 2.2 && c[6] < 0.2 && c[8] > c[6]);
   assert.ok(glass.length >= 6);
 });
+
+test('the two streets north of the school hide only the seven footprints their models stand on', () => {
+  const north = ['tabatingaNorteTravessa', 'tabatingaNorteBeco'].map((id) => streets.find((s) => s.id === id));
+  assert.ok(north.every((s) => s.sown));
+  const gone = hidden(north);
+  assert.equal(gone.length, 7);
+  const houses = north.flatMap((s) => [...of(s.id, 'villa'), ...of(s.id, 'flats')]);
+  // Within a house's depth of the middle of a model, so that nothing is cleared where no model stands.
+  const far = gone.map((i) => [i, Math.round(Math.min(...houses.map(({ path }) => distance(spots[i], path))))]).filter(([, d]) => d >= 15);
+  assert.deepEqual(far, []);
+});
