@@ -12,7 +12,9 @@ export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, conc
   asphalt: 20.75,
   // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
   // to the role as meters / 32.
-  ribbed: 15.625, eaved: 15.75 };
+  ribbed: 15.625, eaved: 15.75,
+  // Field stone laid in mortar, the shader cutting the joints; and one loose stone of the same wall, with none across it.
+  stone: 17.375, boulder: 17.625 };
 export const LEAF_CARD = 22;
 // Ground with a broken edge, its cover added. Where the cover is full nothing is cut away, and only the rim goes with the
 // leaf cards to the program that may discard.

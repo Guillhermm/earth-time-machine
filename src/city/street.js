@@ -500,15 +500,87 @@ const bloom = ({ path, tall = 1.4, wide = 0.9, color }) => path.flatMap(([x, z],
   }).flat(),
 ]);
 
+// A lump of field stone about `mid`, its half sizes along the wall, up and across it, no two corners at one distance.
+const AROUND = 11;
+const boulder = (mid, [u, w], half, seed, paint, rings = [-0.85, -0.15, 0.55]) => {
+  const luck = (k) => (Math.abs(Math.sin((seed + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
+  const axes = [[u[0], 0, u[1]], [0, 1, 0], [w[0], 0, w[1]]];
+  const corner = (lat, turn, far) => {
+    // Squared off somewhat, as split stone is.
+    const d = [Math.cos(lat) * Math.cos(turn), Math.sin(lat), Math.cos(lat) * Math.sin(turn)].map((v) => Math.sign(v) * Math.abs(v) ** 0.75);
+    const p = [0, 1, 2].map((i) => mid[i] + far * axes.reduce((sum, axis, a) => sum + axis[i] * d[a] * half[a], 0));
+    const n = [0, 1, 2].map((i) => axes.reduce((sum, axis, a) => sum + (axis[i] * d[a]) / half[a], 0));
+    return [...p, ...n.map((v) => v / Math.hypot(...n)), ...paint];
+  };
+  const loops = rings.map((lat, r) => Array.from({ length: AROUND }, (_, k) => corner(lat + 0.35 * (luck(r * 31 + k) - 0.5),
+    ((k + 0.5 * r + 0.7 * (luck(r * 17 + k + 100) - 0.5)) / AROUND) * Math.PI * 2, 0.74 + 0.4 * luck(r * 23 + k + 200))));
+  const [foot, head] = [corner(-Math.PI / 2, 0, 0.95), corner(Math.PI / 2, 0, 0.8 + 0.3 * luck(7))];
+  return loops[0].flatMap((_, k) => {
+    const j = (k + 1) % AROUND;
+    return [...foot, ...loops[0][k], ...loops[0][j], ...head, ...loops.at(-1)[j], ...loops.at(-1)[k],
+      ...loops.slice(1).flatMap((up, r) => [...loops[r][k], ...up[k], ...up[j], ...loops[r][k], ...up[j], ...loops[r][j]])];
+  });
+};
+
+// A wall of field stone in mortar, built through. Its faces are flat and the shader cuts the stones in them; what shows
+// against the sky or past an end is stone by stone, and here and there one stands out of a face.
+const THICK = 0.24;
+const fieldStone = ({ path: [a, b], high, color, light = false }) => {
+  const { long, dir } = along(a, b);
+  const side = [dir[1], -dir[0]];
+  const at = (s, y, proud = 0) => [a[0] + dir[0] * s + side[0] * proud, y, a[1] + dir[1] * s + side[1] * proud];
+  const luck = (i, k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
+  const top = high - 0.1;
+  const face = coat(color, 'stone');
+  const own = (n) => coat(color.map((c, k) => c * (0.78 + 0.45 * luck(n, 3) + 0.12 * (luck(n, 6 + k) - 0.5))), 'boulder');
+  const rings = light ? [-0.5, 0.4] : undefined;
+  const stone = (s, y, proud, half, n, loops = rings) => boulder(at(s, y, proud), [dir, side], half, n, own(n), loops);
+  const body = [
+    ...quad(at(0, -0.3, 0.02), at(0, top, 0.02), at(long, top, 0.02), at(long, -0.3, 0.02), face),
+    ...quad(at(0, -0.3, -THICK), at(long, -0.3, -THICK), at(long, top, -THICK), at(0, top, -THICK), face),
+    ...quad(at(0, top, -THICK), at(long, top, -THICK), at(long, top, 0.02), at(0, top, 0.02), face),
+    ...quad(at(0, -0.3, -THICK), at(0, top, -THICK), at(0, top, 0.02), at(0, -0.3, 0.02), face),
+    ...quad(at(long, -0.3, 0.02), at(long, top, 0.02), at(long, top, -THICK), at(long, -0.3, -THICK), face),
+  ];
+  const lumps = [];
+  // Along the top: large stones bedded unevenly, and small ones wedged where they leave room.
+  for (let s = 0, k = 0; s < long - 0.04; k++) {
+    const wide = Math.min(long - s, 0.16 + 0.3 * luck(k, 30) ** 1.5);
+    const tall = 0.055 + 0.07 * luck(k, 33);
+    lumps.push(stone(s + wide / 2, top + tall * 0.1, -THICK / 2 + 0.05 * (luck(k, 31) - 0.5), [wide * 0.58, tall * 1.2, THICK * (0.66 + 0.16 * luck(k, 32))], k));
+    if (!light && luck(k, 34) < 0.75) {
+      lumps.push(stone(s + wide, top + 0.025, -THICK * (0.15 + 0.7 * luck(k, 35)), [0.05 + 0.03 * luck(k, 36), 0.04, 0.06], 900 + k, [-0.4, 0.5]));
+    }
+    s += wide;
+  }
+  // Up both ends, so that neither is cut square.
+  [0, long].forEach((s, end) => {
+    for (let y = 0.02, k = 0; y < top - 0.05; k++) {
+      const tall = 0.09 + 0.09 * luck(k, 40 + end);
+      lumps.push(stone(s, y + tall / 2, -THICK / 2, [0.05 + 0.05 * luck(k, 42 + end), tall * 0.6, THICK * 0.6], 2000 + end * 100 + k));
+      y += tall;
+    }
+  });
+  // A stone set proud of a face now and then.
+  for (let s = 0.4, k = 0; !light && s < long - 0.3; k++) {
+    const proud = k % 2 ? 0.015 : -THICK + 0.005;
+    lumps.push(stone(s, 0.15 + (top - 0.35) * luck(k, 51), proud, [0.08 + 0.07 * luck(k, 52), 0.05 + 0.05 * luck(k, 53), 0.05], 3000 + k));
+    s += 0.45 + 0.7 * luck(k, 50);
+  }
+  return [...body, ...lumps.flat()];
+};
+
 // River stones set in the face of a wall: flat six sided pieces in staggered courses along the path, each its own shade.
-const stones = ({ path: [a, b], high, color, grain = false }) => {
-  const tinted = (c) => (grain ? coat(c, 'concrete') : plain(c));
+const stones = (item) => {
+  if (item.grain) return fieldStone(item);
+  const { path: [a, b], high, color } = item;
+  const tinted = plain;
   const { long, dir } = along(a, b);
   // Proud is out of the wall, to the left of the way along it.
   const at = (s, y, proud = 0) => [a[0] + dir[0] * s + dir[1] * proud, y, a[1] + dir[1] * s - dir[0] * proud];
   const luck = (i, k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
   const rows = Math.floor(high / 0.26);
-  const joint = tinted(color.map((c) => c * (grain ? 0.85 : 0.62)));
+  const joint = tinted(color.map((c) => c * 0.62));
   const laid = Array.from({ length: rows }, (_, row) => {
     const reach = [];
     // Each stone takes the width it happens to have, so no two courses break at the same places.
@@ -520,10 +592,7 @@ const stones = ({ path: [a, b], high, color, grain = false }) => {
     }
     return reach.flatMap(([n, s, wide]) => {
       const [mid, up_] = [s + wide / 2, row * 0.26 + 0.13 + 0.03 * (luck(n, 2) - 0.5)];
-      // A rough wall holds moss in patches, more toward its foot, and its stones differ in hue as well as in shade.
-      const moss = grain ? Math.max(0, Math.sin(s * 1.3 + row) + Math.sin(s * 0.47 - 2 * row) - 0.6 - 0.25 * row) * 0.5 : 0;
-      const stone = color.map((c, k) => c * (grain ? 0.82 + 0.36 * luck(n, 3) + 0.1 * (luck(n, 6 + k) - 0.5) : 0.72 + 0.6 * luck(n, 3)));
-      const own = tinted(stone.map((c, k) => c + ([0.16, 0.21, 0.08][k] - c) * Math.min(0.8, moss)));
+      const own = tinted(color.map((c) => c * (0.72 + 0.6 * luck(n, 3))));
       const heart = at(mid + 0.04 * (luck(n, 4) - 0.5), up_, 0.035 + 0.03 * luck(n, 5));
       const rim = Array.from({ length: 7 }, (__, k) => {
         const turn = ((k + 0.6 * (luck(n, 10 + k) - 0.5)) / 7) * Math.PI * 2;
@@ -535,15 +604,7 @@ const stones = ({ path: [a, b], high, color, grain = false }) => {
       return rim.flatMap((p, k) => tri(heart, p, rim[(k + 1) % 7], own));
     });
   });
-  // Flat stones laid along the top, none the same length or height, over the whole thickness behind the face.
-  const F = front(a, b);
-  const crest = [];
-  for (let s = 0, k = 0; grain && s < long - 0.05; k++) {
-    const wide = Math.min(long - s, 0.24 + 0.32 * luck(k, 30));
-    crest.push(...F.block(s + 0.008, s + wide - 0.008, -0.28 - 0.04 * luck(k, 31), 0.05 + 0.05 * luck(k, 32), rows * 0.26, high + 0.04 + 0.08 * luck(k, 33), tinted(color.map((c) => c * (0.8 + 0.4 * luck(k, 34))))));
-    s += wide;
-  }
-  return [...crest, ...quad(at(0, 0, 0.002), at(long, 0, 0.002), at(long, rows * 0.26, 0.002), at(0, rows * 0.26, 0.002), joint), ...laid.flat()];
+  return [...quad(at(0, 0, 0.002), at(long, 0, 0.002), at(long, rows * 0.26, 0.002), at(0, rows * 0.26, 0.002), joint), ...laid.flat()];
 };
 
 // Loose earth or growth: full inside, and a rim of about 20 cm where the shader breaks it up. The number after the color
@@ -715,7 +776,7 @@ const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? pa
 }) : []);
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'ground', 'leaves', 'hut', 'boat', 'tractor']);
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
 const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,

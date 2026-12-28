@@ -111,7 +111,23 @@ const translate = (source, outs, ints = new Set()) => {
   };
   const statement = () => {
     if (peek() === '{') { next(); const body = []; while (peek() !== '}') body.push(statement()); next(); return `{\n${body.join('\n')}\n}`; }
-    if (peek() === 'if') { next(); expect('('); const test = expression(); expect(')'); return `if (${test}) ${statement()}`; }
+    if (peek() === 'if') {
+      next(); expect('(');
+      const test = expression(); expect(')');
+      const then = statement();
+      if (peek() !== 'else') return `if (${test}) ${then}`;
+      next();
+      return `if (${test}) ${then} else ${statement()}`;
+    }
+    if (peek() === 'for') {
+      next(); expect('('); expect('int');
+      const name = next();
+      ints.add(name);
+      expect('=');
+      const from = expression(); expect(';');
+      const test = expression(); expect(';'); expect(name); expect('+'); expect('+'); expect(')');
+      return `for (let ${name} = ${from}; ${test}; ${name}++) ${statement()}`;
+    }
     if (peek() === 'return') { next(); const value = expression(); expect(';'); return `return result(${value});`; }
     if (TYPES.includes(peek())) {
       const type = next();

@@ -2886,8 +2886,85 @@ vec3 asphalted(vec3 base, vec3 p) {
   return c * matter(${KINDS.asphalt}, p.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb;
 #endif
 }
+// Three numbers from 0 to 1 for a corner of space.
+vec3 lot(vec3 c) {
+  c = fract(c * vec3(0.1031, 0.1030, 0.0973));
+  c += dot(c, c.yxz + 33.33);
+  return fract((c.xxy + c.yxx) * c.zyx);
+}
+// How far x is inside the border between its two nearest stones, which way lies the nearer one's heart, and which it is.
+float fitted(vec3 x, out vec3 inward, out vec3 id) {
+  vec3 i = floor(x - 0.5), first = vec3(0.0), second = vec3(0.0);
+  float a = 9.0, b = 9.0;
+  for (int u = 0; u < 2; u++) for (int v = 0; v < 2; v++) for (int w = 0; w < 2; w++) {
+    vec3 c = i + vec3(float(u), float(v), float(w)), heart = c + 0.5 + 0.8 * (lot(c) - 0.5);
+    float d = distance(x, heart);
+    if (d < a) {
+      b = a; second = first; a = d; first = heart; id = c;
+    } else if (d < b) {
+      b = d; second = heart;
+    }
+  }
+  inward = normalize(first - second);
+  return dot(x - 0.5 * (first + second), inward);
+}
+// Noise through a solid, the same along every way out of a wall: front, top and back take one grain.
+float solid(vec3 q, float k) {
+  vec3 x = q * k;
+  float i = floor(x.z), f = smoothstep(0.0, 1.0, fract(x.z));
+  return mix(noise(x.xy + vec2(19.0, 47.0) * mod(i, 61.0)), noise(x.xy + vec2(19.0, 47.0) * mod(i + 1.0, 61.0)), f);
+}
+// Field stone in mortar. Joints, bulge, pits and growth are all read from the place in space; a loose stone has no joint.
+vec3 fieldstone(vec3 base, vec3 p, inout vec3 n, bool jointed) {
+  vec3 q = vec3(mod(p.x, 64.0), p.y, mod(p.z, 64.0));
+#ifdef PLAIN
+  return base * (0.85 + 0.3 * solid(q, 5.0));
+#else
+  float near = smoothstep(0.05, 0.012, length(fwidth(q)));
+  vec3 c = base, id = floor(q * 1.7), inward = vec3(0.0);
+  float edge = 1.0, joint = 0.0;
+  if (jointed) {
+    vec3 warp = vec3(solid(q, 7.0), solid(q.yzx, 7.0), solid(q.zxy, 7.0)) - 0.5;
+    edge = fitted((q + 0.09 * warp) * vec3(4.2, 6.0, 4.2), inward, id);
+    edge /= 5.0;
+    // Chipped borders, and joints of no one width.
+    if (near > 0.0) edge += 0.016 * (solid(q, 23.0) - 0.5) - 0.012 * solid(q, 3.0);
+    edge -= 0.006;
+    joint = 1.0 - smoothstep(-0.002, 0.008, edge);
+  }
+  vec3 own = lot(id + 17.0);
+  c *= (0.72 + 0.62 * own.x) * mix(vec3(1.0), vec3(1.07, 1.0, 0.92), own.y) * mix(vec3(1.0), vec3(0.93, 0.98, 1.05), own.z);
+  // Stones sink into their joints: darker at the border, and tipped away from it.
+  c *= 0.7 + 0.3 * smoothstep(0.0, 0.04, edge);
+  vec3 mortar = mix(base, vec3(0.5, 0.47, 0.4), 0.55) * 0.87;
+  vec3 far = mix(c, mortar * 0.8, joint);
+  // Past this the pits, growth and relief are too small to be seen, and are not worked out.
+  if (near <= 0.0) return far;
+  float high = p.y - heightAt(p.xz);
+  vec3 rough = vec3(solid(q, 31.0), solid(q.yzx, 31.0), solid(q.zxy, 31.0)) - 0.5;
+  // Grain, the dark pits and the pale flecks of the granite.
+  c *= 1.0 + 0.3 * (solid(q, 53.0) - 0.5) + 0.16 * (solid(q, 140.0) - 0.5) + 0.2 * (solid(q, 11.0) - 0.5);
+  c *= 1.0 - 0.25 * smoothstep(0.7, 0.86, solid(q.zxy, 29.0));
+  c = mix(c, c * 1.3 + 0.02, smoothstep(0.74, 0.9, solid(q.yzx, 71.0)));
+  // Lichen in crusts, pale gray green, and damp that keeps to its own patches.
+  float crust = smoothstep(0.54, 0.66, 0.7 * solid(q.yzx, 2.6) + 0.3 * solid(q, 17.0));
+  c = mix(c, vec3(0.52, 0.54, 0.42) * (0.75 + 0.5 * solid(q, 43.0)), 0.75 * crust);
+  c *= 1.0 - 0.32 * smoothstep(0.45, 0.75, solid(q.zxy, 1.4));
+  mortar *= (0.7 + 0.57 * solid(q, 37.0)) * (1.0 + 0.4 * (solid(q, 97.0) - 0.5));
+  c = mix(c, mortar * (0.55 + 0.45 * smoothstep(-0.02, 0.004, -edge)), joint);
+  // Moss at the foot and, thinly, in the joints low down.
+  float moss = smoothstep(0.42, 0.04, high - 0.3 * solid(q, 5.0)) + 0.6 * joint * smoothstep(0.62, 0.74, solid(q.yzx, 4.0));
+  c = mix(c, vec3(0.13, 0.19, 0.06) * (0.6 + 0.8 * solid(q, 61.0)), clamp(moss, 0.0, 0.85));
+  vec3 slope = jointed ? inward * (1.0 - joint) * 1.5 * (1.0 - smoothstep(0.0, 0.055, edge)) : vec3(0.0);
+  // A loose stone has only its own face to show: it is pitted deeper.
+  vec3 bend = slope - (jointed ? 1.0 + 0.8 * joint : 2.0) * rough - 0.5 * (vec3(solid(q, 9.0), solid(q.yzx, 9.0), solid(q.zxy, 9.0)) - 0.5);
+  n = normalize(n - near * (bend - dot(bend, n) * n));
+  return mix(far, c, near);
+#endif
+}
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (kind < 15.7) return ribbed(base, p, n);
+  if (kind > ${(DETAIL_ROLE.stone - 0.01).toFixed(3)} && kind < ${(DETAIL_ROLE.boulder + 0.01).toFixed(3)}) return fieldstone(base, p, n, kind < ${(DETAIL_ROLE.boulder - 0.01).toFixed(3)});
   // Plaster with runs under its top, told by the fraction of its role.
   float under = -1.0;
   if (kind < 16.0) {

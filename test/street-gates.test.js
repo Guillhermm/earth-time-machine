@@ -113,12 +113,29 @@ test('an old wall is clean plaster with stains that run straight down it, damp a
   assert.ok(mesh.some((c) => c[1] > 2.25 && Math.abs(c[2]) > 0.15), 'slabs overhang the wall');
 });
 
-test('a rough wall of river stones carries flat stones along its top', () => {
+const STONE = [DETAIL_ROLE.stone, DETAIL_ROLE.boulder];
+
+test('a rough wall of river stones is crowned by stones of many heights, where a smooth one is flat', () => {
   const wall = { kind: 'stones', path, high: 1.6, color: [0.4, 0.36, 0.29] };
   const rough = corners(streetscape({ items: [{ ...wall, grain: true }] }).body);
   const bare = corners(streetscape({ items: [wall] }).body);
-  assert.ok(Math.max(...rough.map((c) => c[1])) > 1.63 && Math.max(...bare.map((c) => c[1])) <= 1.6);
-  assert.ok(rough.every((c) => c[9] === DETAIL_ROLE.concrete) && bare.every((c) => c[9] === 0));
+  assert.ok(Math.max(...bare.map((c) => c[1])) <= 1.6 && bare.every((c) => c[9] === 0));
+  assert.ok(rough.every((c) => STONE.includes(c[9])));
+  const [from, to] = [path[0][0], path[1][0]];
+  const crests = Array.from({ length: 12 }, (_, i) => Math.max(...rough.filter((c) => Math.abs(c[0] - from - ((i + 0.5) * (to - from)) / 12) < Math.abs(to - from) / 24).map((c) => c[1])));
+  assert.ok(new Set(crests.map((v) => v.toFixed(2))).size > 5 && Math.min(...crests) > 1.5, `${crests}`);
+});
+
+test('a rough stone wall is built through: two faces, its ends broken by stones, no daylight across it', () => {
+  const made = corners(streetscape({ items: [{ kind: 'stones', path: [[0, 0], [3, 0]], high: 1.62, color: [0.4, 0.36, 0.29], grain: true }] }).body);
+  // Walking east, the front is to the north (-z) and the back 0.24 m behind it.
+  const flat = made.filter((c) => c[9] === DETAIL_ROLE.stone);
+  assert.ok(flat.some((c) => c[5] === -1 && c[2] < 0) && flat.some((c) => c[5] === 1 && c[2] > 0.23), 'each face looks its own way');
+  const lumps = made.filter((c) => c[9] === DETAIL_ROLE.boulder);
+  assert.ok(lumps.some((c) => c[0] < -0.02) && lumps.some((c) => c[0] > 3.02), 'past both ends');
+  assert.ok(lumps.some((c) => c[1] < 1.4 && c[2] < -0.04) && lumps.some((c) => c[1] < 1.4 && c[2] > 0.27), 'and out of both faces');
+  const mesh = made.flat();
+  Array.from({ length: 200 }, (_, i) => assert.ok(covers(mesh, 0.05 + (i % 20) * 0.151, 0.01 + Math.floor(i / 20) * 0.16), `${i}`));
 });
 
 test('a wooden pole is weathered timber, and a concrete one is not', () => {
@@ -210,4 +227,15 @@ test('the four back yards of earth in the two new streets stay loose, with grass
   const yards = file.filter((l) => ['tabatingaApolinarioRua', 'tabatingaBeneditoRua'].includes(l.id)).flatMap((l) => l.items.filter((i) => i.kind === 'ground' && i.color.join() === '0.42,0.34,0.24'));
   assert.equal(yards.length, 4);
   assert.ok(yards.every((i) => i.loose && i.weedy && !i.surface));
+});
+
+test('nothing else is built along the line of a rough stone wall, which has its own body', () => {
+  const file = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/landmarks.json', import.meta.url)));
+  const rough = file.filter((l) => l.model === 'street').flatMap((l) => l.items.filter((i) => i.kind === 'stones' && i.grain).map((wall) => ({ street: l, wall })));
+  assert.ok(rough.length > 0);
+  rough.forEach(({ street, wall }) => {
+    const twins = street.items.filter((i) => i !== wall && i.path && JSON.stringify(i.path) === JSON.stringify(wall.path));
+    const near = street.items.filter((i) => ['limewall', 'rendered', 'blockwork'].includes(i.kind) && i.path.every((p) => wall.path.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 3e-6)));
+    assert.deepEqual([...twins, ...near], []);
+  });
 });
