@@ -519,8 +519,11 @@ export const boxOf = ({ x, z, items = [] }) => {
   return [0, 1].flatMap((k) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))]).map((v, i) => v + (i < 2 ? x : z));
 };
 // Which of its shapes a street wears from the eye, given the one it wore.
-export const lodOf = ([west, east, north, south], [x, , z], clearance, was, beyond = LIGHT_BEYOND) => {
-  const near = Math.hypot(Math.max(west - AROUND - x, 0, x - east - AROUND), Math.max(north - AROUND - z, 0, z - south - AROUND), Math.max(clearance - AROUND, 0));
+// No farther than any of a street's pieces, from a point `above` the ground.
+export const awayFrom = ([west, east, north, south], [x, , z], above) =>
+  Math.hypot(Math.max(west - AROUND - x, 0, x - east - AROUND), Math.max(north - AROUND - z, 0, z - south - AROUND), above);
+export const lodOf = (box, eye, clearance, was, beyond = LIGHT_BEYOND) => {
+  const near = awayFrom(box, eye, Math.max(clearance - AROUND, 0));
   const slack = was === 'body' ? LIGHT_SLACK : was === 'far' ? -LIGHT_SLACK : 0;
   return near > beyond + slack ? 'far' : 'body';
 };

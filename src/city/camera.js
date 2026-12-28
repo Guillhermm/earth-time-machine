@@ -40,6 +40,9 @@ const axes = (view) => {
 };
 const fieldOf = (aspect) => (aspect < 1 ? FOV * 1.25 : FOV);
 
+// Meters across a pixel for each meter of distance, in a picture this many pixels high.
+export const footprint = (aspect, height) => (2 * Math.tan(fieldOf(aspect) / 2)) / height;
+
 // How near the picture starts: farther out the higher the eye is over the ground.
 export const nearPlane = (clearance) => clamp(clearance * 0.12, 0.25, 400);
 

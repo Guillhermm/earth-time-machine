@@ -12,12 +12,12 @@ import { createStreets } from './streets.js';
 import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
 import { PLANT, createSward, hasSward, shapeOf, supply } from './sward.js';
 import { longDecks, readBridges } from './bridges.js';
-import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
+import { eyeOf, footprint, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard, isStone } from './detail.js';
 import { coverage, walkShelf } from './walks.js';
-import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, awayFrom, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { createLamps, lampStamp, MOVERS, planLamps, SUN } from './light.js';
 import { createGroundMask } from './groundmask.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
@@ -252,6 +252,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // program costs every pixel it draws.
     floor: build(gl, source.LANDMARK_VERTEX, inMode(defined(source.LANDMARK_FRAGMENT, 'FLOOR').replaceAll('discard;', '{}'))),
     floorCutout: build(gl, source.LANDMARK_VERTEX, inMode(defined(source.LANDMARK_FRAGMENT, 'FLOOR'))),
+    // What of them is too far for anything finer than a pixel is drawn without the code for it.
+    floorFar: build(gl, source.LANDMARK_VERTEX, inMode(defined(defined(source.LANDMARK_FRAGMENT, 'FLOOR'), 'FAR').replaceAll('discard;', '{}'))),
     blades: build(gl, source.SOWN_VERTEX, inMode(source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', ''))),
     leaves: build(gl, source.SOWN_VERTEX, inMode(source.LANDMARK_FRAGMENT)),
     thing: build(gl, source.THING_VERTEX, inMode(source.THING_FRAGMENT)),
@@ -868,6 +870,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const eye = eyeOf(view, (x, z) => heightAt(x, z, moment.sea));
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
+    const farPast = source.FLOOR_FAR_PIXEL / footprint(w / h, h);
     let sees = lens(camera);
     // The camera in use, and whether it is a lamp's, drawing what casts onto a sun map.
     let seeing = camera, casting = false, texel = 0;
@@ -968,6 +971,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         // Laid for depth a floor is whole, while painted it may still be coming in: the land and rivers it kept off would
         // leave the sky in every spot it has yet to fill.
         if (solidOnly && fading) return;
+        // Floors lie on the ground, give or take what a street climbs.
+        const distant = part === 'floor' && model === 'street' && awayFrom(one.box || boxOf(one.place), eye, Math.max(clearance - 2, 0)) > farPast;
         drawn.forEach(([chunks, band]) => {
           // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
           (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => {
@@ -987,7 +992,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
               // The granite of a ledge reaches under the river and is cut off at the water, so it keeps the program that can.
               const street = part === 'floor' && model === 'street';
               const program = discards ? (stone ? programs.stonyCutout : street ? programs.floorCutout : programs.cutout)
-                : cast || model === 'ledge' ? programs.landmark : stone ? programs.stony : street ? programs.floor : programs.solid;
+                : cast || model === 'ledge' ? programs.landmark : stone ? programs.stony : street ? (distant ? programs.floorFar : programs.floor) : programs.solid;
               if (current !== program) {
                 current = program;
                 at = use(program, cast);
