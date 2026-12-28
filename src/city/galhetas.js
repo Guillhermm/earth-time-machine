@@ -110,7 +110,7 @@ const slotbox = ({ path: [a, b], tall = 2.5, deep = 2.4, color = [0.73, 0.66, 0.
 };
 
 // One blade of a banana: a midrib that rises and droops, and two halves torn across by the wind into strips.
-const blade = (from, turn, long, lift, wide, color, seed, light) => {
+export const blade = (from, turn, long, lift, wide, color, seed, light) => {
   const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
   const rib = (t) => [from[0] + dx * long * t * 0.82, from[1] + long * (lift * t - (lift * 0.75 + 0.22) * t * t), from[2] + dz * long * t * 0.82];
   const n = light ? 4 : 13;

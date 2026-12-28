@@ -1172,6 +1172,8 @@ layout(location = 3) in vec2 sunk;
 layout(location = 4) in vec4 joint;
 // 1 at an end the highway reaches (onDrawnGround).
 layout(location = 5) in vec2 drawn;
+// 1 on a road under a deck too narrow to carry one (bridges.js).
+layout(location = 6) in float noSidewalk;
 uniform float walk;
 out vec3 spot;
 out float alpha;
@@ -1202,7 +1204,7 @@ void main() {
   vec2 along = d / max(length(d), 0.01);
   past = step(moment.x, ${PAST}.0);
   // An earth road carries its worn verges on the same quad.
-  float wide = (broad + walk * 3.6 + earth * 2.4) * (walk > 0.5 ? curbed : 1.0);
+  float wide = (broad + walk * 3.6 + earth * 2.4) * (walk > 0.5 ? curbed * (1.0 - noSidewalk) : 1.0);
   if (lay > 0.5 && (lay < 1.5) != (earth > 0.5)) wide = 0.0;
   vec2 freed = step(vec2(length(joint.xy), length(joint.zw)), vec2(0.5));
   loose = vec3(freed, length(d));

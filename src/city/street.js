@@ -7,6 +7,7 @@ import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS } from './galhetas.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
+import { LESTE, LESTE_LIGHTENS } from './leste.js';
 import { sowable } from './sward.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
@@ -1000,8 +1001,8 @@ const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? pa
 }) : []);
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...GALHETAS_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...GALHETAS, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...GALHETAS_LIGHTENS, ...LESTE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
+const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...GALHETAS, ...LESTE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
   ...GALHETAS_FLOOR,

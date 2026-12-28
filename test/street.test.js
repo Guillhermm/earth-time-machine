@@ -1,3 +1,4 @@
+import { deckedRoads } from '../src/city/bridges.js';
 import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -313,7 +314,8 @@ test('the data colors the parts of a lean-to, board, curb, row of posts and kios
 
 // The roads of the map near the streets, as their middles and half widths; the renderer lays a sidewalk 1.8 m past the asphalt.
 const roads = (() => {
-  const rows = numbers('roads.bin');
+  // As painted, narrower under a deck that has no room for the map's width.
+  const rows = deckedRoads(numbers('roads.bin'), city);
   const [sx, sz] = [city.width / 65535, city.depth / 65535];
   return Array.from({ length: rows.length / 6 }, (_, i) => ({ a: [rows[i * 6] * sx, rows[i * 6 + 1] * sz], b: [rows[i * 6 + 2] * sx, rows[i * 6 + 3] * sz], half: rows[i * 6 + 4] / 200 }))
     .filter(({ a }) => streets.some((s) => Math.hypot(a[0] - s.x, a[1] - s.z) < 600));
@@ -335,7 +337,14 @@ roads.forEach((r) => {
     near.get(key).push(r);
   }
 });
-const onto = ([x, , z], margin) => near.get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)?.find((r) => away([x, z], r.a, r.b) < r.half + margin);
+// Where a street's frames show a road narrower than the map has it, its paving says so, and there the paving is the carriageway.
+const narrows = streets.flatMap((s) => s.items.filter((i) => i.narrow).map((i) => [s, i]));
+const halfFor = (r) => {
+  const mid = [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2];
+  const own = narrows.find(([s, i]) => away([mid[0] - s.x, mid[1] - s.z], ...i.path) < 1);
+  return own ? own[1].width / 2 : r.half;
+};
+const onto = ([x, , z], margin) => near.get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)?.find((r) => away([x, z], r.a, r.b) < halfFor(r) + margin);
 const BUILDINGS = ['flats', 'shed', 'panel', 'lean', 'hut', 'tables', 'villa', 'villaShell'];
 
 test('no building of any street stands on a road of the map or on its sidewalk', () => {
@@ -890,7 +899,7 @@ test('no leaf, blade of grass or stem reaches over the asphalt of a road of the 
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
     const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
     const deep = corners(stood(s, shaped(item).body)).filter((c) => c[1] < 2.5)
-      .reduce((worst, c) => close.reduce((w, r) => Math.max(w, r.half - away([c[0], c[2]], r.a, r.b)), worst), 0);
+      .reduce((worst, c) => close.reduce((w, r) => Math.max(w, halfFor(r) - away([c[0], c[2]], r.a, r.b)), worst), 0);
     return deep > 0.02 ? [`${s.id} ${item.kind} ${deep.toFixed(2)}`] : [];
   }));
   assert.deepEqual(over, []);
@@ -2093,4 +2102,29 @@ test('the rubble at a wall foot is broken stone, none like the next', () => {
   for (let i = 1; i < made.length; i += 10) if (made[i] > 0.05) heights.add(made[i].toFixed(3));
   assert.ok(heights.size > 100, `${heights.size} heights`);
   assert.ok(made.some((v, i) => i % 10 === 9 && v === DETAIL_ROLE.concrete), 'with grain');
+});
+
+const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
+const covers = ([i, j, k], p) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); };
+const floorsOf = (s, kinds) => s.items.filter((i) => kinds.includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
+
+test('a road of the map drawn narrower is covered from side to side and from end to end', () => {
+  const floors = streets.flatMap((s) => floorsOf(s, ['paving', 'ground']));
+  // Every stretch of the map that some street narrows, not one to a street.
+  const narrowed = roads.filter((r) => halfFor(r) !== r.half);
+  assert.ok(narrows.length && narrowed.length);
+  const bare = narrowed.flatMap(({ a, b, half }) => {
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const near = floors.filter((t) => t.some((c) => away([c[0], c[2]], a, b) < 15));
+    const open = [];
+    for (let t = 0; t <= long; t += 0.25) {
+      for (let o = -half; o <= half; o += 0.25) {
+        const p = [a[0] + u * t + v * o, 0, a[1] + v * t - u * o];
+        if (!near.some((three) => covers(three, p))) open.push(`${p[0].toFixed(1)},${p[2].toFixed(1)}`);
+      }
+    }
+    return open;
+  });
+  assert.deepEqual(bare, []);
 });

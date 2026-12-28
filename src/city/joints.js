@@ -166,6 +166,16 @@ export const onDrawnGround = (table, joints) => {
   return out;
 };
 
+// The six numbers of onDrawnGround to a row, and whether the row goes without sidewalk.
+export const withSidewalks = (joints, noSidewalk) => {
+  const out = new Float32Array(noSidewalk.length * 7);
+  noSidewalk.forEach((none, row) => {
+    out.set(joints.subarray(row * 6, row * 6 + 6), row * 7);
+    out[row * 7 + 6] = none;
+  });
+  return out;
+};
+
 // Strips a road's face is cut into across, so that its vertices follow the ground on a slope: corner is (end, 0, side),
 // the side from -0.5 to 0.5. One quad would be buried by any ground that rises between its two edges.
 export const STRIPS = 4;

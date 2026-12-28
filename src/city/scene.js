@@ -9,9 +9,9 @@ import { budgetFor } from './budget.js';
 import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
-import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
+import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace, withSidewalks } from './joints.js';
 import { PLANT, createSward, hasSward, shapeOf, supply } from './sward.js';
-import { longDecks, readBridges } from './bridges.js';
+import { deckedRoads, longDecks, noSidewalkRows, readBridges } from './bridges.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
@@ -390,13 +390,14 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const { buffered, wovenFrom, woven } = weaver(gl);
   const share = (points, each) => buffered(shareCorners(points, each));
   const scatter = (count, times) => gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, times);
-  // joints, where given, are in a buffer of their own: four floats to an instance, and for the roads two more (onDrawnGround).
+  // joints, where given, are in a buffer of their own: four floats to an instance, and for the roads three more (withSidewalks).
   const inRuns = (shape, runs, stride, layout, joints) => {
     runs.forEach(([first, times]) => {
       if (joints) {
         gl.bindBuffer(gl.ARRAY_BUFFER, joints);
-        gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 24, first * 24);
-        gl.vertexAttribPointer(5, 2, gl.FLOAT, false, 24, first * 24 + 16);
+        gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 28, first * 28);
+        gl.vertexAttribPointer(5, 2, gl.FLOAT, false, 28, first * 28 + 16);
+        gl.vertexAttribPointer(6, 1, gl.FLOAT, false, 28, first * 28 + 24);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, shape.held);
       layout.forEach(([size, offset], i) => gl.vertexAttribPointer(i + 1, size, gl.UNSIGNED_SHORT, true, stride, first * stride + offset));
@@ -481,7 +482,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
   // Only the streets are culled by cells. The highway, the last rows of the table, goes whole in one run, and only its
   // asphalt needs the face cut into strips.
-  const drapedAll = drapedRoads(roads, drape);
+  const drapedAll = drapedRoads(deckedRoads(roads, city), drape);
   const roadCells = cellsOf(drapedAll.subarray(0, drapedAll.length - drape.length), 6, city);
   const roadRows = drapedAll.slice();
   roadRows.set(roadCells.sorted);
@@ -499,13 +500,17 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.enableVertexAttribArray(5);
       gl.vertexAttribPointer(5, 2, gl.FLOAT, false, stride, 16);
       gl.vertexAttribDivisor(5, 1);
+      gl.enableVertexAttribArray(6);
+      gl.vertexAttribPointer(6, 1, gl.FLOAT, false, stride, 24);
+      gl.vertexAttribDivisor(6, 1);
     }
     return held;
   };
-  const roadJoints = jointed(onDrawnGround(roadRows, markLooseEnds(roadRows, jointsOf([{ table: roadRows, stride: 6, unit: 1 }], city)[0], bridges, city)), 24);
+  const noSidewalk = noSidewalkRows(roadRows, city);
+  const roadJoints = jointed(withSidewalks(onDrawnGround(roadRows, markLooseEnds(roadRows, jointsOf([{ table: roadRows, stride: 6, unit: 1 }], city)[0], bridges, city)), noSidewalk), 28);
   // The strips read the same joints: inRuns points them at its buffer, so they only need enabling.
   gl.bindVertexArray(strips.array);
-  [4, 5].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
+  [4, 5, 6].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
   const streamCells = cellsOf(chained(streams, city), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
@@ -769,7 +774,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       console.warn('Sidewalk worker failed:', error.message);
       cutter.terminate();
     };
-    cutter.postMessage({ roads: roadRows, size: { width: city.width, depth: city.depth }, laid });
+    cutter.postMessage({ roads: roadRows, noSidewalk, size: { width: city.width, depth: city.depth }, laid });
   };
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
