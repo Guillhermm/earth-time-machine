@@ -510,7 +510,7 @@ test('the bank fades only past the true end of a river, never round a bend', () 
 // Every true end of the data, as chained() tells it: where it is, the way into it, and the stops the shader gives its stretch.
 const trueEnds = () => {
   const out = chained(rows, city), found = [];
-  const [line] = STREAM_VERTEX.match(/stops = wide < NARROW [^;]+;/);
+  const [line] = STREAM_VERTEX.match(/stops = wide < NARROW && [^;]+;/);
   const [, narrow] = STREAM_VERTEX.match(/NARROW = ([\d.]+)/);
   for (let i = 0; i < rows.length / 6; i++) {
     const at = (k) => [(out[i * STRIDE + k] / 65535) * city.width, (out[i * STRIDE + k + 1] / 65535) * city.depth];
@@ -520,11 +520,12 @@ const trueEnds = () => {
     const footNext = !footHere && same(n2, ahead), headNext = !headHere && same(back, p1);
     const dead = [out[i * STRIDE + 16] ? 1 : 0, out[i * STRIDE + 17] ? 1 : 0];
     const wide = out[i * STRIDE + 4] / 100;
+    const dug = rows[i * 6 + 5] >= 32768;
     if (!(dead[0] || dead[1]) || wide >= Number(narrow)) continue;
-    const { stops } = compile(STREAM_VERTEX, [], { float: Number }).run(line, { stops: null, wide, NARROW: Number(narrow), headHere, headNext, footHere, footNext, dead }, ['stops']);
+    const { stops } = compile(STREAM_VERTEX, [], { float: Number }).run(line, { stops: null, wide, dug, NARROW: Number(narrow), headHere, headNext, footHere, footNext, dead }, ['stops']);
     const end = (from, to) => { const l = Math.hypot(to[0] - from[0], to[1] - from[1]); return { at: to, way: [(to[0] - from[0]) / l, (to[1] - from[1]) / l], length: l }; };
-    if (dead[0]) found.push({ stop: stops[0], ...end(headHere ? b : a, headHere ? a : p1) });
-    if (dead[1]) found.push({ stop: stops[1], ...end(footHere ? a : b, footHere ? b : ahead) });
+    if (dead[0]) found.push({ dug, row: i, stop: stops[0], ...end(headHere ? b : a, headHere ? a : p1) });
+    if (dead[1]) found.push({ dug, row: i, stop: stops[1], ...end(footHere ? a : b, footHere ? b : ahead) });
   }
   return found;
 };
@@ -532,9 +533,10 @@ const trueEnds = () => {
 test('at every true end of the data no water is drawn across the channel, and the creek dies away short of a line', () => {
   const { heading, ebb } = compile(STREAM_FRAGMENT, ['heading', 'ebb'], { float: Number });
   const found = trueEnds();
-  assert.ok(found.length > 200);
-  for (const { stop, way, length } of found) {
-    assert.ok(stop > 0 && length > 0);
+  assert.ok(found.length > 100, `${found.length} ends`);
+  for (const { dug, stop, way, length } of found) {
+    assert.ok(length > 0);
+    assert.equal(stop > 0, !dug, 'a dug channel keeps its cut end, every other one dies away');
     // At the end point the curve hands over no heading at all: the chord's is taken, so a spot to the side stays to the side.
     const course = heading([0, 0], way);
     for (const side of [-6, -3, 3, 6]) {
@@ -550,4 +552,35 @@ test('at every true end of the data no water is drawn across the channel, and th
   assert.ok(ebb(1, -1.6, 0.5) === 0 && ebb(1, 1.6, 0.5) > 0.9);
   assert.match(STREAM_FRAGMENT, /a \*= ebb\(left, /);
   assert.match(STREAM_FRAGMENT, /deep -= reach \* \(1\.0 - thread\);/);
+});
+
+test('no creek that ends in the water of another is taken to die there, on the real data', () => {
+  const found = trueEnds();
+  const corners = (i) => [0, 2].map((k) => [(rows[i * 6 + k] / 65535) * city.width, (rows[i * 6 + k + 1] / 65535) * city.depth]);
+  const seg = Array.from({ length: rows.length / 6 }, (_, i) => ({ a: corners(i)[0], b: corners(i)[1], half: rows[i * 6 + 4] / 200 }));
+  const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.01;
+  const off = ([x, z], { a: [ax, az], b: [bx, bz] }) => {
+    const k = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 || 1)));
+    return Math.hypot(x - ax - (bx - ax) * k, z - az - (bz - az) * k);
+  };
+  // The stretches joined to one by shared points, within 20 m of it: its own creek.
+  const own = (first) => {
+    const seen = new Map([[first, 0]]);
+    for (const [i, run] of seen) {
+      if (run > 20) continue;
+      seg.forEach((s, j) => {
+        if (!seen.has(j) && [s.a, s.b].some((p) => same(p, seg[i].a) || same(p, seg[i].b))) seen.set(j, run + Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]));
+      });
+    }
+    return seen;
+  };
+  const drowned = found.filter(({ at, row }) => {
+    const mine = own(row);
+    return seg.some((s, j) => !mine.has(j) && off(at, s) <= s.half + 1);
+  });
+  assert.deepEqual(drowned.map(({ at }) => at.map(Math.round)), []);
+  // Mouths around Tabatinga that pinched into the grass.
+  for (const mouth of [[28926, 2139], [28966, 2399], [28420, 2240], [28948, 2337], [28474, 2284], [28953, 2307], [27923, 2189], [29210, 2872]]) {
+    assert.ok(found.every(({ at }) => Math.hypot(at[0] - mouth[0], at[1] - mouth[1]) > 3), `no end at ${mouth}`);
+  }
 });

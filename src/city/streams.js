@@ -25,6 +25,7 @@ export const chained = (streams, { width, depth } = { width: 65535, depth: 65535
   const joins = (i, k) => k >= 0 && k < count && streams[k * 6 + 2] === streams[i * 6] && streams[k * 6 + 3] === streams[i * 6 + 1];
   const previous = (i) => (i < 0 ? -1 : joins(i, i - 1) ? i - 1 : before_(i) >= 0 && carried(before_(i), i) ? before_(i) : -1);
   const following = (i) => (i < 0 ? -1 : i + 1 < count && joins(i + 1, i) ? i + 1 : after_(i) >= 0 && carried(i, after_(i)) ? after_(i) : -1);
+  const long = (i) => Math.hypot(((streams[i * 6 + 2] - streams[i * 6]) / 65535) * width, ((streams[i * 6 + 3] - streams[i * 6 + 1]) / 65535) * depth);
   // Two ways drawn toward or away from one point make a single creek where one lies ahead of the other.
   const spokes = new Map();
   for (let i = 0; i < count; i++) {
@@ -42,6 +43,29 @@ export const chained = (streams, { width, depth } = { width: 65535, depth: 65535
       return -(ox * bx + oz * bz) > 0.5 * Math.hypot(ox, oz) * Math.hypot(bx, bz);
     });
   };
+  // A tributary often ends partway along a stretch of the river it feeds, with no point in common: it has no end there
+  // either. Its own creek, some way back from the end, does not count.
+  const joined = new Map();
+  const feeds = (k, end) => {
+    const key = 2 * k + end / 2;
+    if (joined.has(key)) return joined.get(key);
+    const x = streams[k * 6 + end], z = streams[k * 6 + end + 1], sx = width / 65535, sz = depth / 65535;
+    const own = new Set();
+    for (let j = k, run = 0; j >= 0 && !own.has(j) && run < 20; j = end ? previous(j) : following(j)) {
+      own.add(j);
+      run += long(j);
+    }
+    let found = false;
+    for (let j = 0; j < count && !found; j++) {
+      const [ax, az, bx, bz, wide] = streams.subarray(j * 6, j * 6 + 5);
+      if (own.has(j) || (ax === x && az === z) || (bx === x && bz === z)) continue;
+      const dx = (bx - ax) * sx, dz = (bz - az) * sz, px = (x - ax) * sx, pz = (z - az) * sz;
+      const at = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
+      found = Math.hypot(px - dx * at, pz - dz * at) <= wide / 200 + 1;
+    }
+    joined.set(key, found);
+    return found;
+  };
   for (let i = 0; i < count; i++) {
     out.set(streams.subarray(i * 6, i * 6 + 6), i * STRIDE);
     const one = previous(i), two = previous(one);
@@ -53,10 +77,9 @@ export const chained = (streams, { width, depth } = { width: 65535, depth: 65535
     const n2 = later >= 0 ? point(later, 2) : n1;
     out.set([...p2, ...p1, ...n1, ...n2, streams[(one >= 0 ? one : i) * 6 + 4], streams[(next >= 0 ? next : i) * 6 + 4]], i * STRIDE + 6);
     const head = one < 0 ? i : previous(one) < 0 ? one : -1, foot = next < 0 ? i : following(next) < 0 ? next : -1;
-    const dead = (map, k, end) => (k >= 0 && !map.has(`${streams[k * 6 + end]} ${streams[k * 6 + end + 1]}`) && !goesOn(k, end) ? 65535 : 0);
+    const dead = (map, k, end) => (k >= 0 && !map.has(`${streams[k * 6 + end]} ${streams[k * 6 + end + 1]}`) && !goesOn(k, end) && !feeds(k, end) ? 65535 : 0);
     out.set([dead(ends, head, 0), dead(starts, foot, 2)], i * STRIDE + 16);
   }
-  const long = (i) => Math.hypot(((streams[i * 6 + 2] - streams[i * 6]) / 65535) * width, ((streams[i * 6 + 3] - streams[i * 6 + 1]) / 65535) * depth);
   const told = new Set();
   const tell = (head) => {
     let total = streams[head * 6 + 5] % 32768;

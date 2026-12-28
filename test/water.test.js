@@ -89,6 +89,8 @@ test('a creek that goes on past a junction has no end there, and creeks that fin
   assert.deepEqual(dead([[10, 10, 30, 10, 300, 0], [0, 0, 10, 10, 300, 0], [0, 20, 10, 10, 300, 0]]), [[false, true], [true, false], [true, false]]);
   // Two that finish at one point, with nothing going on from it.
   assert.deepEqual(dead([[0, 0, 10, 10, 300, 0], [0, 20, 10, 10, 300, 0]]), [[true, true], [true, true]]);
+  // A tributary that ends partway along the river it feeds, sharing no point with it, has no end there either.
+  assert.deepEqual(dead([[0, 0, 40000, 0, 300, 0], [20000, 9000, 20000, 1, 300, 0]])[1], [true, false]);
   // One creek mapped as two ways, drawn toward each other or apart: it goes on, so neither has an end where they meet.
   assert.deepEqual(dead([[0, 0, 10, 10, 300, 0], [21, 19, 10, 10, 300, 0]]), [[true, false], [true, false]]);
   assert.deepEqual(dead([[10, 10, 0, 0, 300, 0], [10, 10, 21, 19, 300, 0]]), [[false, true], [false, true]]);

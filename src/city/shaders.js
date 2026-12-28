@@ -1431,7 +1431,11 @@ void main() {
   vec2 foot = footHere ? b : ahead.xy, head = headHere ? a : back.zw;
   meets = vec4(-1e6);
   thins = vec2(0.0, 1.0);
-  stops = wide < NARROW ? vec2((headHere || headNext) && dead.x > 0.5 ? (headHere ? 2.0 : 1.0) : 0.0, (footHere || footNext) && dead.y > 0.5 ? (footHere ? 3.0 : 4.0) : 0.0) : vec2(0.0);
+  // A dug channel is lined and ends where it is cut, so it does not die away into the grass.
+  stops = wide < NARROW && !dug ? vec2((headHere || headNext) && dead.x > 0.5 ? (headHere ? 2.0 : 1.0) : 0.0, (footHere || footNext) && dead.y > 0.5 ? (footHere ? 3.0 : 4.0) : 0.0) : vec2(0.0);
+  // Nor does a creek that reaches the sea: it runs whole to its end.
+  if (surveyed > 0.0 && stops.x > 0.5 && bankAt(head / span).x < 2.0) stops.x = 0.0;
+  if (surveyed > 0.0 && stops.y > 0.5 && bankAt(foot / span).x < 2.0) stops.y = 0.0;
   float further = 0.0;
   if (surveyed > 0.0 && wide < NARROW) {
     // The end seen, if it is one where nothing goes on, and the way the river was heading into it.
