@@ -2,7 +2,7 @@ import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, screened, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
@@ -2112,4 +2112,32 @@ test('a street told to has its far houses with openings filled and nothing hung 
   assert.ok(afar.length < 0.8 * near.length, `${afar.length / near.length}`);
   const sown = [undefined, false].map((told) => streetscape({ items: [row], sown: true, afar: told }).far.length);
   assert.ok(sown[0] < sown[1], 'a sown street needs no telling');
+});
+
+test('the backs of a row are not drawn for an eye that the row stands before', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
+  const placed = placeLandmarks(read('landmarks.json'), read('city.json'));
+  const behind = placed.filter((one) => one.behind);
+  assert.ok(behind.length > 0);
+  for (const { id, x, z, behind: screen, items } of behind) {
+    // All of the piece stands on the ground given for it, under the height given.
+    const [a, b, c] = screen.around;
+    const sides = [[a, b], [b, c]].map(([from, to]) => [to[0] - from[0], to[1] - from[1]]);
+    for (const v of corners(streetscape({ items }).body)) {
+      for (const [dx, dz] of sides) {
+        const t = ((v[0] + x - a[0]) * dx + (v[2] + z - a[1]) * dz) / (dx * dx + dz * dz);
+        const u = ((v[0] + x - b[0]) * dx + (v[2] + z - b[1]) * dz) / (dx * dx + dz * dz);
+        assert.ok((t > -0.02 && t < 1.02) || (u > -0.02 && u < 1.02), id);
+      }
+      assert.ok(v[1] <= screen.high, id);
+    }
+    const [[ax, az], [bx, bz]] = screen.walls[0].path;
+    const middle = [(ax + bx) / 2, (az + bz) / 2];
+    const held = [0, 1].map((k) => screen.around.reduce((sum, p) => sum + p[k], 0) / 4);
+    const out = [middle[0] - held[0], middle[1] - held[1]].map((v) => v / Math.hypot(middle[0] - held[0], middle[1] - held[1]));
+    const eye = (far, high) => [middle[0] + out[0] * far, high, middle[1] + out[1] * far];
+    assert.ok(screened(screen, eye(25, 1.8), 0), `${id} from the street`);
+    assert.ok(!screened(screen, eye(25, 40), 0), `${id} from above`);
+    assert.ok(!screened(screen, eye(-30, 1.8), 0), `${id} from behind`);
+  }
 });

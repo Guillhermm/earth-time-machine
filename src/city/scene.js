@@ -17,7 +17,7 @@ import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard } from './detail.js';
 import { coverage, walkShelf } from './walks.js';
-import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, screened, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { createLamps, lampStamp, MOVERS, planLamps, SUN } from './light.js';
 import { createGroundMask } from './groundmask.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
@@ -950,6 +950,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const off = one.swaps ? !modeled.has(one.place) || (cast && tooFar(one, eye, clearance, cast)) : tooFar(one, eye, clearance, limit);
         // A street is low and lies along its own points, so it needs little margin to be left out when behind the view.
         if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
+        // What walls hide from the eye may still throw a shadow it sees.
+        if (!cast && one.behind && screened(one.behind, eye, heightAt(x, z))) return;
         // Half faded in it casts nothing yet: its estimated houses still do.
         if (cast && model === 'street' && !landed.has(one.place)) return;
         const coming = arrived(one.place);
