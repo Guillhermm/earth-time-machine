@@ -622,25 +622,36 @@ const kiosk = ({ a, b, deep, tall, color, seed, light }) => {
 // The three board huts across from the cross street of the school, each after the photos of 2021. s runs from the end
 // by the notice panel (0) to the end toward the kiosk, out is positive toward the street.
 const WHITEWASH = [0.86, 0.85, 0.8];
-const BARN = [0.47, 0.09, 0.07];
+const BARN = [0.27, 0.07, 0.08];
+const BARE = [0.47, 0.45, 0.41];
+const toward = (color, other, k) => color.map((v, i) => mix(v, other[i], k));
 const RUST = [0.45, 0.22, 0.1];
 const SAND = [0.66, 0.56, 0.4];
 
 // Upright boards of uneven width, top and foot, some shrunk apart, the paint gone to bare wood in places.
-const planks = (F, s0, s1, out, low, high, color, seed) => {
-  const parts = [...F.face(s0, s1, out - 0.03, low, high - 0.08, DARK)];
+const planks = (F, s0, s1, out, low, high, color, seed, { ragged = 0.07, bare = 0, dirt = shade(color, 0.55), faded } = {}) => {
+  const parts = [...F.face(s0, s1, out - 0.03, low, high - ragged - 0.01, DARK)];
   for (let s = s0, i = 0; s < s1 - 0.03; i++) {
     const wide = Math.min(s1 - s, 0.11 + 0.13 * luck(seed + i, 31));
     const gap = luck(seed + i, 32) > 0.82 ? 0.022 : 0.005;
-    const [top, foot, proud] = [high - 0.07 * luck(seed + i, 4), low + 0.05 * luck(seed + i, 8), out + 0.014 * luck(seed + i, 6)];
-    parts.push(...F.block(s, s + wide - gap, proud - 0.022, proud, foot, top, coat(shade(color, 0.82 + 0.34 * luck(seed + i, 2)), 'timber')));
+    const [top, foot, proud] = [high - ragged * luck(seed + i, 4), low + 0.05 * luck(seed + i, 8), out + 0.014 * luck(seed + i, 6)];
+    const gray = luck(seed + i, 36) < bare ? 0.75 : bare * luck(seed + i, 37);
+    parts.push(...F.block(s, s + wide - gap, proud - 0.022, proud, foot, top, coat(toward(shade(color, 0.82 + 0.34 * luck(seed + i, 2)), BARE, gray), 'timber')));
+    if (faded && low < 0.5 && luck(seed + i, 38) > 0.35) {
+      const from = foot + (top - foot) * (0.45 + 0.35 * luck(seed + i, 39));
+      const pale = coat(toward(color, faded, 0.25 + 0.45 * luck(seed + i, 40)), 'timber');
+      parts.push(...quad(F.at(s + 0.012, proud + 0.0015, from), F.at(s + wide - gap - 0.012, proud + 0.0015, from + 0.22 * (luck(seed + i, 57) - 0.5)), F.at(s + wide - gap, proud + 0.0015, top), F.at(s, proud + 0.0015, top), pale));
+    }
     const worn = foot + (top - foot) * 0.6 * luck(seed + i, 33);
     if (luck(seed + i, 34) > 0.6) {
       const tall = 0.1 + 0.4 * luck(seed + i, 35);
       const bare = coat(color.map((v, j) => mix(v, [0.38, 0.3, 0.2][j], 0.5)), 'timber');
       parts.push(...quad(F.at(s + wide * 0.3, proud + 0.002, worn), F.at(s + wide * 0.48, proud + 0.002, worn + 0.04), F.at(s + wide * 0.62, proud + 0.002, worn + tall), F.at(s + wide * 0.36, proud + 0.002, worn + tall * 0.6), bare));
     }
-    if (low < 0.5) parts.push(...F.face(s, s + wide - gap, proud + 0.003, foot, foot + 0.07 + 0.22 * luck(seed + i, 9), coat(shade(color, 0.55), 'timber')));
+    if (low < 0.5) {
+      const [left, right] = [9, 58].map((k) => foot + 0.07 + 0.26 * luck(seed + i, k));
+      parts.push(...quad(F.at(s, proud + 0.003, foot), F.at(s + wide - gap, proud + 0.003, foot), F.at(s + wide - gap, proud + 0.003, right), F.at(s, proud + 0.003, left), coat(dirt, 'timber')));
+    }
     s += wide;
   }
   return parts;
@@ -654,7 +665,8 @@ const courses = (F, s0, s1, out, low, high, color, seed) => {
     const joint = s0 + (s1 - s0) * (0.25 + 0.5 * luck(seed + i, 42));
     [[s0 - 0.03 * luck(seed + i, 43), joint], [joint + 0.012, s1 + 0.05 * luck(seed + i, 44)]].forEach(([a, b], k) => {
       const proud = out + 0.018 * luck(seed + i, 45 + k);
-      parts.push(...F.block(a, b, proud - 0.025, proud, y, y + tall - 0.012, coat(shade(color, 0.8 + 0.28 * luck(seed + i, 47 + k)), 'timber')));
+      const gray = luck(seed + i, 49 + k) < 0.2 ? 0.7 : 0.4 * luck(seed + i, 59 + k);
+      parts.push(...F.block(a, b, proud - 0.025, proud, y, y + tall - 0.012, coat(toward(shade(color, 0.8 + 0.28 * luck(seed + i, 47 + k)), BARE, gray), 'timber')));
     });
     y += tall;
   }
@@ -798,6 +810,8 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
   ];
 };
 
+const LIMED = { ragged: 0.24, bare: 0.2, dirt: [0.45, 0.4, 0.3] };
+
 // A low wall of flat boards gone over with whitewash, and past it a hut of upright ones under a dark sheet roof.
 const whitewash = ({ a, b, deep, tall, seed, light }) => {
   const F = front(a, b);
@@ -806,10 +820,10 @@ const whitewash = ({ a, b, deep, tall, seed, light }) => {
   const door = { s: join * 0.56, wide: 0.82 };
   return [
     ...(light ? [...F.face(0, join, 0, -0.1, tall, coat(WHITEWASH, 'timber')), ...F.face(join, L, -0.12, -0.1, 2.0, coat(WHITEWASH, 'timber'))] : [
-      ...planks(F, 0, door.s, 0, -0.1, tall, WHITEWASH, seed),
-      ...planks(F, door.s + door.wide, join, 0, -0.1, tall, WHITEWASH, seed + 30),
+      ...planks(F, 0, door.s, 0, -0.1, tall, WHITEWASH, seed, LIMED),
+      ...planks(F, door.s + door.wide, join, 0, -0.1, tall, WHITEWASH, seed + 30, LIMED),
       ...planks(F, door.s, door.s + door.wide, -0.035, 0.02, 2.05, shade(WHITEWASH, 0.9), seed + 50),
-      ...planks(F, door.s, door.s + door.wide, 0, 2.08, tall, WHITEWASH, seed + 60),
+      ...planks(F, door.s, door.s + door.wide, 0, 2.08, tall, WHITEWASH, seed + 60, LIMED),
       ...[0.55, 1.6].flatMap((y) => F.block(door.s + 0.05, door.s + door.wide - 0.05, -0.03, 0.005, y, y + 0.09, coat(shade(WHITEWASH, 0.8), 'timber'))),
       ...F.block(door.s + door.wide - 0.14, door.s + door.wide - 0.08, -0.02, 0.03, 1.0, 1.14, IRON),
       ...[door.s - 0.07, door.s + door.wide].flatMap((s) => F.block(s, s + 0.07, -0.02, 0.04, 0, 2.12, coat(shade(WEATHERED, 0.6), 'timber'))),
@@ -836,6 +850,8 @@ const whitewash = ({ a, b, deep, tall, seed, light }) => {
   ];
 };
 
+const WORN = { dirt: [0.2, 0.14, 0.1], faded: [0.55, 0.3, 0.27] };
+
 // The red hut with its small white window, and beside it an open deck on red posts, with the sea seen through.
 const redHut = ({ a, b, deep, tall, seed, light }) => {
   const F = front(a, b);
@@ -845,10 +861,10 @@ const redHut = ({ a, b, deep, tall, seed, light }) => {
   const white = coat([0.9, 0.89, 0.84], 'timber');
   return [
     ...(light ? F.face(join, L, 0, -0.1, tall, coat(BARN, 'timber')) : [
-      ...planks(F, join, pane.s, 0, -0.1, tall, BARN, seed),
-      ...planks(F, pane.s, pane.s + pane.wide, 0, -0.1, pane.low, BARN, seed + 25),
-      ...planks(F, pane.s, pane.s + pane.wide, 0, pane.high, tall, BARN, seed + 35),
-      ...planks(F, pane.s + pane.wide, L, 0, -0.1, tall, BARN, seed + 45),
+      ...planks(F, join, pane.s, 0, -0.1, tall, BARN, seed, WORN),
+      ...planks(F, pane.s, pane.s + pane.wide, 0, -0.1, pane.low, BARN, seed + 25, WORN),
+      ...planks(F, pane.s, pane.s + pane.wide, 0, pane.high, tall, BARN, seed + 35, WORN),
+      ...planks(F, pane.s + pane.wide, L, 0, -0.1, tall, BARN, seed + 45, WORN),
       ...F.face(pane.s, pane.s + pane.wide, -0.07, pane.low, pane.high, coat([0.14, 0.2, 0.24], 'glass')),
       ...[0, 0.5, 1].flatMap((t) => F.block(pane.s + t * (pane.wide - 0.06), pane.s + t * (pane.wide - 0.06) + 0.06, -0.06, 0.045, pane.low, pane.high, white)),
       ...[0, 0.5, 1].flatMap((t) => F.block(pane.s - 0.04, pane.s + pane.wide + 0.04, -0.06, t === 0.5 ? 0.035 : 0.065, pane.low + t * (pane.high - pane.low - 0.06), pane.low + t * (pane.high - pane.low - 0.06) + 0.06, white)),
@@ -856,7 +872,11 @@ const redHut = ({ a, b, deep, tall, seed, light }) => {
     ...[join - 0.02, L - 0.07].flatMap((s) => F.block(s, s + 0.09, -0.05, 0.035, -0.2, tall, coat(shade(BARN, 0.8), 'timber'))),
     ...shell(F, join, L, deep, tall, BARN, seed, light),
     ...roof(F, join - 0.15, L + 0.15, [0.44, tall + 0.04], [-deep - 0.25, tall + 0.7], [0.36, 0.2, 0.15], seed + 3, light),
-    ...[0.25, join * 0.5, join - 0.3].flatMap((s, i) => [-0.12, -deep * 0.5, -deep + 0.12].flatMap((out, k) => pole(F, s, out, tall - 0.42 + 0.1 * k, BARN, seed + i * 3 + k, light))),
+    ...[0.25, join * 0.5, join - 0.3].flatMap((s, i) => [-0.12, -deep * 0.5, -deep + 0.12].flatMap((out, k) => [
+      ...pole(F, s, out, tall - 0.42 + 0.1 * k, BARN, seed + i * 3 + k, light),
+      // Splashed at the foot.
+      ...(light ? [] : F.bar([[s, out, 0.08, 0.08], [s, out, 0.22 + 0.2 * luck(seed + i * 3 + k, 79), 0.073]], 8, coat(WORN.dirt, 'timber'))),
+    ])),
     ...roof(F, 0.05, join - 0.1, [0.15, tall - 0.4], [-deep - 0.15, tall + 0.05], [0.33, 0.3, 0.28], seed + 17, light),
     ...(light ? F.block(0, join, -deep, 0, -0.1, 0.12, coat(shade(WEATHERED, 0.7), 'timber'))
       : list(Math.floor(join / 0.17), (i) => F.block(i * 0.17 + 0.008, i * 0.17 + 0.162, -deep, 0.04 * luck(seed + i, 69), 0.06, 0.17, coat(shade(WEATHERED, 0.6 + 0.35 * luck(seed + i, 70)), 'timber')))),
