@@ -2,8 +2,9 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, front, standingAt, luck, cracks, litter, tufts } from './detail.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, front, standingAt, luck, cracks, litter, pierced, tufts, windowIn } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
+import { GATES, GATES_LIGHTEN } from './gates.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export { WIRE };
@@ -13,6 +14,8 @@ export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, plan
 // flat is the plain color, with no surface.
 const paint = (color, surface = 'flat', top = 0) => {
   if (surface === 'flat') return [...color, 0];
+  // Lime plaster lately painted, with the fine grain the shader gives it up close.
+  if (surface === 'plaster') return [...color, DETAIL_ROLE.clean];
   // Grass takes the lawn the landmark shader already draws, so that it matches the other lawns and ignores the color.
   if (surface === 'lawn') return [...color, LAWN_ROLE];
   if (!Object.hasOwn(SURFACE, surface)) throw new Error(`No surface called ${surface}`);
@@ -22,7 +25,8 @@ const paint = (color, surface = 'flat', top = 0) => {
 const WHITE = plain([0.88, 0.88, 0.85]);
 const WOOD = plain([0.33, 0.22, 0.14]);
 const LEAF = plain([0.14, 0.26, 0.10]);
-const POLE = plain([0.20, 0.16, 0.13]);
+// Old wooden poles: bleached gray brown, darker toward the foot.
+const POLE = [0.56, 0.52, 0.45];
 const CONCRETE_POLE = plain([0.66, 0.65, 0.61]);
 const STEEL = plain([0.55, 0.57, 0.58]);
 const DARK = plain([0.07, 0.07, 0.08]);
@@ -115,20 +119,46 @@ const slice = (a, b, s0, s1, out, deep, low, high, coat) => {
   return turned(parts, dir[0], dir[1], a[0], a[1]);
 };
 
+// A wall with real windows: the face opened, frame and glass set back in it and, behind most panes, a curtain drawn to one
+// side. Holes give their distance along the side as listed in the path, which runs from a to b when forward.
+const windowed = (a, b, forward, tall, coat, holes) => {
+  // The outside of the ring is to the left of the walk, where a front has its positive out.
+  const F = front(a, b);
+  const openings = holes.map(({ at, wide, low, high }) => ({ s: forward ? at : F.long - at - wide, wide, low, high }));
+  return [...pierced(F, 0, F.long, 0, -1, tall, openings, coat),
+    ...openings.flatMap((hole, k) => [...windowIn(F, hole, 0, { frame: [0.93, 0.93, 0.9], wear: 0 }), ...curtain(F, hole, Math.round(a[0] * 7 + a[1] * 13) + k)])];
+};
+const curtain = (F, { s, wide, low, high }, seed) => {
+  if (luck(seed, 45) < 0.2) return [];
+  const [left, share] = [luck(seed, 46) < 0.5, 0.35 + 0.35 * luck(seed, 47)];
+  const [from, long] = [left ? s + 0.06 : s + wide - 0.06 - wide * share, wide * share];
+  const cloth = [[0.84, 0.8, 0.7], [0.88, 0.88, 0.85], [0.62, 0.68, 0.72]][Math.floor(3 * luck(seed, 48))];
+  const folds = 9;
+  return Array.from({ length: folds }, (_, i) => {
+    const [p, q] = [from + (i * long) / folds, from + ((i + 1) * long) / folds];
+    const [near, far] = [-0.19 + 0.012 * (i % 2), -0.19 + 0.012 * ((i + 1) % 2)];
+    const tone = [...cloth.map((c) => c * (i % 2 ? 0.72 : 0.96)), 0];
+    return quad(F.at(p, near, low + 0.06), F.at(q, far, low + 0.06), F.at(q, far, high - 0.06), F.at(p, near, high - 0.06), tone);
+  }).flat();
+};
 const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [], light = false }) => {
   const ring = wound(path);
   const coat = paint(color, surface, tall);
   // Only plaster cracks in hairlines: sheet and block have joints of their own.
   const walls = ring.flatMap((a, i) => {
     const b = ring[(i + 1) % ring.length];
+    const holes = details.filter((d) => d.window && ((path[d.from] === a && path[(d.from + 1) % path.length] === b) || (path[d.from] === b && path[(d.from + 1) % path.length] === a)));
+    const F = front(a, b);
+    const openings = holes.map(({ at, wide, low, high }) => ({ s: ring === path ? at : F.long - at - wide, wide, low, high }));
     // The outside of the ring is to the left of the walk, where a front has its positive out.
-    return [...face(a, b, -1, tall, coat), ...(surface === 'plaster' && !light ? cracks(front(a, b), 0, { top: tall, tone: color }) : [])];
+    return [...(holes.length ? windowed(a, b, ring === path, tall, coat, holes) : face(a, b, -1, tall, coat)),
+      ...(surface === 'plaster' && !light ? cracks(F, 0, { top: tall, holes: openings, tone: color }) : [])];
   });
   const cap = ears(ring).flatMap(([a, b, c]) => up([a[0], tall, a[1]], [b[0], tall, b[1]], [c[0], tall, c[1]], paint(roof, 'corrugated')));
   // Doors, bands and ribbed panels stand just proud of a wall, given along the side from path[from] to path[from + 1].
   // The inside of a ring wound this way is to the right of the walk.
   const [out, deep] = ring === path ? [0.08, -0.01] : [-0.01, 0.08];
-  const extra = details.flatMap(({ from, at, wide, low, high, color: own, surface: kind }) => slice(path[from], path[(from + 1) % path.length], at, at + wide, out, deep, low, high, paint(own, kind, tall)));
+  const extra = details.filter((d) => !d.window).flatMap(({ from, at, wide, low, high, color: own, surface: kind }) => slice(path[from], path[(from + 1) % path.length], at, at + wide, out, deep, low, high, paint(own, kind, tall)));
   return [...walls, ...cap, ...extra];
 };
 
@@ -181,11 +211,27 @@ const canopy = ({ path: [a, b], out, tall, color, posts: held = false }) => {
 const slats = ({ path: [a, b], low = 0, high, every = 0.2, thick = 0.04, color }) => Array.from({ length: Math.floor((high - low) / every) },
   (_, i) => face(a, b, low + i * every, low + i * every + thick, plain(color))).flat();
 
-// Razor wire in a coil along the top of a wall, at y.
-const coil = ({ path, y, radius = 0.22 }) => spots(path, 0.09).map(({ x, z, dir }, i) => {
-  const a = i * 1.1;
-  return [x - dir[1] * radius * Math.cos(a), y + radius * Math.sin(a), z + dir[0] * radius * Math.cos(a), 0.008];
-}).reduce((out, p, i, all) => (i ? [...out, ...quad(all[i - 1].slice(0, 3), p.slice(0, 3), [p[0], p[1] + 0.025, p[2]], [all[i - 1][0], all[i - 1][1] + 0.025, all[i - 1][2]], STEEL)] : out), []);
+// Concertina along the top of a wall or a gate, its axis at y: round loops that lean one way and the other so that they
+// cross, small barbs on them, two wires strung through and a bracket every few meters. The light one has no barbs.
+const coil = ({ path, y, radius = 0.22, light }) => {
+  const sides = light ? 8 : 12;
+  const loops = spots(path, light ? 0.3 : 0.18).flatMap(({ x, z, dir: [dx, dz] }, i) => {
+    const lean = i % 2 ? 0.6 : -0.6;
+    const r = radius * (0.92 + 0.16 * luck(i, 61));
+    const at = (k, out) => {
+      const turn = (k / sides) * Math.PI * 2;
+      const [across, up] = [(r + out) * Math.cos(turn), (r + out) * Math.sin(turn)];
+      return [x - dz * across * Math.cos(lean) + dx * across * Math.sin(lean), y + up, z + dx * across * Math.cos(lean) + dz * across * Math.sin(lean)];
+    };
+    return Array.from({ length: sides }, (_, k) => [
+      ...quad(at(k, -0.004), at(k + 1, -0.004), at(k + 1, 0.004), at(k, 0.004), STEEL),
+      ...(!light && k % 3 === i % 3 ? tri(at(k, -0.022), at(k + 0.18, 0), at(k, 0.022), STEEL) : []),
+    ]).flat();
+  });
+  const strung = path.slice(1).flatMap((b, i) => [radius * 0.9, -radius * 0.5].flatMap((up) => rod([[path[i][0], y + up, path[i][1], 0.004], [b[0], y + up, b[1], 0.004]], 3, STEEL)));
+  const brackets = spots(path, 2.4, 0.05).flatMap(({ x, z }) => rod([[x, y - radius - 0.12, z, 0.018], [x, y + radius * 0.9, z, 0.014]], 4, STEEL));
+  return [...loops, ...strung, ...brackets];
+};
 
 // The bus shelter of the seafront: a roof bent like a wave front over two posts, a panel behind and a bench. Its open side looks along turn.
 const shelter = ({ path: [p], turn = 0, color }) => {
@@ -242,14 +288,21 @@ const signpost = ({ path: [p], turn = 0 }) => facing([
   ...rod([[0, -0.3, 0, 0.13], [0, 3.9, 0, 0.11]], 7, WOOD),
   ...[[3.35, 0.14, 0.95, WHITE], [2.65, 0.14, 0.95, WHITE], [3.0, -1.35, -0.2, plain([0.10, 0.09, 0.09])]].flatMap(([y, z0, z1, coat]) => box([-0.03, y, z0], [0.04, y + (z1 < 0 ? 0.95 : 0.55), z1], coat)),
 ], turn, p);
-const noParking = ({ path: [p], turn = 0 }) => facing([
-  ...rod([[0, -0.3, 0, 0.035], [0, 2.3, 0, 0.035]], 6, STEEL),
-  ...Array.from({ length: 16 }, (_, i) => {
-    const at = (k, r) => [0.05, 2.6 + r * Math.sin((k / 16) * Math.PI * 2), r * Math.cos((k / 16) * Math.PI * 2)];
-    return [...quad(at(i, 0.36), at(i + 1, 0.36), at(i + 1, 0.28), at(i, 0.28), RED), ...tri([0.045, 2.6, 0], at(i, 0.3), at(i + 1, 0.3), WHITE)];
-  }).flat(),
-  ...rod([[0.065, 2.83, -0.23, 0.035], [0.065, 2.37, 0.23, 0.035]], 4, RED),
-], turn, p);
+// On its own post, or without one, fixed to the face of the pole that stands at the same place.
+const noParking = ({ path: [p], turn = 0, radius = 0.36, post = true }) => {
+  const [k, out] = [radius / 0.36, post ? 0.05 : 0.19];
+  return facing([
+    ...(post ? rod([[0, -0.3, 0, 0.035], [0, 2.3, 0, 0.035]], 6, STEEL) : []),
+    ...Array.from({ length: 16 }, (_, i) => {
+      const at = (j, r) => [out, 2.6 + r * k * Math.sin((j / 16) * Math.PI * 2), r * k * Math.cos((j / 16) * Math.PI * 2)];
+      return [...quad(at(i, 0.36), at(i + 1, 0.36), at(i + 1, 0.28), at(i, 0.28), RED), ...tri([out - 0.005, 2.6, 0], at(i, 0.3), at(i + 1, 0.3), WHITE)];
+    }).flat(),
+    ...rod([[out + 0.015, 2.6 + 0.23 * k, -0.23 * k, 0.035 * k], [out + 0.015, 2.6 - 0.23 * k, 0.23 * k, 0.035 * k]], 4, RED),
+  ], turn, p);
+};
+
+// Fallen leaves under trees and shrubs.
+const leaves = ({ path, reach = 2, many = 150, y = 0.2, seed = 1, light }) => (light ? [] : path.flatMap(([x, z], i) => litter([x, z], reach, many, seed * 37 + i, y)));
 
 // Poles in a row with their crossarms, the wires sagging from one to the next, and a curved lamp arm toward lamp, a compass heading.
 const TALL = 10;
@@ -262,16 +315,25 @@ const poles = ({ path, concrete = false }) => {
   };
   const stands = path.flatMap(([x, z, { lamp, base, transformer } = {}], i) => {
     const [nx, nz] = crossways(i);
-    const post = concrete ? CONCRETE_POLE : POLE;
+    const timber = (from, to, r0, r1, tone) => rod([[...from, r0], [...to, r1]], 7, coat(tone, 'timber'));
+    const at = (up_) => [x, -0.5 + (TALL + 0.5) * up_, z];
+    const post = concrete ? rod([[x, -0.5, z, 0.17], [x, TALL, z, 0.11]], 7, CONCRETE_POLE) : [
+      ...Array.from({ length: 6 }, (_, k) => timber(at(k / 6), at((k + 1) / 6), 0.17 - 0.01 * k, 0.16 - 0.01 * k, POLE.map((c) => c * (0.8 + 0.06 * k + 0.12 * ((k * 0.618 + i * 0.3) % 1))))).flat(),
+      // The checks that split old timber along the grain.
+      ...[0, 2.2, 4.3].flatMap((turn, k) => {
+        const on = (up_) => { const [px, py, pz] = at(up_); const r = 0.168 - 0.06 * up_; return [px + r * Math.cos(turn), py, pz + r * Math.sin(turn), 0.006]; };
+        return rod([on(0.12 + 0.11 * k), on(0.3 + 0.13 * k)], 3, plain([0.14, 0.12, 0.1]));
+      }),
+    ];
     const arm = lamp === undefined ? [] : facing([
       ...rod([[0, 8.0, 0, 0.05], [0.7, 8.8, 0, 0.045], [1.7, 9.2, 0, 0.045], [2.8, 9.25, 0, 0.04]], 5, STEEL),
       ...box([2.7, 9.12, -0.14], [3.25, 9.32, 0.14], CONCRETE_POLE),
     ], lamp, [x, z]);
     return [
-      ...rod([[x, -0.5, z, 0.17], [x, TALL, z, 0.11]], 7, post),
+      ...post,
       ...(base ? rod([[x, -0.3, z, 0.185], [x, 2.4, z, 0.165]], 7, YELLOW) : []),
       ...(concrete ? [] : ARMS.flatMap((y) => [
-        ...rod([[x - nx * 0.85, y, z - nz * 0.85, 0.05], [x + nx * 0.85, y, z + nz * 0.85, 0.05]], 4, WOOD),
+        ...rod([[x - nx * 0.85, y, z - nz * 0.85, 0.05], [x + nx * 0.85, y, z + nz * 0.85, 0.05]], 4, coat([0.38, 0.33, 0.27], 'timber')),
         ...[-0.75, -0.4, 0.4, 0.75].flatMap((s) => rod([[x + nx * s, y, z + nz * s, 0.035], [x + nx * s, y + 0.17, z + nz * s, 0.03]], 4, GLASS)),
       ])),
       ...arm,
@@ -327,13 +389,14 @@ const bloom = ({ path, tall = 1.4, wide = 0.9, color }) => path.flatMap(([x, z],
 ]);
 
 // River stones set in the face of a wall: flat six sided pieces in staggered courses along the path, each its own shade.
-const stones = ({ path: [a, b], high, color }) => {
+const stones = ({ path: [a, b], high, color, grain = false }) => {
+  const tinted = (c) => (grain ? coat(c, 'concrete') : plain(c));
   const { long, dir } = along(a, b);
   // Proud is out of the wall, to the left of the way along it.
   const at = (s, y, proud = 0) => [a[0] + dir[0] * s + dir[1] * proud, y, a[1] + dir[1] * s - dir[0] * proud];
   const luck = (i, k) => (Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233)) * 43758.5453) % 1;
   const rows = Math.floor(high / 0.26);
-  const joint = plain(color.map((c) => c * 0.62));
+  const joint = tinted(color.map((c) => c * (grain ? 0.85 : 0.62)));
   const laid = Array.from({ length: rows }, (_, row) => {
     const reach = [];
     // Each stone takes the width it happens to have, so no two courses break at the same places.
@@ -345,7 +408,10 @@ const stones = ({ path: [a, b], high, color }) => {
     }
     return reach.flatMap(([n, s, wide]) => {
       const [mid, up_] = [s + wide / 2, row * 0.26 + 0.13 + 0.03 * (luck(n, 2) - 0.5)];
-      const coat = plain(color.map((c) => c * (0.72 + 0.6 * luck(n, 3))));
+      // A rough wall holds moss in patches, more toward its foot, and its stones differ in hue as well as in shade.
+      const moss = grain ? Math.max(0, Math.sin(s * 1.3 + row) + Math.sin(s * 0.47 - 2 * row) - 0.6 - 0.25 * row) * 0.5 : 0;
+      const stone = color.map((c, k) => c * (grain ? 0.82 + 0.36 * luck(n, 3) + 0.1 * (luck(n, 6 + k) - 0.5) : 0.72 + 0.6 * luck(n, 3)));
+      const own = tinted(stone.map((c, k) => c + ([0.16, 0.21, 0.08][k] - c) * Math.min(0.8, moss)));
       const heart = at(mid + 0.04 * (luck(n, 4) - 0.5), up_, 0.035 + 0.03 * luck(n, 5));
       const rim = Array.from({ length: 7 }, (__, k) => {
         const turn = ((k + 0.6 * (luck(n, 10 + k) - 0.5)) / 7) * Math.PI * 2;
@@ -354,10 +420,18 @@ const stones = ({ path: [a, b], high, color }) => {
         const [c, v] = [Math.cos(turn), Math.sin(turn)].map((q) => Math.sign(q) * Math.abs(q) ** 0.7);
         return at(Math.max(0, Math.min(long, mid + (c * out * wide) / 2)), Math.max(0, Math.min(high, up_ + v * out * 0.125)), 0.006);
       });
-      return rim.flatMap((p, k) => tri(heart, p, rim[(k + 1) % 7], coat));
+      return rim.flatMap((p, k) => tri(heart, p, rim[(k + 1) % 7], own));
     });
   });
-  return [...quad(at(0, 0, 0.002), at(long, 0, 0.002), at(long, rows * 0.26, 0.002), at(0, rows * 0.26, 0.002), joint), ...laid.flat()];
+  // Flat stones laid along the top, none the same length or height, over the whole thickness behind the face.
+  const F = front(a, b);
+  const crest = [];
+  for (let s = 0, k = 0; grain && s < long - 0.05; k++) {
+    const wide = Math.min(long - s, 0.24 + 0.32 * luck(k, 30));
+    crest.push(...F.block(s + 0.008, s + wide - 0.008, -0.28 - 0.04 * luck(k, 31), 0.05 + 0.05 * luck(k, 32), rows * 0.26, high + 0.04 + 0.08 * luck(k, 33), tinted(color.map((c) => c * (0.8 + 0.4 * luck(k, 34))))));
+    s += wide;
+  }
+  return [...crest, ...quad(at(0, 0, 0.002), at(long, 0, 0.002), at(long, rows * 0.26, 0.002), at(0, rows * 0.26, 0.002), joint), ...laid.flat()];
 };
 
 // Loose earth or growth: full inside, and a rim of about 20 cm where the shader breaks it up. The number after the color
@@ -502,8 +576,8 @@ const lotSpots = ({ path, width, count = 30, seed = 1 }) => {
 const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loose(heap(at, wide, 0.8, dir, (item.seed ?? 1) + j), (item.y ?? 0.124) + 0.001 * (j % 4), [LAWN, DRY, DAMP, BARE, DEEP, LAWN][j % 6]));
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, 'verge', 'foot', 'lot', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, ...ALLEY, verge: vergeGrass, foot: footGrass, lot: lotGrass, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'leaves', 'hut', 'boat', 'tractor']);
+const BODY = { ...DETAIL, ...ALLEY, ...GATES, verge: vergeGrass, foot: footGrass, lot: lotGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
   ...ALLEY_FLOOR,
   verge: vergeFloor,

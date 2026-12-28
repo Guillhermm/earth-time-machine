@@ -343,7 +343,8 @@ test('no building of any street stands on a road of the map or on its sidewalk',
 test('no furniture of any street stands on the asphalt, and no sidewalk of its own covers it', () => {
   streets.forEach((s) => s.items.forEach((item) => {
     // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
-    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth') return;
+    // A paving laid on a road of the map is the carriageway itself, laid again.
+    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving') return;
     const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
@@ -1623,3 +1624,25 @@ test('no stain hangs from a sill or the eaves as a triangle of the mesh', () => 
   assert.equal(hung.length, 0);
 });
 
+test('a window of a shed is set back into its wall, whichever way the ring is listed', () => {
+  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  [square, [...square].reverse()].forEach((path) => {
+    const from = path.findIndex((p, i) => p[1] === 0 && path[(i + 1) % 4][1] === 0);
+    const window = { from, at: 2, wide: 1.2, low: 1, high: 2.2, window: true };
+    const { body } = streetscape({ items: [{ kind: 'shed', path, tall: 5, color: [1, 1, 0], roof: [1, 1, 1], surface: 'flat', details: [window] }] });
+    const all = Array.from({ length: body.length / 10 }, (_, i) => body.slice(i * 10, i * 10 + 10));
+    const start = path[from][0];
+    const middle = start + Math.sign(path[(from + 1) % 4][0] - start) * 2.6;
+    // The ring is the square from 0 to 10, so inward from the side along z = 0 is toward greater z.
+    const glass = all.filter((c) => c[9] === DETAIL_ROLE.glass);
+    assert.ok(glass.length && glass.every((c) => c[2] > 0.15 && c[2] < 0.25 && Math.abs(c[0] - middle) < 0.61), `glass of ${from}`);
+    assert.ok(all.some((c) => c[9] === DETAIL_ROLE.timber && c[2] > 0.1 && Math.abs(c[0] - middle) < 0.7), 'a frame');
+  });
+});
+
+test('nothing that Rua Apolinário plants stands before the street does', () => {
+  const entries = placed.filter(({ id }) => id.startsWith('tabatingaApolinario'));
+  const plants = [...treesOf(entries), ...shrubsOf(entries), ...palmsOf(entries)];
+  assert.ok(plants.length > 20);
+  [1975, 2000].forEach((year) => assert.deepEqual(plants.filter(({ born }) => !(born > year)), [], `${year}`));
+});

@@ -41,7 +41,7 @@ const built = (item) => {
 };
 const TRUNKS = { slim: 0.15, poles: 0.2, almonds: 0.3, coconut: 0.25, rocks: 0.9 };
 const COVERS = {
-  hut: built, boat: built, tractor: built, board: built, signpost: built, noParking: built,
+  hut: built, boat: built, tractor: built, board: built, signpost: built, noParking: built, porch: built,
   posts: (item) => item.path.slice(1).map((b, i) => strip(item.path[i], b, 0.09)),
   hedge: (item) => item.path.slice(1).map((b, i) => strip(item.path[i], b, 0.5)),
   ...Object.fromEntries(Object.entries(TRUNKS).map(([kind, r]) => [kind, (item) => item.path.map((p) => round(p, r))])),

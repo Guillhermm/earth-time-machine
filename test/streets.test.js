@@ -1,5 +1,8 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { placeLandmarks } from '../src/city/landmarks.js';
+import { toWorld } from '../src/city/camera.js';
 import { AHEAD, BACKLOG, KEEP, SHARE, createStreets } from '../src/city/streets.js';
 
 const LIMIT = 1000;
@@ -256,4 +259,26 @@ test('workers with nothing left to do are stopped, so that their memory goes', (
   wait(2000);
   see(0);
   assert.ok(made[0].stopped);
+});
+
+test('Rua Apolinario is shaped when the viewer comes near it and freed when far, not with the city', () => {
+  const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
+  const city = data('city.json');
+  const entries = placeLandmarks(data('landmarks.json'), city).filter((one) => one.id.startsWith('tabatingaApolinario'));
+  assert.deepEqual(entries.map((one) => one.model), ['street', 'street']);
+  assert.ok(entries.every((one) => !('late' in one)));
+  const { streets, made, dropped } = setup(entries, { workers: 1 });
+  const see = ({ x, z }) => streets.follow([[[x, 0, z], 0]], 2026);
+  const there = toWorld(city, { lon: -45.2751, lat: -23.5769 });
+  const off = toWorld(city, { lon: -45.4125, lat: -23.6203 });
+  see(off);
+  assert.equal(made.length, 0);
+  for (let i = 0; i < 6; i++) {
+    see(there);
+    if (made[0].sent.length && !entries.every((one) => streets.built(one))) made[0].answer();
+  }
+  assert.ok(entries.every((one) => streets.built(one)));
+  see(off);
+  assert.equal(dropped.length, 2);
+  assert.ok(!entries.some((one) => streets.built(one)));
 });
