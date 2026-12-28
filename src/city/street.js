@@ -313,15 +313,18 @@ const poles = ({ path, concrete = false }) => {
     const d = along(path[Math.max(0, i - 1)], path[Math.min(path.length - 1, i + 1)]).dir;
     return [-d[1], d[0]];
   };
-  const stands = path.flatMap(([x, z, { lamp, base, transformer } = {}], i) => {
+  // A pole that leans has its head, with all it carries, that far from its foot.
+  const heads = path.map(([x, z, { lean = [0, 0] } = {}]) => [x + lean[0], z + lean[1]]);
+  const stands = path.flatMap(([footX, footZ, { lamp, base, transformer } = {}], i) => {
     const [nx, nz] = crossways(i);
+    const [x, z] = heads[i];
     const timber = (from, to, r0, r1, tone) => rod([[...from, r0], [...to, r1]], 7, coat(tone, 'timber'));
-    const at = (up_) => [x, -0.5 + (TALL + 0.5) * up_, z];
-    const post = concrete ? rod([[x, -0.5, z, 0.17], [x, TALL, z, 0.11]], 7, CONCRETE_POLE) : [
+    const at = (t) => [footX + (x - footX) * t, -0.5 + (TALL + 0.5) * t, footZ + (z - footZ) * t];
+    const post = concrete ? rod([[footX, -0.5, footZ, 0.17], [x, TALL, z, 0.11]], 7, CONCRETE_POLE) : [
       ...Array.from({ length: 6 }, (_, k) => timber(at(k / 6), at((k + 1) / 6), 0.17 - 0.01 * k, 0.16 - 0.01 * k, POLE.map((c) => c * (0.8 + 0.06 * k + 0.12 * ((k * 0.618 + i * 0.3) % 1))))).flat(),
       // The checks that split old timber along the grain.
       ...[0, 2.2, 4.3].flatMap((turn, k) => {
-        const on = (up_) => { const [px, py, pz] = at(up_); const r = 0.168 - 0.06 * up_; return [px + r * Math.cos(turn), py, pz + r * Math.sin(turn), 0.006]; };
+        const on = (t) => { const [px, py, pz] = at(t); const r = 0.168 - 0.06 * t; return [px + r * Math.cos(turn), py, pz + r * Math.sin(turn), 0.006]; };
         return rod([on(0.12 + 0.11 * k), on(0.3 + 0.13 * k)], 3, plain([0.14, 0.12, 0.1]));
       }),
     ];
@@ -331,7 +334,7 @@ const poles = ({ path, concrete = false }) => {
     ], lamp, [x, z]);
     return [
       ...post,
-      ...(base ? rod([[x, -0.3, z, 0.185], [x, 2.4, z, 0.165]], 7, YELLOW) : []),
+      ...(base ? rod([[footX, -0.3, footZ, 0.185], [footX, 2.4, footZ, 0.165]], 7, YELLOW) : []),
       ...(concrete ? [] : ARMS.flatMap((y) => [
         ...rod([[x - nx * 0.85, y, z - nz * 0.85, 0.05], [x + nx * 0.85, y, z + nz * 0.85, 0.05]], 4, coat([0.38, 0.33, 0.27], 'timber')),
         ...[-0.75, -0.4, 0.4, 0.75].flatMap((s) => rod([[x + nx * s, y, z + nz * s, 0.035], [x + nx * s, y + 0.17, z + nz * s, 0.03]], 4, GLASS)),
@@ -340,8 +343,8 @@ const poles = ({ path, concrete = false }) => {
       ...(transformer ? rod([[x + nz * 0.45, 7.3, z - nx * 0.45, 0.32], [x + nz * 0.45, 8.3, z - nx * 0.45, 0.32]], 8, CONCRETE_POLE) : []),
     ];
   });
-  const wires = path.slice(1).flatMap(([bx, bz], i) => {
-    const [ax, az] = path[i];
+  const wires = heads.slice(1).flatMap(([bx, bz], i) => {
+    const [ax, az] = heads[i];
     const [n, m] = [crossways(i), crossways(i + 1)];
     return (concrete ? WIRES.slice(4) : WIRES).flatMap(([y, s], w) => rod(Array.from({ length: 9 }, (_, k) => {
       const t = k / 8;

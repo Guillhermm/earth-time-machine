@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DETAIL, LEAF_CARD } from '../src/city/detail.js';
+import { DETAIL, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
 import { GATES } from '../src/city/gates.js';
-import { streetscape } from '../src/city/street.js';
+import { WIRE, streetscape } from '../src/city/street.js';
 import { ALLEY } from '../src/city/lane.js';
-import { DETAIL_ROLE } from '../src/city/detail.js';
 
 const corners = (mesh) => Array.from({ length: mesh.length / 10 }, (_, i) => mesh.slice(i * 10, i * 10 + 10));
 const triangles = (mesh) => Array.from({ length: mesh.length / 30 }, (_, i) => corners(mesh.slice(i * 30, i * 30 + 30)));
@@ -141,4 +140,54 @@ test('concertina carries barbs that stand out of its loops, and the light one no
     .filter((tri) => tri.some((c, i) => Math.abs(Math.hypot(...[0, 1, 2].map((k) => c[k] - tri[(i + 1) % 3][k])) - 0.044) < 0.001)).length;
   assert.ok(barbs(false) > 100);
   assert.equal(barbs(true), 0);
+});
+
+test('a railing stands on its wall with light between its bars or its boards', () => {
+  [false, true].forEach((boards) => {
+    const made = corners(GATES.railing({ path: [[0, 0], [2, 0]], low: 1, high: 1.9, boards }));
+    assert.ok(made.every((c) => c[1] >= 0.9 && c[1] <= 2));
+    assert.ok(share(GATES.railing({ path: [[0, 0], [4, 0]], low: 1, high: 1.9, boards }), boards ? 1.45 : 1.4) < 0.75);
+    assert.ok(GATES.railing({ path: [[0, 0], [4, 0]], boards, light: true }).length < GATES.railing({ path: [[0, 0], [4, 0]], boards }).length);
+  });
+});
+
+test('a rough plaster wall is thrown on in lumps and carries its runs under its top', () => {
+  const given = { path: [[0, 0], [3, 0]], high: 2, color: [0.8, 0.8, 0.76] };
+  const [smooth, rough] = [DETAIL.rendered(given), DETAIL.rendered({ ...given, rough: true })];
+  assert.ok(rough.length > smooth.length * 1.3);
+  const plastered = corners(rough).filter((c) => c[9] >= DETAIL_ROLE.eaved && c[9] < 16);
+  assert.ok(plastered.length > 0);
+  assert.ok(plastered.every((c) => Math.abs((c[9] - DETAIL_ROLE.eaved) * 32 - 2) < 1e-6));
+  assert.ok(corners(smooth).every((c) => c[9] < DETAIL_ROLE.eaved || c[9] >= 16));
+  assert.equal(DETAIL.rendered({ ...given, rough: true, light: true }).length, DETAIL.rendered({ ...given, light: true }).length);
+});
+
+test('a leaning pole stands on its foot and carries its wires from its head', () => {
+  const [straight, leaning] = [{}, { lean: [0.9, 0] }].map((how) => corners(streetscape({ items: [{ kind: 'poles', path: [[0, 0, how], [20, 0]] }] }).body));
+  const reach = (mesh, low, high) => Math.min(...mesh.filter((c) => Math.abs(c[0]) < 2 && c[1] > low && c[1] < high).map((c) => c[0]));
+  assert.ok(Math.abs(reach(leaning, -1, 0) - reach(straight, -1, 0)) < 0.05);
+  assert.ok(reach(leaning, 9.9, 11) - reach(straight, 9.9, 11) > 0.8);
+  // The path runs east, so a wire's westmost corner is where it hangs from the first pole.
+  const end = (mesh) => Math.min(...mesh.filter((c) => c[9] === WIRE[3]).map((c) => c[0]));
+  assert.ok(Math.abs(end(straight)) < 0.02);
+  assert.ok(Math.abs(end(leaning) - 0.9) < 0.02);
+});
+
+test('a house flush with the street has nothing of a front garden folded onto its facade', () => {
+  const house = { path: [[0, 0], [8, 0]], count: 1, tall: 3, style: { planting: [[2, null]] } };
+  assert.equal(DETAIL.villa({ ...house, yard: 0, part: 'yard' }).length, 0);
+  assert.ok(DETAIL.villa({ ...house, yard: 2.2, part: 'yard' }).length > 0);
+});
+
+test('a deep crown in flower shows several tones by clumps, lets leaves through and darkens inside', () => {
+  const tones = [[0.66, 0.28, 0.36], [0.74, 0.41, 0.46]];
+  const grown = (more) => corners(DETAIL.crowns({ path: [[0, 0]], up: 3, round: 2, cards: 600, flower: tones, ...more })).filter((c) => c[9] >= LEAF_CARD);
+  const red = (mesh) => mesh.filter((c) => c[6] > c[7] * 1.3);
+  const half = grown({ share: 0.5 });
+  assert.ok(red(half).length < red(grown({ share: 0.9 })).length * 0.75);
+  assert.ok(red(half).length > 0 && red(half).length < half.length / 2);
+  const hues = new Set(red(half).map((c) => (c[8] / c[6]).toFixed(2)));
+  assert.equal(hues.size, 2);
+  const light = (mesh) => mesh.reduce((sum, c) => sum + c[6] + c[7] + c[8], 0) / mesh.length;
+  assert.ok(light(grown({ share: 0.5, deep: true })) < 0.95 * light(half));
 });

@@ -63,6 +63,31 @@ const pillar = ({ path: [a, b], high = 2.8, thick = 0.34, color, meter = false, 
   ];
 };
 
+// A railing on top of a wall, between its own thin posts: upright iron bars between two rails, or boards laid level
+// with the light between them.
+const railing = ({ path: [a, b], low = 1, high = 1.9, color = [0.14, 0.13, 0.12], boards = false, light = false }) => {
+  const F = front(a, b);
+  const paint = (k) => coat(shade(color, k), 'timber');
+  const posts = Math.max(1, Math.round(F.long / 2.2));
+  const stand = many(posts + 1, (i) => {
+    const s = Math.min(F.long - 0.07, (i * F.long) / posts);
+    return F.block(s, s + 0.07, -0.045, 0.045, low - 0.05, high + 0.05, paint(0.9));
+  });
+  if (boards) {
+    const n = Math.max(1, Math.floor((high - low) / (light ? 0.34 : 0.15)));
+    return [...stand, ...many(n, (i) => {
+      const y = low + ((i + 0.2) * (high - low)) / n;
+      return F.block(0, F.long, -0.02, 0.025 + 0.004 * luck(i, 120), y, y + (light ? 0.17 : 0.085), paint(0.92 + 0.12 * luck(i, 121)));
+    })];
+  }
+  const step = light ? 0.36 : 0.12;
+  return [
+    ...stand,
+    ...[low + 0.08, high - 0.14].flatMap((y) => F.block(0, F.long, -0.02, 0.02, y, y + 0.035, paint(1.2))),
+    ...many(Math.floor(F.long / step), (i) => F.block(i * step + 0.05, i * step + (light ? 0.11 : 0.072), -0.011, 0.011, low, high + 0.02 * (luck(i, 122) - 0.5), paint(0.85 + 0.3 * luck(i, 123)))),
+  ];
+};
+
 // A garden door under its own little roof: two posts, a slope of clay tiles to each side and the ridge between them.
 const porch = ({ path: [a, b], high = 2.25, color = [0.64, 0.31, 0.19], wall = [0.82, 0.76, 0.62], door = [0.3, 0.19, 0.11], light = false }) => {
   const F = front(a, b);
@@ -76,5 +101,5 @@ const porch = ({ path: [a, b], high = 2.25, color = [0.64, 0.31, 0.19], wall = [
   ];
 };
 
-export const GATES = { bars, sliding, pillar, porch };
-export const GATES_LIGHTEN = ['bars', 'sliding', 'porch'];
+export const GATES = { bars, sliding, pillar, porch, railing };
+export const GATES_LIGHTEN = ['bars', 'sliding', 'porch', 'railing'];

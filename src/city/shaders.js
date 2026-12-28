@@ -2752,8 +2752,9 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   if (kind > 17.5 && kind < 18.5) {
     // Fired clay: soot and lichen in blots over the tone of each tile.
     // Faded out with distance, or the soot of many tiles runs together into dark clouds.
-    c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 2.1 + p.y)) * noise(p.xz * 13.0));
-    return mix(c, vec3(0.52, 0.53, 0.42), 0.5 * smoothstep(0.7, 0.8, noise(p.xz * 6.0 + 4.0)) * mid);
+    c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 6.0 + p.y)) * noise(p.xz * 29.0));
+    // Specks no wider than a tile: broader ones cross the courses as flat patches with a hard rim.
+    return mix(c, vec3(0.52, 0.53, 0.42), 0.3 * smoothstep(0.62, 0.86, noise(p.xz * 24.0 + p.y * 7.0)) * smoothstep(0.45, 0.75, noise(p.xz * 5.0 + 4.0)) * mid);
   }
   // Beaten sand (lane.js) has its damp and its tracks in its own colors.
   // Old concrete: the pebbles of its mix worn bare, pits, and hairline cracks that wander.

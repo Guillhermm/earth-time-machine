@@ -834,9 +834,9 @@ test('the lighter shapes are taken from past the ground the pieces cover, and th
   assert.match(scene, /box: parts\.far && boxOf\(one\),/);
 });
 
-test('the soot and lichen of clay fade with distance, so that a far roof has no dark clouds', () => {
-  assert.match(LANDMARK_FRAGMENT, /0\.55 \* mid \* smoothstep\(0\.52, 0\.8, noise\(p\.xz \* 2\.1 \+ p\.y\)\)/);
-  assert.match(LANDMARK_FRAGMENT, /0\.5 \* smoothstep\(0\.7, 0\.8, noise\(p\.xz \* 6\.0 \+ 4\.0\)\) \* mid/);
+test('the soot and lichen of clay fade with distance and stay no wider than a tile', () => {
+  assert.match(LANDMARK_FRAGMENT, /0\.55 \* mid \* smoothstep\(0\.52, 0\.8, noise\(p\.xz \* 6\.0 \+ p\.y\)\) \* noise\(p\.xz \* 29\.0\)/);
+  assert.match(LANDMARK_FRAGMENT, /0\.3 \* smoothstep\(0\.62, 0\.86, noise\(p\.xz \* 24\.0 \+ p\.y \* 7\.0\)\) [^;]*\* mid\);/);
 });
 
 test('no close piece drops out near the eye: the row goes with its shell at the swap, the rest where a picket is under a pixel', () => {
@@ -1640,8 +1640,8 @@ test('a window of a shed is set back into its wall, whichever way the ring is li
   });
 });
 
-test('nothing that Rua Apolinário plants stands before the street does', () => {
-  const entries = placed.filter(({ id }) => id.startsWith('tabatingaApolinario'));
+test('nothing that Rua Apolinário or Rua Benedito Serrado plants stands before the street does', () => {
+  const entries = placed.filter(({ id }) => /^tabatinga(Apolinario|Benedito)/.test(id));
   const plants = [...treesOf(entries), ...shrubsOf(entries), ...palmsOf(entries)];
   assert.ok(plants.length > 20);
   [1975, 2000].forEach((year) => assert.deepEqual(plants.filter(({ born }) => !(born > year)), [], `${year}`));

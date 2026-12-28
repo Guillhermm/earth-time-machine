@@ -704,7 +704,8 @@ const HOUSE = {
         ...shrub([F.at(s0 + pot.s, pot.out, 0)[0], F.at(s0 + pot.s, pot.out, 0)[2]], { wide: 0.55, tall: 0.95, cards: 40, leaf: 0.22, seed, light })] : []),
     ];
   },
-  yard: (F, s0, s1, { planting, tone }, { yard, seed, light }) => [
+  // A house flush with the street has no front garden: its walls and shrubs would fold onto the facade.
+  yard: (F, s0, s1, { planting, tone }, { yard, seed, light }) => (yard <= 0 ? [] : [
     ...sweep(F, s0 - 0.45, yard, seed, tone, light),
     // Shrubs behind the fence, some with red or yellow leaves.
     ...planting.flatMap(([d, color], k) => {
@@ -712,7 +713,7 @@ const HOUSE = {
       const [x, , z] = F.at(s0 + d, yard - 0.55, 0);
       return shrub([x, z], { wide: 0.7 + 0.4 * luck(seed, k + 71), tall: 0.8 + 0.8 * luck(seed, k + 72), cards: 55, leaf: 0.24, color: color ?? undefined, seed: seed * 10 + k, light });
     }),
-  ],
+  ]),
 };
 // The front of one house of a row: with a step, each stands that much further back than the one before.
 const houseFront = ([a, b], step, i) => {
@@ -753,17 +754,51 @@ const villaShell = (item) => {
   }).flat();
 };
 
-// A wall of plaster with its plinth, uneven top and coping of clay tiles.
-const rendered = ({ path: [a, b], high, color, level = false, light = false }) => {
+// A wall of plaster with its plinth, uneven top and coping of clay tiles. A rough one was thrown on by hand, and has
+// blackened in runs under its top.
+const rendered = ({ path: [a, b], high, color, level = false, rough = false, light = false }) => {
   const F = front(a, b);
   const paint = coat(color, 'plaster');
   const n = Math.max(1, Math.round(F.long / 0.5));
   const top = (i) => high + 0.03 * (luck(i, 81) - 0.5);
   const bulge = (i) => 0.012 * (luck(i, 82) - 0.5);
+  // Whitewash thrown on by the handful: a face that swells and sinks by the finger, lit smoothly, with the dark runs
+  // the rain has drawn down it from under the coping, each its own width and length.
+  const thrown = () => {
+    const mix = (a_, b_, t) => a_ + (b_ - a_) * t;
+    const [across, upward] = [Math.round(F.long / 0.085), Math.round((high + 0.3) / 0.11)];
+    const wave = (s, long, k) => { const i = Math.floor(s / long); const t = s / long - i; return mix(luck(i, k), luck(i + 1, k), t * t * (3 - 2 * t)); };
+    const grid = (s, y, k) => { const i = Math.floor(y / 0.14); const t = y / 0.14 - i; return mix(wave(s + 7.3 * i, 0.13, k), wave(s + 7.3 * (i + 1), 0.13, k), t * t * (3 - 2 * t)); };
+    const proud = (s, y) => 0.1 + 0.038 * grid(s, y, 83);
+    const origin = F.at(0, 0, 0);
+    const [along, out] = [F.at(1, 0, 0), F.at(0, 1, 0)].map((p) => p.map((q, a) => q - origin[a]));
+    const points = Array.from({ length: across + 1 }, (_, i) => Array.from({ length: upward + 1 }, (__, k) => {
+      const [s, y] = [(i * F.long) / across, -0.3 + (k * (high + 0.3)) / upward];
+      const below = high - y;
+      const length = high * (0.1 + 0.95 * wave(s, 0.45, 84) ** 2);
+      const run = Math.max(0, Math.min(1, (wave(s, 0.1, 85) - 0.55) * 4)) * Math.max(0, Math.min(1, 1.6 - (1.6 * below) / length));
+      const dark = Math.max(0.6 * run, 0.45 * Math.max(0, 1 - below / (0.12 + 0.2 * wave(s, 0.3, 86))));
+      const [ds, dy] = [(proud(s + 0.03, y) - proud(s - 0.03, y)) / 0.06, (proud(s, y + 0.03) - proud(s, y - 0.03)) / 0.06];
+      const normal = [out[0] - along[0] * ds, -dy, out[2] - along[2] * ds];
+      const size = Math.hypot(...normal);
+      return { at: F.at(s, proud(s, y), y), normal: normal.map((q) => q / size), color: shade(color, (1 - dark) * (0.95 + 0.08 * grid(s, y, 87))) };
+    }));
+    const facet = (...ends) => {
+      const made = tri(...ends.map((p) => p.at), coat(color, 'plaster'));
+      ends.forEach((p, n) => made.splice(n * 10 + 3, 6, ...p.normal, ...p.color));
+      return made;
+    };
+    return Array.from({ length: across }, (_, i) => Array.from({ length: upward }, (__, k) => {
+      const [p, q, r, t] = [points[i][k], points[i + 1][k], points[i + 1][k + 1], points[i][k + 1]];
+      return [...facet(p, q, r), ...facet(p, r, t)];
+    }).flat()).flat();
+  };
+  const faces = rough && !light ? [-0.1] : [0.1, -0.1];
   const wall = [
+    ...(rough && !light ? thrown() : []),
     ...Array.from({ length: n }, (_, i) => {
       const [s0, s1] = [(i * F.long) / n, ((i + 1) * F.long) / n];
-      return [0.1, -0.1].flatMap((o) => quad(F.at(s0, o + bulge(i), -0.3), F.at(s1, o + bulge(i + 1), -0.3), F.at(s1, o + bulge(i + 1), top(i + 1)), F.at(s0, o + bulge(i), top(i)), paint));
+      return faces.flatMap((o) => quad(F.at(s0, o + bulge(i), -0.3), F.at(s1, o + bulge(i + 1), -0.3), F.at(s1, o + bulge(i + 1), top(i + 1)), F.at(s0, o + bulge(i), top(i)), paint));
     }).flat(),
     ...[0, F.long].flatMap((s) => F.bar([[s, 0, -0.3, 0.11], [s, 0, high, 0.11]], 10, paint)),
     ...F.block(0, F.long, -0.13, 0.13, -0.3, 0.3, coat(shade(color, 0.72), 'concrete')),
@@ -773,7 +808,13 @@ const rendered = ({ path: [a, b], high, color, level = false, light = false }) =
       ...capping(F, 0, F.long, 0, high + 0.13, [0.66, 0.32, 0.2], 0.085, light),
     ]),
   ];
-  if (!light) wall.push(...[0.108, -0.108].flatMap((out) => cracks(F, out, { foot: 0.3, top: high - 0.02, tone: color })));
+  if (!light && !rough) wall.push(...[0.108, -0.108].flatMap((out) => cracks(F, out, { foot: 0.3, top: high - 0.02, tone: color })));
+  return rough ? blackened(wall, () => high) : wall;
+};
+
+// Plaster blackens in runs under its top, which the shader draws: each corner says how high the top is above it.
+const blackened = (wall, under) => {
+  for (let at = 0; at < wall.length; at += 10) if (wall[at + 9] === DETAIL_ROLE.plaster) wall[at + 9] = DETAIL_ROLE.eaved + under(wall[at], wall[at + 2]) / 32;
   return wall;
 };
 
@@ -826,11 +867,7 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, coping =
     ...capping(F, 0, F.long, 0, courses * 0.2 + 0.12, [0.64, 0.31, 0.2], 0.08, light),
     ]),
   ];
-  if (!worn) return wall;
-  // The wall blackens in runs under its top, which the shader draws: each corner says how high the top is above it.
-  const under = ([x, z]) => top(Math.max(0, Math.min(F.long, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / F.long)));
-  for (let at = 0; at < wall.length; at += 10) if (wall[at + 9] === DETAIL_ROLE.plaster) wall[at + 9] = DETAIL_ROLE.eaved + under([wall[at], wall[at + 2]]) / 32;
-  return wall;
+  return worn ? blackened(wall, (x, z) => top(Math.max(0, Math.min(F.long, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / F.long)))) : wall;
 };
 
 // A low white fence of upright slats between slim posts, on a narrow footing: the garden shows through the gaps.
@@ -1056,7 +1093,7 @@ const drape = ({ path: [a, b, at = a], low = 1.5, out = 1.4, color = [0.14, 0.25
 };
 
 // Clumps of leaves held high, for the crowns that close over from the sides.
-const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, skip, behind }) => path.flatMap(([x, z], k) => {
+const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, share = 0.75, deep: shaded = false, skip, behind }) => path.flatMap(([x, z], k) => {
   if (skip?.includes(k)) return [];
   const light = far || behind?.includes(k);
   const [cards, leaf] = light ? [Math.ceil(many / 5), size * 2] : [many, size];
@@ -1090,8 +1127,12 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
     const on = tip.map((q, a) => join[a] + (q - join[a]) * t + (a === 1 ? 0.3 * round * t * (1 - t) : 0) + loose[a]);
     const v = Math.max(-1, Math.min(1, (on[1] - up) / (round * 0.6)));
     // A crown in flower carries most of its color on top.
-    const bloomed = flower && v > -0.55 && luck(n, 14) < 0.75;
-    return card(on, leaf * (0.7 + 0.6 * luck(n, 13)), bloomed ? 1 : 0, bloomed ? shade(flower, 0.85 + 0.3 * luck(n, 15)) : shade(color ?? GREENS[n % GREENS.length], 0.8 + 0.25 * v), n);
+    const bloomed = flower && v > -0.55 && luck(n, 14) < share;
+    // One color, or several that go by the bough, so that the flowers gather in clumps.
+    const tone = bloomed && (Array.isArray(flower[0]) ? flower[(j + k) % flower.length] : flower);
+    // In a deep crown what is far from the skin gets little light.
+    const lit = shaded ? 0.45 + 0.65 * Math.min(1, Math.hypot(on[0] - x, (on[1] - up) * 1.3, on[2] - z) / round) : 1;
+    return card(on, leaf * (0.7 + 0.6 * luck(n, 13)) * (shaded && bloomed ? 0.8 : 1), bloomed ? 1 : 0, shade(bloomed ? shade(tone, 0.85 + 0.3 * luck(n, 15)) : shade(color ?? GREENS[n % GREENS.length], 0.8 + 0.25 * v), lit), n);
   }).flat(),
   ];
 });
