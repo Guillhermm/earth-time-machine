@@ -6,7 +6,7 @@ import { plain, quad, rod, tri } from './shapes.js';
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 
 // The faces inside a hole, from one depth to the other, darker the deeper.
-const through = (F, { s, wide, low, high }, out, back, color, deep = 0.45) => [
+export const through = (F, { s, wide, low, high }, out, back, color, deep = 0.45) => [
   [[s, low], [s + wide, low]], [[s + wide, low], [s + wide, high]], [[s + wide, high], [s, high]], [[s, high], [s, low]],
 ].flatMap(([[a, b], [c, d]]) => tinted([F.at(a, out, b), F.at(c, out, d), F.at(c, back, d), F.at(a, back, b)], [color, color, shade(color, deep), shade(color, deep)], 'concrete'));
 // How dark it is behind each hole: some are open to the yard, some choked with mortar and leaves.
@@ -68,7 +68,7 @@ const steps = (from, to, step, also = []) => {
 };
 
 // One face of a wall as a grid fine enough to carry its weather, with the holes left out. high(s) is its top.
-const washed = (F, out, high, tone, { holes = [], from = 0, to = F.long, low = -0.3, step = 0.36, rise = 0.3, kind = 'paint' } = {}) => {
+export const washed = (F, out, high, tone, { holes = [], from = 0, to = F.long, low = -0.3, step = 0.36, rise = 0.3, kind = 'paint' } = {}) => {
   const along = steps(from, to, step, holes.flatMap((h) => [h.s, h.s + h.wide]));
   const edges = holes.flatMap((h) => [h.low, h.high]);
   const tallest = Math.max(...along.map(high));
