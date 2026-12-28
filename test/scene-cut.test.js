@@ -40,7 +40,7 @@ const open = async (gl) => {
   const city = json('city.json');
   const data = (name) => raw(name, Uint16Array);
   return createScene({ getContext: () => gl }, {
-    city, growth: raw('growth.bin', Uint8Array), buildings: data('buildings.bin'), roads: data('roads.bin'), shore: data('shore.bin'),
+    city, growth: raw('growth.bin', Uint8Array), buildings: data('buildings.bin'), roads: data('roads.bin'), drape: data('drape.bin'), shore: data('shore.bin'),
     rocky: json('rocky.json'), notch: data('notch.bin'), streams: data('streams.bin'), bridges: data('bridges.bin'), beach: data('beach.bin'), walls: data('walls.bin'), garden: data('palms.bin'),
     landmarks: ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(json), banks: {}, lawn: {},
     ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light: 0,

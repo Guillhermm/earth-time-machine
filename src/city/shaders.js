@@ -1168,6 +1168,8 @@ layout(location = 2) in vec2 wideOpen;
 layout(location = 3) in vec2 sunk;
 // At each end, the way from the middle line to the edge, slanted where another stretch goes on in a bend (joints.js).
 layout(location = 4) in vec4 joint;
+// 1 at an end the highway reaches (onDrawnGround).
+layout(location = 5) in vec2 drawn;
 uniform float walk;
 out vec3 spot;
 out float alpha;
@@ -1206,7 +1208,7 @@ void main() {
   vec2 p = mix(a, b, corner.x) + mix(from, to, corner.x) * corner.z * wide;
   lane = vec3(dot(p - a, along), dot(p - a, vec2(-along.y, along.x)), broad);
   // The highway crosses steep hills, where the ground as it is drawn stands meters over the smoothed height.
-  float h = highway > 0.5 ? surfaceAt(p) : heightAt(p);
+  float h = max(highway, mix(drawn.x, drawn.y, corner.x)) > 0.5 ? surfaceAt(p) : heightAt(p);
   low = mix(sunk.x, sunk.y, corner.x);
   spot = vec3(p.x, h + 0.25 - 0.33 * low, p.y);
   float share = cityAt((a + b) * 0.5 / span);

@@ -139,36 +139,37 @@ const stopping = (table, ends, { width, depth }) => {
   return ends.filter((one) => !one.goes);
 };
 
-// A long stretch is one flat face between its ends, and ground that rises between them cuts it in two. Those of the
-// highway are parted until none is, each part laid on the ground at its own ends.
-export const drapeRoads = (table, { width, depth }, heightAt, over = 0.2) => {
-  const rows = [];
-  const place = (x, z) => [(x / 65535) * width, (z / 65535) * depth];
-  const part = (row) => {
-    const [a, b] = [place(row[0], row[1]), place(row[2], row[3])];
-    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (long > 8) {
-      const half = (row[4] - (row[4] % 4)) / 200;
-      const side = [((b[1] - a[1]) / long) * half, ((a[0] - b[0]) / long) * half];
-      const buried = [-1, 0, 1].some((edge) => {
-        const at = (t) => heightAt(a[0] + (b[0] - a[0]) * t + side[0] * edge, a[1] + (b[1] - a[1]) * t + side[1] * edge);
-        const [from, to] = [at(0), at(1)];
-        const steps = Math.ceil(long / 3);
-        return Array.from({ length: steps - 1 }, (_, i) => (i + 1) / steps).some((t) => at(t) - (from + (to - from) * t) > over);
-      });
-      if (buried) {
-        const middle = [Math.round((row[0] + row[2]) / 2), Math.round((row[1] + row[3]) / 2)];
-        part([row[0], row[1], ...middle, row[4], row[5]]);
-        part([...middle, row[2], row[3], row[4], row[5]]);
-        return;
-      }
-    }
-    rows.push(...row);
-  };
-  for (let i = 0; i < table.length; i += 6) {
-    const row = table.subarray(i, i + 6);
-    if (row[4] % 4 >= 2) part(row);
-    else rows.push(...row);
+// roads.bin with its highway rows replaced by the parts of drape.bin (tools/build_drape.mjs).
+export const drapedRoads = (roads, drape) => {
+  const table = new Uint16Array(roads.length + drape.length);
+  let at = 0;
+  for (let i = 0; i < roads.length; i += 6) {
+    if (roads[i + 4] % 4 >= 2 && drape.length) continue;
+    for (let k = 0; k < 6; k++) table[at++] = roads[i + k];
   }
-  return table.constructor.from(rows);
+  table.set(drape, at);
+  return table.subarray(0, at + drape.length);
 };
+
+// What the card takes for each stretch of a table: the four floats of its joints and, for each end, 1 where the highway
+// reaches it. The highway lies on the ground as it is drawn, so a street that meets it has to come up to the same height.
+export const onDrawnGround = (table, joints) => {
+  const rows = table.length / 6;
+  const node = (n, e) => table[n * 6 + e * 2] * 65536 + table[n * 6 + e * 2 + 1];
+  const highway = new Set();
+  for (let n = 0; n < rows; n++) if (table[n * 6 + 4] % 4 >= 2) highway.add(node(n, 0)).add(node(n, 1));
+  const out = new Float32Array(rows * 6);
+  for (let n = 0; n < rows; n++) {
+    out.set(joints.subarray(n * 4, n * 4 + 4), n * 6);
+    for (let e = 0; e < 2; e++) out[n * 6 + 4 + e] = highway.has(node(n, e)) ? 1 : 0;
+  }
+  return out;
+};
+
+// Strips a road's face is cut into across, so that its vertices follow the ground on a slope: corner is (end, 0, side),
+// the side from -0.5 to 0.5. One quad would be buried by any ground that rises between its two edges.
+export const STRIPS = 4;
+export const roadFace = () => new Float32Array(Array.from({ length: STRIPS }, (_, k) => {
+  const [a, b] = [k / STRIPS - 0.5, (k + 1) / STRIPS - 0.5];
+  return [0, 0, a, 1, 0, a, 1, 0, b, 0, 0, a, 1, 0, b, 0, 0, b];
+}).flat());

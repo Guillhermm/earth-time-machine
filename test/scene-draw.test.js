@@ -18,14 +18,15 @@ const stand = () => {
   const vertexArray = () => ({ on: [], at: [], every: [] });
   const none = vertexArray();
   let array = none, bound = null, drawn = 0;
-  const refused = [], astray = [], sent = new Set();
-  const check = (instances) => {
+  const refused = [], astray = [], sent = new Set(), faces = [];
+  const check = (instances, count) => {
     drawn += 1;
     // The joints of the roads are a buffer of their own, read from the same instance as the rows they slant.
-    const [, row, , , joint] = array.at;
-    if (row?.stride === 12 && joint?.stride === 16) {
+    const [, row, , , joint, ends] = array.at;
+    if (row?.stride === 12 && joint?.stride === 24) {
       sent.add(row.offset / 12);
-      if (joint.offset / 16 !== row.offset / 12) astray.push([row.offset / 12, joint.offset / 16]);
+      faces.push({ count, instances, first: row.offset / 12 });
+      if (joint.offset / 24 !== row.offset / 12 || ends.offset !== joint.offset + 16) astray.push([row.offset / 12, joint.offset / 24]);
     }
     painted.push(['draw']);
     array.on.forEach((on, i) => {
@@ -53,7 +54,7 @@ const stand = () => {
     disableVertexAttribArray: (i) => { array.on[i] = false; },
     vertexAttribPointer: (i, size, type, normalized, stride, offset) => { array.at[i] = { buffer: bound, size, type, stride, offset }; },
     vertexAttribDivisor: (i, every) => { array.every[i] = every; },
-    drawElementsInstanced: (mode, count, type, offset, instances) => check(instances),
+    drawElementsInstanced: (mode, count, type, offset, instances) => check(instances, count),
     drawArraysInstanced: (mode, first, count, instances) => check(instances),
     getParameter: (name) => (name === gl.ARRAY_BUFFER_BINDING ? bound : 0),
     getUniformLocation: (program, name) => ({ name }),
@@ -67,7 +68,7 @@ const stand = () => {
       return () => ({});
     },
   });
-  return { gl, refused, astray, sent, painted, count: () => drawn };
+  return { gl, refused, astray, sent, faces, painted, count: () => drawn };
 };
 
 const openScene = async () => {
@@ -89,7 +90,7 @@ const openScene = async () => {
   const data = (name) => raw(name, Uint16Array);
   const canvas = { width: 800, height: 600, clientWidth: 800, clientHeight: 600, style: {}, getContext: () => gl };
   const scene = await createScene(canvas, {
-    city, growth: raw('growth.bin', Uint8Array), buildings: data('buildings.bin'), roads: data('roads.bin'), shore: data('shore.bin'),
+    city, growth: raw('growth.bin', Uint8Array), buildings: data('buildings.bin'), roads: data('roads.bin'), drape: data('drape.bin'), shore: data('shore.bin'),
     rocky: json('rocky.json'), notch: data('notch.bin'), streams: data('streams.bin'), bridges: data('bridges.bin'), beach: data('beach.bin'), walls: data('walls.bin'), garden: data('palms.bin'),
     landmarks: ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(json), banks: {}, lawn: {},
     ground: Float32Array.from(raw('ground.bin', Int16Array), (v) => v / 10), light: 0,
@@ -107,7 +108,7 @@ test('a frame ends with the canvas made opaque again, after its last draw', asyn
 });
 
 test('every instanced draw of a view from above has data for all its instances', async () => {
-  const { refused, astray, sent, count, scene, city } = await openScene();
+  const { refused, astray, sent, faces, count, scene, city } = await openScene();
   const today = momentAt(STOPS.length - 1);
   // Rua Victor Soares from above, where the young plants of the forest share a mesh with the trees near by.
   const above = (lon, lat, pitch) => settle({ ...toWorld(city, { lon, lat }), distance: 18, yaw: 122, pitch }, city);
@@ -116,4 +117,9 @@ test('every instanced draw of a view from above has data for all its instances',
   assert.deepEqual(refused.slice(0, 3), []);
   assert.ok([...sent].some((first) => first > 0), 'a run of roads past the first');
   assert.deepEqual(astray.slice(0, 3), [], 'each run of roads with its own joints');
+  // Four strips for the highway's rows and no others, all of them in one run after the streets.
+  const rows = raw('drape.bin', Uint16Array).length / 6;
+  const strips = faces.filter(({ count: indices }) => indices > 6);
+  assert.ok(strips.length > 0 && strips.every(({ count: indices, instances }) => indices === 24 && instances === rows), JSON.stringify(strips.slice(0, 3)));
+  assert.ok(faces.filter(({ count: indices }) => indices === 6).every(({ first, instances }) => first + instances <= strips[0].first || first === strips[0].first));
 });

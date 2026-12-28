@@ -9,7 +9,7 @@ import { budgetFor } from './budget.js';
 import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
-import { jointsOf, markLooseEnds, drapeRoads } from './joints.js';
+import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
@@ -214,7 +214,7 @@ const beastMesh = () => new Float32Array([
 // The kind of people that walk back and forth along the water.
 const STROLLING = KINDS.indexOf('walking');
 
-export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, shore: coast, rocky = [], notch = new Uint16Array(0), streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
+export const createScene = async (canvas, { city, ground: measured, growth, buildings, roads, drape = new Uint16Array(0), shore: coast, rocky = [], notch = new Uint16Array(0), streams, bridges, beach, walls, garden, landmarks, banks, today, before, y1975, y2000, lawn, light = 0 }, progress = () => {}) => {
   const bar = toWorld(city, BAR);
   const plain = toWorld(city, MOUTH_FLAT);
   const mouth = toWorld(city, MOUTH);
@@ -379,12 +379,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const { buffered, wovenFrom, woven } = weaver(gl);
   const share = (points, each) => buffered(shareCorners(points, each));
   const scatter = (count, times) => gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, times);
-  // joints, where given, are four floats to an instance in a buffer of their own.
+  // joints, where given, are in a buffer of their own: four floats to an instance, and for the roads two more (onDrawnGround).
   const inRuns = (shape, runs, stride, layout, joints) => {
     runs.forEach(([first, times]) => {
       if (joints) {
         gl.bindBuffer(gl.ARRAY_BUFFER, joints);
-        gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 16, first * 16);
+        gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 24, first * 24);
+        gl.vertexAttribPointer(5, 2, gl.FLOAT, false, 24, first * 24 + 16);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, shape.held);
       layout.forEach(([size, offset], i) => gl.vertexAttribPointer(i + 1, size, gl.UNSIGNED_SHORT, true, stride, first * stride + offset));
@@ -467,18 +468,33 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   });
   await breathe(0.22);
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
-  const roadCells = cellsOf(drapeRoads(roads, city, (x, z) => groundHeight(notches, measured, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, 0, true)), 6, city);
-  const road = mesh(flat, roadCells.sorted, [[4, 0], [2, 8]], 12);
-  const jointed = (joints) => {
+  // Only the streets are culled by cells. The highway, the last rows of the table, goes whole in one run, and only its
+  // asphalt needs the face cut into strips.
+  const drapedAll = drapedRoads(roads, drape);
+  const roadCells = cellsOf(drapedAll.subarray(0, drapedAll.length - drape.length), 6, city);
+  const roadRows = drapedAll.slice();
+  roadRows.set(roadCells.sorted);
+  const highway = [[roadCells.sorted.length / 6, drape.length / 6]];
+  const strips = mesh(roadFace(), roadRows, [[4, 0], [2, 8]], 12);
+  const road = mesh(flat, roadRows, [[4, 0], [2, 8]], 12);
+  const jointed = (joints, stride = 16) => {
     const held = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, held);
     gl.bufferData(gl.ARRAY_BUFFER, joints, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, stride, 0);
     gl.vertexAttribDivisor(4, 1);
+    if (stride > 16) {
+      gl.enableVertexAttribArray(5);
+      gl.vertexAttribPointer(5, 2, gl.FLOAT, false, stride, 16);
+      gl.vertexAttribDivisor(5, 1);
+    }
     return held;
   };
-  const roadJoints = jointed(markLooseEnds(roadCells.sorted, jointsOf([{ table: roadCells.sorted, stride: 6, unit: 1 }], city)[0], bridges, city));
+  const roadJoints = jointed(onDrawnGround(roadRows, markLooseEnds(roadRows, jointsOf([{ table: roadRows, stride: 6, unit: 1 }], city)[0], bridges, city)), 24);
+  // The strips read the same joints: inRuns points them at its buffer, so they only need enabling.
+  gl.bindVertexArray(strips.array);
+  [4, 5].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
   const streamCells = cellsOf(chained(streams), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
@@ -654,7 +670,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   await breathe(0.95);
   const walks = walkShelf(laid, ({ rows, pieces, joints }) => {
     // A copy of the roads for the sidewalk pass, in which the rows that were cut never open.
-    const kept = roadCells.sorted.slice();
+    const kept = roadRows.slice();
     rows.forEach((row) => { kept[row * 6 + 5] = 65535; });
     const held = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, held);
@@ -696,7 +712,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       console.warn('Sidewalk worker failed:', error.message);
       cutter.terminate();
     };
-    cutter.postMessage({ roads: roadCells.sorted, size: { width: city.width, depth: city.depth }, laid });
+    cutter.postMessage({ roads: roadRows, size: { width: city.width, depth: city.depth }, laid });
   };
   const pine = woven(pineMesh(), [3, 3]);
   const beast = woven(beastMesh(), [3, 3]);
@@ -989,18 +1005,22 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (moment.natural < 1) {
       blend(() => {
         at = use(programs.road);
-        gl.bindVertexArray(road.array);
-        const ways = runsOf(roadCells.blocks, shown, 3);
+        const ways = runsOf(roadCells.blocks, shown, 2);
         const cut = clearance < 400 ? walksIn(moment.year) : null;
         // A sidewalk has faded out by 420 m (ROAD_FRAGMENT), so no block farther off is sent for it.
-        const beside = runsOf(roadCells.blocks, (block) => shown(block) && Math.hypot(...eye.map((v, i) => block.ball[i] - v)) < 420 + block.ball[3], 3);
+        const beside = runsOf(roadCells.blocks, (block) => shown(block) && Math.hypot(...eye.map((v, i) => block.ball[i] - v)) < 420 + block.ball[3], 2);
         // Sidewalks, then the asphalt. In the past the earth goes under both, and what is paved comes last (lay, ROAD_VERTEX).
         const paved = clearance < 400 ? [[1, 0], [0, 0]] : [[0, 0]];
         (moment.year <= source.PAST ? [[0, 1], ...paved.map(([walk]) => [walk, walk ? 0 : 2])] : paved).forEach(([walk, lay]) => {
           gl.uniform1f(at('walk'), walk);
           gl.uniform1f(at('lay'), lay);
+          const held = walk && cut ? cut.held : road.held;
           gl.bindVertexArray(road.array);
-          inRuns(walk && cut ? { held: cut.held, count: road.count } : road, walk ? beside : ways, 12, [[4, 0], [2, 8]], roadJoints);
+          inRuns({ held, count: road.count }, walk ? beside : ways, 12, [[4, 0], [2, 8]], roadJoints);
+          // The sidewalk lies at the two edges and the past's earth pass draws no highway, so neither needs the strips.
+          const face = walk || lay === 1 ? road : strips;
+          gl.bindVertexArray(face.array);
+          inRuns({ held, count: face.count }, highway, 12, [[4, 0], [2, 8]], roadJoints);
           if (!walk || !cut?.pieces.many) return;
           gl.bindVertexArray(cut.pieces.array);
           scatter(cut.pieces.count, cut.pieces.many);

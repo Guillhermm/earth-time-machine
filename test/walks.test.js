@@ -125,6 +125,7 @@ test('the scene draws the cut copy and the pieces in the sidewalk pass, near the
   let [walk, array] = [0, null];
   const given = {
     moment: { natural: 0, year: 2026 }, clearance: 2, eye: [0, 2, 0], road,
+    strips: { array: 'strips', held: 'all', count: 24 }, highway: ['highway'],
     roadCells: { blocks: [{ ball: [10, 0, 10, 40], run: 'near' }, { ball: [3000, 0, 0, 40], run: 'far' }] },
     roadJoints: 'joints', source: { PAST }, programs: {}, use: () => (name) => name, blend: (paint) => paint(), shown: () => true,
     runsOf: (blocks, keep) => blocks.filter(keep).map((block) => block.run),
@@ -139,9 +140,17 @@ test('the scene draws the cut copy and the pieces in the sidewalk pass, near the
     new Function(...Object.keys(all), `let at; ${code}`)(...Object.values(all));
     return drawn;
   };
-  assert.deepEqual(draw({}), [[1, 'roads', 'cut', 'near'], [1, 'pieces', 3], [0, 'roads', 'all', 'near', 'far']]);
+  // The highway goes whole in each pass, its asphalt on the face cut into strips; its sidewalk and the past's earth do not.
+  assert.deepEqual(draw({}), [
+    [1, 'roads', 'cut', 'near'], [1, 'roads', 'cut', 'highway'], [1, 'pieces', 3],
+    [0, 'roads', 'all', 'near', 'far'], [0, 'strips', 'all', 'highway'],
+  ]);
   // In the past the earth goes under first (lay).
-  assert.deepEqual(draw({ moment: { natural: 0, year: 2000 } }), [[0, 'roads', 'all', 'near', 'far'], [1, 'roads', 'all', 'near'], [0, 'roads', 'all', 'near', 'far']]);
+  assert.deepEqual(draw({ moment: { natural: 0, year: 2000 } }), [
+    [0, 'roads', 'all', 'near', 'far'], [0, 'roads', 'all', 'highway'],
+    [1, 'roads', 'all', 'near'], [1, 'roads', 'all', 'highway'],
+    [0, 'roads', 'all', 'near', 'far'], [0, 'strips', 'all', 'highway'],
+  ]);
 });
 
 test('earth tints only the ends that go under, never a sidewalk that was not cut', () => {

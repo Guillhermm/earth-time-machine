@@ -5,7 +5,8 @@ import { EVIDENCE } from '../src/evidence.js';
 import { BRIDGE_VERTEX, CENTER, ROAD_FRAGMENT, ROAD_VERTEX, STREAM_FRAGMENT } from '../src/city/shaders.js';
 import { compile } from './glsl.js';
 import { broadOf } from '../src/city/walks.js';
-import { drapeRoads, jointsOf, markLooseEnds } from '../src/city/joints.js';
+import { drapedRoads, jointsOf, markLooseEnds, onDrawnGround, roadFace, STRIPS } from '../src/city/joints.js';
+import { cityHeight, drape } from '../tools/build_drape.mjs';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { lanesNear, lotPatches, changedPatches, takenCells } from '../src/city/trees.js';
 
@@ -203,7 +204,7 @@ test('only an end with no other road of its time is loose, and the shader gets i
     const long = Math.hypot(marked[i - (i % 2)], marked[i - (i % 2) + 1]);
     assert.equal(v * (long <= Number(freed) ? back : 1), plain[i], `${i}`);
   });
-  assert.match(SCENE, /markLooseEnds\(roadCells\.sorted, jointsOf\(/);
+  assert.match(SCENE, /markLooseEnds\(roadRows, jointsOf\(/);
 });
 
 test('no slant of the city is short enough to pass for a loose end, and only earth runs out', () => {
@@ -355,21 +356,80 @@ test('in the past the highway has no open end but those at the border and those 
   [1975, 2000].forEach((year) => assert.deepEqual(openEnds(year).map(([lon, lat]) => `${lon.toFixed(5)} ${lat.toFixed(5)}`).sort(), listed, `${year}`));
 });
 
-test('ground that rises under a long stretch of highway does not cut it in two', () => {
-  // A mound of 2 m along a stretch of 200 m.
-  const flat = { width: 65535, depth: 65535 };
-  const mound = (x) => Math.max(0, 2 - Math.abs(x - 1075) / 20);
+// What ground inside a short part, or between two lines of the face, still covers.
+const COVERED = [1800, 75];
+// Meters of highway in parts with the ground more than `limit` over their face somewhere, looked at finer than the parting
+// looks.
+// The face runs between the ground at its four corners.
+const buried = (table, size, heightAt, limit) => {
+  let meters = 0;
+  for (let i = 0; i < table.length; i += 6) {
+    if (table[i + 4] % 4 < 2) continue;
+    const [ax, az, bx, bz] = [0, 1, 2, 3].map((k) => (table[i + k] / 65535) * (k % 2 ? size.depth : size.width));
+    const long = Math.hypot(bx - ax, bz - az);
+    const half = (table[i + 4] - (table[i + 4] % 4)) / 200;
+    const [u, v] = long ? [((bz - az) / long) * half, ((ax - bx) / long) * half] : [0, 0];
+    const corner = (t, o) => heightAt(ax + (bx - ax) * t + u * o, az + (bz - az) * t + v * o);
+    const lines = Array.from({ length: STRIPS + 1 }, (_, k) => (k / STRIPS) * 2 - 1);
+    const ends = lines.map((o) => [corner(0, o), corner(1, o)]);
+    const steps = Math.max(1, Math.ceil(long));
+    let over = false;
+    for (let k = 0; k <= steps && !over; k++) {
+      const t = k / steps;
+      for (let o = -1; o <= 1 && !over; o += 0.25) {
+        const n = Math.min(STRIPS - 1, Math.floor(((o + 1) / 2) * STRIPS));
+        const across = ((o + 1) / 2) * STRIPS - n;
+        const [left, right] = [n, n + 1].map((l) => ends[l][0] + (ends[l][1] - ends[l][0]) * t);
+        const face = left + (right - left) * across;
+        over = corner(t, o) - face > limit;
+      }
+    }
+    if (over) meters += long;
+  }
+  return Math.round(meters);
+};
+
+test('ground that rises under a long stretch of highway, along its middle or toward one side, parts it', () => {
+  const size = { width: 65535, depth: 65535 };
   const table = Uint16Array.from([1000, 500, 1200, 500, 1402, 0, 1000, 900, 1200, 900, 700, 0]);
-  const parted = drapeRoads(table, flat, mound);
-  const parts = Array.from({ length: parted.length / 6 }, (_, i) => [...parted.slice(i * 6, i * 6 + 6)]);
-  const highway = parts.filter((row) => row[4] === 1402);
-  assert.equal(parts.length - highway.length, 1, 'other roads stay as they are');
-  assert.ok(highway.length > 3, `${highway.length}`);
-  assert.deepEqual([highway[0][0], highway.at(-1)[2]], [1000, 1200]);
-  highway.forEach(([a, , b], i) => {
-    if (i) assert.equal(a, highway[i - 1][2], 'end to end');
-    for (let t = 0; t <= 1; t += 0.1) assert.ok(mound(a + (b - a) * t) - (mound(a) + (mound(b) - mound(a)) * t) < 0.25);
+  // A mound of 2 m under the middle of the road, and one under its edge only, 7 m to the side.
+  const middle = (x) => Math.max(0, 2 - Math.abs(x - 1075) / 20);
+  const [left, right] = [-1, 1].map((side) => (x, z) => Math.max(0, 2 - Math.abs(x - 1075) / 20) * Math.min(1, Math.max(0, (z - 500) * side - 4) / 3));
+  [middle, left, right].forEach((ground) => {
+    const parts = drape(table, size, ground);
+    const count = parts.length / 6;
+    assert.ok(count > 3, `${count}`);
+    assert.deepEqual([parts[0], parts.at(-4)], [1000, 1200]);
+    for (let n = 1; n < count; n++) assert.equal(parts[n * 6], parts[n * 6 - 4], 'end to end');
+    assert.equal(buried(parts, size, ground, 0.6), 0);
+    const all = drapedRoads(table, parts);
+    assert.equal(all.length, parts.length + 6, 'other roads stay as they are');
   });
+});
+
+test('on the city’s own ground the highway stays parted, and drape.bin is up to date', () => {
+  const { heightAt, roads } = cityHeight(new URL('../data/city/caraguatatuba/', import.meta.url));
+  const stored = u16('drape.bin');
+  assert.deepEqual(Buffer.from(stored.buffer, stored.byteOffset, stored.byteLength).equals(Buffer.from(drape(roads, city, heightAt).buffer)), true, 'run node tools/build_drape.mjs');
+  const table = drapedRoads(roads, stored);
+  const deep = [0.25, 0.5].map((limit) => buried(table, city, heightAt, limit));
+  assert.ok(deep[0] <= COVERED[0] && deep[1] <= COVERED[1], `${deep} m over 0.25 and 0.5 m, of ${buried(roads, city, heightAt, 0.25)} and ${buried(roads, city, heightAt, 0.5)} unparted`);
+});
+
+test('the face of a road is cut into strips across, so that it lies on a slope', () => {
+  const face = roadFace();
+  const sides = [...new Set(Array.from({ length: face.length / 3 }, (_, n) => face[n * 3 + 2]))].sort((a, b) => a - b);
+  assert.deepEqual(sides, [-0.5, -0.25, 0, 0.25, 0.5]);
+  assert.equal(face.length, STRIPS * 18);
+  assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /const strips = mesh\(roadFace\(\), roadRows/);
+});
+
+test('a street that meets the highway comes up to the ground the highway stands on', () => {
+  const table = Uint16Array.from([0, 0, 100, 0, 702, 0, 100, 0, 100, 50, 700, 0, 100, 50, 200, 50, 700, 0]);
+  const out = onDrawnGround(table, Float32Array.from({ length: 12 }, (_, i) => i));
+  assert.deepEqual([...out.slice(6, 12)], [4, 5, 6, 7, 1, 0]);
+  assert.deepEqual([...out.slice(16, 18)], [0, 0]);
+  assert.match(ROAD_VERTEX, /float h = max\(highway, mix\(drawn\.x, drawn\.y, corner\.x\)\) > 0\.5 \? surfaceAt\(p\) : heightAt\(p\);/);
 });
 
 test('a road and its deck appear at one moment', () => {
@@ -379,7 +439,6 @@ test('a road and its deck appear at one moment', () => {
   [2009.5, 2009.99, 2010, 2022].forEach((x) => assert.equal(hides({ x }, { y: 2010 / 65535 }), x < 2010, `${x}`));
 });
 
-test('the highway is parted before it is laid, and lies on the ground as it is drawn', () => {
-  assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /cellsOf\(drapeRoads\(roads, city,/);
-  assert.match(ROAD_VERTEX, /highway > 0\.5 \? surfaceAt\(p\) : heightAt\(p\)/);
+test('the highway is laid in the parts of drape.bin', () => {
+  assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /drapedRoads\(roads, drape\)[\s\S]*onDrawnGround\(roadRows,/);
 });
