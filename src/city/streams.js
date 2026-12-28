@@ -25,6 +25,23 @@ export const chained = (streams, { width, depth } = { width: 65535, depth: 65535
   const joins = (i, k) => k >= 0 && k < count && streams[k * 6 + 2] === streams[i * 6] && streams[k * 6 + 3] === streams[i * 6 + 1];
   const previous = (i) => (i < 0 ? -1 : joins(i, i - 1) ? i - 1 : before_(i) >= 0 && carried(before_(i), i) ? before_(i) : -1);
   const following = (i) => (i < 0 ? -1 : i + 1 < count && joins(i + 1, i) ? i + 1 : after_(i) >= 0 && carried(i, after_(i)) ? after_(i) : -1);
+  // Two ways drawn toward or away from one point make a single creek where one lies ahead of the other.
+  const spokes = new Map();
+  for (let i = 0; i < count; i++) {
+    for (const [end, far] of [[0, 2], [2, 0]]) {
+      const key = `${streams[i * 6 + end]} ${streams[i * 6 + end + 1]}`;
+      spokes.set(key, [...(spokes.get(key) ?? []), [streams[i * 6 + far], streams[i * 6 + far + 1]]]);
+    }
+  }
+  const goesOn = (k, end) => {
+    const x = streams[k * 6 + end], z = streams[k * 6 + end + 1];
+    const toward = (to) => [(to[0] - x) * width, (to[1] - z) * depth];
+    const [bx, bz] = toward([streams[k * 6 + 2 - end], streams[k * 6 + 3 - end]]);
+    return spokes.get(`${x} ${z}`).some((spoke) => {
+      const [ox, oz] = toward(spoke);
+      return -(ox * bx + oz * bz) > 0.5 * Math.hypot(ox, oz) * Math.hypot(bx, bz);
+    });
+  };
   for (let i = 0; i < count; i++) {
     out.set(streams.subarray(i * 6, i * 6 + 6), i * STRIDE);
     const one = previous(i), two = previous(one);
@@ -36,7 +53,7 @@ export const chained = (streams, { width, depth } = { width: 65535, depth: 65535
     const n2 = later >= 0 ? point(later, 2) : n1;
     out.set([...p2, ...p1, ...n1, ...n2, streams[(one >= 0 ? one : i) * 6 + 4], streams[(next >= 0 ? next : i) * 6 + 4]], i * STRIDE + 6);
     const head = one < 0 ? i : previous(one) < 0 ? one : -1, foot = next < 0 ? i : following(next) < 0 ? next : -1;
-    const dead = (map, k, end) => (k >= 0 && !map.has(`${streams[k * 6 + end]} ${streams[k * 6 + end + 1]}`) ? 65535 : 0);
+    const dead = (map, k, end) => (k >= 0 && !map.has(`${streams[k * 6 + end]} ${streams[k * 6 + end + 1]}`) && !goesOn(k, end) ? 65535 : 0);
     out.set([dead(ends, head, 0), dead(starts, foot, 2)], i * STRIDE + 16);
   }
   const long = (i) => Math.hypot(((streams[i * 6 + 2] - streams[i * 6]) / 65535) * width, ((streams[i * 6 + 3] - streams[i * 6 + 1]) / 65535) * depth);
