@@ -2294,6 +2294,10 @@ test('the far shape of a sown street takes the farther forms, and that of a fini
 test('the two streets north of the school hide only the seven footprints their models stand on', () => {
   const north = ['tabatingaNorteTravessa', 'tabatingaNorteBeco'].map((id) => streets.find((s) => s.id === id));
   assert.ok(north.every((s) => s.sown));
+  north.forEach((one) => {
+    const bytes = Object.values(landmarkShapes(one)).flat().reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+    assert.ok(bytes < 20e6, `${one.id} ${bytes}`);
+  });
   const gone = hidden(north);
   assert.equal(gone.length, 7);
   const houses = north.flatMap((s) => [...of(s.id, 'villa'), ...of(s.id, 'flats')]);
