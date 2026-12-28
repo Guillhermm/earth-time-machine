@@ -1,7 +1,8 @@
 // Each stretch of river, as streams.bin holds it (x0, z0, x1, z1, width, distance along), followed by the two points before its start
 // and the two after its end on the same river. Where a river begins or ends, the missing points repeat the last one known.
-// Last come the widths of the stretch before and the one after, so a river that widens does so without steps.
-export const STRIDE = 16;
+// Then the widths of the stretch before and the one after, so a river that widens does so without steps. Last, whether the
+// head and the foot the stretch sees are true ends, where nothing goes on: at a junction the chain stops, the water does not.
+export const STRIDE = 18;
 // The distance along is told in decimeters, and added up from the head of each river across its ways: the meters of the
 // table, rounded at each stretch and starting again with each way, made whatever is drawn along the water jump.
 export const chained = (streams, { width, depth } = { width: 65535, depth: 65535 }) => {
@@ -34,6 +35,9 @@ export const chained = (streams, { width, depth } = { width: 65535, depth: 65535
     const n1 = next >= 0 ? point(next, 2) : point(i, 2);
     const n2 = later >= 0 ? point(later, 2) : n1;
     out.set([...p2, ...p1, ...n1, ...n2, streams[(one >= 0 ? one : i) * 6 + 4], streams[(next >= 0 ? next : i) * 6 + 4]], i * STRIDE + 6);
+    const head = one < 0 ? i : previous(one) < 0 ? one : -1, foot = next < 0 ? i : following(next) < 0 ? next : -1;
+    const dead = (map, k, end) => (k >= 0 && !map.has(`${streams[k * 6 + end]} ${streams[k * 6 + end + 1]}`) ? 65535 : 0);
+    out.set([dead(ends, head, 0), dead(starts, foot, 2)], i * STRIDE + 16);
   }
   const long = (i) => Math.hypot(((streams[i * 6 + 2] - streams[i * 6]) / 65535) * width, ((streams[i * 6 + 3] - streams[i * 6 + 1]) / 65535) * depth);
   const told = new Set();

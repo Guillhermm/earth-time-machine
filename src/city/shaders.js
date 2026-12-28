@@ -1365,10 +1365,14 @@ layout(location = 2) in vec2 wideAlong;
 layout(location = 3) in vec4 upstream;
 layout(location = 4) in vec4 downstream;
 layout(location = 5) in vec2 beside;
+// 1 where the head or the foot this stretch sees is a true end (streams.js).
+layout(location = 6) in vec2 dead;
 out vec3 spot;
 flat out vec2 halves;
 // The end of a river that goes on into wide water, and the way it goes on.
 flat out vec4 meets;
+// The meters along the way on over which the water thins out.
+flat out vec2 thins;
 // The strip as drawn, pulled toward the eye: unlike spot, what is interpolated of it lies on the pixel's own ray.
 out vec3 drawn;
 // The stretch and two more on each side of it, so that where stretches overlap each reads the same river.
@@ -1386,8 +1390,8 @@ float woodedAt(vec2 w) {
   float mapped = float(abs(texelFetch(taken, ivec2(floor(w / 8.0)), 0).r * 255.0 - ${WOODS}.0) < 0.5);
   return mapped;
 }
-// Rivers narrower than this run on into wide water that is within BESIDE meters of their end, over ONWARD meters.
-const float NARROW = 8.0, BESIDE = 8.0, ONWARD = 5.0;
+// A river narrower than NARROW whose true end has wide water within 10 m goes on into it, ONWARD meters if it is on its edge.
+const float NARROW = 8.0, ONWARD = 5.0;
 // Which way the wide water lies from a point, and straight on where it cannot be told.
 vec2 toWater(vec2 p, vec2 onward) {
   vec2 down = vec2(bankAt((p - vec2(3.0, 0.0)) / span).y - bankAt((p + vec2(3.0, 0.0)) / span).y, bankAt((p - vec2(0.0, 3.0)) / span).y - bankAt((p + vec2(0.0, 3.0)) / span).y);
@@ -1424,20 +1428,32 @@ void main() {
   bool footNext = !footHere && distance(ahead.zw, ahead.xy) < 0.01, headNext = !headHere && distance(back.xy, back.zw) < 0.01;
   vec2 foot = footHere ? b : ahead.xy, head = headHere ? a : back.zw;
   meets = vec4(-1e6);
+  thins = vec2(0.0, 1.0);
+  float further = 0.0;
   if (surveyed > 0.0 && wide < NARROW) {
-    if ((footHere || footNext) && bankAt(foot / span).y < BESIDE) {
-      meets = vec4(foot, toWater(foot, footHere ? b - a : ahead.xy - b));
-      vec2 on = foot + meets.zw * ONWARD;
-      if (footHere) ahead = vec4(on, on);
-      else ahead.zw = on;
-    } else if ((headHere || headNext) && bankAt(head / span).y < BESIDE) {
-      meets = vec4(head, toWater(head, headHere ? a - b : back.zw - a));
-      vec2 on = head + meets.zw * ONWARD;
-      if (headHere) back = vec4(on, on);
-      else back.xy = on;
+    // The end seen, if it is one where nothing goes on, and the way the river was heading into it.
+    bool atFoot = (footHere || footNext) && dead.y > 0.5, atHead = !atFoot && (headHere || headNext) && dead.x > 0.5;
+    if (atFoot || atHead) {
+      vec2 end = atFoot ? foot : head;
+      vec2 way = toWater(end, atFoot ? (footHere ? b - a : ahead.xy - b) : (headHere ? a - b : back.zw - a));
+      // How far on the wide water begins, if it does within reach.
+      float gap = -1.0;
+      for (int i = 0; i <= 10; i++) if (gap < 0.0 && bankAt((end + way * float(i)) / span).y <= 0.5) gap = float(i);
+      if (gap >= 0.0) {
+        // A river on the water's edge opens out over its last meters; one short of it stays whole until it gets there.
+        bool touching = bankAt(end / span).y <= 1.5;
+        meets = vec4(end + way * (touching ? 0.0 : gap), way);
+        thins = touching ? vec2(-3.0, ONWARD) : vec2(0.0, 2.0);
+        further = (touching ? ONWARD : gap + 2.0);
+        vec2 on = end + way * further;
+        if (atFoot && footHere) ahead = vec4(on, on);
+        else if (atFoot) ahead.zw = on;
+        else if (headHere) back = vec4(on, on);
+        else back.xy = on;
+      }
     }
   }
-  float along = mix(-rim, size + rim, corner.x), across = corner.z * 2.0 * rim;
+  float along = mix(-max(rim, further), size + max(rim, further), corner.x), across = corner.z * 2.0 * rim;
   vec2 p = a + flow * along + vec2(-flow.y, flow.x) * across;
   float h = mix(lowBack.z, lowAhead.x, clamp(along / size, 0.0, 1.0));
   spot = vec3(p.x, h, p.y);
@@ -1455,6 +1471,7 @@ flat in vec3 lowBack, lowAhead, lopBack;
 flat in vec3 sized;
 flat in vec2 lopAhead, halves;
 flat in vec4 meets;
+flat in vec2 thins;
 // Stretches overlap where they meet. Step 0 marks the spots any of them covers, step 1 paints each spot once,
 // step 2 gives the ground back its own depth, so nothing standing by the river is cut by the water drawn in front of it.
 uniform float step;
@@ -1680,7 +1697,7 @@ void main() {
   float spread = atMouth * smoothstep(-32.0, 0.0, seaward);
   deep += 3.5 * spread;
   // Over its last meters into wide water the banks open, and water and banks thin out over the other's.
-  float past_ = dot(p.xz - meets.xy, meets.zw), joining = distance(p.xz, meets.xy) < 2.0 * ONWARD ? smoothstep(-3.0, ONWARD, past_ + 1.5 * (noise(p.xz * 0.9) - 0.5)) : 0.0;
+  float past_ = dot(p.xz - meets.xy, meets.zw), joining = distance(p.xz, meets.xy) < 2.0 * ONWARD ? smoothstep(thins.x, thins.y, past_ + 1.5 * (noise(p.xz * 0.9) - 0.5)) : 0.0;
   // It waves a little over some meters.
   if (sandy > 0.0) deep += sandy * 0.45 * (noise(vec2(along / 6.0, north * 5.0)) - 0.5);
   if (deep < -1.8 - 4.0 * spread - 2.4 * sandy) discard;

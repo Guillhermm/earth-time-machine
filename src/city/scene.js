@@ -507,7 +507,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   gl.bindVertexArray(strips.array);
   [4, 5].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
   const streamCells = cellsOf(chained(streams, city), STRIDE, city);
-  const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
+  const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28], [2, 32]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
   const bridge = mesh(deckMesh(), long, [[4, 0], [2, 8]], 12);
   const [tree, roughTree] = [false, true].map((coarse) => mesh(treeMesh(coarse)));

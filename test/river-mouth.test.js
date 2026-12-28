@@ -444,9 +444,11 @@ test('a creek that ends on or beside wide water goes on into it, thins out over 
   // Every true end is looked at, at the foot and at the head, from the stretches that see it, and nowhere along a river.
   assert.match(STREAM_VERTEX, /bool footHere = distance\(ahead\.xy, b\) < 0\.01, headHere = distance\(back\.zw, a\) < 0\.01;/);
   assert.match(STREAM_VERTEX, /if \(surveyed > 0\.0 && wide < NARROW\)/);
-  assert.match(STREAM_VERTEX, /bankAt\(foot \/ span\)\.y < BESIDE/);
-  assert.match(STREAM_VERTEX, /bankAt\(head \/ span\)\.y < BESIDE/);
-  assert.match(STREAM_FRAGMENT, /float past_ = dot\(p\.xz - meets\.xy, meets\.zw\), joining = distance\(p\.xz, meets\.xy\) < 2\.0 \* ONWARD \? smoothstep\(-3\.0, ONWARD, /);
+  // A creek that passes wide water by has no true end there, and keeps its water and both banks.
+  assert.match(STREAM_VERTEX, /bool atFoot = \(footHere \|\| footNext\) && dead\.y > 0\.5, atHead = !atFoot && \(headHere \|\| headNext\) && dead\.x > 0\.5;\s*if \(atFoot \|\| atHead\) \{/);
+  assert.match(STREAM_VERTEX, /if \(gap >= 0\.0\)/);
+  assert.match(STREAM_VERTEX, /thins = touching \? vec2\(-3\.0, ONWARD\) : vec2\(0\.0, 2\.0\);/);
+  assert.match(STREAM_FRAGMENT, /float past_ = dot\(p\.xz - meets\.xy, meets\.zw\), joining = distance\(p\.xz, meets\.xy\) < 2\.0 \* ONWARD \? smoothstep\(thins\.x, thins\.y, /);
   assert.match(STREAM_FRAGMENT, /max\(reach \+ shift - 0\.3, 0\.35\) \+ 1\.8 \* joining\)/);
   assert.match(STREAM_FRAGMENT, /a \*= ended \* \(1\.0 - joining\);/);
   const onward = (shader) => Number(/ONWARD = ([\d.]+)/.exec(shader)[1]);
