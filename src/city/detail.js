@@ -135,7 +135,7 @@ export const windowIn = (F, hole, out, { frame, shutters, leaves }) => {
     ...[low - INTO, high - 0.06].flatMap((y) => F.block(s - INTO, s + wide + INTO, back, back + 0.065, y, y + 0.06 + INTO, paint)),
     ...Array.from({ length: panes - 1 }, (_, i) => F.block(s + ((i + 1) * wide) / panes - 0.022, s + ((i + 1) * wide) / panes + 0.022, back, back + 0.045, low - INTO, high + INTO, paint)).flat(),
     ...F.block(s - 0.07, s + wide + 0.07, out - 0.02, out + 0.13, low - 0.075, low + INTO, coat([0.82, 0.8, 0.74], 'concrete')),
-    ...F.block(s - 0.05, s + wide + 0.05, out, out + 0.035, high, high + 0.06, coat([0.96, 0.95, 0.9], 'plaster')),
+    ...F.block(s - 0.05, s + wide + 0.05, out + INTO, out + 0.035, high, high + 0.06, coat([0.96, 0.95, 0.9], 'plaster')),
     ...(shutters ? [...shutter(F, s - leaves - 0.015, leaves, out + 0.012, low, high, shutters), ...shutter(F, s + wide + 0.015, leaves, out + 0.012, low, high, shutters)] : []),
   ];
 };

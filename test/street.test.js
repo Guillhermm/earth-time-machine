@@ -2075,6 +2075,8 @@ test('neither the glass, the leaf nor the reveals of an opening share a plane wi
       const spans = [0, 1, 2].map((a) => [0, 10, 20].map((o) => mesh[i + o + a])).map((v) => [Math.min(...v), Math.max(...v)]);
       tris.push({ spans, role: Math.floor(mesh[i + 9]) });
     }
+    // The wall itself lies at no distance out.
+    assert.deepEqual(tris.filter(({ spans: [, , [near, far]] }) => Math.abs(near) < 1e-4 && Math.abs(far) < 1e-4).map(({ role }) => role), []);
     // Only what stands in the opening itself: the sill and the head are on the wall.
     const inside = tris.filter(({ spans: [, [low, high]] }) => low >= hole.low && high <= hole.high);
     const shared = inside.flatMap((p, i) => inside.slice(i + 1).filter((q) => p.role !== q.role && [0, 1, 2].some((a) => p.spans[a][1] - p.spans[a][0] < 1e-6
