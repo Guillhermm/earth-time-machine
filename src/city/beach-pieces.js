@@ -658,8 +658,9 @@ const planks = (F, s0, s1, out, low, high, color, seed, { ragged = 0.07, bare = 
 };
 
 // Boards laid flat one over another, each course in two lengths that meet at its own place.
+// A fence seen from both sides: nothing behind the boards but the joints between them.
 const courses = (F, s0, s1, out, low, high, color, seed) => {
-  const parts = [...F.face(s0, s1, out - 0.04, low, high - 0.1, DARK)];
+  const parts = [];
   for (let y = low, i = 0; y < high - 0.05; i++) {
     const tall = Math.min(high - y, 0.12 + 0.11 * luck(seed + i, 41));
     const joint = s0 + (s1 - s0) * (0.25 + 0.5 * luck(seed + i, 42));
@@ -742,6 +743,9 @@ const crate = (F, s, out, y, color) => [
   ...[s, s + 0.34].flatMap((u) => F.block(u, u + 0.04, out - 0.296, out - 0.004, y, y + 0.29, coat(shade(color, 0.85), 'plaster'))),
 ];
 
+// The unpainted inside of a hut, dim but never black.
+const INSIDE = coat([0.3, 0.21, 0.13], 'timber');
+
 // The sides and the back, seen from the sand.
 const shell = (F, s0, s1, deep, tall, color, seed, light) => {
   const corner = (s, out) => { const [x, , z] = F.at(s, out, 0); return [x, z]; };
@@ -752,13 +756,14 @@ const shell = (F, s0, s1, deep, tall, color, seed, light) => {
       // Flat boards: nobody stands close enough back here to see their edges.
       const n = Math.max(1, Math.round(G.long / 0.21));
       return [
-        ...G.face(0, G.long, -0.03, -0.2, tall - 0.08, DARK),
+        ...G.face(0, G.long, -0.03, -0.2, tall - 0.08, INSIDE),
         ...list(n, (k) => G.face((k * G.long) / n + 0.008, ((k + 1) * G.long) / n - 0.008, 0, -0.2 + 0.2 * luck(seed + i * 60 + k, 8), tall - 0.06 * luck(seed + i * 60 + k, 4), coat(shade(color, 0.72 + 0.5 * luck(seed + i * 60 + k, 2)), 'timber'))),
       ];
     });
 };
 
-// Dark boards behind an open porch: the way in stands open, a window of two panes, a counter boarded in white.
+const INSIDE_BOARDS = [0.34, 0.24, 0.15];
+
 const porch = ({ a, b, deep, tall, color, seed, light }) => {
   const F = front(a, b);
   const back = -1.3;
@@ -774,7 +779,7 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
     ...planks(G, pane.s + pane.wide, door.s, 0, -0.1, tall, color, seed + 40),
     ...planks(G, door.s, door.s + door.wide, 0, 2.1, tall, color, seed + 60),
     ...planks(G, door.s + door.wide, L, 0, -0.1, tall, color, seed + 70),
-    ...G.face(door.s, door.s + door.wide, -0.45, 0, 2.1, DARK),
+    ...planks(G, door.s, door.s + door.wide, -0.45, 0, 2.1, INSIDE_BOARDS, seed + 50),
     // The leaf of the door swung out into the porch.
     ...G.block(door.s + door.wide - 0.04, door.s + door.wide + 0.02, 0.01, 0.72, 0.04, 2.06, coat([0.07, 0.1, 0.24], 'timber')),
     ...G.face(pane.s, pane.s + pane.wide, -0.06, 1.15, 1.95, coat([0.12, 0.17, 0.2], 'glass')),
@@ -794,6 +799,12 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
   return [
     ...wall,
     ...shell(F, 0, L, deep, tall, color, seed, light),
+    // The side walls of the porch, lined with the same boards.
+    ...(light ? [] : [[[0, 0], [0, back]], [[L, back], [L, 0]]].flatMap((ends, i) => {
+      const [u, v] = ends.map(([s, out]) => F.at(s, out, 0)).map(([x, , z]) => [x, z]);
+      const H = front(u, v);
+      return planks(H, 0.02, H.long - 0.02, 0.06, -0.1, tall - 0.04, color, seed + 110 + i * 20);
+    })),
     ...[0.09, L * 0.36, L * 0.68, L - 0.09].flatMap((s, i) => pole(F, s, -0.08, tall + 0.06, shade(WEATHERED, 0.9), seed + i, light)),
     ...roof(F, -0.25, L + 0.3, [0.5, tall + 0.04], [-deep - 0.3, tall + 0.95], [0.4, 0.37, 0.34], seed, light),
     ...(light ? [] : [
@@ -830,6 +841,10 @@ const whitewash = ({ a, b, deep, tall, seed, light }) => {
       ...F.block(door.s - 0.07, door.s + door.wide + 0.07, -0.02, 0.045, 2.05, 2.13, coat(shade(WEATHERED, 0.6), 'timber')),
       ...courses(F, join + 0.04, L - 0.06, -0.12, -0.05, 2.0, WHITEWASH, seed + 80),
       ...[join + 0.04, join + (L - join) * 0.5, L - 0.14].flatMap((s, i) => F.block(s, s + 0.09, -0.11, -0.05, -0.2, 2.08 - 0.09 * luck(seed + i, 67), coat(shade(WEATHERED, 0.75), 'timber'))),
+      // From behind: posts, two rails and a brace.
+      ...[join + 0.1, join + (L - join) * 0.55, L - 0.2].flatMap((s, i) => F.block(s, s + 0.08, -0.215, -0.14, -0.2, 1.93 + 0.06 * luck(seed + i, 63), coat(shade(WEATHERED, 0.85), 'timber'))),
+      ...[0.38, 1.55].flatMap((y) => F.block(join + 0.05, L - 0.08, -0.18, -0.142, y, y + 0.09, coat(shade(WEATHERED, 1.05), 'timber'))),
+      ...F.bar([[join + 0.16, -0.19, 0.45, 0.028], [join + (L - join) * 0.55, -0.19, 1.55, 0.028]], 4, coat(shade(WEATHERED, 0.95), 'timber')),
     ]),
     ...F.block(-0.02, 0.07, -0.05, 0.035, -0.2, tall, coat(shade(WHITEWASH, 0.85), 'timber')),
     ...F.block(join - 0.05, join + 0.04, -0.05, 0.035, -0.2, tall, coat(shade(WHITEWASH, 0.85), 'timber')),

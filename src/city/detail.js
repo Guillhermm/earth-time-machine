@@ -354,6 +354,15 @@ export const conditioner = (F, s, out, up, tone) => {
 const meter = (F, s, out, up) => [
   ...F.block(s, s + 0.34, out, out + 0.11, up, up + 0.46, coat([0.55, 0.56, 0.55], 'concrete')),
   ...F.block(s + 0.025, s + 0.315, out + 0.11, out + 0.125, up + 0.025, up + 0.435, coat([0.66, 0.67, 0.66], 'concrete')),
+  // The joint round the door, its two hinges, the latch and the rust run down from it.
+  ...[[0.016, 0.324, 0.016, 0.444, 0.1105, [0.2, 0.2, 0.19]], [0.012, 0.038, 0.09, 0.145, 0.127, [0.3, 0.26, 0.22]], [0.012, 0.038, 0.33, 0.385, 0.127, [0.3, 0.26, 0.22]], [0.27, 0.29, 0.15, 0.19, 0.127, [0.22, 0.21, 0.2]]]
+    .flatMap(([s0, s1, y0, y1, o, color]) => F.face(s + s0, s + s1, out + o, up + y0, up + y1, coat(color, 'concrete'))),
+  ...[[0.272, 0.008, 0.07], [0.286, 0.005, 0.11]].flatMap(([x, w, foot]) => F.face(s + x, s + x + w, out + 0.1265, up + foot, up + 0.15, coat([0.5, 0.4, 0.31], 'concrete'))),
+  // The glass the dial is read through.
+  ...Array.from({ length: 10 }, (_, i) => {
+    const rim = (k) => F.at(s + 0.17 + 0.068 * Math.cos((k * Math.PI) / 5), out + 0.148, up + 0.29 + 0.068 * Math.sin((k * Math.PI) / 5));
+    return tri(F.at(s + 0.17, out + 0.148, up + 0.29), rim(i), rim(i + 1), coat([0.24, 0.31, 0.36], 'glass'));
+  }).flat(),
   ...F.bar([[s + 0.17, out + 0.12, up + 0.29, 0.07], [s + 0.17, out + 0.15, up + 0.29, 0.066]], 10, coat([0.2, 0.26, 0.3], 'glass')),
   // Its conduit goes back into the wall by an elbow.
   ...F.bar([[s + 0.17, out + 0.04, up + 0.46, 0.02], [s + 0.17, out + 0.04, up + 2.2, 0.02], [s + 0.17, out + 0.02, up + 2.24, 0.02], [s + 0.17, out - 0.03, up + 2.25, 0.02]], 6, coat([0.4, 0.4, 0.4], 'concrete')),
