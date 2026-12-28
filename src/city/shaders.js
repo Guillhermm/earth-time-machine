@@ -1429,7 +1429,7 @@ uniform float step;
 uniform vec4 mouth, shoals[2];
 out vec4 color;
 const float CUT = 0.3;
-struct Near { float off, along, level; vec2 axis, flow; float woods; };
+struct Near { float off, along, level; vec2 axis, flow; float woods; vec2 course; };
 vec2 pts[6];
 float low[6], s[6], lop[5];
 void chain() {
@@ -1457,7 +1457,7 @@ float levelAt(vec2 p) {
 // The river runs along a smooth curve through the middles of the stretches, bent at each mapped point: OpenStreetMap
 // draws rivers with corners that the water does not have. Four bends are known here, enough for every spot this stretch covers.
 Near nearest(vec2 p) {
-  Near best = Near(1e9, 0.0, low[2], pts[2], normalize(pts[3] - pts[2] + 1e-6), lop[2]);
+  Near best = Near(1e9, 0.0, low[2], pts[2], normalize(pts[3] - pts[2] + 1e-6), lop[2], pts[3] - pts[2]);
   for (int k = 1; k < 5; k++) {
     vec2 p0 = (pts[k - 1] + pts[k]) * 0.5, p1 = pts[k], p2 = (pts[k] + pts[k + 1]) * 0.5;
     vec3 l = vec3((low[k - 1] + low[k]) * 0.5, low[k], (low[k] + low[k + 1]) * 0.5);
@@ -1479,7 +1479,10 @@ Near nearest(vec2 p) {
         vec2 axis = from + d * q;
         float off = distance(p, axis);
         // Ties go upstream, which every stretch that sees both agrees on.
-        if (off < best.off) best = Near(off, mix(fromAlong, toAlong, q), mix(fromLevel, toLevel, q), axis, d / size, mix(lop[k - 1], lop[k], u - 0.25 * (1.0 - q)));
+        if (off < best.off) {
+          best = Near(off, mix(fromAlong, toAlong, q), mix(fromLevel, toLevel, q), axis, d / size, mix(lop[k - 1], lop[k], u - 0.25 * (1.0 - q)),
+            mix(p1 - p0, p2 - p1, u - 0.25 * (1.0 - q)));
+        }
       }
       from = to;
       fromLevel = toLevel;
@@ -1558,7 +1561,7 @@ vec4 creek(vec3 p, vec3 look, vec2 flow, float across, float along, float half_)
     vec3 c = mix(body, above, mirror);
     c += vec3(1.0, 0.95, 0.8) * pow(max(dot(up, sun), 0.0), 300.0) * sunlit * 0.8;
     // A broken thread of light where the surface climbs the mud, and stones that stand out of the shallows.
-    c += sky * 0.5 * smoothstep(-0.06, -0.01, e) * smoothstep(0.45, 0.75, noise(q * 7.0));
+    c += sky * 0.25 * smoothstep(-0.05, -0.01, e) * smoothstep(0.55, 0.8, noise(q * 7.0));
     vec4 standing = strewnAt(q * vec2(3.0, 3.6) + 11.0, 0.3 * smoothstep(-0.4, -0.05, e));
     vec3 top = mix(vec3(0.2, 0.19, 0.16), vec3(0.46, 0.41, 0.32), fract(standing.w * 5.7)) * (0.8 + 0.4 * noise(q * 14.0)) * (1.0 + 0.9 * standing.z);
     c = mix(c, top * lightOn(at, vec3(0.0, 1.0, 0.0), sunlit), standing.x * fine);
@@ -1582,9 +1585,9 @@ vec4 creek(vec3 p, vec3 look, vec2 flow, float across, float along, float half_)
   soil = mix(soil, mix(vec3(0.33, 0.17, 0.05), vec3(0.45, 0.34, 0.1), fract(leaf.w * 11.0)) * (0.8 + 0.8 * abs(leaf.z)), leaf.x * fine);
   // Grass hangs over the lip in tufts, its blades down the slope.
   float tuft = noise(vec2(a * 1.4, sign(x) * 5.0));
-  float blade = noise(vec2(a * 26.0 + e * 9.0 * (noise(vec2(a * 3.0, 2.0)) - 0.5), e * 2.2));
-  float grown = smoothstep(-0.04, 0.04, up + 1.6 * (tuft - 0.5) + 0.6 * (blade - 0.5) - 0.6);
-  vec3 green = mix(vec3(0.07, 0.11, 0.025), vec3(0.27, 0.36, 0.09), blade) * (0.8 + 0.4 * noise(q * 6.0));
+  float blade = noise(vec2(a * 34.0 + e * 11.0 * (noise(vec2(a * 3.0, 2.0)) - 0.5), e * 7.0));
+  float grown = smoothstep(-0.04, 0.04, up + 1.6 * (tuft - 0.5) + 0.5 * (blade - 0.5) + 0.5 * (noise(q * 11.0) - 0.5) - 0.6);
+  vec3 green = mix(vec3(0.07, 0.11, 0.025), vec3(0.27, 0.36, 0.09), 0.6 * blade + 0.4 * noise(q * 17.0)) * (0.8 + 0.4 * noise(q * 6.0));
   soil = mix(soil, green, grown);
   // The slope faces the water, so one bank takes the sun and the other stands in its own shade.
   float steep = SUNK / SLOPE * 3.5 * up * (1.0 - up) + 0.1;
@@ -1723,7 +1726,9 @@ void main() {
   if (a < 0.003) { if (close <= 0.0) discard; }
   vec3 rgb = (hazed(shaded(c, p, 0.2), p) * water + hazed(shaded(wall, p, 0.2), p) * cut) / max(water + cut + damp, 1e-4);
   if (close > 0.0) {
-    vec4 near_ = creek(p, dir, flow, across, along, max(reach + shift - 0.3, 0.35));
+    // Its banks are read along the curve's own heading, or they step where one chord hands over to the next.
+    vec2 course = normalize(at.course + 1e-6);
+    vec4 near_ = creek(p, dir, course, across < 0.0 ? -off : off, along, max(reach + shift - 0.3, 0.35));
     rgb = mix(rgb, hazed(shaded(near_.rgb, p, 0.2), p), close);
     a = mix(a, near_.a * fade, close);
   }
