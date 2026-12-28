@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, hasSward, gather, lawnsOf, shapeOf, sow, sowable, supply } from '../src/city/sward.js';
+import { LAWN_ROLE } from '../src/city/street.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { streetscape } from '../src/city/street.js';
@@ -265,4 +266,32 @@ test('a sown crown has the very leaves of a card crown: flowers by the bough, de
   const cards = drawn.filter((_, i) => drawn[i - (i % 10) + 9] >= LEAF_CARD);
   assert.deepEqual(crownLeaves(item).flatMap(({ at, size, kind, tone, n }) => card(at, size, kind, tone, n)), cards);
   assert.equal(crownLeaves(item).length, 120 + 24);
+});
+
+test('a mown lawn by a street wears a ragged floor under clumps that keep off bare earth, and none in the light modes', () => {
+  const soil = { kind: 'ground', surface: 'soil', color: [0.4, 0.3, 0.2], path: [[4, 2], [8, 2], [8, 5], [4, 5]], y: 0.13, loose: true };
+  const lawn = { kind: 'ground', surface: 'lawn', mown: true, color: [0.3, 0.4, 0.16], path: [[0, 0], [20, 0], [20, 12], [0, 12]], y: 0.11, ragged: 0.45, seed: 3, bare: [soil.path] };
+  const street = { model: 'street', sown: true, x: 100, z: 50, from: 2021, to: 9999, items: [lawn] };
+  const clumps = sow([street]);
+  assert.ok(clumps.length > 3000 && clumps.length < 240 / 0.15 ** 2, `${clumps.length} clumps`);
+  assert.ok(clumps.every(({ name }) => name.startsWith('mown-')));
+  const at = clumps.map(({ row: [x, z] }) => [x - 100, z - 50]);
+  assert.ok(at.every(([x, z]) => x > -0.8 && x < 20.8 && z > -0.8 && z < 12.8));
+  assert.ok(at.every(([x, z]) => !(x > 4 && x < 8 && z > 2 && z < 5)), 'none on the bare earth');
+  assert.ok(at.some(([x]) => x < 0) && at.some(([x]) => x > 20), 'the edge is not ruled');
+  assert.equal(new Set(clumps.map(({ row }) => row[10].toFixed(2))).size > 20, true, 'no two greens alike for long');
+  assert.deepEqual(lawnsOf(street).map(([i]) => i), [0]);
+  const field = arrange(clumps);
+  const drawn = (detail) => [...gather(field, [110, 1.6, 56], 2026, detail).values()].reduce((n, rows) => n + rows.length / PLANT, 0);
+  assert.ok(drawn(1) > 1000);
+  assert.equal(drawn(0.7), 0);
+  [0, 1, 2, 3].forEach((v) => assert.deepEqual(shapeOf(`mown-${v}`).map((points) => points.length / 30), [12, 5]));
+});
+
+test('the floor of a mown lawn breaks up at its rim and changes color from spot to spot', () => {
+  const lawn = { kind: 'ground', surface: 'lawn', mown: true, color: [0.3, 0.4, 0.16], path: [[0, 0], [20, 0], [20, 12], [0, 12]], y: 0.11, ragged: 0.45, seed: 3 };
+  const floor = streetscape({ items: [lawn], sown: true }).floor;
+  const corners = Array.from({ length: floor.length / 10 }, (_, i) => floor.slice(i * 10, i * 10 + 10));
+  assert.ok(corners.every((c) => c[9] !== LAWN_ROLE), 'not the flat lawn of the landmark shader');
+  assert.equal(new Set(corners.map((c) => c.slice(6, 9).map((v) => v.toFixed(2)).join())).size, 3, 'dull, parched and worn');
 });

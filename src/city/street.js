@@ -854,11 +854,12 @@ const blocks = (x, z, [a, b, c]) => {
   const within = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 1e-6 && (sides.every((v) => v >= 0) || sides.every((v) => v <= 0));
   return within || offSegment(x, z, a, b) < CLEAR || offSegment(x, z, b, c) < CLEAR || offSegment(x, z, c, a) < CLEAR;
 };
-// Whether a spot is on a patch laid on the ground, or so near it that a clump would reach over its edge.
-const onPatch = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
+const insideRing = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
   const [bx, bz] = ring[(i + 1) % ring.length];
   return (az > z) !== (bz > z) && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !odd : odd;
-}, false) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
+}, false);
+// Whether a spot is on a patch laid on the ground, or so near it that a clump would reach over its edge.
+const onPatch = (x, z, ring) => insideRing(x, z, ring) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
 // The blades of the lawns behind a turfed row, which sward.js draws near the eye: none to speak of where people walk, few
 // on the beaten strip by the wall, and everywhere else taller and shorter, darker and paler by patches whose edges they
 // cross. x and z are in the street's own meters.
@@ -896,6 +897,55 @@ export const yardBlades = (item) => {
   });
 };
 
+// A mown lawn laid as a patch of its own: a dull green broken by thin and parched spots, under clumps that sward.js draws
+// near the eye. Sparser than a yard's, which is small and seen from its door.
+const MOWN = 0.15;
+const DULL = [0.32, 0.37, 0.19];
+const PARCHED = [0.5, 0.46, 0.24];
+const WORN = [0.5, 0.41, 0.27];
+// Where the grass is thin, with the earth showing, or parched: one spot to some 9 m2, each wholly inside the lawn, so that
+// the floor and the blades over it agree.
+const spotsOf = ({ path, seed = 1 }) => {
+  const [xs, zs] = [0, 1].map((k) => path.map((p) => p[k]));
+  const [x0, z0, wide, deep] = [Math.min(...xs), Math.min(...zs), Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)];
+  const roll = chance(seed);
+  return Array.from({ length: Math.round((wide * deep) / 9) }, (_, i) => {
+    const [x, z] = [x0 + wide * roll(i, 1), z0 + deep * roll(i, 2)];
+    const out = 0.35 + 0.9 * roll(i, 3) ** 2;
+    const ring = Array.from({ length: 12 }, (__, k) => {
+      const [a, r] = [(k / 12) * Math.PI * 2, out * (1 + 0.35 * Math.sin(k * 1.7 + i) + 0.4 * (roll(i * 12 + k, 4) - 0.5))];
+      return [x + r * Math.cos(a), z + 0.7 * r * Math.sin(a)];
+    });
+    return { ring, thin: roll(i, 5) < 0.4 };
+  }).filter(({ ring }) => ring.every(([x, z]) => insideRing(x, z, path)));
+};
+const mownFloor = (item) => [
+  ...loose(frayed(item.path, item.ragged ?? 0.15), item.y, DULL),
+  ...spotsOf(item).flatMap(({ ring, thin }, i) => loose(ring, item.y + 0.0004 * (1 + (i % 8)), thin ? WORN : PARCHED)),
+];
+export const mownBlades = (item) => {
+  const edge = frayed(item.path, item.ragged ?? 0.15);
+  const [xs, zs] = [0, 1].map((k) => edge.map((p) => p[k]));
+  const [x0, z0] = [Math.min(...xs), Math.min(...zs)];
+  const [across, down] = [Math.ceil((Math.max(...xs) - x0) / MOWN), Math.ceil((Math.max(...zs) - z0) / MOWN)];
+  const bare = bySquare(item.bare ?? [], CLEAR);
+  const spots = bySquare(spotsOf(item).map(({ ring, thin }) => Object.assign(ring, { thin })), CLEAR);
+  const mark = (item.seed ?? 1) * 7919;
+  return Array.from({ length: across * down }, (_, i) => {
+    const n = mark + i;
+    const x = x0 + ((i % across) + luck(n, 111)) * MOWN;
+    const z = z0 + (Math.floor(i / across) + luck(n, 112)) * MOWN;
+    // The edge of the growth wavers past that of the ground under it.
+    if (!insideRing(x + 0.2 * Math.sin(z * 4.1 + x * 1.7), z + 0.2 * Math.sin(x * 3.7 - z * 1.3), edge)) return null;
+    const spot = spots(x, z).find((ring) => insideRing(x, z, ring));
+    const thick = 0.5 + 0.3 * Math.sin(x * 2.1 + Math.sin(z * 1.3) * 2) + 0.2 * Math.sin(z * 2.7 - x * 0.9);
+    if (luck(n, 118) > (spot?.thin ? 0.12 : 0.4 + 0.7 * thick) || bare(x, z).some((ring) => onPatch(x, z, ring))) return null;
+    const tall = (0.45 + 0.6 * luck(n, 117)) * (0.6 + 0.8 * thick) * (spot ? 0.6 : 1);
+    const shade = 0.85 + 0.3 * luck(n, 114);
+    return { x, z, y: item.y - 0.008, tall, tint: (spot ? PARCHED : DULL).map((c, k) => (c * shade) / MEADOW[k]), n };
+  }).filter(Boolean);
+};
+
 // Sparse grass where a yard of earth gives way to what is beside it.
 const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? path.flatMap((a, i) => {
   const b = path[(i + 1) % path.length];
@@ -911,7 +961,9 @@ const FLOOR = {
   verge: vergeFloor,
   foot: footFloor,
   lot: lotFloor,
-  ground: ({ path, color, surface, y, ragged, loose: broken }) => {
+  ground: (item) => {
+    const { path, color, surface, y, ragged, loose: broken, mown } = item;
+    if (mown) return mownFloor(item);
     const ring = ragged ? frayed(path, ragged) : path;
     return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
   },

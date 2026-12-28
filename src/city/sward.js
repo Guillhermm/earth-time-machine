@@ -4,7 +4,7 @@ import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, standing
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
 import { bridgePieces, plankShape, stoneShape } from './bridges.js';
 import { box } from './shapes.js';
-import { MEADOW, grassStrips, yardBlades } from './street.js';
+import { MEADOW, grassStrips, mownBlades, yardBlades } from './street.js';
 
 // Floats of one plant: east, south, height, turn, its size along, up and across, whether the height is over the sea and not
 // over the ground, and the tint.
@@ -21,6 +21,8 @@ export const RANGES = {
   tuft: { near: 14, far: 30, keep: 0.15 },
   // A lawn's clump has all its blades only within `whole` meters, and the light modes draw `light` of its clumps, simple.
   lawn: { near: 14, far: 30, keep: 0.15, whole: 4, light: 0.75 },
+  // A lawn by a street is wide: it gives way sooner, and the light modes leave it to the ground.
+  mown: { near: 10, far: 20, keep: 0.12, whole: 3.5, light: 0 },
   shrub: { near: 22, far: 220, keep: 1 },
   leaves: { near: 30, far: 450, keep: 1 },
 };
@@ -37,9 +39,10 @@ const CLUMP = 8;
 const CARD = 0.8;
 
 const gray = [MODEL.gray, MODEL.gray, MODEL.gray];
-export const sowable = ({ kind, flower, box }) => kind === 'meadow' || kind === 'verge' || kind === 'foot' || kind === 'grass' || (kind === 'shrubs' && !flower && !box);
+export const sowable = ({ kind, flower, box, mown }) => Boolean(mown) || kind === 'meadow' || kind === 'verge' || kind === 'foot' || kind === 'grass' || (kind === 'shrubs' && !flower && !box);
 
-// A row whose back stands on turf has its lawn drawn here, sown or not.
+// A row whose back stands on turf has its lawn drawn here, sown or not. Finding where its blades stand, like those of a mown
+// patch, takes more than a frame has.
 const turfed = ({ kind, style }) => kind === 'villa' && Boolean(style?.turf);
 export const hasSward = ({ sown, items = [] }) => Boolean(sown) || items.some(turfed);
 const grows = (street) => street.items.filter((item) => turfed(item) || (street.sown && (sowable(item) || item.kind === 'crowns' || item.kind === 'thicket')));
@@ -69,6 +72,7 @@ export const shapeOf = (name) => {
   if (family === 'lawn') {
     return [lawnClump(v, 16), lawnClump(v, 6, 1.6)];
   }
+  if (family === 'mown') return [lawnClump(v, 12, 1.3), lawnClump(v, 5, 2)];
   if (family === 'leaves') {
     const [kind] = rest;
     const clump = (many, size) => Array.from({ length: many }, (_, i) => {
@@ -106,6 +110,9 @@ const plants = (item) => {
     return (item.kind === 'crowns' ? crownLeaves : thicketLeaves)(item).filter((_, i) => i % CLUMP === 0)
       .map(({ at: [x, y, z], size, kind, tone, n }) => [`leaves-${kind}-${n % VARIANTS}`, x, z, y, luck(n, 35) * Math.PI * 2, size / CARD, size / CARD, size / CARD, 0, ...tone.map((c) => c / MODEL.gray)]);
   }
+  if (item.mown) {
+    return mownBlades(item).map(({ x, z, y, tall, tint, n }) => [`mown-${n % (VARIANTS + 2)}`, x, z, y, luck(n, 116) * Math.PI * 2, 1.6, tall, 1.6, 0, ...tint]);
+  }
   if (item.kind === 'meadow') {
     return meadowSpots(item).map(({ at: [x, z], high, color, n }) => [`meadow-${n % (VARIANTS + 2)}`, x, z, 0, luck(n, 31) * Math.PI * 2, 1, high, 1, 0, ...color]);
   }
@@ -137,7 +144,7 @@ const plants = (item) => {
 // the street finds it, and it comes with the street.
 const found = new WeakMap();
 const plantsOf = (item, street) => found.get(item) ?? standingAt([street.x, street.z], () => plants(item));
-export const lawnsOf = (street) => (street.items ?? []).flatMap((item, i) => (turfed(item) ? [[i, plantsOf(item, street)]] : []));
+export const lawnsOf = (street) => (street.items ?? []).flatMap((item, i) => (turfed(item) || item.mown ? [[i, plantsOf(item, street)]] : []));
 export const supply = (street, lawns) => lawns.forEach(([i, list]) => found.set(street.items[i], list));
 
 // Every plant of the sown streets, in city meters, with a rank that says which give way first as they thin out.

@@ -1256,15 +1256,15 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
   });
   return bared(placed);
 };
-// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's.
+// The blades of a lawn keep off what any street paves or wears bare there, its own or a neighbor's.
 const BESIDE = 30;
 const bared = (placed) => {
   const patches = placed.flatMap(({ x, z, items = [] }) => items
     .filter(({ kind, surface, color }) => kind === 'ground' && surface !== 'lawn' && (surface || color?.[0] >= color?.[1]))
     .map(({ path }) => path.map(([a, b]) => [a + x, b + z])));
-  return placed.map((one) => (!one.items?.some(({ style }) => style?.turf) ? one : {
+  return placed.map((one) => (!one.items?.some(({ style, mown }) => style?.turf || mown) ? one : {
     ...one,
-    items: one.items.map((item) => (!item.style?.turf ? item : {
+    items: one.items.map((item) => (!item.style?.turf && !item.mown ? item : {
       ...item,
       bare: patches.filter(([[px, pz]]) => item.path.some(([a, b]) => Math.hypot(px - one.x - a, pz - one.z - b) < BESIDE)).map((ring) => ring.map(([px, pz]) => [px - one.x, pz - one.z])),
     })),
