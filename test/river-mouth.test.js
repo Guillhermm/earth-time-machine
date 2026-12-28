@@ -86,7 +86,7 @@ test('a scarp is long and even, and stands only past the edge of the water', () 
 });
 
 test('the ray is taken through the strip as it is drawn, so neighbor stretches agree near the eye', () => {
-  assert.match(STREAM_VERTEX, /drawn = mix\(spot, eye, [^;]+;\n  gl_Position = camera \* vec4\(drawn, 1\.0\);/);
+  assert.match(STREAM_VERTEX, /drawn = mix\(spot, eye, [^;]+;\n  gl_Position = seen\(drawn\);/);
   assert.match(STREAM_FRAGMENT, /vec3 dir = normalize\(drawn - eye\);/);
 });
 

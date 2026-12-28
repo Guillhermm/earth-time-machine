@@ -2027,6 +2027,43 @@ test('a pane eight millimeters before its wall stays before it, anywhere along t
   assert.match(scene, /gl\.uniform3f\(at\('shift'\), \.\.\.\(casting \? \[x, 0, z\] : \[x - eye\[0\], -eye\[1\], z - eye\[2\]\]\)\);/);
 });
 
+// Each other vertex shader hands its corner to `seen`; its own statements are run, at a wall far from the city's corner.
+test('every vertex shader puts its corner through a camera measured from the eye', () => {
+  const f = Math.fround;
+  const each = (op) => (a, b) => (Array.isArray(a) ? a.map((v, k) => f(op(v, Array.isArray(b) ? b[k] : b))) : Array.isArray(b) ? b.map((v) => f(op(a, v))) : f(op(a, b)));
+  const times = each((a, b) => a * b);
+  const mul = (a, b) => (a?.length === 16 ? [0, 1, 2, 3].map((r) => f(f(f(f(a[r] * b[0]) + f(a[4 + r] * b[1])) + f(a[8 + r] * b[2])) + f(a[12 + r] * b[3]))) : times(a, b));
+  const ops = { mul, add: each((a, b) => a + b), sub: each((a, b) => a - b) };
+  const names = ['TERRAIN', 'SEA', 'BUILDING', 'ROAD', 'STREAM', 'BRIDGE', 'TREE', 'LEAFY', 'ROCK', 'PALM', 'BEAST', 'THING', 'SOWN', 'COLLAR', 'WAKE', 'WALL', 'SPRAY'];
+  // A vertex shader added later has to join the list.
+  assert.deepEqual(Object.keys(SHADERS).filter((key) => key.endsWith('_VERTEX')).map((key) => key.slice(0, -7)).sort(), [...names, 'LANDMARK', 'MASK', 'SKY'].sort());
+  const view = { x: 29041.9, z: 2983.4, distance: 12, yaw: 47.3, pitch: -6 };
+  const eye = eyeOf(view, () => 0);
+  const whole = { camera: viewMatrix(view, eye, 1.7, 1.8), nearby: viewMatrix(view, [0, 0, 0], 1.7, 1.8), eye: eye.map(f), origin: eye.map(f) };
+  const ahead = [Math.sin(view.yaw * Math.PI / 180), -Math.cos(view.yaw * Math.PI / 180)];
+  const body = /vec4 seen\(vec3 p\) \{ return ([^;]+); \}/.exec(SHADERS.TERRAIN_VERTEX)[1];
+  const seen = compile('', [], ops).run;
+  const through = (p) => seen(`gl_Position = ${body};`, { ...whole, p: p.map(f) }, ['gl_Position']).gl_Position;
+  const { run } = compile('', [], { ...ops, seen: through });
+  for (const name of names) {
+    const placing = SHADERS[`${name}_VERTEX`].split('\n').filter((line) => /^\s*gl_Position = /.test(line) && /seen\(|camera/.test(line)).join('\n');
+    // Spray is switched off.
+    if (name === 'SPRAY' && !placing) continue;
+    assert.ok(placing, name);
+    const lost = [];
+    for (let away = 4; away < 40; away += 0.37) {
+      const at = (back) => {
+        const spot = [eye[0] + ahead[0] * (away + back), 3, eye[2] + ahead[1] * (away + back)].map(f);
+        const { gl_Position: [, , deep, w] } = run(placing, { ...whole, spot, drawn: spot, rise: 1, here: 1 }, ['gl_Position']);
+        return deep / w;
+      };
+      if (!(at(0) < at(0.008))) lost.push(Math.round(away * 100) / 100);
+    }
+    assert.deepEqual(lost, [], name);
+  }
+  assert.match(scene, /gl\.uniform3fv\(at\('origin'\), casting \? \[0, 0, 0\] : eye\);/);
+});
+
 // A camera can stand inside a modeled house and see its windows from behind, where hidden faces of one plane would flicker.
 test('neither the glass, the leaf nor the reveals of an opening share a plane with its frame', () => {
   const F = wallFront([0, 0], [6, 0]);

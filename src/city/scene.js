@@ -891,8 +891,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
 
     const use = ({ handle, at }, cast = 0) => {
       gl.useProgram(handle);
-      gl.uniformMatrix4fv(at('camera'), false, seeing);
       gl.uniformMatrix4fv(at('nearby'), false, casting ? seeing : fromEye);
+      gl.uniform3fv(at('origin'), casting ? [0, 0, 0] : eye);
       sunMaps.upload(at, casting);
       groundMask.upload(at);
       gl.uniform1i(at('materials'), MATERIAL_UNIT);
