@@ -834,9 +834,6 @@ const laundry = (G, s0, s1, seed, light, dressed) => {
   return [...sink, ...line, ...cloths, ...bottles];
 };
 
-// From afar a window or a door is what is seen through its hole.
-const filled = (F, o, color = [0.16, 0.22, 0.26], role = 'glass') => F.face(o.s, o.s + o.wide, -0.12, o.low, o.high, coat(color, role));
-
 // A window fixed on the face of a side wall, proud of it.
 const stuck = (F, s, wide, low, high) => [
   ...F.face(s, s + wide, 0.008, low, high, coat([0.16, 0.22, 0.26], 'glass')),
@@ -847,33 +844,26 @@ const stuck = (F, s, wide, low, high) => [
 
 // The wall that parts one back yard from the next.
 // parting is how far the lot goes back, where a street leaves it less than the usual.
-const dividing = (F, s, deep, tone, seed, parting = Infinity, coped = false) => {
+const dividing = (F, s, deep, tone, seed, parting = Infinity) => {
   const long = Math.min(parting, 2.6 + 1.1 * luck(seed, 58));
   const high = 1.65 + 0.35 * luck(seed, 59);
   const paint = coat(shade(tone, 0.86), 'plaster');
-  const wall = F.block(s - 0.07, s + 0.07, -deep - long, -deep, -0.3, high, paint);
-  const skirt = F.block(s - 0.08, s + 0.08, -deep - long - 0.01, -deep, -0.3, 0.16 + 0.1 * luck(seed, 60), coat(shade(tone, 0.6), 'concrete'));
-  if (long <= 0) return [];
-  if (!coped) return [...wall, ...F.block(s - 0.1, s + 0.1, -deep - long - 0.03, -deep, high, high + 0.06, coat([0.62, 0.6, 0.54], 'concrete')), ...skirt];
-  // Cast slabs laid one after the other, an open joint between two and none quite level, and the plaster under them
-  // blackened in the runs the rain draws from their edges.
-  const slabs = Math.ceil((long + 0.03) / 0.55);
-  return [...blackened(wall, () => high), ...skirt, ...times(slabs, (i) => {
-    const [from, to] = [i, i + 1].map((k) => -deep - long - 0.03 + (k * (long + 0.03)) / slabs);
-    const lift = 0.018 * luck(seed + i, 62);
-    return F.block(s - 0.11, s + 0.11, from + 0.007, to - 0.007, high + lift * 0.3, high + 0.045 + lift, coat(shade([0.6, 0.55, 0.45], 0.72 + 0.42 * luck(seed + i, 63)), 'concrete'));
-  })];
+  return long <= 0 ? [] : [
+    ...F.block(s - 0.07, s + 0.07, -deep - long, -deep, -0.3, high, paint),
+    ...F.block(s - 0.1, s + 0.1, -deep - long - 0.03, -deep, high, high + 0.06, coat([0.62, 0.6, 0.54], 'concrete')),
+    ...F.block(s - 0.08, s + 0.08, -deep - long - 0.01, -deep, -0.3, 0.16 + 0.1 * luck(seed, 60), coat(shade(tone, 0.6), 'concrete')),
+  ];
 };
 
 // The back wall with its door and windows set into it.
-const rearWall = (F, s0, s1, { tone, door, dressed }, { deep, tall, mark, light, afar }) => {
+const rearWall = (F, s0, s1, { tone, door, dressed }, { deep, tall, mark, light }) => {
   const G = rearOf(F, s0, s1, deep);
   const { list } = backOpenings(G.long, tall, mark, dressed);
   const own = shade(tone, 0.9 + 0.08 * luck(mark, 67));
   return [
     ...pierced(G, 0, G.long, 0, -0.4, tall, list, coat(own, 'plaster')),
     ...(light ? [] : cracks(G, 0, { top: tall, holes: list, tone: own })),
-    ...list.flatMap((o) => (afar ? filled(G, o, ...(o.kind === 'door' ? [door, 'timber'] : [])) : o.kind === 'door' ? [...doorIn(G, o, 0, { color: door }), ...(dressed ? G.block(o.s - 0.1, o.s + o.wide + 0.1, -0.02, 0.32, -0.3, 0.23 + 0.04 * luck(mark, 74), coat([0.6, 0.58, 0.53], 'concrete')) : [])]
+    ...list.flatMap((o) => (o.kind === 'door' ? [...doorIn(G, o, 0, { color: door }), ...(dressed ? G.block(o.s - 0.1, o.s + o.wide + 0.1, -0.02, 0.32, -0.3, 0.23 + 0.04 * luck(mark, 74), coat([0.6, 0.58, 0.53], 'concrete')) : [])]
       : [...windowIn(G, o, 0, { frame: o.kind === 'room' ? [0.36, 0.24, 0.15] : [0.62, 0.63, 0.62], leaves: 0.36 }),
         // Bars over the kitchen window.
         ...(o.kind === 'kitchen' && luck(mark, 68) < 0.6 ? Array.from({ length: 5 }, (_, i) => G.bar([[o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.low, 0.008], [o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.high, 0.008]], 4, plain([0.2, 0.2, 0.19]))).flat() : [])])),
@@ -888,7 +878,7 @@ const underSlope = (eave, rise, deep, reach) => eave + ((rise + 0.1) * reach) / 
 const HOUSE = {
   walls: (F, s0, s1, house, size) => {
     const { tone, frame, door, shutters, wear } = house;
-    const { deep, tall, seed, light, afar } = size;
+    const { deep, tall, seed, light } = size;
     const paint = coat(tone, 'plaster');
     const openings = house.openings.map((o) => ({ ...o, s: s0 + o.s })).filter((o) => o.s + o.wide < s1 - 0.2 && o.high < tall);
     const plinth = coat(shade(tone, 1 - 0.2 * wear), 'concrete');
@@ -898,20 +888,18 @@ const HOUSE = {
     return [
       ...pierced(F, s0, s1, 0, -0.4, tall, openings, paint),
       ...(light ? [] : cracks(F, 0, { from: s0, to: s1, foot: 0.34, top: tall, holes: openings, tone })),
-      ...openings.flatMap((o) => (afar ? filled(F, o, ...(o.type === 'door' ? [door, 'timber'] : [])) : o.type === 'door' ? doorIn(F, o, 0, { color: door })
+      ...openings.flatMap((o) => (o.type === 'door' ? doorIn(F, o, 0, { color: door })
         : windowIn(F, o, 0, { frame: o.type === 'french' ? [0.36, 0.24, 0.15] : frame, shutters: o.type === 'french' ? undefined : shutters, leaves: 0.36 }))),
       ...spans.filter(([p, q]) => q - p > 0.05).flatMap(([p, q]) => F.block(p, q, -0.01, 0.035, -0.4, 0.34, plinth)),
       // The sides, rounded at the front corners, and the back.
       ...(seed === 1 && house.end.length ? gableEnd(F, s0, size, house, light) : quad(F.at(s0, -0.09, -0.4), F.at(s0, -deep, -0.4), F.at(s0, -deep, tall), F.at(s0, -0.09, tall), paint)),
       ...quad(F.at(s1, -0.09, -0.4), F.at(s1, -deep, -0.4), F.at(s1, -deep, tall), F.at(s1, -0.09, tall), paint),
-      // From afar each rounded corner is one flat cut.
-      ...[[s0, 0.09], [s1, -0.09]].flatMap(([s, in_]) => (afar ? quad(F.at(s, -0.09, -0.4), F.at(s + in_, 0, -0.4), F.at(s + in_, 0, tall), F.at(s, -0.09, tall), paint)
-        : lathe(F.at(s + in_, -0.09, -0.4), [[0.092, 0], [0.092, tall + 0.4]], 12, paint))),
+      ...[s0 + 0.09, s1 - 0.09].flatMap((s) => lathe(F.at(s, -0.09, -0.4), [[0.092, 0], [0.092, tall + 0.4]], 12, paint)),
       ...(house.back ? rearWall(F, s0, s1, house, size) : F.face(s0, s1, -deep, -0.4, tall, paint)),
     ];
   },
   // What a house seen from behind has besides its openings. No photo shows any back.
-  back: (F, s0, s1, house, { deep, tall, seed, mark, last, light, afar }) => {
+  back: (F, s0, s1, house, { deep, tall, seed, mark, last, light }) => {
     if (!house.back) return [];
     const { tone, roof } = house;
     const G = rearOf(F, s0, s1, deep);
@@ -939,14 +927,13 @@ const HOUSE = {
         ...(light ? [...courses(1), ...courses(-1)] : [])]),
       ...F.bar([[s0 - 0.3, -deep - reach - 0.09, eave - 0.07, 0.055], [s1 + 0.3, -deep - reach - 0.09, eave - 0.11, 0.055]], light ? 4 : 7, pipe),
       ...G.bar([[drop, reach + 0.09, eave - 0.12, 0.045], [drop, 0.09, eave - 0.55, 0.045], [drop, 0.09, 0.2, 0.045], [drop, house.parting === 0 ? 0.09 : 0.28, 0.06, 0.045]], light ? 4 : 7, pipe),
-      ...(covered ? leanTo(G, a, b, mark, light, house.dressed && !afar) : []),
-      ...(covered && !afar ? laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed) : []),
+      ...(covered ? [...leanTo(G, a, b, mark, light, house.dressed), ...laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed)] : []),
       // A dressed wall has things fixed to it.
       ...(!house.dressed || light ? [] : fixtures(G, list, mark, tall, covered ? [{ s: a, wide: b - a }] : [])),
       // On some walls a patch of newer mortar.
-      ...[!afar && mortarPatch(G.long, list, mark)].flatMap((o) => (o ? G.face(o.s, o.s + o.wide, 0.005, o.low, o.high, coat(shade(tone, 0.84), 'concrete')) : [])),
-      ...dividing(F, s0 - 0.45, deep, tone, seed, house.parting, house.coped && !afar),
-      ...(ends ? [...dividing(F, s1 + 0.45, deep, tone, seed + 1, house.parting, house.coped && !afar), ...(afar ? [] : stuck(ends, deep * 0.55, 0.6, 1.65, 2.2)), ...(tall > 4.5 && !afar ? stuck(ends, deep * 0.3, 0.8, tall - 1.8, tall - 0.95) : []),
+      ...[mortarPatch(G.long, list, mark)].flatMap((o) => (o ? G.face(o.s, o.s + o.wide, 0.005, o.low, o.high, coat(shade(tone, 0.84), 'concrete')) : [])),
+      ...dividing(F, s0 - 0.45, deep, tone, seed, house.parting),
+      ...(ends ? [...dividing(F, s1 + 0.45, deep, tone, seed + 1, house.parting), ...stuck(ends, deep * 0.55, 0.6, 1.65, 2.2), ...(tall > 4.5 ? stuck(ends, deep * 0.3, 0.8, tall - 1.8, tall - 0.95) : []),
         ...ends.bar([[deep - 0.2, 0.08, -0.1, 0.045], [deep - 0.2, 0.08, tall - 0.2, 0.045]], light ? 4 : 7, pipe),
         ...(!house.dressed || light ? [] : meter(ends, 1 + (deep - 2.5) * luck(mark, 75), 0.012, 0.95 + 0.3 * luck(mark, 76)))] : []),
     ];
@@ -993,11 +980,9 @@ const HOUSE = {
         ...F.block(s0 - 0.06, s1 + 0.06, balcony.out + 0.06, balcony.out + 0.14, balcony.floor + 2.0, balcony.floor + 2.1, board)] : []),
     ];
   },
-  fittings: (F, s0, s1, { unit, pot, lamp, tone }, { tall, seed, light, afar }) => {
+  fittings: (F, s0, s1, { unit, pot, lamp, tone }, { tall, seed, light }) => {
     const pipe = coat(shade(tone, 0.82), 'concrete');
     const top = tall - 0.45;
-    // From afar only the box of the air conditioner is more than a speck.
-    if (afar) return unit ? F.block(s1 - 1.1, s1 - 0.32, 0.01, 0.29, 2.0 + (seed % 2) * 0.12, 2.54 + (seed % 2) * 0.12, coat([0.8, 0.8, 0.78], 'concrete')) : [];
     return [
       ...(!unit ? meter(F, s1 - 0.62, 0.005, 0.85)
         : light ? F.block(s1 - 1.1, s1 - 0.32, 0.01, 0.29, 2.0 + (seed % 2) * 0.12, 2.54 + (seed % 2) * 0.12, coat([0.8, 0.8, 0.78], 'concrete'))
@@ -1046,14 +1031,14 @@ export const backsOf = ({ path, count, deep = 6, tall = 5.7, step = 0, ...item }
   });
 };
 const villa = (item) => {
-  const { path, count, part, deep = 6, yard = 2.2, tall = 5.7, step = 0, light = false, afar = false } = item;
+  const { path, count, part, deep = 6, yard = 2.2, tall = 5.7, step = 0, light = false } = item;
   const F = front(...path);
   const wide = F.long / count;
   // Without a part the whole row is made; the mesh is split later if it is more than one can hold.
   const asked = part ? [part] : Object.keys(HOUSE);
   return Array.from({ length: count }, (_, i) => {
     const [front_, house] = [houseFront(path, step, i), houseOf(item, i)];
-    const size = { deep, tall, yard, light, afar, seed: i + 1, mark: markOf(front_, i * wide + 0.45, house, deep, i + 1), last: i === count - 1 };
+    const size = { deep, tall, yard, light, seed: i + 1, mark: markOf(front_, i * wide + 0.45, house, deep, i + 1), last: i === count - 1 };
     return asked.flatMap((name) => HOUSE[name](front_, i * wide + 0.45, (i + 1) * wide - 0.45, house, size));
   }).flat()
     // The recess between each house and the next, set back and lower.
@@ -1384,29 +1369,27 @@ const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (
 
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, light = false }) => {
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1 }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
   const timber = coat([0.5, 0.46, 0.39], 'timber');
   const iron = plain([0.3, 0.3, 0.31]);
   const at = (k) => (wood ? 0.19 - 0.08 * k : 0.17 - 0.06 * k) * girth;
-  // From afar an insulator is a knob and a cable coil one loop, and what is thinner than a hand is left out.
-  const insulator = (s, o, y) => lathe(F.at(s, o, y), light ? [[0.014, 0], [0.052, 0.07], [0, 0.18]] : lean ? [[0.014, 0], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0, 0.18]] : [[0.014, 0], [0.014, 0.05], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0.022, 0.14], [0.032, 0.17], [0, 0.19]], light ? 4 : lean ? 6 : 9, coat([0.3, 0.45, 0.42], 'glass'));
+  const insulator = (s, o, y) => lathe(F.at(s, o, y), lean ? [[0.014, 0], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0, 0.18]] : [[0.014, 0], [0.014, 0.05], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0.022, 0.14], [0.032, 0.17], [0, 0.19]], lean ? 6 : 9, coat([0.3, 0.45, 0.42], 'glass'));
   const shaft = () => {
     if (wood) {
       // Eleven sides that wander a little with height, each stave weathered its own way, and the cracks of old timber.
-      const [around, up_] = light ? [6, 2] : [11, 12];
-      const ring = (j) => Array.from({ length: around }, (_, i) => {
-        const [k, turned_] = [j / up_, (i / around) * Math.PI * 2];
+      const ring = (j) => Array.from({ length: 11 }, (_, i) => {
+        const [k, turned_] = [j / 12, (i / 11) * Math.PI * 2];
         const r = at(k) * (0.93 + 0.12 * luck(i, 24) + 0.05 * luck(i * 13 + j, 25));
         return F.at(r * Math.cos(turned_), r * Math.sin(turned_), -0.4 + (tall + 0.4) * k);
       });
-      const rings = Array.from({ length: up_ + 1 }, (_, j) => ring(j));
+      const rings = Array.from({ length: 13 }, (_, j) => ring(j));
       return [
-        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % around], high[(i + 1) % around], p, coat(shade(j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45], 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
-        ...rings[up_].slice(2).flatMap((p, i) => tri(rings[up_][0], rings[up_][i + 1], p, timber)),
-        ...Array.from({ length: light ? 0 : 7 }, (_, i) => {
+        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % 11], high[(i + 1) % 11], p, coat(shade(j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45], 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
+        ...rings[12].slice(2).flatMap((p, i) => tri(rings[12][0], rings[12][i + 1], p, timber)),
+        ...Array.from({ length: 7 }, (_, i) => {
           const [turned_, y] = [luck(i, 28) * Math.PI * 2, 0.6 + luck(i, 29) * (tall - 2)];
           const r = at(y / tall) * 1.06;
           return F.bar([[r * Math.cos(turned_), r * Math.sin(turned_), y, 0.006], [r * Math.cos(turned_ + 0.12), r * Math.sin(turned_ + 0.12), y + 0.35 + 0.5 * luck(i, 30), 0.004]], 3, plain([0.1, 0.08, 0.06]));
@@ -1422,7 +1405,7 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     return [
       ...low.flatMap((p, i) => quad(p, low[(i + 1) % 8], high[(i + 1) % 8], high[i], concrete)),
       ...high.slice(2).flatMap((p, i) => tri(high[0], high[i + 1], p, concrete)),
-      ...Array.from({ length: light ? 0 : 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
+      ...Array.from({ length: 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
     ];
   };
   const corners = [
@@ -1430,18 +1413,18 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     ...[tall - 0.3, tall - 1.45].flatMap((y) => [
       ...F.block(-0.85, 0.85, 0.12, 0.21, y, y + 0.1, timber),
       ...[-0.76, -0.42, 0.42, 0.76].flatMap((s) => insulator(s, 0.165, y + 0.1)),
-      ...[-0.5, 0.5].flatMap((s) => F.bar([[s, 0.165, y, 0.014], [0, 0.14, y - 0.42, 0.014]], light ? 3 : 4, iron)),
+      ...[-0.5, 0.5].flatMap((s) => F.bar([[s, 0.165, y, 0.014], [0, 0.14, y - 0.42, 0.014]], 4, iron)),
     ]),
     // The rack of the telephone lines, and a coil of the cable left over.
     ...[6.0, 6.35, 6.7].flatMap((y) => F.block(-0.2, 0.2, -0.17, 0.17, y, y + 0.045, iron)),
-    ...(light ? [1] : [0, 1, 2]).flatMap((n) => F.bar(Array.from({ length: light ? 9 : 15 }, (_, i) => {
-      const turned_ = (i / (light ? 8 : 14)) * Math.PI * 2;
+    ...[0, 1, 2].flatMap((n) => F.bar(Array.from({ length: 15 }, (_, i) => {
+      const turned_ = (i / 14) * Math.PI * 2;
       const r = 0.24 + 0.025 * n;
-      return [r * Math.cos(turned_), -0.2 - 0.02 * n, 5.45 + r * 1.25 * Math.sin(turned_), light ? 0.022 : 0.011];
+      return [r * Math.cos(turned_), -0.2 - 0.02 * n, 5.45 + r * 1.25 * Math.sin(turned_), 0.011];
     }), 3, plain([0.05, 0.05, 0.055]))),
     ...(transformer ? [
-      ...lathe(F.at(0, -0.44, 7.0), [[0, 0], [0.27, 0.02], [0.29, 0.08], [0.29, 0.82], [0.31, 0.84], [0.31, 0.9], [0.12, 0.98], [0, 0.99]], light ? 8 : 16, coat([0.55, 0.58, 0.56], 'concrete')),
-      ...Array.from({ length: light ? 0 : 10 }, (_, i) => {
+      ...lathe(F.at(0, -0.44, 7.0), [[0, 0], [0.27, 0.02], [0.29, 0.08], [0.29, 0.82], [0.31, 0.84], [0.31, 0.9], [0.12, 0.98], [0, 0.99]], 16, coat([0.55, 0.58, 0.56], 'concrete')),
+      ...Array.from({ length: 10 }, (_, i) => {
         const [c, s] = [Math.cos(((i + 0.5) / 10) * Math.PI * 2), Math.sin(((i + 0.5) / 10) * Math.PI * 2)];
         return quad(F.at(c * 0.29, -0.44 + s * 0.29, 7.13), F.at(c * 0.37, -0.44 + s * 0.37, 7.17), F.at(c * 0.37, -0.44 + s * 0.37, 7.7), F.at(c * 0.29, -0.44 + s * 0.29, 7.75), coat([0.45, 0.48, 0.47], 'concrete'));
       }).flat(),
@@ -1451,11 +1434,11 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     // A lamp on a bent arm over the street, to the left of the way the pole is turned.
     ...(lamp ? [
       ...F.bar([[0, 0.1, tall - 2.3, 0.035], [0, 0.6, tall - 1.85, 0.032], [0, 1.25, tall - 1.7, 0.03], [0, 1.6, tall - 1.74, 0.028]], 8, iron),
-      ...lathe(F.at(0, 1.78, tall - 1.9), [[0, 0], [0.1, 0.02], [0.17, 0.1], [0.13, 0.2], [0.05, 0.24], [0, 0.25]], light ? 6 : 12, coat([0.5, 0.52, 0.52], 'concrete')),
-      ...lathe(F.at(0, 1.78, tall - 1.97), [[0, 0], [0.08, 0.02], [0.1, 0.08]], light ? 5 : 10, coat([0.75, 0.78, 0.72], 'glass')),
+      ...lathe(F.at(0, 1.78, tall - 1.9), [[0, 0], [0.1, 0.02], [0.17, 0.1], [0.13, 0.2], [0.05, 0.24], [0, 0.25]], 12, coat([0.5, 0.52, 0.52], 'concrete')),
+      ...lathe(F.at(0, 1.78, tall - 1.97), [[0, 0], [0.08, 0.02], [0.1, 0.08]], 10, coat([0.75, 0.78, 0.72], 'glass')),
     ] : []),
     ...F.bar([[0.05, at(0) + 0.02, -0.1, 0.028], [0.05, at(0.55) + 0.02, 5.2, 0.028], [0.12, at(0.6) + 0.05, 5.6, 0.028]], 6, coat([0.42, 0.42, 0.42], 'concrete')),
-    ...(light ? F.block(-0.26, 0.02, at(0.15), at(0.15) + 0.12, 1.35, 1.75, coat([0.55, 0.57, 0.55], 'concrete')) : meter(F, -0.12, at(0.15), 1.35)),
+    ...meter(F, -0.12, at(0.15), 1.35),
   ];
   return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z : v));
 };
@@ -1467,14 +1450,14 @@ const WIRES = [
   ...[-0.76, -0.42, 0.42, 0.76].flatMap((o) => [[0.01, o, 0.007, 0.3], [1.16, o, 0.009, 0.42]]),
   ...Array.from({ length: 9 }, (_, i) => [2.9 + 0.33 * (i % 3) + 0.2 * luck(i, 31), 0.34 * (luck(i, 32) - 0.5), 0.007 + 0.022 * luck(i, 33) ** 2, 0.22 + 0.5 * luck(i, 34)]),
 ];
-const wiring = ({ path, tall = 9.6, strands = WIRES.length, light = false }) => path.slice(1).flatMap((b, span) => {
+const wiring = ({ path, tall = 9.6, strands = WIRES.length }) => path.slice(1).flatMap((b, span) => {
   const a = path[span];
   const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const across = [(b[1] - a[1]) / long, -(b[0] - a[0]) / long];
   return WIRES.slice(0, strands).flatMap(([under, out, thick, sag], w) => {
     const [from, to] = [leant(a, tall - under, tall), leant(b, tall - under, tall)];
     const hang = sag * (0.75 + 0.5 * luck(w, span + 35));
-    const parts = light ? 5 : lean ? 8 : 12;
+    const parts = lean ? 8 : 12;
     return rod(Array.from({ length: parts + 1 }, (_, k) => {
       const t = k / parts;
       return [from[0] + (to[0] - from[0]) * t + across[0] * out, tall - under - hang * 4 * t * (1 - t), from[1] + (to[1] - from[1]) * t + across[1] * out, thick];
@@ -1483,9 +1466,9 @@ const wiring = ({ path, tall = 9.6, strands = WIRES.length, light = false }) => 
 });
 
 // Cables sagging between two places each given with its height, of the thickness given: the drops to the houses.
-const cables = ({ path, lines, light = false }) => lines.flatMap(([from, up0, to, up1, thick = 0.012, sag = 0.25]) => {
+const cables = ({ path, lines }) => lines.flatMap(([from, up0, to, up1, thick = 0.012, sag = 0.25]) => {
   const [a, b] = [path[from], path[to]];
-  const parts = light ? 5 : lean ? 10 : 14;
+  const parts = lean ? 10 : 14;
   return rod(Array.from({ length: parts + 1 }, (_, k) => {
     const t = k / parts;
     return [a[0] + (b[0] - a[0]) * t, up0 + (up1 - up0) * t - sag * 4 * t * (1 - t), a[1] + (b[1] - a[1]) * t, thick];
@@ -1659,5 +1642,5 @@ const areca = ({ path, tall = 6.5, color = [0.24, 0.38, 0.1], light = false }) =
 });
 
 // The kinds that have a lighter shape, for when the eye is not near.
-export const LIGHTENS = new Set(['pylon', 'wiring', 'cables', 'meadow', 'thicket', 'palms', 'flats', 'ruin', 'veranda', 'villa', 'palings', 'rendered', 'blockwork', 'tiers', 'boards', 'clipped', 'drape', 'shrubs', 'crowns', 'grass', 'areca']);
+export const LIGHTENS = new Set(['meadow', 'thicket', 'palms', 'flats', 'ruin', 'veranda', 'villa', 'palings', 'rendered', 'blockwork', 'tiers', 'boards', 'clipped', 'drape', 'shrubs', 'crowns', 'grass', 'areca']);
 export const DETAIL = { villa, villaShell, palings, rendered, blockwork, tiers, louvers, boards, pylon, wiring, cables, clipped, drape, shrubs, crowns, grass, kerb, areca };

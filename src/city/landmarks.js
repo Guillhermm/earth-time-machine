@@ -502,17 +502,6 @@ const listed = (placed, kind) => placed.flatMap(({ x, z, from, items }) => (item
 export const reachOf = ({ path = [], items = [] }) => Math.max(0, ...[path, ...items.map((item) => item.path)].flat().map(([a, b]) => Math.hypot(a, b)));
 // Too far to draw: past the limit of its kind, or past its own near, both counted from its edge.
 export const tooFar = ({ x, z, reach, near = Infinity }, eye, clearance, limit) => Math.hypot(x - eye[0], z - eye[2], clearance) - reach > Math.min(near, limit);
-// Whether a piece is wholly behind walls as seen from the eye: the line to each top corner of the ground it stands on
-// passes through one and the same wall, under its top, and so does every line to what is inside or below. high and tall are
-// meters over the ground, which is taken to be level between the eye and the piece.
-export const screened = ({ walls, around, high }, [x, y, z], ground) => walls.some(({ path: [[ax, az], [bx, bz]], tall }) => around.every(([cx, cz]) => {
-  const [dx, dz, wx, wz] = [cx - x, cz - z, bx - ax, bz - az];
-  const cross = dx * wz - dz * wx;
-  if (!cross) return false;
-  const along = ((ax - x) * wz - (az - z) * wx) / cross;
-  const across = ((ax - x) * dz - (az - z) * dx) / cross;
-  return along > 0 && along < 1 && across >= 0 && across <= 1 && y - ground + (high - (y - ground)) * along < tall;
-}));
 // Past this distance in meters a street is drawn with its lighter shapes. Those that hold things large on the screen, as
 // the gate, the huts and the boats, keep the close ones farther. The slack on each side keeps a viewer who stands at the
 // limit from flipping between the two, and the change takes this many seconds, after which only one shape is drawn.
@@ -1263,8 +1252,7 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
     const [x, z] = path ? [0, 1].map((k) => (path[0][k] + path.at(-1)[k]) / 2) : at([one.lon, one.lat]);
     const own = (line) => line?.map(at).map(([a, b, ...rest]) => [a - x, b - z, ...rest]);
     const items = one.items?.map((item) => ({ ...item, path: own(item.path), ...(item.way && { way: own(item.way) }), ...(item.walls && { walls: item.walls.map(own) }) }));
-    const behind = one.behind && { ...one.behind, around: one.behind.around.map(at), walls: one.behind.walls.map((wall) => ({ ...wall, path: wall.path.map(at) })) };
-    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: own(one.path), items, ...(behind && { behind }), rings: one.rings?.map((ring) => ring.map(at)) };
+    return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: own(one.path), items, rings: one.rings?.map((ring) => ring.map(at)) };
   });
   return bared(placed);
 };

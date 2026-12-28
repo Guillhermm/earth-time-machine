@@ -933,12 +933,12 @@ const seen = (mesh) => {
   return kept;
 };
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
-export const streetscape = ({ items, sown, afar = sown, x = 0, z = 0 }) => {
+export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
-  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true, ...(afar && { afar: true }) })))];
+  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
   const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
   const thrift = sown ? seen : (mesh) => mesh;
   return {

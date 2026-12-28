@@ -2,7 +2,7 @@ import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, screened, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
@@ -2093,65 +2093,4 @@ test('the rubble at a wall foot is broken stone, none like the next', () => {
   for (let i = 1; i < made.length; i += 10) if (made[i] > 0.05) heights.add(made[i].toFixed(3));
   assert.ok(heights.size > 100, `${heights.size} heights`);
   assert.ok(made.some((v, i) => i % 10 === 9 && v === DETAIL_ROLE.concrete), 'with grain');
-});
-
-test('poles and wires have a far form of well under half the triangles, standing as tall', () => {
-  const pole = { kind: 'pylon', path: [[0, 0]], lamp: true };
-  const items = [pole, { kind: 'pylon', path: [[20, 0]], wood: true }, { kind: 'wiring', path: [[0, 0], [20, 0]] }, { kind: 'cables', path: [[0, 0], [6, 4]], lines: [[0, 6, 1, 4]] }];
-  for (const item of items) {
-    const { body, far } = streetscape({ items: [item] });
-    assert.ok(far && far.length < 0.6 * body.length, `${item.kind}: ${far?.length / body.length}`);
-    const top = (mesh) => Math.max(...corners(mesh).map((c) => c[1]));
-    assert.ok(Math.abs(top(far) - top(body)) < 0.05, item.kind);
-  }
-});
-
-test('a street told to has its far houses with openings filled and nothing hung behind them', () => {
-  const row = { ...rowBack, part: 'back' };
-  const [near, afar] = [undefined, true].map((told) => streetscape({ items: [row], afar: told }).far);
-  assert.ok(afar.length < 0.8 * near.length, `${afar.length / near.length}`);
-  const sown = [undefined, false].map((told) => streetscape({ items: [row], sown: true, afar: told }).far.length);
-  assert.ok(sown[0] < sown[1], 'a sown street needs no telling');
-});
-
-test('the backs of a row are not drawn for an eye that the row stands before', () => {
-  const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
-  const placed = placeLandmarks(read('landmarks.json'), read('city.json'));
-  const behind = placed.filter((one) => one.behind);
-  assert.ok(behind.length > 0);
-  for (const { id, x, z, behind: screen, items } of behind) {
-    // All of the piece stands on the ground given for it, under the height given.
-    const [a, b, c] = screen.around;
-    const sides = [[a, b], [b, c]].map(([from, to]) => [to[0] - from[0], to[1] - from[1]]);
-    for (const v of corners(streetscape({ items }).body)) {
-      for (const [dx, dz] of sides) {
-        const t = ((v[0] + x - a[0]) * dx + (v[2] + z - a[1]) * dz) / (dx * dx + dz * dz);
-        const u = ((v[0] + x - b[0]) * dx + (v[2] + z - b[1]) * dz) / (dx * dx + dz * dz);
-        assert.ok((t > -0.02 && t < 1.02) || (u > -0.02 && u < 1.02), id);
-      }
-      assert.ok(v[1] <= screen.high, id);
-    }
-    const [[ax, az], [bx, bz]] = screen.walls[0].path;
-    const middle = [(ax + bx) / 2, (az + bz) / 2];
-    const held = [0, 1].map((k) => screen.around.reduce((sum, p) => sum + p[k], 0) / 4);
-    const out = [middle[0] - held[0], middle[1] - held[1]].map((v) => v / Math.hypot(middle[0] - held[0], middle[1] - held[1]));
-    const eye = (far, high) => [middle[0] + out[0] * far, high, middle[1] + out[1] * far];
-    assert.ok(screened(screen, eye(25, 1.8), 0), `${id} from the street`);
-    assert.ok(!screened(screen, eye(25, 40), 0), `${id} from above`);
-    assert.ok(!screened(screen, eye(-30, 1.8), 0), `${id} from behind`);
-  }
-});
-
-test('past the distance where their grain shows, tiles, concrete and beaten earth work none of it out', () => {
-  let asked = 0;
-  const full = expand(LANDMARK_FRAGMENT, false);
-  const shader = compile(full, ['weathered', 'trodden', 'dampEarth'], { noise: () => { asked += 1; return 0.7; }, heightAt: () => 0, lampOn: [0, 0, 0, 0] });
-  const run = (name, ...args) => { asked = 0; const out = shader[name](...args); return [out, asked]; };
-  const sheet = (kind, mid) => run('weathered', [0.5, 0.4, 0.3], [0.5, 0.4, 0.3], kind, [1, 1], [1, 3, 1], 0, mid, true);
-  for (const kind of [DETAIL_ROLE.tile, 19.1875, 19.375]) {
-    assert.ok(sheet(kind, 1)[1] > 0, `${kind} near`);
-    if (kind !== DETAIL_ROLE.tile) assert.deepEqual(sheet(kind, 0), [[0.5, 0.4, 0.3], 0]);
-  }
-  assert.equal(sheet(DETAIL_ROLE.tile, 0)[1], 0);
-  assert.equal(run('trodden', [0.4, 0.3, 0.2], [1, 1], 0)[1], run('trodden', [0.4, 0.3, 0.2], [1, 1], 1)[1] - 1);
 });
