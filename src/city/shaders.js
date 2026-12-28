@@ -2623,6 +2623,9 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (kind < 10.5) return base * matter(${KINDS.concrete}, q, east, south, n).rgb * (0.86 + 0.2 * noise(q * 0.9) + 0.1 * noise(q * 0.17));
   if (kind < 11.5) return base * matter(${KINDS.sand}, q, east, south, n).rgb * (0.86 + 0.16 * noise(q * 0.8) + 0.14 * noise(q * 0.11));
 #endif
+#ifdef FLOOR
+  return base;
+#else
   // Height over the ground, for the weather a wall gathers: splashed dark at the foot, streaked from the top.
   float h = p.y - heightAt(q);
   float foot = smoothstep(1.7, 0.2, h + 1.1 * noise(vec2(q.x + q.y, h) * 1.7) - 0.55);
@@ -2690,6 +2693,7 @@ vec3 surface(vec3 base, float kind, vec3 p, inout vec3 n) {
   float board = floor(t / 0.19 - 0.5);
   vec3 wood = mix(base, vec3(dot(base, vec3(0.33))) * 1.1, 0.5 * smoothstep(0.55, 0.85, hash(vec2(board, 3.0))));
   return wood * (0.84 + 0.22 * hash(vec2(board, 1.0)) + 0.18 * noise(vec2(board * 7.3, p.y * 2.5)) - 0.4 * seam * smoothstep(0.08, 0.02, fine) - 0.3 * foot);
+#endif
 }
 // The detailed pieces of a street, each job on its own: q is the place on the surface in meters (along and up a wall), and
 // near and mid fade what is a centimeter and a decimeter wide before it can shimmer.
@@ -2765,6 +2769,7 @@ vec3 clouded(vec3 c, vec2 q) {
 }
 // Turns the normal by the lumps of wood, clay or concrete and returns their grain.
 float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+#ifndef FLOOR
   if (kind < 16.2) return trowelled(q, near, mid, along, across, n);
   if (kind < 16.5) {
     trowelled(q, near, mid, along, across, n);
@@ -2774,6 +2779,7 @@ float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across,
     return finished(q, along, n, 2.2);
 #endif
   }
+#endif
   if (near <= 0.0) return 0.0;
   // Wood runs upright on a wall: its grain is drawn out along the height.
   vec2 r = q * (kind < 17.5 ? vec2(2.2, 0.12) * 30.0 : vec2(24.0));
@@ -2821,6 +2827,9 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   // Yards of earth, told from concrete by their role.
   if (flat_ && kind > ${(DETAIL_ROLE.soil - 0.03).toFixed(3)}) return c * dampEarth(q);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
+#ifdef FLOOR
+  return c;
+#else
   // Damp climbing from the foot and thin runs under whatever juts above.
 #ifdef PLAIN
   float damp = h < 1.0 ? smoothstep(0.7, -0.05, h - 0.22 * noise(q * vec2(2.2, 1.0))) : 0.0;
@@ -2851,6 +2860,7 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   // Less light reaches into the corner a wall makes with the ground.
   // Where the foot map is read, it darkens that corner instead.
   return c * mix(0.62 + 0.38 * smoothstep(-0.02, 0.4, h), 1.0, lampOn[3]);
+#endif
 }
 // Ribbed sheet: the ribs run down the slope, a third of a meter apart, and give way to their mean before they can shimmer.
 // Drawn here and not in the mesh, the roof is the same from any distance.
@@ -2965,16 +2975,18 @@ vec3 fieldstone(vec3 base, vec3 p, inout vec3 n, bool jointed) {
 #endif
 }
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
+  float under = -1.0;
+#ifndef FLOOR
   if (kind < 15.7) return ribbed(base, p, n);
 #ifdef STONE
   if (kind > ${(DETAIL_ROLE.stone - 0.01).toFixed(3)} && kind < ${(DETAIL_ROLE.boulder + 0.01).toFixed(3)}) return fieldstone(base, p, n, kind < ${(DETAIL_ROLE.boulder - 0.01).toFixed(3)});
 #endif
   // Plaster with runs under its top, told by the fraction of its role.
-  float under = -1.0;
   if (kind < 16.0) {
     under = (kind - ${DETAIL_ROLE.eaved.toFixed(2)}) * 32.0 - (p.y - heightAt(p.xz));
     kind = ${DETAIL_ROLE.plaster.toFixed(1)};
   }
+#endif
   if (abs(kind - ${DETAIL_ROLE.asphalt.toFixed(5)}) < 0.02) return asphalted(base, p);
   bool flat_ = abs(n.y) > 0.7;
   vec3 along = flat_ ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.z, 0.0, n.x)), across = normalize(cross(n, along));
@@ -2982,9 +2994,12 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   float pixel = max(fwidth(q.x), fwidth(q.y));
   float near = smoothstep(0.024, 0.007, pixel), mid = smoothstep(0.11, 0.035, pixel);
   if (kind > 20.5) return paved(base, q, pixel, near, mid, along, across, n);
+#ifndef FLOOR
   if (kind > 19.5) return glazed(base, q, p, n);
+#endif
   float grain = relief(q, kind, near, mid, along, across, n);
   vec3 c = base * (1.04 + 0.07 * grain + 0.04 * (noise(q * 2.3) - 0.5));
+#ifndef FLOOR
 #ifndef PLAIN
   // A plastered house wall takes the finish of the lane's walls, tipped less: it has no old paint to hide a deep relief.
   if (kind < 16.2 && !flat_) c *= 1.0 + 0.025 * finishedOnce(q, along, n, 0.7);
@@ -2992,6 +3007,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (abs(kind - 16.25) < 0.03) c = clouded(c, q);
   if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
   if (!flat_ && under > -0.5) c = streaked(c, q, under);
+#endif
   return weathered(c, base, kind, q, p, grain, mid, flat_);
 }
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
@@ -3069,6 +3085,7 @@ void main() {
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
+#ifndef FLOOR
   if (dye.a > 21.5) {
     // A card of leaves: where the drawing has none it is not there, nor does it cast a shadow. Its normal carries the place in
     // the drawing, so the light falls by the plane of the card.
@@ -3083,10 +3100,16 @@ void main() {
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
-  bool granite = dye.a > 5.5 && dye.a <= 7.5;
+#endif
+  bool granite = false;
+#ifndef FLOOR
+  granite = dye.a > 5.5 && dye.a <= 7.5;
+#endif
   // A caster has the shape that is drawn. The leaf cards, above, cut themselves out first.
   if (thrown > 0.0) {
+#ifndef FLOOR
     if (granite && emerged(spot) < 0.0) discard;
+#endif
     // Overhead wires.
     if (dye.a > 0.1 && dye.a < 0.4) discard;
     color = vec4(0.0);
@@ -3094,6 +3117,7 @@ void main() {
   }
   vec3 n = normalize(facing);
   if (dot(n, eye - spot) < 0.0) n = -n;
+#ifndef FLOOR
   if (dye.a > 21.1) {
     // A stem of a street plant, its color the angle round it, the meters up it and its radius. Going round a circle leaves no
     // seam, and the circle grows with the girth, so the cracks stay some millimeters apart on a twig and on a trunk.
@@ -3133,6 +3157,7 @@ void main() {
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
+#endif
   if (dye.a > 15.5) {
     vec3 smooth_ = n;
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
@@ -3157,6 +3182,7 @@ void main() {
     color = vec4(hazed(shaded(green, spot, 0.26), spot), 1.0);
     return;
   }
+#ifndef FLOOR
   if (dye.a > 5.5) {
     // Granite of the river bank, after photos of the mouth of the Tabatinga: gray brown, stained dark where rain runs down,
     // broken by long cracks along the bank, with a pale band of salt above a dark wet line.
@@ -3242,6 +3268,9 @@ void main() {
     return;
   }
   vec3 c = dye.a > 0.5 ? mosaic(dye.xy, dye.a > 1.5) : dye.rgb * (0.97 + 0.04 * noise(vec2(spot.x + spot.z, spot.y) * 1.7));
+#else
+  vec3 c = dye.rgb * (0.97 + 0.04 * noise(vec2(spot.x + spot.z, spot.y) * 1.7));
+#endif
   // Less sky reaches what looks down, and the ground gives some light back.
   c *= daylight(spot, n);
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);

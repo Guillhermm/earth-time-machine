@@ -181,9 +181,11 @@ ${translate(body, outs, new Set(ints))}
 export const expand = (source, plain) => {
   const on = [];
   return source.split('\n').filter((line) => {
-    const [, mark] = /^#(ifdef|ifndef|else|endif)\b/.exec(line) ?? [];
-    if (mark === 'ifdef') on.push(plain);
-    else if (mark === 'ifndef') on.push(!plain);
+    const [, mark, name] = /^#(ifdef|ifndef|else|endif)\b *(\w*)/.exec(line) ?? [];
+    // Any other name, as STONE or FLOOR, is defined only for programs of their own, which are read by defining it.
+    const defined = name === 'PLAIN' && plain;
+    if (mark === 'ifdef') on.push(defined);
+    else if (mark === 'ifndef') on.push(!defined);
     else if (mark === 'else') on.push(!on.pop());
     else if (mark === 'endif') on.pop();
     return !mark && on.every(Boolean);

@@ -940,7 +940,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     program = null;
     run(code, {
       shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', floor: 'floor', floorCutout: 'floorCutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
     });
     return draws;
   });
@@ -971,7 +971,7 @@ test('walls and floors are both laid for depth under the stencil mark that holds
 test('the ground of a sown street is laid for depth as well, its loose patches with it, so that each spot is shaded once', () => {
   const floor = [{ array: 'paving', count: 9, cards: 3 }];
   const laid = (sown, coming = 1) => honored([[0, 0, 0]], false, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, arrived: () => coming, one: { floor, sown, body: [] } }).at(-1).map((d) => [d.array, d.program, d.count]);
-  assert.deepEqual(laid(true), [['paving', 'solid', 6], ['paving', 'cutout', 3]]);
+  assert.deepEqual(laid(true), [['paving', 'floor', 6], ['paving', 'floorCutout', 3]], 'a street floor has programs of its own');
   assert.deepEqual(laid(false), [], 'other floors are drawn once, as they were');
   // Painted, a street still coming in drops some of its spots, which nothing may have been kept off.
   assert.deepEqual(laid(true, 0.5), [], 'a floor still fading in is not laid for depth');
@@ -1331,7 +1331,8 @@ test('no stem, fork or bough ends in the air with a sawn face: each runs out to 
 });
 
 test('the role a stem carries is painted as bark by the shader of the street, cracks and all', () => {
-  const main = LANDMARK_FRAGMENT.slice(LANDMARK_FRAGMENT.indexOf('vec3 n = normalize(facing);'));
+  const whole_ = expand(LANDMARK_FRAGMENT, false);
+  const main = whole_.slice(whole_.indexOf('vec3 n = normalize(facing);'));
   const plain = main.indexOf('if (dye.a > 15.5)');
   // The branches by role, down to the end of the one that paints every other worked surface.
   const branches = main.slice(main.indexOf('\n  if (dye.a'), main.indexOf('\n  }\n', plain) + 4).replaceAll('return;', '');
@@ -2101,4 +2102,20 @@ test('field stone goes just before the cards, to be drawn by the one program tha
   assert.deepEqual([...sorted.order], [1, 1, 1, 2, 2, 2, 4, 4, 4, 3, 3, 3]);
   assert.deepEqual([sorted.cards, sorted.rare], [3, 6]);
   assert.match(LANDMARK_FRAGMENT, /#ifdef STONE\n {2}if [^\n]*return fieldstone\([^\n]*\n#endif/);
+});
+
+// The floors of the streets are drawn by a program with what only walls and plants reach left out, so a surface laid on one
+// has to be one that program paints: plain, the lawn, pavers, concrete, sand, soil, slabs, beaten earth, cobbles, asphalt
+// and the loose and strewn grounds.
+const onFloor = (role) => role === 0 || (role >= LAWN_ROLE && role <= SURFACE.sand + 0.25) || (role >= DETAIL_ROLE.concrete && role < 19.7)
+  || (role >= DETAIL_ROLE.asphalt - 0.02 && role <= DETAIL_ROLE.cobbles + 0.25) || (role >= LOOSE && role <= STREWN.pavers + 1);
+
+test('no street lays on its floor a surface the floor program leaves out', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
+  const streets = placeLandmarks(read('landmarks.json'), read('city.json')).filter((one) => one.model === 'street');
+  assert.ok(streets.length > 0);
+  for (const one of streets) {
+    const roles = new Set(corners(streetscape(one).floor).map((c) => c[9]));
+    assert.deepEqual([...roles].filter((role) => !onFloor(role)), [], one.id);
+  }
 });

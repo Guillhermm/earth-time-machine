@@ -228,7 +228,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   if (!gl) return null;
   // The light modes compile the surfaces as they were before the tiles, so that they pay nothing for them.
   const inMode = (shader) => (light ? shader.replace('\n', '\n#define PLAIN 1\n') : shader);
-  const stony = (shader) => shader.replace('\n', '\n#define STONE 1\n');
+  const defined = (shader, name) => shader.replace('\n', `\n#define ${name} 1\n`);
+  const stony = (shader) => defined(shader, 'STONE');
   const programs = {
     sky: build(gl, source.SKY_VERTEX, inMode(source.SKY_FRAGMENT)),
     land: build(gl, source.TERRAIN_VERTEX, inMode(source.TERRAIN_FRAGMENT)),
@@ -247,6 +248,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // The same two for the triangles of field stone: the second only while a mesh fades, when all of it is drawn so.
     stony: build(gl, source.LANDMARK_VERTEX, inMode(stony(source.LANDMARK_FRAGMENT).replaceAll('discard;', '{}'))),
     stonyCutout: build(gl, source.LANDMARK_VERTEX, inMode(stony(source.LANDMARK_FRAGMENT))),
+    // The floors of the streets are drawn by the same source with what only walls and plants reach left out: the size of a
+    // program costs every pixel it draws.
+    floor: build(gl, source.LANDMARK_VERTEX, inMode(defined(source.LANDMARK_FRAGMENT, 'FLOOR').replaceAll('discard;', '{}'))),
+    floorCutout: build(gl, source.LANDMARK_VERTEX, inMode(defined(source.LANDMARK_FRAGMENT, 'FLOOR'))),
     blades: build(gl, source.SOWN_VERTEX, inMode(source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', ''))),
     leaves: build(gl, source.SOWN_VERTEX, inMode(source.LANDMARK_FRAGMENT)),
     thing: build(gl, source.THING_VERTEX, inMode(source.THING_FRAGMENT)),
@@ -980,7 +985,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
               });
               if (!runs.length) return;
               // The granite of a ledge reaches under the river and is cut off at the water, so it keeps the program that can.
-              const program = discards ? (stone ? programs.stonyCutout : programs.cutout) : cast || model === 'ledge' ? programs.landmark : stone ? programs.stony : programs.solid;
+              const street = part === 'floor' && model === 'street';
+              const program = discards ? (stone ? programs.stonyCutout : street ? programs.floorCutout : programs.cutout)
+                : cast || model === 'ledge' ? programs.landmark : stone ? programs.stony : street ? programs.floor : programs.solid;
               if (current !== program) {
                 current = program;
                 at = use(program, cast);
