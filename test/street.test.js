@@ -2105,3 +2105,11 @@ test('poles and wires have a far form of well under half the triangles, standing
     assert.ok(Math.abs(top(far) - top(body)) < 0.05, item.kind);
   }
 });
+
+test('a street told to has its far houses with openings filled and nothing hung behind them', () => {
+  const row = { ...rowBack, part: 'back' };
+  const [near, afar] = [undefined, true].map((told) => streetscape({ items: [row], afar: told }).far);
+  assert.ok(afar.length < 0.8 * near.length, `${afar.length / near.length}`);
+  const sown = [undefined, false].map((told) => streetscape({ items: [row], sown: true, afar: told }).far.length);
+  assert.ok(sown[0] < sown[1], 'a sown street needs no telling');
+});

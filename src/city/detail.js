@@ -834,6 +834,9 @@ const laundry = (G, s0, s1, seed, light, dressed) => {
   return [...sink, ...line, ...cloths, ...bottles];
 };
 
+// From afar a window or a door is what is seen through its hole.
+const filled = (F, o, color = [0.16, 0.22, 0.26], role = 'glass') => F.face(o.s, o.s + o.wide, -0.12, o.low, o.high, coat(color, role));
+
 // A window fixed on the face of a side wall, proud of it.
 const stuck = (F, s, wide, low, high) => [
   ...F.face(s, s + wide, 0.008, low, high, coat([0.16, 0.22, 0.26], 'glass')),
@@ -844,26 +847,33 @@ const stuck = (F, s, wide, low, high) => [
 
 // The wall that parts one back yard from the next.
 // parting is how far the lot goes back, where a street leaves it less than the usual.
-const dividing = (F, s, deep, tone, seed, parting = Infinity) => {
+const dividing = (F, s, deep, tone, seed, parting = Infinity, coped = false) => {
   const long = Math.min(parting, 2.6 + 1.1 * luck(seed, 58));
   const high = 1.65 + 0.35 * luck(seed, 59);
   const paint = coat(shade(tone, 0.86), 'plaster');
-  return long <= 0 ? [] : [
-    ...F.block(s - 0.07, s + 0.07, -deep - long, -deep, -0.3, high, paint),
-    ...F.block(s - 0.1, s + 0.1, -deep - long - 0.03, -deep, high, high + 0.06, coat([0.62, 0.6, 0.54], 'concrete')),
-    ...F.block(s - 0.08, s + 0.08, -deep - long - 0.01, -deep, -0.3, 0.16 + 0.1 * luck(seed, 60), coat(shade(tone, 0.6), 'concrete')),
-  ];
+  const wall = F.block(s - 0.07, s + 0.07, -deep - long, -deep, -0.3, high, paint);
+  const skirt = F.block(s - 0.08, s + 0.08, -deep - long - 0.01, -deep, -0.3, 0.16 + 0.1 * luck(seed, 60), coat(shade(tone, 0.6), 'concrete'));
+  if (long <= 0) return [];
+  if (!coped) return [...wall, ...F.block(s - 0.1, s + 0.1, -deep - long - 0.03, -deep, high, high + 0.06, coat([0.62, 0.6, 0.54], 'concrete')), ...skirt];
+  // Cast slabs laid one after the other, an open joint between two and none quite level, and the plaster under them
+  // blackened in the runs the rain draws from their edges.
+  const slabs = Math.ceil((long + 0.03) / 0.55);
+  return [...blackened(wall, () => high), ...skirt, ...times(slabs, (i) => {
+    const [from, to] = [i, i + 1].map((k) => -deep - long - 0.03 + (k * (long + 0.03)) / slabs);
+    const lift = 0.018 * luck(seed + i, 62);
+    return F.block(s - 0.11, s + 0.11, from + 0.007, to - 0.007, high + lift * 0.3, high + 0.045 + lift, coat(shade([0.6, 0.55, 0.45], 0.72 + 0.42 * luck(seed + i, 63)), 'concrete'));
+  })];
 };
 
 // The back wall with its door and windows set into it.
-const rearWall = (F, s0, s1, { tone, door, dressed }, { deep, tall, mark, light }) => {
+const rearWall = (F, s0, s1, { tone, door, dressed }, { deep, tall, mark, light, afar }) => {
   const G = rearOf(F, s0, s1, deep);
   const { list } = backOpenings(G.long, tall, mark, dressed);
   const own = shade(tone, 0.9 + 0.08 * luck(mark, 67));
   return [
     ...pierced(G, 0, G.long, 0, -0.4, tall, list, coat(own, 'plaster')),
     ...(light ? [] : cracks(G, 0, { top: tall, holes: list, tone: own })),
-    ...list.flatMap((o) => (o.kind === 'door' ? [...doorIn(G, o, 0, { color: door }), ...(dressed ? G.block(o.s - 0.1, o.s + o.wide + 0.1, -0.02, 0.32, -0.3, 0.23 + 0.04 * luck(mark, 74), coat([0.6, 0.58, 0.53], 'concrete')) : [])]
+    ...list.flatMap((o) => (afar ? filled(G, o, ...(o.kind === 'door' ? [door, 'timber'] : [])) : o.kind === 'door' ? [...doorIn(G, o, 0, { color: door }), ...(dressed ? G.block(o.s - 0.1, o.s + o.wide + 0.1, -0.02, 0.32, -0.3, 0.23 + 0.04 * luck(mark, 74), coat([0.6, 0.58, 0.53], 'concrete')) : [])]
       : [...windowIn(G, o, 0, { frame: o.kind === 'room' ? [0.36, 0.24, 0.15] : [0.62, 0.63, 0.62], leaves: 0.36 }),
         // Bars over the kitchen window.
         ...(o.kind === 'kitchen' && luck(mark, 68) < 0.6 ? Array.from({ length: 5 }, (_, i) => G.bar([[o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.low, 0.008], [o.s + ((i + 0.5) * o.wide) / 5, 0.03, o.high, 0.008]], 4, plain([0.2, 0.2, 0.19]))).flat() : [])])),
@@ -878,7 +888,7 @@ const underSlope = (eave, rise, deep, reach) => eave + ((rise + 0.1) * reach) / 
 const HOUSE = {
   walls: (F, s0, s1, house, size) => {
     const { tone, frame, door, shutters, wear } = house;
-    const { deep, tall, seed, light } = size;
+    const { deep, tall, seed, light, afar } = size;
     const paint = coat(tone, 'plaster');
     const openings = house.openings.map((o) => ({ ...o, s: s0 + o.s })).filter((o) => o.s + o.wide < s1 - 0.2 && o.high < tall);
     const plinth = coat(shade(tone, 1 - 0.2 * wear), 'concrete');
@@ -888,18 +898,20 @@ const HOUSE = {
     return [
       ...pierced(F, s0, s1, 0, -0.4, tall, openings, paint),
       ...(light ? [] : cracks(F, 0, { from: s0, to: s1, foot: 0.34, top: tall, holes: openings, tone })),
-      ...openings.flatMap((o) => (o.type === 'door' ? doorIn(F, o, 0, { color: door })
+      ...openings.flatMap((o) => (afar ? filled(F, o, ...(o.type === 'door' ? [door, 'timber'] : [])) : o.type === 'door' ? doorIn(F, o, 0, { color: door })
         : windowIn(F, o, 0, { frame: o.type === 'french' ? [0.36, 0.24, 0.15] : frame, shutters: o.type === 'french' ? undefined : shutters, leaves: 0.36 }))),
       ...spans.filter(([p, q]) => q - p > 0.05).flatMap(([p, q]) => F.block(p, q, -0.01, 0.035, -0.4, 0.34, plinth)),
       // The sides, rounded at the front corners, and the back.
       ...(seed === 1 && house.end.length ? gableEnd(F, s0, size, house, light) : quad(F.at(s0, -0.09, -0.4), F.at(s0, -deep, -0.4), F.at(s0, -deep, tall), F.at(s0, -0.09, tall), paint)),
       ...quad(F.at(s1, -0.09, -0.4), F.at(s1, -deep, -0.4), F.at(s1, -deep, tall), F.at(s1, -0.09, tall), paint),
-      ...[s0 + 0.09, s1 - 0.09].flatMap((s) => lathe(F.at(s, -0.09, -0.4), [[0.092, 0], [0.092, tall + 0.4]], 12, paint)),
+      // From afar each rounded corner is one flat cut.
+      ...[[s0, 0.09], [s1, -0.09]].flatMap(([s, in_]) => (afar ? quad(F.at(s, -0.09, -0.4), F.at(s + in_, 0, -0.4), F.at(s + in_, 0, tall), F.at(s, -0.09, tall), paint)
+        : lathe(F.at(s + in_, -0.09, -0.4), [[0.092, 0], [0.092, tall + 0.4]], 12, paint))),
       ...(house.back ? rearWall(F, s0, s1, house, size) : F.face(s0, s1, -deep, -0.4, tall, paint)),
     ];
   },
   // What a house seen from behind has besides its openings. No photo shows any back.
-  back: (F, s0, s1, house, { deep, tall, seed, mark, last, light }) => {
+  back: (F, s0, s1, house, { deep, tall, seed, mark, last, light, afar }) => {
     if (!house.back) return [];
     const { tone, roof } = house;
     const G = rearOf(F, s0, s1, deep);
@@ -927,13 +939,14 @@ const HOUSE = {
         ...(light ? [...courses(1), ...courses(-1)] : [])]),
       ...F.bar([[s0 - 0.3, -deep - reach - 0.09, eave - 0.07, 0.055], [s1 + 0.3, -deep - reach - 0.09, eave - 0.11, 0.055]], light ? 4 : 7, pipe),
       ...G.bar([[drop, reach + 0.09, eave - 0.12, 0.045], [drop, 0.09, eave - 0.55, 0.045], [drop, 0.09, 0.2, 0.045], [drop, house.parting === 0 ? 0.09 : 0.28, 0.06, 0.045]], light ? 4 : 7, pipe),
-      ...(covered ? [...leanTo(G, a, b, mark, light, house.dressed), ...laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed)] : []),
+      ...(covered ? leanTo(G, a, b, mark, light, house.dressed && !afar) : []),
+      ...(covered && !afar ? laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed) : []),
       // A dressed wall has things fixed to it.
       ...(!house.dressed || light ? [] : fixtures(G, list, mark, tall, covered ? [{ s: a, wide: b - a }] : [])),
       // On some walls a patch of newer mortar.
-      ...[mortarPatch(G.long, list, mark)].flatMap((o) => (o ? G.face(o.s, o.s + o.wide, 0.005, o.low, o.high, coat(shade(tone, 0.84), 'concrete')) : [])),
-      ...dividing(F, s0 - 0.45, deep, tone, seed, house.parting),
-      ...(ends ? [...dividing(F, s1 + 0.45, deep, tone, seed + 1, house.parting), ...stuck(ends, deep * 0.55, 0.6, 1.65, 2.2), ...(tall > 4.5 ? stuck(ends, deep * 0.3, 0.8, tall - 1.8, tall - 0.95) : []),
+      ...[!afar && mortarPatch(G.long, list, mark)].flatMap((o) => (o ? G.face(o.s, o.s + o.wide, 0.005, o.low, o.high, coat(shade(tone, 0.84), 'concrete')) : [])),
+      ...dividing(F, s0 - 0.45, deep, tone, seed, house.parting, house.coped && !afar),
+      ...(ends ? [...dividing(F, s1 + 0.45, deep, tone, seed + 1, house.parting, house.coped && !afar), ...(afar ? [] : stuck(ends, deep * 0.55, 0.6, 1.65, 2.2)), ...(tall > 4.5 && !afar ? stuck(ends, deep * 0.3, 0.8, tall - 1.8, tall - 0.95) : []),
         ...ends.bar([[deep - 0.2, 0.08, -0.1, 0.045], [deep - 0.2, 0.08, tall - 0.2, 0.045]], light ? 4 : 7, pipe),
         ...(!house.dressed || light ? [] : meter(ends, 1 + (deep - 2.5) * luck(mark, 75), 0.012, 0.95 + 0.3 * luck(mark, 76)))] : []),
     ];
@@ -980,9 +993,11 @@ const HOUSE = {
         ...F.block(s0 - 0.06, s1 + 0.06, balcony.out + 0.06, balcony.out + 0.14, balcony.floor + 2.0, balcony.floor + 2.1, board)] : []),
     ];
   },
-  fittings: (F, s0, s1, { unit, pot, lamp, tone }, { tall, seed, light }) => {
+  fittings: (F, s0, s1, { unit, pot, lamp, tone }, { tall, seed, light, afar }) => {
     const pipe = coat(shade(tone, 0.82), 'concrete');
     const top = tall - 0.45;
+    // From afar only the box of the air conditioner is more than a speck.
+    if (afar) return unit ? F.block(s1 - 1.1, s1 - 0.32, 0.01, 0.29, 2.0 + (seed % 2) * 0.12, 2.54 + (seed % 2) * 0.12, coat([0.8, 0.8, 0.78], 'concrete')) : [];
     return [
       ...(!unit ? meter(F, s1 - 0.62, 0.005, 0.85)
         : light ? F.block(s1 - 1.1, s1 - 0.32, 0.01, 0.29, 2.0 + (seed % 2) * 0.12, 2.54 + (seed % 2) * 0.12, coat([0.8, 0.8, 0.78], 'concrete'))
@@ -1031,14 +1046,14 @@ export const backsOf = ({ path, count, deep = 6, tall = 5.7, step = 0, ...item }
   });
 };
 const villa = (item) => {
-  const { path, count, part, deep = 6, yard = 2.2, tall = 5.7, step = 0, light = false } = item;
+  const { path, count, part, deep = 6, yard = 2.2, tall = 5.7, step = 0, light = false, afar = false } = item;
   const F = front(...path);
   const wide = F.long / count;
   // Without a part the whole row is made; the mesh is split later if it is more than one can hold.
   const asked = part ? [part] : Object.keys(HOUSE);
   return Array.from({ length: count }, (_, i) => {
     const [front_, house] = [houseFront(path, step, i), houseOf(item, i)];
-    const size = { deep, tall, yard, light, seed: i + 1, mark: markOf(front_, i * wide + 0.45, house, deep, i + 1), last: i === count - 1 };
+    const size = { deep, tall, yard, light, afar, seed: i + 1, mark: markOf(front_, i * wide + 0.45, house, deep, i + 1), last: i === count - 1 };
     return asked.flatMap((name) => HOUSE[name](front_, i * wide + 0.45, (i + 1) * wide - 0.45, house, size));
   }).flat()
     // The recess between each house and the next, set back and lower.
