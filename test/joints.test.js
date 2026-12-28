@@ -116,5 +116,5 @@ test('on the streets of the city, every bend of two stretches of one width is cl
 
 test('the road shader places its corners by the joint', () => {
   assert.match(ROAD_VERTEX, /layout\(location = 4\) in vec4 joint;/);
-  assert.match(ROAD_VERTEX, /mix\(a, b, corner\.x\) \+ mix\(joint\.xy, joint\.zw, corner\.x\) \* corner\.z \* wide;/);
+  assert.match(ROAD_VERTEX, /mix\(a, b, corner\.x\) \+ mix\(from, to, corner\.x\) \* corner\.z \* wide;/);
 });

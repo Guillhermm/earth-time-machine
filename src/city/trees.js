@@ -1,3 +1,4 @@
+import { broadOf } from './walks.js';
 import { hash } from './palms.js';
 
 // A broad-leaved tree seen from nearby: a trunk with its branches, and sprigs of leaves on flat cards.
@@ -288,10 +289,17 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
   const [cols, rows] = [Math.ceil(width / CELL), Math.ceil(depth / CELL)];
   const cells = new Uint8Array(cols * rows);
   const [sx, sz] = [width / 65535, depth / 65535];
-  const mark = (x0, z0, x1, z1, value, covers) => {
+  // Cells a road of a known year takes only from then, as lotPatches puts them in.
+  const later = new Map();
+  const take = (i, j, value, from) => {
+    const k = j * cols + i;
+    if (from) later.set(k, Math.min(from, later.get(k) ?? from));
+    else cells[k] = value;
+  };
+  const mark = (x0, z0, x1, z1, value, covers, from = 0) => {
     for (let j = Math.max(0, Math.floor(z0 / CELL)); j <= Math.min(rows - 1, Math.floor(z1 / CELL)); j++) {
       for (let i = Math.max(0, Math.floor(x0 / CELL)); i <= Math.min(cols - 1, Math.floor(x1 / CELL)); i++) {
-        if (cells[j * cols + i] < value && covers(...planting(i, j))) cells[j * cols + i] = value;
+        if (cells[j * cols + i] < value && covers(...planting(i, j))) take(i, j, value, from);
       }
     }
   };
@@ -305,13 +313,13 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
   });
   [[roads, 128, 1], [streams, 255, 0.8]].forEach(([ways, value, rim]) => {
     for (let k = 0; k < ways.length; k += 6) {
-      const [ax, az, bx, bz, r] = [ways[k] * sx, ways[k + 1] * sz, ways[k + 2] * sx, ways[k + 3] * sz, ways[k + 4] / 200 + rim];
+      const [ax, az, bx, bz, r] = [ways[k] * sx, ways[k + 1] * sz, ways[k + 2] * sx, ways[k + 3] * sz, (ways === roads ? broadOf(ways[k + 4]) : ways[k + 4]) / 200 + rim];
       const [dx, dz] = [bx - ax, bz - az];
       const size = dx * dx + dz * dz || 1;
       mark(Math.min(ax, bx) - r, Math.min(az, bz) - r, Math.max(ax, bx) + r, Math.max(az, bz) + r, value, (x, z) => {
         const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / size));
         return Math.hypot(x - ax - dx * t, z - az - dz * t) < r;
-      });
+      }, ways === roads ? ways[k + 5] : 0);
     }
   });
   for (let k = 0; k < buildings.length; k += 8) {
@@ -319,19 +327,20 @@ export const takenCells = ({ width, depth, buildings, roads, streams, clear = []
     mark(cx - r, cz - r, cx + r, cz + r, 128, (x, z) => Math.hypot(x - cx, z - cz) < r);
   }
   clear.forEach(({ x, z, clear: r }) => mark(x - r, z - r, x + r, z + r, 128, (a, b) => Math.hypot(a - x, b - z) < r));
-  return { cells, cols, rows };
+  return { cells, cols, rows, later };
 };
 
 // How many stretches of road around the viewer the young plants of the forest floor are held off.
 export const LANES = 48;
 // The stretches of road of the map within reach of a place, nearest first: their ends, and half their width with a margin
 // for the leaves. The planting grid is too coarse for plants a few steps apart, so these go to the shader as they are.
-export const lanesNear = (roads, { width, depth }, [x, z], reach) => {
+export const lanesNear = (roads, { width, depth }, [x, z], reach, year = Infinity) => {
   const [sx, sz] = [width / 65535, depth / 65535];
   const found = [];
   for (const k of stretchesNear(roads, sx, sz, x, z, reach + VERGE + 40)) {
     const [ax, az, bx, bz] = [roads[k] * sx, roads[k + 1] * sz, roads[k + 2] * sx, roads[k + 3] * sz];
-    const half = roads[k + 4] / 200 + VERGE;
+    if (roads[k + 5] > year) continue;
+    const half = broadOf(roads[k + 4]) / 200 + VERGE;
     const away = offStretch(x, z, ax, az, bx, bz) - half;
     if (away < reach) found.push({ away, ends: [ax, az, bx, bz], half });
   }
@@ -380,24 +389,72 @@ export const onLane = ({ ends, halves }, x, z) => halves.some((half, i) => half 
 
 // The rectangle of the grid around each lot of a street, as it reads before the first year of the lots and from each of their
 // years on. Made once, so that crossing a year sends a few cells and not the whole grid, which takes a third of a second to rebuild.
-export const lotPatches = ({ cells, cols, rows }, circles) => {
-  const years = [...new Set(circles.map((c) => c.from))].sort((a, b) => a - b);
+export const lotPatches = ({ cells, cols, rows, later = new Map() }, circles) => {
+  const years = [...new Set([...circles.map((c) => c.from), ...later.values()])].sort((a, b) => a - b);
+  const states = [-Infinity, ...years];
   const span = (at, reach, last) => [Math.max(0, Math.floor((at - reach) / CELL)), Math.min(last, Math.floor((at + reach) / CELL))];
-  const patches = circles.flatMap(({ x, z, clear }) => {
+  // The cells of the dated roads go up in squares of the grid, as they run across the whole city. A square is the grid as it
+  // was, with its few dated cells set: nothing is worked out for the rest of it, as this runs while the city opens.
+  const squares = new Map();
+  later.forEach((from, k) => {
+    const id = Math.floor(Math.floor(k / cols) / SQUARE) * cols + Math.floor((k % cols) / SQUARE);
+    if (!squares.has(id)) squares.set(id, []);
+    squares.get(id).push([k, from]);
+  });
+  const roads = [...squares].map(([id, dated]) => {
+    const [left, top] = [(id % cols) * SQUARE, Math.floor(id / cols) * SQUARE];
+    const [width, height] = [Math.min(SQUARE, cols - left), Math.min(SQUARE, rows - top)];
+    const base = new Uint8Array(width * height);
+    for (let j = 0; j < height; j++) base.set(cells.subarray((top + j) * cols + left, (top + j) * cols + left + width), j * width);
+    let held = base, after = -Infinity;
+    const data = states.map((year) => {
+      const due = dated.filter(([, from]) => from > after && from <= year);
+      after = year;
+      if (!due.length) return held;
+      held = held.slice();
+      due.forEach(([k]) => {
+        const i = (Math.floor(k / cols) - top) * width + (k % cols) - left;
+        held[i] = Math.max(held[i], 128);
+      });
+      return held;
+    });
+    return { left, top, width, height, data, roads: true };
+  });
+  // Lots overlap, each other and the roads, so each rectangle holds what everything near it takes. They go up after the squares.
+  let worked = 0;
+  const lots = circles.flatMap(({ x, z, clear }) => {
     const [[left, right], [top, bottom]] = [span(x, clear, cols - 1), span(z, clear, rows - 1)];
     const [width, height] = [right - left + 1, bottom - top + 1];
     if (width < 1 || height < 1) return [];
-    // Lots overlap, so each rectangle holds what every lot near it takes.
     const near = circles.filter((c) => Math.abs(c.x - x) < c.clear + clear + CELL && Math.abs(c.z - z) < c.clear + clear + CELL);
-    const data = [-Infinity, ...years].map((year) => Uint8Array.from({ length: width * height }, (_, k) => {
+    worked += width * height;
+    const data = states.map((year) => Uint8Array.from({ length: width * height }, (_, k) => {
       const [i, j] = [left + (k % width), top + Math.floor(k / width)];
       const [px, pz] = planting(i, j);
-      const taken = near.some((c) => year >= c.from && Math.hypot(px - c.x, pz - c.z) < c.clear);
+      const taken = later.get(j * cols + i) <= year || near.some((c) => year >= c.from && Math.hypot(px - c.x, pz - c.z) < c.clear);
       return Math.max(cells[j * cols + i], taken ? 128 : 0);
     }));
+    // A year that changes nothing here keeps the array of the one before.
+    data.forEach((state, n) => { if (n && state.every((v, k) => v === data[n - 1][k])) data[n] = data[n - 1]; });
     return [{ left, top, width, height, data }];
   });
-  return { years, patches };
+  // worked: the cells whose planting was looked at.
+  return { years, patches: [...roads, ...lots], worked };
+};
+const SQUARE = 32;
+
+// The patches to send again from one state to another, in their order. A square of the dated roads holds nothing of the lots,
+// so a lot over one that is sent goes up again after it.
+export const changedPatches = (patches, from, to) => {
+  const squares = [];
+  return patches.filter((p) => {
+    const differs = p.data[from] !== p.data[to];
+    if (p.roads) {
+      if (differs) squares.push(p);
+      return differs;
+    }
+    return differs || squares.some((q) => p.left < q.left + q.width && q.left < p.left + p.width && p.top < q.top + q.height && q.top < p.top + p.height);
+  });
 };
 
 // Sprigs drawn once, one square for each kind, in the order of SPECIES' layers.

@@ -19,6 +19,7 @@ from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
 from places import MOUTHS, utm, wide_at
+from mark_highway import date_decks
 
 WIDTHS = {'river': 8, 'canal': 5, 'stream': 2.6, 'drain': 2, 'ditch': 1.6}
 NAMED = {'Rio Juqueriquerê': 26, 'Rio Camburu': 14, 'Rio Tabatinga': 10, 'Rio Mocooca': 9, 'Rio Santo Antônio': 12, 'Rio Guaxinduba': 10, 'Rio Cocanha': 8, 'Riacho do Ipiranga': 5.5}
@@ -223,7 +224,9 @@ for e in water:
             # Long viaducts follow the road already. What is wanted here is the crossing of a river.
             if len(l) > 1 and np.hypot(*(l[-1] - l[0])) < 120 and (l > 0).all() and (l < [WIDTH, DEPTH]).all():
                 decks.append((*(l[0] / [WIDTH, DEPTH] * 65535), *(l[-1] / [WIDTH, DEPTH] * 65535), DECKS[tags['highway']] * 100, 0))
-np.round(np.array(decks)).astype('<u2').tofile(city / 'bridges.bin')
+stored = np.round(np.array(decks)).astype('<u2')
+date_decks(stored, np.fromfile(city / 'roads.bin', '<u2').reshape(-1, 6))
+stored.tofile(city / 'bridges.bin')
 
 table = np.fromfile(city / 'buildings.bin', '<u2').reshape(-1, 8)
 u, v = table[:, 0] / 65535, table[:, 1] / 65535

@@ -16,6 +16,7 @@ from scipy import ndimage as nd
 from flatten_spikes import level
 from lower_blocks import lower
 from places import utm
+from mark_highway import bypass_year, interchange_years, mark
 
 Image.MAX_IMAGE_PIXELS = None
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
@@ -189,23 +190,21 @@ WIDE = {'motorway': 14, 'trunk': 12, 'primary': 11, 'secondary': 10, 'tertiary':
 ways = json.loads((src / 'roads.json').read_text())['elements']
 
 
-def highway(tags):
-    # The bypasses opened in 2023 and 2024, the new climb of the Tamoios in 2022.
-    if '097/055' in tags.get('ref', '') or tags.get('name') == 'Rodovia Pelerson Soares Penido':
-        return 2023
-    return 2022 if '065/099' in tags.get('ref', '') else 0
-
-
 touching = {}
 for way in ways:
     for p in way['geometry']:
-        touching[p['lat'], p['lon']] = max(touching.get((p['lat'], p['lon']), 0), highway(way['tags']))
+        touching[p['lat'], p['lon']] = max(touching.get((p['lat'], p['lon']), 0), bypass_year(way['tags']))
+
+
+brought = interchange_years(ways)
 
 
 def opened(way, x, z):
     tags = way['tags']
-    if highway(tags):
-        return highway(tags)
+    if way['id'] in brought:
+        return brought[way['id']]
+    if bypass_year(tags):
+        return bypass_year(tags)
     if tags['highway'].endswith('_link') or (tags['highway'] == 'trunk' and not tags.get('name')):
         return max(touching[p['lat'], p['lon']] for p in way['geometry'])
     # Small roads away from the built area have no date; most serve recent works, so they wait until 2010.
@@ -230,9 +229,11 @@ for way in ways:
         for j in range(n):
             at = [px[i] + (px[i + 1] - px[i]) * k / n for k in (j, j + 1)], [pz[i] + (pz[i + 1] - pz[i]) * k / n for k in (j, j + 1)]
             if all(0 < v < WIDTH for v in at[0]) and all(0 < v < DEPTH for v in at[1]):
-                # A one-way road is stored a centimeter wider (see tools/mark_oneway.py).
+                # A one-way road is stored a centimeter wider (see tools/mark_oneway.py), the highway two, put on below (tools/mark_highway.py).
                 roads.append((at[0][0] / WIDTH, at[1][0] / DEPTH, at[0][1] / WIDTH, at[1][1] / DEPTH, (wide + 0.01 * one_way(way['tags'])) / 655.35, opened(way, at[0][0], at[1][0]) / 65535))
-np.round(np.array(roads) * 65535).astype('<u2').tofile(out / 'roads.bin')
+stored = np.round(np.array(roads) * 65535).astype('<u2')
+mark(stored, ways)
+stored.tofile(out / 'roads.bin')
 
 meta = {'west': WEST, 'east': EAST, 'south': SOUTH, 'north': NORTH, 'width': round(WIDTH, 1), 'depth': round(DEPTH, 1),
         'ground': {'cols': COLS, 'rows': ROWS}, 'growth': {'cols': gcols, 'rows': grows, 'years': YEARS},

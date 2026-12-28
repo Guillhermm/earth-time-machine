@@ -68,6 +68,7 @@ const mapOf = (pt, en) => claim('reconstruction', pt, en, ['magnetism', 'rocks',
 
 const ground1975 = claim('reconstruction', 'Matas, campos e clareiras vêm de uma imagem de fevereiro de 1975. As cores foram ajustadas às de hoje, porque o sensor não via o azul.', 'Woods, fields and clearings come from an image of February 1975. The colors were fitted to today\'s, because the sensor did not see blue.', ['satellite'], ['Landsat 2, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l1/items/LM02_L1TP_234076_19750216_02_T2']);
 const ground2000 = claim('reconstruction', 'Matas, campos e clareiras vêm de uma imagem de junho de 2000, com as cores ajustadas às de hoje.', 'Woods, fields and clearings come from an image of June 2000, with colors fitted to today\'s.', ['satellite'], ['Landsat 7, USGS', 'https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l2/items/LE07_L2SP_218076_20000626_02_T1']);
+const paving = claim('hypothesis', 'Hipótese: centro e rodovias pavimentados em 2000, demais ruas de terra; em 1975, só as rodovias. O IBGE (2000) registra 34% dos domicílios em ruas com calçamento total, sem dizer quais.', 'Hypothesis: center and highways paved in 2000, other streets earth; in 1975, only the highways. IBGE (2000) records 34% of homes on fully paved streets, without saying which.', [], ['IBGE, tabela 2409', 'https://sidra.ibge.gov.br/tabela/2409']);
 
 const PSL = ['NCEP/NCAR Reanalysis, NOAA PSL', 'https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html'];
 const windPast = claim('illustration', 'O vento que leva as nuvens. São as faixas de vento de hoje, porque ninguém mediu as de antes.', 'The wind that carries the clouds. These are today\'s wind belts, because nobody measured the older ones.', [], PSL);
@@ -196,6 +197,7 @@ export const EVIDENCE = {
       claim('reconstruction', 'Quanto de cada quadra estava construído, estimado em imagens de satélite.', 'How much of each block was built, estimated from satellite images.', ['satellite'], ['GHSL, Comissão Europeia', 'https://human-settlement.emergency.copernicus.eu/']),
       claim('illustration', 'Quais prédios já existiam: é um sorteio.', 'Which buildings already stood: it is drawn by lot.'),
       ground1975,
+      paving,
       claim('evidence', 'Os contornos da Tamoios abriram em 2023 e 2024, e a nova subida da serra em 2022. Nenhum deles aparece aqui.', 'The Tamoios bypasses opened in 2023 and 2024, and the new climb of the range in 2022. None of them is drawn here.', [], ['Concessionária Tamoios', 'https://www23.concessionariatamoios.com.br/noticias/show/1283/nova-serra-da-tamoios-e-inaugurada']),
       claim('illustration', 'O traçado das ruas pequenas é o de hoje. Algumas podem não existir ainda.', 'The layout of small streets is today\'s. Some may not exist yet.'),
       monuments,

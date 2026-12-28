@@ -1,6 +1,6 @@
 // The map's roads are one quad to a stretch. Where two stretches meet in a bend, both end on the same slanted line, so that
 // they neither open a wedge on the outside nor lie over each other on the inside.
-import { SIDE } from './walks.js';
+import { SIDE, broadOf } from './walks.js';
 
 // Past this turn the slanted line would run far up both stretches, which then keep their square ends.
 const SHARPEST = -Math.cos((134 * Math.PI) / 180);
@@ -21,7 +21,7 @@ export const jointsOf = (tables, { width, depth }) => {
       out.set([-uz, ux, -uz, ux], i);
       // A year past the last stands for a stretch that is not drawn.
       if (!long || table[k + 5] * unit >= 65535) continue;
-      const half = (table[k + 4] * unit) / 200 + SIDE;
+      const half = broadOf(Math.round(table[k + 4] * unit)) / 200 + SIDE;
       [0, 1].forEach((end) => {
         const id = Math.round(at[2 * end]) * 65536 + Math.round(at[2 * end + 1]);
         const here = nodes.get(id) ?? nodes.set(id, []).get(id);
@@ -62,4 +62,113 @@ export const jointsOf = (tables, { width, depth }) => {
     });
   });
   return made;
+};
+
+// An end with no other road of its time, where an earth road runs out into the grass: its two numbers are stored a sixteenth
+// of their size, shorter than any slant, and ROAD_VERTEX gives them their size back. table: rows as roads.bin has them.
+// size, in meters, also keeps the ends that only seem to stop: by the edge of the map, or lying on another road of their time.
+export const markLooseEnds = (table, joints, decks = [], size = null) => {
+  const first = new Map();
+  const at = (rows, k, end) => rows[k + 2 * end] * 65536 + rows[k + 2 * end + 1];
+  // The earliest two years of the roads at each point. A bridge carries its road on: its deck counts as one more.
+  [table, decks].forEach((rows) => {
+    for (let k = 0; k < rows.length; k += 6) {
+      [0, 1].forEach((end) => {
+        const id = at(rows, k, end), year = rows[k + 5];
+        const [a, b] = first.get(id) ?? [Infinity, Infinity];
+        first.set(id, year < a ? [year, a] : [a, Math.min(b, year)]);
+      });
+    }
+  });
+  let loose = [];
+  for (let k = 0; k < table.length; k += 6) {
+    [0, 1].forEach((end) => {
+      const [a, b] = first.get(at(table, k, end));
+      // The other road is the second if this one is the first.
+      if ((table[k + 5] === a ? b : a) > table[k + 5]) loose.push({ k, end });
+    });
+  }
+  if (size) loose = stopping(table, loose, size);
+  loose.forEach(({ k, end }) => {
+    const i = (k / 6) * 4 + 2 * end;
+    joints[i] /= 16;
+    joints[i + 1] /= 16;
+  });
+  return joints;
+};
+
+// The longest stretch, in meters: build_city.py drops those that cross the map's edge, so a road that leaves the map stops
+// that far short of it at the most.
+const EDGE = 120;
+const BIN = 50;
+
+const stopping = (table, ends, { width, depth }) => {
+  const x = (k, end) => (table[k + 2 * end] / 65535) * width;
+  const z = (k, end) => (table[k + 2 * end + 1] / 65535) * depth;
+  const bins = new Map();
+  ends.forEach((one) => {
+    const [px, pz] = [x(one.k, one.end), z(one.k, one.end)];
+    if (Math.min(px, pz, width - px, depth - pz) < EDGE) {
+      one.goes = true;
+      return;
+    }
+    const id = `${Math.floor(px / BIN)},${Math.floor(pz / BIN)}`;
+    if (!bins.has(id)) bins.set(id, []);
+    bins.get(id).push(one);
+  });
+  for (let k = 0; k < table.length; k += 6) {
+    const [ax, az, bx, bz] = [x(k, 0), z(k, 0), x(k, 1), z(k, 1)];
+    // A meter past its side, as the two were not drawn to meet.
+    const reach = broadOf(table[k + 4]) / 200 + 1;
+    const [dx, dz] = [bx - ax, bz - az];
+    const long = dx * dx + dz * dz || 1;
+    for (let i = Math.floor((Math.min(ax, bx) - reach) / BIN); i <= Math.floor((Math.max(ax, bx) + reach) / BIN); i++) {
+      for (let j = Math.floor((Math.min(az, bz) - reach) / BIN); j <= Math.floor((Math.max(az, bz) + reach) / BIN); j++) {
+        bins.get(`${i},${j}`)?.forEach((one) => {
+          if (one.goes || table[k + 5] > table[one.k + 5]) return;
+          // Not the stretch itself, nor the one it goes on from.
+          const other = 1 - one.end;
+          if (k === one.k || [0, 1].some((e) => table[k + 2 * e] === table[one.k + 2 * other] && table[k + 2 * e + 1] === table[one.k + 2 * other + 1])) return;
+          const [px, pz] = [x(one.k, one.end), z(one.k, one.end)];
+          const t = Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / long));
+          if (Math.hypot(px - ax - t * dx, pz - az - t * dz) <= reach) one.goes = true;
+        });
+      }
+    }
+  }
+  return ends.filter((one) => !one.goes);
+};
+
+// A long stretch is one flat face between its ends, and ground that rises between them cuts it in two. Those of the
+// highway are parted until none is, each part laid on the ground at its own ends.
+export const drapeRoads = (table, { width, depth }, heightAt, over = 0.2) => {
+  const rows = [];
+  const place = (x, z) => [(x / 65535) * width, (z / 65535) * depth];
+  const part = (row) => {
+    const [a, b] = [place(row[0], row[1]), place(row[2], row[3])];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (long > 8) {
+      const half = (row[4] - (row[4] % 4)) / 200;
+      const side = [((b[1] - a[1]) / long) * half, ((a[0] - b[0]) / long) * half];
+      const buried = [-1, 0, 1].some((edge) => {
+        const at = (t) => heightAt(a[0] + (b[0] - a[0]) * t + side[0] * edge, a[1] + (b[1] - a[1]) * t + side[1] * edge);
+        const [from, to] = [at(0), at(1)];
+        const steps = Math.ceil(long / 3);
+        return Array.from({ length: steps - 1 }, (_, i) => (i + 1) / steps).some((t) => at(t) - (from + (to - from) * t) > over);
+      });
+      if (buried) {
+        const middle = [Math.round((row[0] + row[2]) / 2), Math.round((row[1] + row[3]) / 2)];
+        part([row[0], row[1], ...middle, row[4], row[5]]);
+        part([...middle, row[2], row[3], row[4], row[5]]);
+        return;
+      }
+    }
+    rows.push(...row);
+  };
+  for (let i = 0; i < table.length; i += 6) {
+    const row = table.subarray(i, i + 6);
+    if (row[4] % 4 >= 2) part(row);
+    else rows.push(...row);
+  }
+  return table.constructor.from(rows);
 };

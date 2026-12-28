@@ -9,7 +9,7 @@ import { budgetFor } from './budget.js';
 import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
-import { jointsOf } from './joints.js';
+import { jointsOf, markLooseEnds, drapeRoads } from './joints.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
@@ -19,7 +19,7 @@ import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFr
 import { createLamps, lampStamp, MOVERS, planLamps, SUN } from './light.js';
 import { createGroundMask } from './groundmask.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
-import { SPECIES, SPRIG_LAYERS, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
+import { SPECIES, SPRIG_LAYERS, changedPatches, lanesNear, lotPatches, sprigs, takenCells } from './trees.js';
 import { treeMeshes } from './tree-meshes.js';
 import { HANDOVER, LAST, bandOf, drawnWith, layersOf, nearOf, sightOf, sorter, takenBy } from './grove.js';
 import { ballMesh, drops, layRocks, strikes, coverOf, stainMap, offRock } from './rocks.js';
@@ -311,12 +311,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   lanesNear(roads, city, [0, 0], 0);
   const held = takenCells({ width: city.width, depth: city.depth, buildings, roads, streams, clear: [...placed.filter((l) => l.clear), ...keptClear(placed).filter((c) => !(c.from > -Infinity))], woods: placed.filter((l) => l.model === 'woods').map((l) => l.rings) });
   texture(9, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, held.cols, held.rows, 0, gl.RED, gl.UNSIGNED_BYTE, held.cells));
+  await breathe(0.09);
   // Found again only when the viewer has gone a few meters.
   let lanes = { key: '' };
-  const lanesAt = (x, z, reach) => {
+  const lanesAt = (x, z, reach, year) => {
     // The reach is part of it: detail comes and goes with the camera's rest, and a shorter list would leave plants on a road.
-    const key = `${Math.round(x / 4)},${Math.round(z / 4)},${Math.round(reach)}`;
-    if (key !== lanes.key) lanes = { key, ...lanesNear(roads, city, [x, z], reach + 4) };
+    const key = `${Math.round(x / 4)},${Math.round(z / 4)},${Math.round(reach)},${Math.floor(year)}`;
+    if (key !== lanes.key) lanes = { key, ...lanesNear(roads, city, [x, z], reach + 4, year) };
     return lanes;
   };
   const lots = lotPatches(held, keptClear(placed).filter((c) => c.from > -Infinity));
@@ -327,12 +328,14 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const clearLots = (year) => {
     const due = lots.years.filter((from) => year >= from).length;
     if (due === lotsShown) return;
+    // Only what reads differently now: a year of new roads touches few of the patches.
+    const changed = changedPatches(lots.patches, lotsShown, due);
     lotsShown = due;
-    lots.patches.forEach(({ left, top, width, height, data }) => {
+    changed.forEach(({ left, top, width, height, data }) => {
       for (let j = 0; j < height; j++) lotsHeld.set(data[due].subarray(j * width, (j + 1) * width), (top + j) * held.cols + left);
     });
     gl.activeTexture(gl.TEXTURE9);
-    lots.patches.forEach(({ left, top, width, height, data }) => gl.texSubImage2D(gl.TEXTURE_2D, 0, left, top, width, height, gl.RED, gl.UNSIGNED_BYTE, data[due]));
+    changed.forEach(({ left, top, width, height, data }) => gl.texSubImage2D(gl.TEXTURE_2D, 0, left, top, width, height, gl.RED, gl.UNSIGNED_BYTE, data[due]));
     gl.activeTexture(gl.TEXTURE0);
   };
   gl.activeTexture(gl.TEXTURE10);
@@ -464,7 +467,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   });
   await breathe(0.22);
   const flat = new Float32Array([0, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 0, 0, 0.5]);
-  const roadCells = cellsOf(roads, 6, city);
+  const roadCells = cellsOf(drapeRoads(roads, city, (x, z) => groundHeight(notches, measured, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, 0, true)), 6, city);
   const road = mesh(flat, roadCells.sorted, [[4, 0], [2, 8]], 12);
   const jointed = (joints) => {
     const held = gl.createBuffer();
@@ -475,7 +478,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     gl.vertexAttribDivisor(4, 1);
     return held;
   };
-  const roadJoints = jointed(jointsOf([{ table: roadCells.sorted, stride: 6, unit: 1 }], city)[0]);
+  const roadJoints = jointed(markLooseEnds(roadCells.sorted, jointsOf([{ table: roadCells.sorted, stride: 6, unit: 1 }], city)[0], bridges, city));
   const streamCells = cellsOf(chained(streams), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
@@ -991,8 +994,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const cut = clearance < 400 ? walksIn(moment.year) : null;
         // A sidewalk has faded out by 420 m (ROAD_FRAGMENT), so no block farther off is sent for it.
         const beside = runsOf(roadCells.blocks, (block) => shown(block) && Math.hypot(...eye.map((v, i) => block.ball[i] - v)) < 420 + block.ball[3], 3);
-        (clearance < 400 ? [1, 0] : [0]).forEach((walk) => {
+        // Sidewalks, then the asphalt. In the past the earth goes under both, and what is paved comes last (lay, ROAD_VERTEX).
+        const paved = clearance < 400 ? [[1, 0], [0, 0]] : [[0, 0]];
+        (moment.year <= source.PAST ? [[0, 1], ...paved.map(([walk]) => [walk, walk ? 0 : 2])] : paved).forEach(([walk, lay]) => {
           gl.uniform1f(at('walk'), walk);
+          gl.uniform1f(at('lay'), lay);
           gl.bindVertexArray(road.array);
           inRuns(walk && cut ? { held: cut.held, count: road.count } : road, walk ? beside : ways, 12, [[4, 0], [2, 8]], roadJoints);
           if (!walk || !cut?.pieces.many) return;
@@ -1046,7 +1052,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform1f(at('under'), grid === understory ? 1 : 0);
       gl.uniform2f(at('ring'), ...ring);
       if (grid === understory) {
-        const { ends, halves } = lanesAt(x, z, ring[1]);
+        const { ends, halves } = lanesAt(x, z, ring[1], moment.year);
         gl.uniform4fv(at('lanes'), ends);
         gl.uniform1fv(at('laneHalf'), halves);
       }

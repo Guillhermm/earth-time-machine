@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { HANDOVER, LAST, PICKED, SHRUB, SHRUB_NEAR, bandOf, drawnWith, heldBack, layersOf, listedSpecies, nearOf, plantedSpecies, shaderHash, sightOf, sorter, speciesOf, takenBy } from '../src/city/grove.js';
-import { FAR_SPRIGS, SPECIES, SPRIG_LAYERS, lotPatches, sprigs, treeShape } from '../src/city/trees.js';
+import { FAR_SPRIGS, SPECIES, SPRIG_LAYERS, changedPatches, lotPatches, sprigs, treeShape } from '../src/city/trees.js';
 import { inBlocks, standing } from '../src/city/palms.js';
 import { shrubsOf } from '../src/city/landmarks.js';
 import { compile } from './glsl.js';
@@ -295,7 +295,7 @@ test('the loop draws by the year, by how cold it is and by the lots built over',
 test('the lot of a street is taken from the year of its street, in the cells the loop reads', () => {
   const held = { cells: new Uint8Array(400), cols: 20, rows: 20 };
   const lots = lotPatches(held, [{ x: 44, z: 44, clear: 10, from: 2021 }]);
-  const { clearLots, lotsHeld } = run(`${part('let lotsShown = 0;', 'gl.activeTexture(gl.TEXTURE10);')} return { clearLots, lotsHeld };`, { gl: named({}), held, lots });
+  const { clearLots, lotsHeld } = run(`${part('let lotsShown = 0;', 'gl.activeTexture(gl.TEXTURE10);')} return { clearLots, lotsHeld };`, { gl: named({}), held, lots, changedPatches });
   const taken = (year) => { clearLots(year); return takenBy(held, lotsHeld, true, year)(5, 5); };
   assert.deepEqual([taken(2000), taken(2026), taken(2000)], [false, true, false]);
 });

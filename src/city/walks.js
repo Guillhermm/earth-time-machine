@@ -35,6 +35,9 @@ const clip = (ring, keep) => ring.flatMap((a, i) => {
   return [...(da >= 0 ? [a] : []), ...(da * db < 0 ? [[a[0] + (b[0] - a[0]) * (da / (da - db)), a[1] + (b[1] - a[1]) * (da / (da - db))]] : [])];
 });
 
+// A row's width in centimeters without the mark of the highway (tools/mark_highway.py), for all that goes by its width.
+export const broadOf = (code) => (code % 100 >= 2 ? code - 2 : code);
+
 // Rows are those of roads.bin: two ends, width and year. Returns the rows whose sidewalk the map must no longer draw, and
 // the pieces drawn in their place, eight numbers each: ends and width and year as the rows have them, in shares of one,
 // then whether each end goes down into the soil.
@@ -52,7 +55,7 @@ export const cutWalks = (roads, { width, depth }, triangles) => {
 
   const blocked = (k) => {
     const [ax, az, bx, bz] = [roads[k] * sx, roads[k + 1] * sz, roads[k + 2] * sx, roads[k + 3] * sz];
-    const half = roads[k + 4] / 200 + SIDE + CLEAR;
+    const half = broadOf(roads[k + 4]) / 200 + SIDE + CLEAR;
     const box = [Math.min(ax, bx) - half, Math.min(az, bz) - half, Math.max(ax, bx) + half, Math.max(az, bz) + half];
     if (box[0] > bounds[2] || box[2] < bounds[0] || box[1] > bounds[3] || box[3] < bounds[1]) return null;
     const long = Math.hypot(bx - ax, bz - az);

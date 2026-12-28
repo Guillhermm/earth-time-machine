@@ -1148,7 +1148,19 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 
+// The last year whose roads may still be earth.
+export const PAST = 2012;
+// The center, as a circle round the main church: OpenStreetMap maps no limit for the neighborhood Centro, and in 2010 the
+// IBGE counted 96% of its homes on paved streets. In meters of the model, as fractions of the city.
+export const CENTER = { lon: -45.412103, lat: -23.622219, radius: 900 };
+
 export const ROAD_VERTEX = `${COMMON}
+// Whether a stretch had paving in a year: the highway always, the center from around 2000, every street today. A hypothesis
+// (evidence.js): the IBGE says how many homes stood on paved streets in 2000, not which streets.
+float surfaced(float highway, float fromCenter, float year) {
+  if (year > ${PAST}.0 || highway > 0.5) return 1.0;
+  return year >= 1988.0 && fromCenter < ${CENTER.radius}.0 ? 1.0 : 0.0;
+}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec2 wideOpen;
@@ -1162,18 +1174,48 @@ out float alpha;
 out vec3 lane;
 out float low;
 flat out float oneWay;
+flat out float earth;
+flat out float sparse;
+flat out float past;
+// Whether each end of the stretch is loose (markLooseEnds), and its length.
+flat out vec3 loose;
+// In the past the ground is laid in turns: 1 only its earth, 2 only what is paved, so that asphalt covers where earth meets it.
+uniform float lay;
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
-  oneWay = mod(floor(wideOpen.x * 65535.0 + 0.5), 2.0);
+  // Centimeters of width, one more on a one-way road and two more on the highway.
+  float code = floor(wideOpen.x * 65535.0 + 0.5);
+  oneWay = mod(code, 2.0);
+  // The church, in the fractions of the city its corners are stored in.
+  float fromCenter = distance((a + b) * 0.5, vec2(${((CENTER.lon + 45.56) / 0.32).toFixed(5)}, ${((-23.55 - CENTER.lat) / 0.21).toFixed(5)}) * span);
+  float highway = step(1.5, mod(code, 4.0));
+  // In meters, without the highway's mark: it is as wide as it was before there was one.
+  float broad = (code - 2.0 * highway) / 100.0;
+  earth = 1.0 - surfaced(highway, fromCenter, moment.x);
+  // Out of the center the past has no sidewalk, and there its pass draws nothing.
+  float curbed = surfaced(0.0, fromCenter, moment.x);
   vec2 d = b - a;
   vec2 along = d / max(length(d), 0.01);
-  float wide = wideOpen.x * 655.35 + walk * 3.6;
-  vec2 p = mix(a, b, corner.x) + mix(joint.xy, joint.zw, corner.x) * corner.z * wide;
-  lane = vec3(dot(p - a, along), dot(p - a, vec2(-along.y, along.x)), wideOpen.x * 655.35);
-  float h = heightAt(p);
+  past = step(moment.x, ${PAST}.0);
+  // An earth road carries its worn verges on the same quad.
+  float wide = (broad + walk * 3.6 + earth * 2.4) * (walk > 0.5 ? curbed : 1.0);
+  if (lay > 0.5 && (lay < 1.5) != (earth > 0.5)) wide = 0.0;
+  vec2 freed = step(vec2(length(joint.xy), length(joint.zw)), vec2(0.5));
+  loose = vec3(freed, length(d));
+  vec2 from = joint.xy * (1.0 + 15.0 * freed.x), to = joint.zw * (1.0 + 15.0 * freed.y);
+  vec2 p = mix(a, b, corner.x) + mix(from, to, corner.x) * corner.z * wide;
+  lane = vec3(dot(p - a, along), dot(p - a, vec2(-along.y, along.x)), broad);
+  // The highway crosses steep hills, where the ground as it is drawn stands meters over the smoothed height.
+  float h = highway > 0.5 ? surfaceAt(p) : heightAt(p);
   low = mix(sunk.x, sunk.y, corner.x);
   spot = vec3(p.x, h + 0.25 - 0.33 * low, p.y);
-  alpha = cityAt((a + b) * 0.5 / span) * step(moment.z - 0.2, h) * clamp(moment.x - wideOpen.y * 65535.0 + 1.0, 0.0, 1.0);
+  float share = cityAt((a + b) * 0.5 / span);
+  // Today's paving fades in as its surroundings fill up. In the past a road is ground, never a veil over the grass: what was
+  // paved is there however few lived by it, and earth is solid wherever anyone did, grown over where few did.
+  float solid = earth > 0.5 ? smoothstep(0.0, 0.12, share) : mix(share, 1.0 - moment.y, past);
+  sparse = 1.0 - smoothstep(0.2, 0.8, share);
+  // A road appears at its year, and its deck with it (BRIDGE_VERTEX): a fade would leave a deck solid over a half-seen road.
+  alpha = solid * step(moment.z - 0.2, h) * step(wideOpen.y * 65535.0, moment.x);
   gl_Position = camera * vec4(spot, 1.0);
   gl_Position.z -= 0.0006 * gl_Position.w;
 }`;
@@ -1184,8 +1226,27 @@ in float alpha;
 in vec3 lane;
 in float low;
 flat in float oneWay;
+flat in float earth;
+flat in float sparse;
+flat in float past;
+flat in vec3 loose;
 uniform float walk;
 out vec4 color;
+// At most one stone to a square of a size, with a share of them taken: rounded, lit on the sunny side, its shade on the other.
+vec3 stones(vec3 ground, vec2 p, float size, float share, float pixel) {
+  float shown = 1.0 - smoothstep(0.08, 0.3, pixel / size);
+  vec2 id = floor(p / size);
+  if (shown <= 0.0 || hash(id + 13.0) > share) return ground;
+  float r = size * (0.1 + 0.18 * hash(id + 29.0));
+  vec2 q = p - (id + 0.3 + 0.4 * vec2(hash(id), hash(id + 7.0))) * size;
+  vec2 lit = normalize(sun.xz + 1e-4);
+  float soft = max(pixel, 0.002);
+  float out_ = length(q * vec2(1.0, 1.0 + 0.5 * hash(id + 5.0))) * (1.0 + 0.5 * (noise(p * 2.5 / size) - 0.5)) - r;
+  float shade = smoothstep(soft + 0.4 * r, -soft, length(q + lit * r * 0.7) - r);
+  ground *= 1.0 - 0.3 * shade * shown;
+  vec3 stone = mix(vec3(0.40, 0.33, 0.26), vec3(0.68, 0.60, 0.48), hash(id + 3.0)) * (1.0 + 0.25 * clamp(dot(q, lit) / r, -1.0, 1.0));
+  return mix(ground, stone, smoothstep(soft, -soft, out_) * shown);
+}
 void main() {
   float close = 1.0 - smoothstep(120.0, 420.0, distance(spot, eye));
   vec3 c = vec3(0.43, 0.42, 0.41) * (0.94 + 0.12 * noise(spot.xz * 1.4));
@@ -1212,11 +1273,9 @@ void main() {
     // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.
     c = mix(c, oneWay > 0.5 ? vec3(0.86, 0.86, 0.84) : vec3(0.86, 0.72, 0.30), dash * close * 0.8);
   }
-#ifdef PLAIN
-  c *= daylight(spot, vec3(0.0, 1.0, 0.0));
-#else
+#ifndef PLAIN
   // Asphalt is the grain of concrete drawn finer.
-  if (walk < 0.5) {
+  if (walk < 0.5 && earth < 0.5) {
     c *= matter(${KINDS.asphalt}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb;
     // Few repairs, ragged and nearly the tone of the old mix, with a thin seam round them.
     vec2 stretch = vec2(lane.x / 9.0, lane.y / max(lane.z * 0.5, 1.0) + 0.5 * step(0.0, lane.y));
@@ -1247,9 +1306,52 @@ void main() {
     float dust = smoothstep(0.9, 0.1, lane.z * 0.5 - abs(lane.y) + 0.7 * (noise(spot.xz * 1.9) - 0.5));
     c = mix(c, vec3(0.55, 0.49, 0.38) * (0.85 + 0.3 * noise(spot.xz * 9.0)), 0.55 * dust);
   }
+#endif
+  float there = mix(0.9 + 0.1 * past, close * (0.95 + 0.05 * past), walk);
+  if (past > 0.5 && earth < 0.5 && walk < 0.5) {
+    // Old asphalt breaks at its sides, and the soil beside it is carried onto them.
+    float y = abs(lane.y), side = lane.z * 0.5 - 0.1 + 0.3 * (noise(spot.xz * 0.9) - 0.5) + 0.2 * (noise(spot.xz * 4.0) - 0.5);
+    c = mix(c, vec3(0.50, 0.42, 0.30) * (0.85 + 0.3 * noise(spot.xz * 6.0)), 0.45 * smoothstep(side - 0.55, side, y));
+    there = 1.0 - smoothstep(side - pixel, side + pixel, y);
+  }
+  if (earth > 0.5) {
+    float inner = lane.z * 0.5, y = abs(lane.y), fine = 1.0 - smoothstep(25.0, 120.0, distance(spot, eye));
+    vec3 soil = vec3(0.55, 0.43, 0.29) * (0.86 + 0.28 * noise(spot.xz * 0.7)) * (1.0 - 0.18 * smoothstep(0.55, 0.75, noise(spot.xz * 0.16)));
+    float tuft = smoothstep(0.52 - 0.14 * sparse, 0.68 - 0.14 * sparse, noise(spot.xz * 1.7) + 0.3 * (noise(spot.xz * 7.0) - 0.5) * fine);
+    vec3 grass = vec3(0.31, 0.38, 0.17) * (0.8 + 0.4 * mix(0.5, noise(spot.xz * 9.0), fine));
+    // Toward an end that goes nowhere the road runs out, over some meters or the whole of a shorter stretch.
+    float left = min(loose.x > 0.5 ? lane.x : 99.0, loose.y > 0.5 ? loose.z - lane.x : 99.0);
+    float run = 1.0 - clamp(left / min(9.0, loose.z), 0.0, 1.0);
+    // Growth takes it in patches, few at first and then all of it.
+    float patchy = 0.65 * noise(spot.xz * 1.4 + 5.0) + 0.35 * mix(0.5, noise(spot.xz * 4.3), fine);
+    float grown = smoothstep(-0.07, 0.07, 0.14 + 0.74 * run - patchy) * smoothstep(0.0, 0.15, run);
+    // Two wheel tracks of fine packed dust, growth left between them and along the sides, small stones everywhere else.
+    float track = smoothstep(0.55, 0.1, abs(y - min(inner * 0.45, 1.1) + 0.3 * (noise(spot.xz * 0.6) - 0.5))) * (1.0 - smoothstep(0.1, 0.75, run + 0.5 * (noise(spot.xz * 2.0) - 0.5)));
+    c = soil * (1.0 + 0.16 * track);
+#ifdef PLAIN
+    c *= 1.0 + 0.12 * (noise(spot.xz * 37.0) - 0.5) * (1.0 - track * 0.7) * smoothstep(0.02, 0.006, pixel);
+#else
+    // The grain of the yards' earth, pressed smooth in the tracks.
+    c *= mix(matter(${KINDS.earth}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb, vec3(1.0), 0.6 * track);
+#endif
+    c = stones(c, spot.xz, 0.07, 0.5 * (1.0 - 0.85 * track), pixel);
+    c = stones(c, spot.xz + 31.0, 0.19, 0.25 * (1.0 - 0.9 * track), pixel);
+    c = mix(c, grass, 0.85 * tuft * (1.0 - track) * max(smoothstep(0.5, 0.1, y), smoothstep(inner - 0.9, inner, y)));
+    c = mix(c, grass, max(grown, 0.8 * tuft * smoothstep(0.0, 0.4, run)));
+    float edge = inner - 0.15 - 0.55 * sparse - 0.75 * inner * run + 2.6 * run * (noise(spot.xz * 0.8 + 9.0) - 0.5) + 0.7 * (noise(spot.xz * 0.45) - 0.5) + 0.4 * (noise(spot.xz * 2.1) - 0.5) * fine;
+    c = mix(c, mix(soil * 0.85, grass, 0.8 * tuft), smoothstep(edge - 0.3, edge + 0.15, y));
+    there = 1.0 - smoothstep(edge, edge + 0.75, y + 0.5 * (noise(spot.xz * 3.1) - 0.5) * fine);
+    // Toward the end what has grown over is the ground's own grass, and at the very end nothing is left.
+    there *= (1.0 - grown * smoothstep(0.55, 0.95, run)) * (1.0 - 0.3 * smoothstep(0.4, 0.9, run));
+    there *= 1.0 - smoothstep(0.82, 1.02, run + 0.4 * (patchy - 0.5));
+    there *= smoothstep(0.0, 0.4, left);
+  }
+#ifdef PLAIN
+  c *= daylight(spot, vec3(0.0, 1.0, 0.0));
+#else
   c *= daylight(spot, relief);
 #endif
-  color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * mix(0.9, close * 0.95, walk) * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
+  color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * there * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
 }`;
 
 export const STREAM_VERTEX = `${COMMON}
@@ -1495,6 +1597,12 @@ void main() {
     // It stands only past the water's edge, however thin the water is there.
     cut *= mix(1.0, smoothstep(0.02, 0.12, scarp) * (1.0 - smoothstep(edge - pixel, edge + pixel, deep)), sandy);
   }
+  // Before any paving, a stream's bank is earth that grass comes down from the lip.
+  if (moment.x <= ${PAST}.0 && sandy < 1.0) {
+    float grown = smoothstep(0.4, 0.6, noise(p.xz * 1.7) + 0.3 * (grit(p.xz * 7.0) - 0.5));
+    vec3 earthen = mix(vec3(0.36, 0.27, 0.17), vec3(0.31, 0.38, 0.17), grown) * (0.8 + 0.4 * grit(p.xz * 9.0));
+    wall = mix(earthen * lit, wall, sandy);
+  }
   // Beyond the step the sand is damp for a stride or two.
   float damp = mix(0.22, mix(0.26, 0.08, scarp), sandy) * smoothstep(mix(-1.8, -1.3, sandy), -0.2, deep) * (1.0 - cut) * (1.0 - water);
   float fade = smoothstep(-1.0, 3.0, bank.x) * exp(-distance(p, eye) / 6000.0);
@@ -1525,7 +1633,8 @@ void main() {
   part = vec3(corner.xy, corner.z * wide.x * 655.35);
   spot = vec3(p.x, deck + corner.y, p.y);
   gl_Position = camera * vec4(spot, 1.0);
-  if (distance(spot, eye) > 4000.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // A deck waits for its road (the year in bridges.bin).
+  if (distance(spot, eye) > 4000.0 || moment.x < wide.y * 65535.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 export const BRIDGE_FRAGMENT = `${COMMON}

@@ -126,7 +126,7 @@ test('the face of a scarp is painted past the water and nowhere on the water or 
     const { run, grit, SAND_DRY, SAND_DAMP, SAND_SOAKED } = glsl(0.5);
     return run(between('vec3 wall =', '// Beyond the step'), {
       grit, SAND_DRY, SAND_DAMP, SAND_SOAKED, lit: [1, 1, 1], sunlit: 1, lightOn: () => [1, 1, 1], outward: [0, 1], p: [0, 0, 0], sun: [0, 1, 0], seen: 2, edge: 0,
-      deep, pixel: 0.05, water, sandy: 1, scarp, along: 0,
+      deep, pixel: 0.05, water, sandy: 1, scarp, along: 0, moment: [2026, 0, 0, 0],
     }, ['cut']).cut;
   };
   assert.ok(painted(1, -1) > 0.95, 'the face');

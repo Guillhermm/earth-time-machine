@@ -1,3 +1,5 @@
+import { broadOf } from './walks.js';
+
 // Where the coconut palms of the beach stand, and the shape of one.
 
 export const hash = (a, b, c) => {
@@ -79,7 +81,9 @@ export const plantPalms = ({ ground, cols, rows, width, depth, buildings, roads,
   [roads, streams].forEach((ways) => { for (let i = 0; i < ways.length; i += 6) {
     const [ax, az, bx, bz] = [ways[i] * sx, ways[i + 1] * sz, ways[i + 2] * sx, ways[i + 3] * sz];
     const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 3);
-    for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), ways[i + 4] / 200 + 2.5);
+    // A road of a known year takes nothing before it.
+    const from = (ways === roads && ways[i + 5]) || undefined;
+    for (let k = 0; k <= steps; k++) clear(ax + ((bx - ax) * k) / (steps || 1), az + ((bz - az) * k) / (steps || 1), (ways === roads ? broadOf(ways[i + 4]) : ways[i + 4]) / 200 + 2.5, from);
   } });
 
   cleared.filter((c) => !c.palmsOnly).forEach(({ x, z, clear: r, from }) => clear(x, z, r + 1.5, from));

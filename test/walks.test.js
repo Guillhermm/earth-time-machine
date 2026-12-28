@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { coverage, cutWalks, walkSets, walkShelf } from '../src/city/walks.js';
 import { placeLandmarks } from '../src/city/landmarks.js';
 import { streetscape } from '../src/city/street.js';
-import { ROAD_FRAGMENT, TERRAIN_FRAGMENT } from '../src/city/shaders.js';
+import { ROAD_FRAGMENT, TERRAIN_FRAGMENT, PAST } from '../src/city/shaders.js';
 import { compile } from './glsl.js';
 
 const data = (name) => readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url));
@@ -126,10 +126,10 @@ test('the scene draws the cut copy and the pieces in the sidewalk pass, near the
   const given = {
     moment: { natural: 0, year: 2026 }, clearance: 2, eye: [0, 2, 0], road,
     roadCells: { blocks: [{ ball: [10, 0, 10, 40], run: 'near' }, { ball: [3000, 0, 0, 40], run: 'far' }] },
-    roadJoints: 'joints', programs: {}, use: () => (name) => name, blend: (paint) => paint(), shown: () => true,
+    roadJoints: 'joints', source: { PAST }, programs: {}, use: () => (name) => name, blend: (paint) => paint(), shown: () => true,
     runsOf: (blocks, keep) => blocks.filter(keep).map((block) => block.run),
     walksIn: (year) => (year >= 2021 ? { held: 'cut', pieces: { array: 'pieces', count: 6, many: 3 } } : null),
-    gl: { uniform1f: (_, value) => { walk = value; }, bindVertexArray: (bound) => { array = bound; } },
+    gl: { uniform1f: (name, value) => { if (name === 'walk') walk = value; }, bindVertexArray: (bound) => { array = bound; } },
     inRuns: (shape, runs) => drawn.push([walk, array, shape.held, ...runs]),
     scatter: (count, times) => drawn.push([walk, array, times]),
   };
@@ -140,7 +140,8 @@ test('the scene draws the cut copy and the pieces in the sidewalk pass, near the
     return drawn;
   };
   assert.deepEqual(draw({}), [[1, 'roads', 'cut', 'near'], [1, 'pieces', 3], [0, 'roads', 'all', 'near', 'far']]);
-  assert.deepEqual(draw({ moment: { natural: 0, year: 2000 } }), [[1, 'roads', 'all', 'near'], [0, 'roads', 'all', 'near', 'far']]);
+  // In the past the earth goes under first (lay).
+  assert.deepEqual(draw({ moment: { natural: 0, year: 2000 } }), [[0, 'roads', 'all', 'near', 'far'], [1, 'roads', 'all', 'near'], [0, 'roads', 'all', 'near', 'far']]);
 });
 
 test('earth tints only the ends that go under, never a sidewalk that was not cut', () => {

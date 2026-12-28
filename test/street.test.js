@@ -10,7 +10,7 @@ import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { cardsLast, blocksOf, shareCorners, weaver } from '../src/city/cull.js';
-import { SPRIG_LAYERS, lotPatches, sprigs, takenCells } from '../src/city/trees.js';
+import { SPRIG_LAYERS, changedPatches, lotPatches, sprigs, takenCells } from '../src/city/trees.js';
 import { BUILDING_VERTEX, LANDMARK_FRAGMENT, LEAFY_FRAGMENT, LEAFY_VERTEX } from '../src/city/shaders.js';
 import { listedSpecies, speciesOf } from '../src/city/grove.js';
 
@@ -557,8 +557,9 @@ test('the scene takes the planted trees off the lots of the streets from their y
     texSubImage2D: (target, level, left, top, width, height, format, type, data) => { assert.equal(unit, 'TEXTURE9'); uploads.push([{ left, top, width, height }, data]); },
   });
   const texture = (at, upload) => { assert.equal(at, 9); upload(); };
-  const given = { gl, texture, takenCells, lotPatches, keptClear, city, placed, buildings: [], roads: [], streams: [] };
-  const clearLots = run(`${part('const held = takenCells(', 'gl.activeTexture(gl.TEXTURE10)')}return clearLots;`, given);
+  const given = { gl, texture, takenCells, lotPatches, changedPatches, keptClear, city, placed, buildings: [], roads: [], streams: [] };
+  // The pause for a frame between the two is left out: the slice runs as one here.
+  const clearLots = run(`${part('const held = takenCells(', 'gl.activeTexture(gl.TEXTURE10)').replace('await breathe(0.09);', '')}return clearLots;`, given);
   const cols = Math.ceil(city.width / 8);
   const lots = keptClear(placed).filter((c) => c.from > -Infinity);
   const texels = grid.slice();
