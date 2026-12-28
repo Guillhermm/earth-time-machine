@@ -20,7 +20,9 @@ export const quad = (a, b, c, d, paint) => [...tri(a, b, c, paint), ...tri(a, c,
 
 export const rod = (path, sides, paint) => {
   const corners = limb(path, sides);
-  return Array.from({ length: corners.length / 9 }, (_, i) => [...corners.slice(i * 9, i * 9 + 6), ...paint]).flat();
+  const out = [];
+  for (let i = 0; i < corners.length; i += 9) out.push(corners[i], corners[i + 1], corners[i + 2], corners[i + 3], corners[i + 4], corners[i + 5], ...paint);
+  return out;
 };
 
 export const blob = ([x, y, z], [rx, ry, rz], paint, around = 7, up = 5) => {
@@ -42,10 +44,16 @@ export const box = ([x0, y0, z0], [x1, y1, z1], paint, lean = 0) => {
   ].flat();
 };
 
-export const turned = (parts, c, s, x, z) => Array.from({ length: parts.length / 10 }, (_, i) => {
-  const [px, py, pz, nx, ny, nz, ...rest] = parts.slice(i * 10, i * 10 + 10);
-  return [px * c - pz * s + x, py, px * s + pz * c + z, nx * c - nz * s, ny, nx * s + nz * c, ...rest];
-}).flat();
+export const turned = (parts, c, s, x, z) => {
+  const out = new Array(parts.length);
+  for (let i = 0; i < parts.length; i += 10) {
+    const [px, pz, nx, nz] = [parts[i], parts[i + 2], parts[i + 3], parts[i + 5]];
+    out[i] = px * c - pz * s + x; out[i + 1] = parts[i + 1]; out[i + 2] = px * s + pz * c + z;
+    out[i + 3] = nx * c - nz * s; out[i + 4] = parts[i + 4]; out[i + 5] = nx * s + nz * c;
+    for (let k = 6; k < 10; k++) out[i + k] = parts[i + k];
+  }
+  return out;
+};
 
 // A bent sheet: f gives a point for u and v from 0 to 1, and the normal follows the bend. shade darkens what lies deep in a fold.
 export const skin = (f, nu, nv, paint, shade = () => 1) => {

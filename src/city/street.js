@@ -1,10 +1,12 @@
 // Parts of one stretch of street, listed item by item in landmarks.json and drawn as one mesh: x east, z south, y above the ground
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
-import { boat, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, front, standingAt, luck, cracks, litter, pierced, tufts, windowIn } from './detail.js';
+import { boat, cradle, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, front, leanly, standingAt, luck, cracks, litter, pierced, tufts, windowIn } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
+import { RIVERSIDE } from './riverside.js';
+import { sowable } from './sward.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export { WIRE };
@@ -141,25 +143,38 @@ const curtain = (F, { s, wide, low, high }, seed) => {
     return quad(F.at(p, near, low + 0.06), F.at(q, far, low + 0.06), F.at(q, far, high - 0.06), F.at(p, near, high - 0.06), tone);
   }).flat();
 };
-const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [], light = false }) => {
+const shed = ({ path, tall, color, roof, surface = 'corrugated', details = [], light = false, sown }) => {
   const ring = wound(path);
   const coat = paint(color, surface, tall);
-  // Only plaster cracks in hairlines: sheet and block have joints of their own.
+  // The inside of a ring wound this way is to the right of the walk, given along the side from path[from] to path[from + 1].
+  const outward = ring === path;
+  const windows = details.filter((d) => d.surface === 'window').map((d) => {
+    const [a, b] = [path[d.from], path[(d.from + 1) % path.length]];
+    const [p, q] = outward ? [a, b] : [b, a];
+    const F = front(p, q);
+    return { p, q, F, hole: { s: outward ? d.at : F.long - d.at - d.wide, wide: d.wide, low: d.low, high: d.high }, shutters: d.color };
+  });
+  // Only plaster cracks in hairlines: sheet and block have joints of their own. A sown street has no weight to spare.
   const walls = ring.flatMap((a, i) => {
     const b = ring[(i + 1) % ring.length];
     const holes = details.filter((d) => d.window && ((path[d.from] === a && path[(d.from + 1) % path.length] === b) || (path[d.from] === b && path[(d.from + 1) % path.length] === a)));
-    const F = front(a, b);
-    const openings = holes.map(({ at, wide, low, high }) => ({ s: ring === path ? at : F.long - at - wide, wide, low, high }));
+    const same = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1]) < 1e-9;
+    const open = holes.length ? [] : windows.filter(({ p, q }) => (same(p, a) && same(q, b)) || (same(p, b) && same(q, a)));
     // The outside of the ring is to the left of the walk, where a front has its positive out.
-    return [...(holes.length ? windowed(a, b, ring === path, tall, coat, holes) : face(a, b, -1, tall, coat)),
-      ...(surface === 'plaster' && !light ? cracks(F, 0, { top: tall, holes: openings, tone: color }) : [])];
+    const F = open.length ? open[0].F : front(a, b);
+    const openings = open.length ? open.map((w) => w.hole) : holes.map(({ at, wide, low, high }) => ({ s: outward ? at : F.long - at - wide, wide, low, high }));
+    const wall = open.length ? pierced(F, 0, F.long, 0, -1, tall, openings, coat)
+      : holes.length ? windowed(a, b, outward, tall, coat, holes) : face(a, b, -1, tall, coat);
+    return [...wall, ...(surface === 'plaster' && !light && !sown ? cracks(F, 0, { top: tall, holes: openings, tone: color }) : [])];
   });
   const cap = ears(ring).flatMap(([a, b, c]) => up([a[0], tall, a[1]], [b[0], tall, b[1]], [c[0], tall, c[1]], paint(roof, 'corrugated')));
-  // Doors, bands and ribbed panels stand just proud of a wall, given along the side from path[from] to path[from + 1].
-  // The inside of a ring wound this way is to the right of the walk.
-  const [out, deep] = ring === path ? [0.08, -0.01] : [-0.01, 0.08];
-  const extra = details.filter((d) => !d.window).flatMap(({ from, at, wide, low, high, color: own, surface: kind }) => slice(path[from], path[(from + 1) % path.length], at, at + wide, out, deep, low, high, paint(own, kind, tall)));
-  return [...walls, ...cap, ...extra];
+  // A window is let into the wall, with its frame, glass and a pair of shutters folded back.
+  const glazed = windows.flatMap(({ F, hole, shutters }) => windowIn(F, hole, 0, { frame: [0.78, 0.77, 0.72], shutters, leaves: hole.wide / 2 - 0.02 }));
+  // Doors, bands and ribbed panels stand just proud of a wall.
+  const [out, deep] = outward ? [0.08, -0.01] : [-0.01, 0.08];
+  const extra = details.filter((d) => !d.window && d.surface !== 'window')
+    .flatMap(({ from, at, wide, low, high, color: own, surface: kind }) => slice(path[from], path[(from + 1) % path.length], at, at + wide, out, deep, low, high, paint(own, kind, tall)));
+  return [...walls, ...cap, ...glazed, ...extra];
 };
 
 // The two slopes of a roof over the flat top of a shed, from one end of the ridge to the other, with its gable ends.
@@ -258,6 +273,24 @@ const diamond = ({ path: [p], turn = 0 }) => facing([
   ...rod([[0, -0.3, 0, 0.035], [0, 2.3, 0, 0.035]], 6, STEEL),
   ...quad([0.04, 2.2, 0], [0.04, 2.6, 0.4], [0.04, 3.0, 0], [0.04, 2.6, -0.4], YELLOW),
 ], turn, p);
+
+// A satellite dish on its mast, the bowl tipped up and looking along turn, with the arm that holds the receiver.
+const dish = ({ path: [p], y = 3, turn = 0, radius = 0.6, color = [0.62, 0.63, 0.62] }) => {
+  const [tip, sides] = [0.65, 18];
+  const at = (r, i) => {
+    const [a, deep] = [(i / sides) * Math.PI * 2, 0.28 * radius * ((r / radius) ** 2 - 1)];
+    const [u, v] = [r * Math.sin(a), r * Math.cos(a)];
+    return [deep * Math.cos(tip) - u * Math.sin(tip), y + u * Math.cos(tip) + deep * Math.sin(tip), v];
+  };
+  const coat = paint(color, 'painted');
+  return facing([
+    ...[0.34, 0.67, 1].flatMap((k) => Array.from({ length: sides }, (_, i) => quad(at(radius * (k - 0.34), i), at(radius * (k - 0.34), i + 1), at(radius * Math.min(1, k), i + 1), at(radius * Math.min(1, k), i), coat)).flat()),
+    ...rod(Array.from({ length: sides + 1 }, (_, i) => [...at(radius, i), 0.015]), 4, STEEL),
+    ...rod([[-0.2, y - 1.0, 0, 0.03], [-0.2, y - 0.1, 0, 0.03]], 6, STEEL),
+    ...rod([[...at(radius, sides / 2), 0.01], [0.45 * radius, y + 0.3 * radius, 0, 0.01]], 4, STEEL),
+    ...rod([[0.45 * radius, y + 0.3 * radius, 0, 0.04], [0.55 * radius, y + 0.37 * radius, 0, 0.04]], 8, DARK),
+  ], turn, p);
+};
 
 // Sand, gravel or earth tipped in a heap.
 const pile = ({ path, radius = 1.6, tall = 0.9, color }) => path.flatMap(([x, z]) => blob([x, -0.1, z], [radius, tall, radius * 0.8], paint(color, 'sand'), 10, 5));
@@ -543,13 +576,13 @@ const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles =
   }
   return out.flat();
 };
-const vergeGrass = ({ path, side = 1, width = 2.1, seed = 1, poles = [], light }) => {
-  if (light) return [];
+// The strips of grass of a verge, of the foot of a wall or of a strip by itself, as tufts() takes them.
+const vergeStrips = ({ path, side = 1, width = 2.1, seed = 1, poles = [] }) => {
   const [run, roll] = [course(path, side), chance(seed)];
   const strip = (s0, s1, o0, o1, per, y, tall, n) => {
     const [a, b] = [run.at(s0), run.at(s1)];
     if (!along(a, b).long) return [];
-    return tufts(front(a, b), Math.min(o0 * side, o1 * side), Math.max(o0 * side, o1 * side), per, seed + n, y, tall);
+    return [[a, b, Math.min(o0 * side, o1 * side), Math.max(o0 * side, o1 * side), per, y, tall, seed + n]];
   };
   const cut = stops(0, run.long, 3);
   return [
@@ -563,13 +596,22 @@ const vergeGrass = ({ path, side = 1, width = 2.1, seed = 1, poles = [], light }
     ...poles.flatMap((s, i) => strip(s - 0.45, s + 0.45, 0.6, 1.2, 34, 0.29, 2.2, 500 + i)),
   ];
 };
+const footStrips = ({ path, side = 1, seed = 1, y = 0.28 }) => [[...path, Math.min(0.03 * side, 0.29 * side), Math.max(0.03 * side, 0.29 * side), 9, y, 2.1, seed]];
+export const grassStrips = (item) => {
+  if (item.kind === 'verge') return vergeStrips(item);
+  if (item.kind === 'foot') return footStrips(item);
+  const { path: [a, b], from = 0, to = 0.6, per = 9, seed = 7, y = 0.09, tall = 1 } = item;
+  return [[a, b, from, to, per, y, tall, seed]];
+};
+const tufted = (strips) => strips.flatMap(([a, b, o0, o1, per, y, tall, seed]) => tufts(front(a, b), o0, o1, per, seed, y, tall));
+const vergeGrass = (item) => (item.light ? [] : tufted(vergeStrips(item)));
 
 // Dirt banked against whatever stands on the ground from a to b, on the open side, with taller grass in it.
 const footFloor = ({ path, side = 1, seed = 1, y = 0.28 }) => {
   const [run, roll] = [course(path, side), chance(seed)];
   return loose([run.at(0, -0.05), run.at(run.long, -0.05), ...stops(0, run.long, 1.1).reverse().map((s, i) => run.at(s, 0.3 + 0.35 * roll(i, 1)))], y + 0.004, DAMP);
 };
-const footGrass = ({ path, side = 1, seed = 1, y = 0.28, light }) => (light ? [] : tufts(front(...path), Math.min(0.03 * side, 0.29 * side), Math.max(0.03 * side, 0.29 * side), 9, seed, y, 2.1));
+const footGrass = (item) => (item.light ? [] : tufted(footStrips(item)));
 
 // An open lot between a and b and width across: growth, dry ground and tufts over the one tone of the map.
 const lotSpots = ({ path, width, count = 30, seed = 1 }) => {
@@ -580,7 +622,7 @@ const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loos
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
 const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'leaves', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, ...ALLEY, ...GATES, verge: vergeGrass, foot: footGrass, lot: lotGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
+const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires };
 const FLOOR = {
   ...ALLEY_FLOOR,
   verge: vergeFloor,
@@ -594,8 +636,11 @@ const FLOOR = {
 };
 
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
-export const streetscape = ({ items, x = 0, z = 0 }) => {
-  const body = (list) => list.flatMap((item) => standingAt([x, z], () => BODY[item.kind]?.(item)) ?? []);
+export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
+  // The plants of a sown street are not part of its mesh: sward.js draws them.
+  // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
+  // keep their wood here.
+  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
   const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
   return {
     floor: items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []),

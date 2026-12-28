@@ -2496,6 +2496,34 @@ void main() {
     gl_Position.z = nearer.z / nearer.w * gl_Position.w;
   }
 }`;
+// A plant of the sward: one shape, set down, turned, sized and tinted for each of its places.
+export const SOWN_VERTEX = `${CORNERS}
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 paint;
+layout(location = 3) in vec4 sown;
+layout(location = 4) in vec2 grown;
+layout(location = 5) in vec3 tint;
+out vec3 spot;
+out vec3 ray;
+out vec3 local;
+out vec3 facing;
+out vec4 dye;
+out float shining;
+void main() {
+  mat2 spin = mat2(cos(sown.w), sin(sown.w), -sin(sown.w), cos(sown.w));
+  local = corner * grown.xyx;
+  vec2 p = sown.xy + spin * local.xz;
+  // A leaf card keeps in its normal where each corner falls on the drawing: those are not to be turned.
+  facing = paint.a > 21.5 ? normal : vec3(spin * normal.xz, normal.y).xzy;
+  spot = vec3(p.x, max(heightAt(sown.xy), surfaceOver(sown.xy, -1e4)) + sown.z + local.y, p.y);
+  ray = spot - eye;
+  dye = paint;
+  if (paint.a < 0.5 || paint.a > 21.5) dye.rgb *= tint;
+  // As for the leaves of a street: read at the corners, where a card is small and overdrawn many times.
+  shining = thrown <= 0.0 && dye.a > 21.5 ? sunAt(spot, vec3(0.0, 1.0, 0.0)) : 1.0;
+  gl_Position = camera * vec4(spot, 1.0);
+}`;
 export const LANDMARK_FRAGMENT = `${COMMON}${MATERIALS}
 in vec3 spot;
 in vec3 ray;

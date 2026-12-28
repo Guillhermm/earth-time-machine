@@ -1,0 +1,224 @@
+// Grass and shrubs of a street marked as sown: a few shapes drawn many times over, each turned, sized and tinted on its
+// own, in place of one mesh that holds every blade of the street.
+import { GREENS, card, crownLeaves, front, luck, placesOf, shrub, tufts } from './detail.js';
+import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
+import { grassStrips } from './street.js';
+
+// Floats of one plant: east, south, height over the ground, turn, width, height and the tint of its leaves.
+export const PLANT = 9;
+const VARIANTS = 4;
+// A shrub is the heaviest of the shapes, and its turn and size already tell one from the next.
+const SHRUBS = 2;
+const MODEL = { wide: 1.5, tall: 1.5, gray: 0.5 };
+const LEAVES = { fine: { cards: 90, leaf: 0.28 }, broad: { cards: 70, leaf: 0.45 } };
+// Within near every plant is whole; from there to far the simple shape stands, fewer of them the farther, down to keep of
+// their number; past far the ground alone shows.
+export const RANGES = {
+  meadow: { near: 12, far: 42, keep: 0.12 },
+  tuft: { near: 14, far: 30, keep: 0.15 },
+  shrub: { near: 22, far: 220, keep: 1 },
+  leaves: { near: 30, far: 450, keep: 1 },
+};
+// The leaves of a tree are drawn in clumps of this many, each clump standing for as many of its cards.
+const CLUMP = 8;
+const CARD = 0.8;
+
+const gray = [MODEL.gray, MODEL.gray, MODEL.gray];
+export const sowable = ({ kind, flower, box }) => kind === 'meadow' || kind === 'verge' || kind === 'foot' || kind === 'grass' || (kind === 'shrubs' && !flower && !box);
+
+const leafKey = (kind, leaf, v) => `shrub-${kind}-${leaf <= 0.32 ? 'fine' : 'broad'}-${v}`;
+
+// The shapes a name stands for, whole and simple, built about the origin.
+export const shapeOf = (name) => {
+  const [family, ...rest] = name.split('-');
+  const v = Number(rest.at(-1));
+  if (family === 'meadow') return [meadowClump(v, false), meadowClump(v, true)];
+  if (family === 'tuft') {
+    const whole = tufts(front([0, 0], [1, 0]), 0, 0, 1, 17 + v * 29, 0, 1);
+    // tufts() sets its one clump somewhere along the meter it is given.
+    const along = luck(0, 17 + v * 29);
+    const points = whole.map((q, i) => (i % 10 === 0 ? q - along : q));
+    return [points, points.slice(0, points.length / 2)];
+  }
+  if (family === 'leaves') {
+    const [kind] = rest;
+    const clump = (many, size) => Array.from({ length: many }, (_, i) => {
+      const n = v * 89 + i;
+      const at = [luck(n, 41) - 0.5, (luck(n, 42) - 0.5) * 0.8, luck(n, 43) - 0.5];
+      return card(at, size * (0.7 + 0.6 * luck(n, 44)), Number(kind), gray, n);
+    }).flat();
+    return [clump(CLUMP, CARD), clump(3, CARD * 1.5)];
+  }
+  const [kind, size] = rest;
+  return [false, true].map((light) => shrub([0, 0], { wide: MODEL.wide, tall: MODEL.tall, ...LEAVES[size], color: gray, seed: 31 + v * 57, kinds: [Number(kind)], light }));
+};
+
+const plants = (item) => {
+  if (item.kind === 'crowns' || item.kind === 'thicket') {
+    // Every eighth card gives its place, size and green to a clump.
+    return (item.kind === 'crowns' ? crownLeaves : thicketLeaves)(item).filter((_, i) => i % CLUMP === 0)
+      .map(({ at: [x, y, z], size, kind, tone, n }) => [`leaves-${kind}-${n % VARIANTS}`, x, z, y, luck(n, 35) * Math.PI * 2, size / CARD, size / CARD, ...tone.map((c) => c / MODEL.gray)]);
+  }
+  if (item.kind === 'meadow') {
+    return meadowSpots(item).map(({ at: [x, z], high, color, n }) => [`meadow-${n % (VARIANTS + 2)}`, x, z, 0, luck(n, 31) * Math.PI * 2, 1, high, ...color]);
+  }
+  if (item.kind === 'shrubs') {
+    const { wide = 1.2, tall = 1.4, leaf = 0.34, color, kinds = [0], seed = 0, skip = [] } = item;
+    return placesOf(item).flatMap(([x, z], i) => {
+      if (skip.includes(i)) return [];
+      const n = i + seed + Math.round(tall * 13);
+      const tone = color ?? GREENS[n % GREENS.length];
+      const high = tall * (0.75 + 0.5 * luck(i, 5));
+      // The shape is stretched to the plant, its leaves with it: pick the one whose leaves come out nearest.
+      const stretch = Math.sqrt((wide / MODEL.wide) * (high / MODEL.tall));
+      return [[leafKey(kinds[Math.floor(luck(n, 7) * kinds.length)], leaf / stretch, n % SHRUBS), x, z, 0, luck(n, 33) * Math.PI * 2, wide / MODEL.wide, high / MODEL.tall, ...tone.map((c) => c / MODEL.gray)]];
+    });
+  }
+  return grassStrips(item).flatMap(([a, b, o0, o1, per, y, tall, seed]) => {
+    const F = front(a, b);
+    return Array.from({ length: Math.round(F.long * per) }, (_, i) => {
+      const [x, , z] = F.at(luck(i, seed) * F.long, o0 + luck(i, seed + 1) * (o1 - o0), 0);
+      return [`tuft-${(i + seed) % (VARIANTS + 2)}`, x, z, y, luck(i, seed + 9) * Math.PI * 2, 1, tall * (0.6 + 0.8 * luck(i, seed + 3)), 1, 1, 1];
+    });
+  });
+};
+
+// Every plant of the sown streets, in city meters, with a rank that says which give way first as they thin out.
+export const sow = (placed) => placed.filter(({ sown }) => sown).flatMap((street) => street.items.filter((item) => sowable(item) || item.kind === 'crowns' || item.kind === 'thicket')
+  .flatMap((item) => plants(item).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to }))))
+  .map((plant, i) => Object.assign(plant, { rank: luck(i, 77) }));
+
+// Side in meters of the squares the plants are filed by, so that those far from the viewer are passed over together.
+const CELL = 8;
+// The plants as typed arrays, one square after another, so that gathering them as the viewer walks is a loop over numbers
+// with room for its answer already made.
+export const arrange = (plants) => {
+  const cellOf = ({ row }) => `${Math.floor(row[0] / CELL)} ${Math.floor(row[1] / CELL)}`;
+  const filed = new Map();
+  plants.forEach((plant) => {
+    const key = cellOf(plant);
+    if (!filed.has(key)) filed.set(key, []);
+    filed.get(key).push(plant);
+  });
+  const sorted = [...filed.values()].flat();
+  const names = [...new Set(sorted.flatMap(({ name }) => [name, `${name}:far`]))];
+  const beds = new Map(names.map((name, i) => [name, i]));
+  const sizes = new Int32Array(names.length);
+  sorted.forEach(({ name }) => {
+    sizes[beds.get(name)] += PLANT;
+    sizes[beds.get(`${name}:far`)] += PLANT;
+  });
+  const column = (of, Type = Float64Array) => Type.from(sorted, of);
+  let first = 0;
+  const cells = [...filed.values()].map((list) => {
+    const [xs, zs] = [0, 1].map((k) => list.map(({ row }) => row[k]));
+    const [x, z] = [xs, zs].map((v) => (Math.min(...v) + Math.max(...v)) / 2);
+    const families = [...new Set(list.map(({ name }) => name.slice(0, name.indexOf('-'))))];
+    const cell = { x, z, reach: Math.max(...list.map(({ row }) => Math.hypot(row[0] - x, row[1] - z))), first, end: first + list.length, far: Math.max(...families.map((f) => RANGES[f].far)) };
+    first = cell.end;
+    return cell;
+  });
+  const rows = new Float32Array(sorted.length * PLANT);
+  sorted.forEach(({ row }, i) => rows.set(row, i * PLANT));
+  return {
+    names, cells, rows,
+    x: column(({ row }) => row[0]), z: column(({ row }) => row[1]),
+    from: column(({ from }) => from), to: column(({ to }) => to),
+    whole: column(({ name }) => beds.get(name), Int32Array), simple: column(({ name }) => beds.get(`${name}:far`), Int32Array),
+    families: sorted.map(({ name }) => name.slice(0, name.indexOf('-'))), rank: column(({ rank }) => rank),
+    // The squares of the distances within which each plant is whole and past which it is gone, for one detail.
+    near: new Float64Array(sorted.length), gone: new Float64Array(sorted.length), detail: null,
+    out: names.map((_, i) => new Float32Array(sizes[i])), filled: new Int32Array(names.length),
+  };
+};
+
+// The light modes bring every distance in, and thin the grass more.
+const rerange = (field, detail) => {
+  field.families.forEach((family, i) => {
+    const { near, far, keep } = RANGES[family];
+    const kept = keep < 1 ? keep * detail : 1;
+    const share = kept < 1 ? Math.min(1, (1 - field.rank[i]) / (1 - kept)) : 1;
+    field.near[i] = (near * detail) ** 2;
+    field.gone[i] = ((near + share * (far - near)) * detail) ** 2;
+  });
+  field.detail = detail;
+};
+
+// The plants seen from a place, by shape: names end in :far where the simple one stands. The arrays are the field's own,
+// good until it is gathered again.
+export const gather = (field, [x, height, z], year, detail = 1) => {
+  if (field.detail !== detail) rerange(field, detail);
+  const { cells, rows, out, filled, near, gone, from, to, whole, simple } = field;
+  filled.fill(0);
+  for (let c = 0; c < cells.length; c++) {
+    const cell = cells[c];
+    const [cx, cz, limit] = [cell.x - x, cell.z - z, cell.far * detail + cell.reach];
+    if (cx * cx + cz * cz + height * height > limit * limit) continue;
+    for (let i = cell.first; i < cell.end; i++) {
+      const dx = field.x[i] - x, dz = field.z[i] - z;
+      const d = dx * dx + dz * dz + height * height;
+      if (d > gone[i] || year < from[i] || year >= to[i]) continue;
+      const bed = d > near[i] ? simple[i] : whole[i];
+      const into = out[bed];
+      let at = filled[bed];
+      for (let k = i * PLANT, end = k + PLANT; k < end; k++) into[at++] = rows[k];
+      filled[bed] = at;
+    }
+  }
+  const seen = new Map();
+  for (let bed = 0; bed < out.length; bed++) if (filled[bed]) seen.set(field.names[bed], out[bed].subarray(0, filled[bed]));
+  return seen;
+};
+
+// Sorting a whole street takes tens of milliseconds, more than a frame has. It is sown item by item and sorted so many
+// plants at a time, each lot by itself, for about so many milliseconds a frame.
+export const SOW_BATCH = 2500;
+const SOW_SLICE = 5;
+
+// The plants of the sown streets that stand. raise() is called each frame for a street on its way and returns true once all
+// of its plants are sorted; none of them is seen before that. version changes whenever what stands does.
+export const createSward = ({ now = () => performance.now(), slice = SOW_SLICE } = {}) => {
+  const standing = new Map();
+  const rising = new Map();
+  let version = 0;
+  const raise = (street) => {
+    if (standing.has(street)) return true;
+    let job = rising.get(street);
+    if (!job) {
+      job = { todo: street.items.filter((item) => sowable(item) || item.kind === 'crowns' || item.kind === 'thicket'), waiting: [], lots: [], count: 0 };
+      rising.set(street, job);
+    }
+    const until = now() + slice;
+    do {
+      if (job.waiting.length >= SOW_BATCH || (!job.todo.length && job.waiting.length)) job.lots.push(arrange(job.waiting.splice(0, SOW_BATCH)));
+      else if (job.todo.length) {
+        sow([{ ...street, items: [job.todo.shift()] }]).forEach((plant) => {
+          plant.rank = luck(job.count++, 77);
+          job.waiting.push(plant);
+        });
+      }
+    } while ((job.todo.length || job.waiting.length) && now() < until);
+    if (job.todo.length || job.waiting.length) return false;
+    rising.delete(street);
+    standing.set(street, job.lots);
+    version += 1;
+    return true;
+  };
+  return {
+    raise,
+    drop: (street) => {
+      rising.delete(street);
+      if (standing.delete(street)) version += 1;
+    },
+    // By shape, the rows of every lot that stands, to be laid end to end.
+    gather: (at, year, detail) => {
+      const beds = new Map();
+      standing.forEach((lots) => lots.forEach((field) => gather(field, at, year, detail).forEach((rows, name) => {
+        if (!beds.has(name)) beds.set(name, []);
+        beds.get(name).push(rows);
+      })));
+      return beds;
+    },
+    get version() { return version; },
+  };
+};

@@ -1,0 +1,204 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PLANT, RANGES, SOW_BATCH, arrange, createSward, gather, shapeOf, sow, sowable } from '../src/city/sward.js';
+import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
+import { shareCorners } from '../src/city/cull.js';
+import { streetscape } from '../src/city/street.js';
+import { DETAIL, LEAF_CARD, card, crownLeaves } from '../src/city/detail.js';
+
+const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
+const placed = placeLandmarks(read('landmarks.json'), read('city.json'));
+const sownStreets = placed.filter((one) => one.sown);
+const plants = sow(placed);
+const items = [
+  { kind: 'meadow', path: [[0, 0], [6, 0]], from: -1, to: 1, per: 10 },
+  { kind: 'shrubs', path: [[0, 3], [3, 3]], every: 1, wide: 1.2, tall: 1.5, cards: 60, leaf: 0.3, seed: 4 },
+  { kind: 'crowns', path: [[2, 5]], cards: 80 },
+];
+const street = { sown: true, x: 100, z: 200, from: 2000, to: Infinity, items };
+
+test('a sown street leaves its grass and leaves out of its mesh and keeps its wood', () => {
+  const whole = streetscape({ items }).body;
+  const sown = streetscape({ items, sown: true }).body;
+  assert.ok(sown.length && sown.length < whole.length / 3);
+});
+
+test('flowering and box shrubs stay in the mesh, having colors no shared shape can give', () => {
+  assert.ok(!sowable({ kind: 'shrubs', flower: [1, 0, 0] }));
+  assert.ok(!sowable({ kind: 'shrubs', box: true }));
+  assert.ok(sowable({ kind: 'verge' }));
+});
+
+test('every plant has a place of its own and a shape that can be built', () => {
+  const list = sow([street]);
+  assert.ok(list.length > 60);
+  list.forEach(({ name, row, from }) => {
+    assert.equal(row.length, PLANT);
+    assert.ok(row.every(Number.isFinite), name);
+    assert.equal(from, 2000);
+  });
+  new Set(list.map(({ name }) => name)).forEach((name) => shapeOf(name).forEach((points) => {
+    assert.equal(points.length % 30, 0);
+    assert.ok(points.length && points.every(Number.isFinite), name);
+  }));
+});
+
+test('plants are whole up close, simple and fewer farther off, and grass gives way to the ground', () => {
+  const list = sow([street]);
+  const field = arrange(list);
+  const count = (distance, family, far) => [...gather(field, [103 + distance, 1, 200], 2020)]
+    .filter(([key]) => key.startsWith(family) && key.endsWith(':far') === far).reduce((sum, [, rows]) => sum + rows.length / PLANT, 0);
+  const all = list.filter(({ name }) => name.startsWith('meadow')).length;
+  assert.equal(count(0, 'meadow', false), all);
+  const middle = count(30, 'meadow', true);
+  assert.ok(middle > 0 && middle < all * 0.7);
+  assert.equal(count(RANGES.meadow.far + 8, 'meadow', true), 0);
+  assert.ok(count(RANGES.meadow.far + 8, 'shrub', true) > 0);
+  assert.equal(gather(field, [103, 1, 200], 1999).size, 0);
+});
+
+test('the sown streets of the river weigh under 20 MB, meshes and shapes together', () => {
+  const bytes = sownStreets.reduce((sum, one) => sum + Object.values(landmarkShapes(one)).flat()
+    .reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0), 0);
+  const shapes = [...new Set(plants.map(({ name }) => name))].flatMap(shapeOf)
+    .map((points) => shareCorners(new Float32Array(points), 10)).reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0);
+  assert.ok(sownStreets.length === 4 && bytes + shapes < 20e6, `${bytes} ${shapes}`);
+});
+
+test('the light modes draw fewer plants, and fewer of them whole', () => {
+  const field = arrange(plants);
+  const [{ x, z }] = sownStreets;
+  const total = (detail) => [...gather(field, [x, 2, z], 2026, detail)].reduce((sum, [key, rows]) => {
+    sum[key.endsWith(':far') ? 'simple' : 'whole'] += rows.length / PLANT;
+    return sum;
+  }, { whole: 0, simple: 0 });
+  const [full, light, lightest] = [1, 0.7, 0.5].map(total);
+  [[full, light], [light, lightest]].forEach(([more, less]) => {
+    assert.ok(less.whole < more.whole && less.whole + less.simple < more.whole + more.simple);
+  });
+  assert.deepEqual(total(1), full);
+});
+
+test('gathering passes over a street out of range and stays quick up close', () => {
+  const field = arrange(plants);
+  const [{ x, z }] = sownStreets;
+  assert.equal(gather(field, [x + 3000, 2, z], 2026).size, 0);
+  // The best of many, which a busy machine does not spoil.
+  const best = (at) => Math.min(...Array.from({ length: 40 }, (_, i) => {
+    const start = performance.now();
+    gather(field, [at + (i % 3) * 1.5, 2, z], 2026);
+    return performance.now() - start;
+  }));
+  assert.ok(best(x) < 1.5);
+  assert.ok(best(x + 3000) < 0.2);
+});
+
+test('the frame draws the sward once the painting that trusts the laid depth is over', () => {
+  const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+  const code = scene.slice(scene.indexOf('// What laid its depth first'), scene.indexOf("lap('sward')"));
+  const drawn = [];
+  let depth = 'LESS';
+  const gl = { LESS: 'LESS', LEQUAL: 'LEQUAL', depthFunc: (value) => { depth = value; } };
+  new Function('gl', 'surveyed', 'honor', 'plantOut', 'lap', code)(gl, true, () => {}, (cast) => drawn.push([cast, depth]), () => {});
+  assert.deepEqual(drawn, [[0, 'LESS']]);
+});
+
+const sceneText = () => readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+
+test('the sun maps are painted with the plants of the sward, which so cast their shade', () => {
+  assert.match(sceneText(), /honor\('body', lamp\.reach\);\s*plantOut\(lamp\.reach\);/);
+});
+
+const sown = (beds) => [...beds.values()].flat().reduce((sum, rows) => sum + rows.length / PLANT, 0);
+const big = sownStreets.reduce((a, b) => (sow([b]).length > sow([a]).length ? b : a));
+// A clock on which every look takes longer than a slice, so that each frame does one thing.
+const slow = () => {
+  let t = 0;
+  return () => (t += 100);
+};
+const eye = [[big.x, 2, big.z], 2026, 1];
+
+test('a street is sorted over several frames, a lot of its plants at a time, and none shows before all are', () => {
+  const sward = createSward({ now: slow() });
+  let frames = 1;
+  while (!sward.raise(big)) {
+    assert.equal(sown(sward.gather(...eye)), 0);
+    frames += 1;
+  }
+  const total = sow([big]).length;
+  assert.ok(total > 2 * SOW_BATCH);
+  assert.ok(frames > big.items.filter(sowable).length + total / SOW_BATCH - 1, `${frames}`);
+  // The same plants as sorted in one go, give or take those the thinning by distance picks in another order.
+  const whole = [...gather(arrange(sow([big])), ...eye).values()].reduce((sum, rows) => sum + rows.length / PLANT, 0);
+  assert.ok(Math.abs(sown(sward.gather(...eye)) - whole) < whole * 0.03);
+  assert.ok(sward.raise(big), 'a street that stands is not sorted again');
+});
+
+test('a street let go takes its plants along, also one half sorted', () => {
+  const sward = createSward({ now: slow() });
+  sward.raise(big);
+  sward.drop(big);
+  assert.equal(sward.version, 0);
+  while (!sward.raise(big));
+  const stood = sward.version;
+  assert.ok(sown(sward.gather(...eye)) > 0);
+  sward.drop(big);
+  assert.ok(sward.version > stood);
+  assert.equal(sown(sward.gather(...eye)), 0);
+});
+
+// What the scene hands the street loader, run by itself over stand-ins.
+const loader = (sward) => {
+  const scene = sceneText();
+  const code = scene.slice(scene.indexOf('const onDemand = createStreets('), scene.indexOf('// Those wholly arrived.'));
+  const joined = [];
+  const monuments = [];
+  const hooks = new Function('createStreets', 'placed', 'GATES', 'workers', 'rising', 'born', 'sward', 'weave', 'join', 'assemble', 'groundsOf', 'monuments', 'free', 'open', 'UPLOAD', 'performance', `${code} return onDemand;`)(
+    (list, given) => given, [], 1, 1, new Map(), new Map(), sward, (mesh) => mesh, (one) => joined.push(one), (one) => one, () => [], monuments, () => {}, false, 1000, performance);
+  return { hooks, joined };
+};
+
+test('a sown street joins only once its plants are sorted, and takes them with it when dropped', () => {
+  const calls = [];
+  let left = 3;
+  const { hooks, joined } = loader({ raise: (one) => { calls.push(one); return (left -= 1) === 0; }, drop: (one) => calls.push(`drop ${one.id}`) });
+  const street = { id: 'a', sown: true };
+  let frames = 0;
+  while (!hooks.add(street, { body: [{}] })) {
+    assert.equal(joined.length, 0);
+    frames += 1;
+  }
+  assert.equal(joined.length, 1);
+  assert.equal(frames, 3, 'the meshes in one frame, the plants in three');
+  hooks.drop(street);
+  assert.deepEqual(calls.at(-1), 'drop a');
+});
+
+test('a street of one mesh with its plants in it joins at once', () => {
+  const { hooks, joined } = loader({ raise: () => assert.fail('nothing to sort') });
+  assert.ok(hooks.add({ id: 'b' }, { body: [{}] }));
+  assert.equal(joined.length, 1);
+});
+
+test('the plants are gathered again for any change of the year, so none lags behind the walls of its street', () => {
+  const scene = sceneText();
+  const code = scene.slice(scene.indexOf("let gathered = '';"), scene.indexOf('const lodAt = lodKeeper'));
+  const years = [];
+  const sward = { version: 0, gather: (at, year) => { years.push(year); return new Map(); } };
+  const replant = new Function('sward', 'beds', 'bedOf', 'gl', 'PLANT', `${code} return replant;`)(sward, new Map(), null, null, PLANT);
+  [2021.1, 2021.1, 2021.2].forEach((year) => replant([0, 2, 0], 2, year, 1));
+  assert.deepEqual(years, [2021.1, 2021.2]);
+  // A street that arrives or goes is seen at once.
+  sward.version += 1;
+  replant([0, 2, 0], 2, 2021.2, 1);
+  assert.equal(years.length, 3);
+});
+
+test('a sown crown has the very leaves of a card crown: flowers by the bough, deep shade, share, skipped and far ones', () => {
+  const item = { kind: 'crowns', path: [[0, 0], [9, 0], [18, 0]], up: 4, round: 2, cards: 120, leaf: 0.3, color: [0.17, 0.3, 0.08], flower: [[0.57, 0.28, 0.31], [0.66, 0.39, 0.4]], share: 0.58, deep: true, skip: [1], behind: [2] };
+  const drawn = DETAIL.crowns(item);
+  const cards = drawn.filter((_, i) => drawn[i - (i % 10) + 9] >= LEAF_CARD);
+  assert.deepEqual(crownLeaves(item).flatMap(({ at, size, kind, tone, n }) => card(at, size, kind, tone, n)), cards);
+  assert.equal(crownLeaves(item).length, 120 + 24);
+});

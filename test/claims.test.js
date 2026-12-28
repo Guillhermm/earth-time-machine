@@ -76,3 +76,13 @@ test('the India collision claim gives a range, and the rift is not said to tear 
 test('the building fronts are called fronts in English', () => {
   assert.ok(strings.en.stops.today[2].includes('building fronts') && !strings.en.stops.today[2].includes('Walls'));
 });
+
+test('the street along the creek is a reconstruction that gives it no name and calls the water a creek', () => {
+  const street = claims.filter(({ text }) => /sem nome no OpenStreetMap ao longo do córrego/.test(text.pt));
+  assert.ok(street.length > 0);
+  street.forEach(({ level, text }) => {
+    assert.equal(level, 'reconstruction');
+    assert.ok(/along the creek.*unnamed in OpenStreetMap/.test(text.en));
+    assert.ok(!/Victor Soares|Rio Tabatinga|river/i.test(`${text.pt} ${text.en}`));
+  });
+});

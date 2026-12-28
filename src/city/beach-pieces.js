@@ -152,33 +152,43 @@ const tractorParts = (light) => {
 
 // A road trailer under a hull: two beams drawn to a coupler, cross members, rollers and padded bunks, winch, lamps, two
 // wheels under mudguards, and the jack it stands on while uncoupled.
-export const trailer = (light) => {
+const beams = (metal) => [-0.55, 0.55].flatMap((z) => [
+  ...box([-2.9, 0.24, z - 0.09], [2.1, 0.42, z + 0.09], metal),
+  ...[-2.3, -1.3, 0.3, 1.3].flatMap((x) => [
+    ...rod([[x, 0.45, z, 0.075], [x + 0.14, 1.02, z * 1.35, 0.06]], 4, metal),
+    ...rod([[x + 0.55, 0.45, z, 0.045], [x + 0.14, 0.94, z * 1.3, 0.04]], 4, metal),
+    ...box([x - 0.04, 0.98, z * 1.35 - 0.11], [x + 0.32, 1.1, z * 1.35 + 0.11], coat([0.2, 0.15, 0.1], 'timber')),
+  ]),
+]);
+
+// A heavy one is a yard trailer of welded black iron: deep beams and raked arms with worn timber pads for the keel.
+export const trailer = (light, metal = GALVANIZED, heavy = false) => {
   const sides = light ? 8 : 20;
   const arm = (z) => [
-    ...box([-2.7, 0.4, z - 0.035], [1.9, 0.5, z + 0.035], GALVANIZED),
-    ...hexa([[1.9, 0.4, z - 0.035], [1.9, 0.4, z + 0.035], [3.55, 0.42, z * 0.1 + 0.035], [3.55, 0.42, z * 0.1 - 0.035]], [[1.9, 0.5, z - 0.035], [1.9, 0.5, z + 0.035], [3.55, 0.51, z * 0.1 + 0.035], [3.55, 0.51, z * 0.1 - 0.035]], GALVANIZED),
+    ...box([-2.7, 0.4, z - 0.035], [1.9, 0.5, z + 0.035], metal),
+    ...hexa([[1.9, 0.4, z - 0.035], [1.9, 0.4, z + 0.035], [3.55, 0.42, z * 0.1 + 0.035], [3.55, 0.42, z * 0.1 - 0.035]], [[1.9, 0.5, z - 0.035], [1.9, 0.5, z + 0.035], [3.55, 0.51, z * 0.1 + 0.035], [3.55, 0.51, z * 0.1 - 0.035]], metal),
   ];
   return [
     ...arm(-0.55), ...arm(0.55),
-    ...[-2.6, -1.4, -0.7, 0.5, 1.7].flatMap((x) => box([x - 0.04, 0.41, -0.55], [x + 0.04, 0.48, 0.55], GALVANIZED)),
+    ...[-2.6, -1.4, -0.7, 0.5, 1.7].flatMap((x) => box([x - 0.04, 0.41, -0.55], [x + 0.04, 0.48, 0.55], metal)),
     // Coupler, winch post with its drum and handle, and the strap to the bow.
     ...box([3.5, 0.44, -0.07], [3.95, 0.54, 0.07], IRON), ...rod([[3.9, 0.55, 0, 0.055], [3.98, 0.5, 0, 0.04]], 8, IRON),
-    ...box([2.95, 0.5, -0.05], [3.03, 1.3, 0.05], GALVANIZED), ...rod([[2.99, 1.22, -0.12, 0.07], [2.99, 1.22, 0.12, 0.07]], 8, IRON),
+    ...box([2.95, 0.5, -0.05], [3.03, 1.3, 0.05], metal), ...rod([[2.99, 1.22, -0.12, 0.07], [2.99, 1.22, 0.12, 0.07]], 8, IRON),
     ...rod([[2.99, 1.22, 0.14, 0.014], [2.99, 1.22, 0.2, 0.014], [3.1, 1.08, 0.2, 0.012], [3.1, 1.08, 0.27, 0.016]], 5, DARK),
-    ...rod([[2.99, 1.28, 0, 0.012], [2.55, 1.25, 0, 0.012]], 4, coat([0.12, 0.2, 0.42], 'plaster')),
+    ...(heavy ? [] : rod([[2.99, 1.28, 0, 0.012], [2.55, 1.25, 0, 0.012]], 4, coat([0.12, 0.2, 0.42], 'plaster'))),
     // Jack.
     ...rod([[3.25, 0.62, 0.14, 0.032], [3.25, 0.1, 0.14, 0.03]], 8, STEEL), ...tire([3.25, 0.1, 0.14], 0.1, 0.07, { sides: 10, rim: IRON }),
     // Keel rollers and the two bunks the hull lies on.
     ...[-2.6, -1.4, 0.5, 1.7].flatMap((x) => [...rod([[x, 0.56, -0.14, 0.06], [x, 0.54, 0, 0.038], [x, 0.56, 0.14, 0.06]], light ? 5 : 10, RUBBER), ...box([x - 0.03, 0.47, -0.17], [x + 0.03, 0.56, -0.14], IRON), ...box([x - 0.03, 0.47, 0.14], [x + 0.03, 0.56, 0.17], IRON)]),
-    ...[-0.62, 0.62].flatMap((z) => [...box([-2.4, 0.66, z - 0.07], [0.9, 0.73, z + 0.07], coat([0.2, 0.24, 0.34], 'plaster')), ...[-2.0, 0.6].flatMap((x) => box([x - 0.03, 0.46, z * 0.92 - 0.03], [x + 0.03, 0.66, z * 0.92 + 0.03], GALVANIZED))]),
+    ...(heavy ? beams(metal) : [-0.62, 0.62].flatMap((z) => [...box([-2.4, 0.66, z - 0.07], [0.9, 0.73, z + 0.07], coat([0.2, 0.24, 0.34], 'plaster')), ...[-2.0, 0.6].flatMap((x) => box([x - 0.03, 0.46, z * 0.92 - 0.03], [x + 0.03, 0.66, z * 0.92 + 0.03], metal))])),
     ...rod([[-0.7, 0.34, -1.2, 0.035], [-0.7, 0.34, 1.2, 0.035]], 6, IRON),
     ...[-1, 1].flatMap((s) => {
       const arc = (i, radius, z) => { const a = mix(0.1, 0.9, i / 8) * Math.PI; return [-0.7 + Math.cos(a) * radius, 0.34 + Math.sin(a) * radius, s * z]; };
       return [
-        ...tire([-0.7, 0.34, s * 1.2], 0.33, 0.17, { sides, rim: GALVANIZED }),
-        ...list(8, (i) => quad(arc(i, 0.4, 1.08), arc(i + 1, 0.4, 1.08), arc(i + 1, 0.4, 1.33), arc(i, 0.4, 1.33), GALVANIZED)),
+        ...tire([-0.7, 0.34, s * 1.2], 0.33, 0.17, { sides, rim: metal }),
+        ...list(8, (i) => quad(arc(i, 0.4, 1.08), arc(i + 1, 0.4, 1.08), arc(i + 1, 0.4, 1.33), arc(i, 0.4, 1.33), metal)),
         ...(light ? [] : list(3, (i) => box([-1.0 + i * 0.03, 0.36 + i * 0.022, s * 0.6 - 0.02], [-0.4 - i * 0.03, 0.378 + i * 0.022, s * 0.6 + 0.02], IRON))),
-        ...box([-2.78, 0.42, s * 0.62 - 0.09], [-2.7, 0.52, s * 0.62 + 0.09], coat([0.55, 0.07, 0.05], 'glass')),
+        ...(heavy ? [] : box([-2.78, 0.42, s * 0.62 - 0.09], [-2.7, 0.52, s * 0.62 + 0.09], coat([0.55, 0.07, 0.05], 'glass'))),
       ];
     }),
   ];
@@ -350,6 +360,10 @@ export const boat = ({ path: [p], turn = 0, make = 'motorboat', color, light }) 
 ], turn, p);
 
 export const tractor = ({ path: [p], turn = 0, light }) => facing(tractorParts(light), turn, p);
+// A trailer left empty on the grass, rusted through its paint.
+export const cradle = ({ path: [p], turn = 0, color = [0.36, 0.17, 0.09], size = 1, heavy = false, light }) => facing(
+  // Every tenth number from the first three is a place, the rest is its normal and its paint.
+  trailer(light, coat(color, 'concrete'), heavy).map((v, i) => (i % 10 < 3 ? v * size : v)), turn, p);
 
 const WHITE_WALL = [0.9, 0.9, 0.87];
 const WEATHERED = [0.45, 0.31, 0.18];

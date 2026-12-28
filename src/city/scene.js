@@ -10,6 +10,7 @@ import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
 import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
+import { PLANT, createSward, shapeOf } from './sward.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
@@ -240,6 +241,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // Seen, what is solid has nothing to cut away: a program with no discard at all lets the card leave out what lies behind.
     solid: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT.replaceAll('discard;', '{}'))),
     cutout: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT)),
+    blades: build(gl, source.SOWN_VERTEX, inMode(source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', ''))),
+    leaves: build(gl, source.SOWN_VERTEX, inMode(source.LANDMARK_FRAGMENT)),
     thing: build(gl, source.THING_VERTEX, inMode(source.THING_FRAGMENT)),
     rock: build(gl, source.ROCK_VERTEX, inMode(source.ROCK_FRAGMENT)),
     collar: build(gl, source.COLLAR_VERTEX, inMode(source.COLLAR_FRAGMENT)),
@@ -582,6 +585,45 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // Grows with every street that arrives, leaves or returns, after which the maps are drawn again. A tally of what stands now
   // would not do: one leaving as another arrives would leave it the same.
   let changes = 0, shaded = 0;
+  // Each shape of the sward once on the card, with a list of places that is filled again as the eye moves.
+  // The plants of each sown street that stands, sorted as it arrives and let go with it.
+  const sward = createSward();
+  const shapes3 = new Map();
+  const beds = new Map();
+  const bedOf = (key) => {
+    let bed = beds.get(key);
+    if (!bed) {
+      const [name, far] = key.split(':');
+      if (!shapes3.has(name)) shapes3.set(name, shapeOf(name));
+      const sorted = cardsLast(shareCorners(new Float32Array(shapes3.get(name)[far ? 1 : 0]), 10), 10, isLeafCard);
+      bed = { ...woven(sorted, [3, 3, 4]), places: gl.createBuffer(), many: 0, leafy: name.startsWith('shrub') || name.startsWith('leaves') };
+      gl.bindBuffer(gl.ARRAY_BUFFER, bed.places);
+      [[4, 0], [2, 4], [3, 6]].forEach(([size, offset], i) => {
+        gl.enableVertexAttribArray(3 + i);
+        gl.vertexAttribPointer(3 + i, size, gl.FLOAT, false, PLANT * 4, offset * 4);
+        gl.vertexAttribDivisor(3 + i, 1);
+      });
+      beds.set(key, bed);
+    }
+    return bed;
+  };
+  let gathered = '';
+  const replant = (eye, clearance, year, detail) => {
+    const at = [eye[0], clearance, eye[2]];
+    // The year as the rest of the street has it, to the fraction: what appears in 2021 does so with its walls.
+    const key = `${at.map((v) => Math.round(v / 1.5))} ${year} ${detail} ${sward.version}`;
+    if (key === gathered) return;
+    gathered = key;
+    beds.forEach((bed) => { bed.many = 0; });
+    sward.gather(at, year, detail).forEach((list, name) => {
+      const bed = bedOf(name);
+      const size = list.reduce((sum, rows) => sum + rows.length, 0);
+      bed.many = size / PLANT;
+      gl.bindBuffer(gl.ARRAY_BUFFER, bed.places);
+      gl.bufferData(gl.ARRAY_BUFFER, size * 4, gl.DYNAMIC_DRAW);
+      list.reduce((from, rows) => (gl.bufferSubData(gl.ARRAY_BUFFER, from * 4, rows), from + rows.length), 0);
+    });
+  };
   const lodAt = lodKeeper();
   // The ground the modeled streets lay, where the map's own sidewalks give way.
   // It outlives the meshes of its street.
@@ -639,13 +681,17 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         job = { todo: Object.entries(shapes).flatMap(([name, list]) => list.map((mesh) => [name, mesh])), parts: Object.fromEntries(Object.keys(shapes).map((name) => [name, []])) };
         rising.set(one, job);
       }
-      // A whole street is tens of megabytes: it goes up over as many frames as it takes.
-      const until = performance.now() + UPLOAD;
-      do {
-        const [name, mesh] = job.todo.shift();
-        job.parts[name].push(weave(mesh));
-      } while (job.todo.length && performance.now() < until);
-      if (job.todo.length) return false;
+      // A whole street is tens of megabytes: it goes up over as many frames as it takes, and then its plants are sorted
+      // over some more.
+      if (job.todo.length) {
+        const until = performance.now() + UPLOAD;
+        do {
+          const [name, mesh] = job.todo.shift();
+          job.parts[name].push(weave(mesh));
+        } while (job.todo.length && performance.now() < until);
+        if (job.todo.length || one.sown) return false;
+      }
+      if (one.sown && !sward.raise(one)) return false;
       rising.delete(one);
       join(assemble(one, job.parts, grounds ?? groundsOf(one, shapes)));
       if (open) born.set(one, performance.now() / 1000);
@@ -653,6 +699,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     },
     whole: (one) => arrived(one) === 1,
     drop: (one) => {
+      sward.drop(one);
       const at = monuments.findIndex((m) => m.place === one);
       const gone = at < 0 ? rising.get(one)?.parts : monuments.splice(at, 1)[0];
       if (!gone) return;
@@ -770,7 +817,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The ground's cells are not square: about 28 m east to west and 31 m north to south.
   const [cellX, cellZ] = [city.width / cols, city.depth / rows];
   // A light mode starts at its lowest resolution: a first frame too heavy for an old GPU can hang it before it is ever timed.
-  const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR, understory: UNDER }, understory: UNDERSTORY };
+  const FULL = { within: { leaves: LEAVES, sprigs: SPRIGS, shadows: SHADOWS, sward: 1, rocks: ROCK_NEAR, rich: RICH, palms: PALM_NEAR, understory: UNDER }, understory: UNDERSTORY };
   let given = 0;
   let { within, understory } = budgetFor(light, FULL);
   const pace = light ? createPace({ most: 1, least: light > 1 ? 0.4 : 0.6, start: 0, late: 25, steps: 2 - light, rise: false }) : createPace({ least: 0.9, late: 25, steps: 3 });
@@ -808,6 +855,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // The camera in use, and whether it is a lamp's, drawing what casts onto a sun map.
     let seeing = camera, casting = false, texel = 0;
     clearLots(moment.year);
+    replant(eye, clearance, moment.year, within.sward);
     // A descent in the middle of the warm-up takes over: the maps it left are partial.
     if (pinned && !warming && clearance < within.shadows) { pinned = false; sunMaps.forget(); }
     const streets = pinned && !warming ? { shown: modeled, changed: false } : swap(eye, clearance);
@@ -885,6 +933,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       let current = null;
       drawOrder(monuments, eye).forEach((one) => {
         const { model, x, z, turn, from, to, lies, reach } = one;
+        // Only the floors of a sown street are laid for depth: they lie in many patches, one over another.
+        if (part === 'floor' && solidOnly && !one.sown) return;
         const lod = part === 'body' && one.far && !cast ? lodAt(one, eye, clearance, now) : { shape: 'body', kept: 1 };
         const shape = cast ? shadowOf(one, part) : lod.shape === 'far' ? one.far : one[part];
         if (!shape || moment.year < from || moment.year >= to || (cast && (model === 'pool' || model === 'ledge'))) return;
@@ -900,7 +950,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const drawn = coming < 1 ? [[shape, takes(coming)]] : fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]];
         drawn.forEach(([chunks, band]) => {
           // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
-          (solidOnly ? [false] : [false, true]).forEach((discards) => {
+          (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => {
             const runs = chunks.map(({ array, count, cards }) => {
               const solid = fading ? 0 : count - cards;
               return discards ? [array, count - solid, solid] : [array, solid, 0];
@@ -926,12 +976,25 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         });
       });
     };
+    const plantOut = (cast) => [false, true].forEach((leafy) => {
+      const drawn = [...beds.values()].filter((bed) => bed.many && bed.leafy === leafy);
+      // Blades are too thin to shade anything worth the draw.
+      if (!drawn.length || (cast && !leafy)) return;
+      at = use(leafy ? programs.leaves : programs.blades, cast);
+      gl.uniform4f(at('band'), -2, -1, 1e8, 2e8);
+      drawn.forEach((bed) => {
+        gl.bindVertexArray(bed.array);
+        gl.drawElementsInstanced(gl.TRIANGLES, bed.count, gl.UNSIGNED_SHORT, 0, bed.many);
+      });
+    });
     // The walls lay their depth first: ground, shadows and trees behind them are then never shaded, which on a street of
     // walls is most of the ground. They are painted later in their turn.
     const layWalls = () => {
       if (!surveyed) return;
       gl.colorMask(false, false, false, false);
       honor('body', 0, true);
+      // The ground of a street too: then each spot of it is shaded once, and the land under it not at all.
+      honor('floor', 0, true);
       gl.colorMask(true, true, true, true);
     };
 
@@ -1265,6 +1328,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (surveyed) {
         visit(lamp.reach);
         honor('body', lamp.reach);
+        plantOut(lamp.reach);
         if (moment.year > 1975) enclose(lamp.reach);
         if (lamp.layer === 0) pile(lamp.reach);
       }
@@ -1294,7 +1358,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     paintGround();
     lap('sea and ground');
     paintWays();
+    gl.depthFunc(gl.LEQUAL);
     if (surveyed) honor('floor', 0);
+    gl.depthFunc(gl.LESS);
     lap('bridges and floors');
     if (surveyed) pile();
     lap('rocks');
@@ -1312,6 +1378,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     if (surveyed) ['body', 'rocks'].forEach((part) => honor(part, 0));
     gl.depthFunc(gl.LESS);
     lap('landmarks');
+    if (surveyed) plantOut(0);
+    lap('sward');
     if (surveyed && moment.year > 1975) enclose(0);
     lap('walls');
     if (breaking && moment.year >= 2015) things.forEach((boats, kind) => { if (kind >= AFLOAT && KINDS[kind] !== 'buoy') splash(programs.wake, wake, boats.where, boats, WAKES, [1], kind); });
