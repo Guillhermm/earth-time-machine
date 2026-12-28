@@ -83,7 +83,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
   streets.forEach((s) => s.items.forEach((item) => {
     const { floor, body } = shaped(item);
     corners(floor).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners(floor), ...corners(body)].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
+    [...corners(floor), ...corners(body)].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || c[9] === DETAIL_ROLE.tile + 0.25 || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
   }));
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -1435,7 +1435,7 @@ test('the role a stem carries is painted as bark by the shader of the street, cr
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     compile(LANDMARK_FRAGMENT, [], {
       noise3: () => noise3, noise: () => 0.5, hash: () => 0, fwidth: () => 0.001, dFdx: slope([1, 0, 0]), dFdy: slope([0, 0, -1]), sign: Math.sign,
-      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], shaded: (c) => c, hazed: (c) => c, lightOn: () => [1, 1, 1], sunAt: () => 1, vec4: (c) => painted.push(c),
+      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], tileLip: () => [1, 0], shaded: (c) => c, hazed: (c) => c, lightOn: () => [1, 1, 1], sunAt: () => 1, vec4: (c) => painted.push(c),
     }).run(branches, { color: null, dye: [1, 0.5, 0.02, role], n: [0, 1, 0], sun: [0, 1, 0], spot: [0, 0, 0], ray: [0, 0, 0], local: [0, 1, 0] }, []);
     return painted[0];
   };
@@ -1831,28 +1831,45 @@ test('a gas cylinder has round shoulders, a guard open on one side, a foot ring 
   });
 });
 
-test('a trunk swells unevenly into the ground, with roots and soil round it and no ring', () => {
-  const made = corners(standingAt([0, 0], () => stem([[0, -0.2, 0, 0.12], [0, 2, 0, 0.08]], 32, { sides: 7, ground: 0.13 })));
-  const wood = made.filter((c) => c[9] === DETAIL_ROLE.bark);
-  const base = wood.filter((c) => Math.abs(c[1] + 0.2) < 0.03 && Math.hypot(c[0], c[2]) > 0.1).map((c) => Math.hypot(c[0], c[2]));
-  assert.ok(Math.max(...base) - Math.min(...base) > 0.05, `${Math.min(...base)} to ${Math.max(...base)}`);
-  assert.ok(wood.some((c) => c[1] < 0 && Math.hypot(c[0], c[2]) > 0.28), 'roots run out and under');
+test('a trunk widens into its roots below ground, with soil and grass against it', () => {
+  const trunk = [[0, -0.2, 0, 0.12], [0, 2, 0, 0.08]];
+  const made = corners(standingAt([0, 0], () => stem(trunk, 32, { sides: 7, ground: 0.13 })));
+  const flare = made.filter((c) => c[9] === DETAIL_ROLE.bark && c[8] < 0);
+  const reach = (list) => list.map((c) => Math.hypot(c[0], c[2]));
+  const low = Math.min(...flare.map((c) => c[1]));
+  const bottom = flare.filter((c) => c[1] < low + 0.001);
+  assert.ok(low < 0.13 - 0.05, 'the lowest ring is under the floor');
+  assert.ok(Math.max(...reach(bottom)) > 0.3 && Math.max(...reach(bottom)) - Math.min(...reach(bottom)) > 0.12, 'roots run out unevenly');
+  const high = flare.filter((c) => c[1] > 0.13 + 0.35);
+  assert.ok(high.length && Math.max(...reach(high)) < 0.12, 'and it ends inside the round above');
+  assert.ok(flare.every((c) => Math.abs(c[7] - (c[1] - 0.43)) < 1e-9), 'its bark is measured from the floor');
   const soil = made.filter((c) => c[9] === DETAIL_ROLE.soil);
-  assert.ok(soil.length > 30 && soil.every((c) => c[1] > 0.12 && c[1] < 0.17), 'crumbs lie on the floor given');
-  // A twig or a shoot of a shrub has none of it.
-  assert.ok(!corners(stem([[0, -0.1, 0, 0.02], [0, 1, 0, 0.01]], 3)).some((c) => c[9] === DETAIL_ROLE.soil));
+  assert.ok(soil.length && soil.every((c) => c[1] > 0.1 && c[1] < 0.2), 'soil is heaped on the floor given');
+  assert.ok(made.some((c) => c[9] === 0 && c[1] > 0.2 && Math.hypot(c[0], c[2]) < 0.3), 'grass stands against the bark');
+  // A thicket seen from afar has none of it, and neither has a twig or a shoot of a shrub.
+  for (const plain_ of [stem(trunk, 32, { sides: 3, rooted: false }), stem([[0, -0.1, 0, 0.02], [0, 1, 0, 0.01]], 3)]) {
+    assert.ok(!corners(plain_).some((c) => c[9] === DETAIL_ROLE.soil || c[8] < 0));
+  }
+});
+
+test('a modeled tile says at its lower edge how far down it a spot lies', () => {
+  const F = wallFront([[0, 0], [2, 0]], 0);
+  const roles = new Set(corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2])).map((c) => c[9]));
+  assert.ok(roles.has(DETAIL_ROLE.tile) && roles.has(DETAIL_ROLE.tile + 0.25));
+  assert.ok(!corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2], 1, true)).some((c) => c[9] === DETAIL_ROLE.tile + 0.25));
+  assert.match(LANDMARK_FRAGMENT, /tileLip\(spot, n, dye\.a\)/);
 });
 
 test('the soil round a tree lies on the floor its street lays there', () => {
   const tree = { kind: 'crowns', path: [[2, 2]], up: 4 };
   const patch = { kind: 'ground', path: [[0, 0], [4, 0], [4, 4], [0, 4]], color: [0.5, 0.4, 0.3], y: 0.27 };
   const soil = (items) => corners(streetscape({ items }).body).filter((c) => c[9] === DETAIL_ROLE.soil).map((c) => c[1]);
-  assert.ok(soil([tree, patch]).every((y) => y > 0.26 && y < 0.31));
-  assert.ok(soil([tree]).every((y) => y > -0.01 && y < 0.04));
+  assert.ok(soil([tree, patch]).every((y) => y > 0.25 && y < 0.34));
+  assert.ok(soil([tree]).every((y) => y > -0.02 && y < 0.07));
 });
 
 test('lichen takes a roof tile from its lower edge, more toward the eave', () => {
-  const made = corners(tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], 1)).filter((c) => c[9] === DETAIL_ROLE.tile);
+  const made = corners(tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], 1)).filter((c) => Math.floor(c[9]) === DETAIL_ROLE.tile);
   const green = (list) => list.reduce((sum, c) => sum + c[7] / c[6], 0) / list.length;
   // Cover tiles only: the channels under them are clay in shadow.
   const covers = made.slice(10 * 6);
@@ -1862,7 +1879,7 @@ test('lichen takes a roof tile from its lower edge, more toward the eave', () =>
 
 test('the strips of a roof tile share the corners between them', () => {
   const slope = (seed) => tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], seed);
-  const made = corners(slope(1)).filter((c) => c[9] === DETAIL_ROLE.tile);
+  const made = corners(slope(1)).filter((c) => Math.floor(c[9]) === DETAIL_ROLE.tile);
   // Ten tiles across and three down, four points across each and two ends, and four corners to each channel under them.
   assert.equal(new Set(made.map(String)).size, 30 * 8 + 10 * 4);
   made.forEach((c) => assert.ok(Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6 && c[4] > 0, 'unit normals, facing the sky'));

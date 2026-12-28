@@ -3,7 +3,7 @@ import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js'
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
-import { DETAIL_ROLE, LOOSE, STREWN } from './detail.js';
+import { DETAIL_ROLE, FOOT_TOP, LOOSE, STREWN } from './detail.js';
 import { LIGHT } from './light.js';
 import { groundLight, maskLight } from './groundmask.js';
 import { KINDS, MATERIALS } from './materials.js';
@@ -3250,6 +3250,33 @@ vec3 fieldstone(vec3 base, vec3 p, inout vec3 n, bool jointed) {
   return mix(far, c, near);
 #endif
 }
+#ifndef PLAIN
+// The lower edge of a clay tile. The mesh says only how far down its tile a spot lies, in the fraction of its role: near the
+// eye the edge is cut to an arc there, gets a worn band a centimeter wide and throws shade on the tile it rides on. Returns
+// what to multiply the clay by and how much of the pale of a worn edge to add.
+vec2 tileLip(vec3 spot, vec3 n, float kind) {
+  if (abs(kind - ${(DETAIL_ROLE.tile + 0.125).toFixed(3)}) > 0.13) return vec2(1.0, 0.0);
+  float t = (kind - ${DETAIL_ROLE.tile.toFixed(1)}) * 4.0, close_ = 1.0 - smoothstep(8.0, 12.0, distance(eye, spot));
+  vec3 px = dFdx(spot), py = dFdy(spot), face = cross(px, py);
+  vec2 run = vec2(dFdx(kind), dFdy(kind)) * 4.0;
+  // The channels and the sheet a slope becomes afar have no edge: the fraction does not change over them.
+  if (close_ <= 0.0 || abs(run.x) + abs(run.y) < 1e-5) return vec2(1.0, 0.0);
+  vec3 g = (cross(py, face) * run.x + cross(face, px) * run.y) / max(dot(face, face), 1e-20);
+  float per = max(length(g), 1e-4);
+  // How far round the tile, from the normal it was given: nothing at the crown, one at either side.
+  float u = clamp(dot(n, normalize(cross(face, g))) / 0.66, -1.0, 1.0);
+  float left = (1.0 - t) / per - 0.045 * u * u;
+  if (left < 0.0) discard;
+  float worn = 1.0 - smoothstep(0.009, 0.014, left);
+  float under = 1.0 - smoothstep(0.035, 0.085, t / per);
+  return vec2(1.0 - 0.55 * under * close_, worn * close_);
+}
+#else
+// The light form keeps the straight lip.
+vec2 tileLip(vec3 spot, vec3 n, float kind) {
+  return vec2(1.0, 0.0);
+}
+#endif
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   float under = -1.0;
 #ifndef FLOOR
@@ -3397,7 +3424,8 @@ void main() {
   if (dye.a > 21.1) {
     // A stem of a street plant, its color the angle round it, the meters up it and its radius. Going round a circle leaves no
     // seam, and the circle grows with the girth, so the cracks stay some millimeters apart on a twig and on a trunk.
-    float turn = dye.r, up = dye.g, girth = dye.b;
+    float turn = dye.r, up = dye.g, girth = abs(dye.b);
+    bool footing = dye.b < 0.0;
     vec2 ring = vec2(cos(turn), sin(turn)) * clamp(girth * 230.0, 2.0, 24.0);
     float pixel = fwidth(up), fine = 1.0 - smoothstep(0.004, 0.014, pixel), near = 1.0 - smoothstep(0.0015, 0.005, pixel);
     // Cracks run long up the stem; rings cross it every few centimeters, broken; lenticels are short pale dashes.
@@ -3421,10 +3449,12 @@ void main() {
     c = mix(c, vec3(0.13, 0.095, 0.065), 0.8 * scar);
     c = mix(c, vec3(0.54, 0.57, 0.46), 0.5 * lichen);
     // Damp climbs it unevenly from the soil, mossy in places, and rain splashes earth on its foot.
-    float climbed = local.y - 0.16 * (noise(ring * 1.3 + 5.0) - 0.5);
+    float climbed = (footing ? up + ${FOOT_TOP.toFixed(2)} : local.y) - 0.16 * (noise(ring * 1.3 + 5.0) - 0.5);
     float damp = 1.0 - smoothstep(0.04, 0.34, climbed);
     c = mix(c, vec3(0.2, 0.24, 0.1), 0.7 * damp * smoothstep(0.45, 0.75, noise3(vec3(ring * 0.9, up * 60.0))));
     c = mix(c, vec3(0.4, 0.3, 0.19), (1.0 - smoothstep(0.08, 0.22, climbed)) * smoothstep(0.3, 0.7, noise3(vec3(ring * 2.3, up * 70.0))));
+    // Wet where it meets the heaped soil.
+    if (footing) c *= 1.0 - 0.42 * (1.0 - smoothstep(0.05, 0.12, climbed));
     float height = 0.0012 * rim + 0.0007 * lenticel + (0.0006 * grain) * fine - 0.0022 * crack;
     vec3 dx = dFdx(ray), dy = dFdy(ray), own = normalize(cross(dx, dy));
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
@@ -3438,7 +3468,9 @@ void main() {
 #endif
   if (dye.a > 15.5) {
     vec3 smooth_ = n;
+    vec2 edge = tileLip(spot, n, dye.a);
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
+    c = mix(c * edge.x, c * 1.45 + 0.07, edge.y);
     // The maps are read with the face's own normal, so the grain does not speckle the shadow.
     c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);

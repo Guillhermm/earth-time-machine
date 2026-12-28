@@ -209,7 +209,9 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
     const own = shade(color, 0.82 + 0.34 * luck(n, seed + 1));
     // Lichen takes a tile from its lower edge, and more the nearer the tile lies to the eave.
     const grown = (0.1 + 0.9 * Math.min(1, t1) ** 2) * (0.4 + 0.6 * luck(n, seed + 3));
-    const [high, low] = [0.05, 0.32].map((much) => coat(own.map((v, k) => v + (LICHEN[k] - v) * much * grown), 'tile'));
+    // The role of a corner at the lower edge is a quarter more than that of one at the upper: the shader reads from it how
+    // far down the tile it is, and shapes the lip there.
+    const [high, low] = [0.05, 0.32].map((much, k) => [...own.map((v, c) => v + (LICHEN[c] - v) * much * grown), DETAIL_ROLE.tile + 0.25 * k]);
     return cross_.slice(1).flatMap(([u, h], k) => {
       const [pu, ph] = cross_[k];
       const [a, b] = [s0 + (i + pu) * wide, s0 + (i + u) * wide];
@@ -390,8 +392,8 @@ export const card = ([x, y, z], size, kind, color, seed) => {
 
 // A round of wood that wears bark: in place of a color, each corner says how far round the stem it is, how far up it and how
 // thick the stem is there, so that the bark keeps its size whatever the girth and shows no seam.
-export const wooden = (path, sides, knot) => {
-  const c = limb(path, sides, knot);
+export const wooden = (path, sides) => {
+  const c = limb(path, sides);
   const out = [];
   for (let i = 0; i < c.length; i += 9) out.push(c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5], c[i + 6] * 5 * Math.PI, c[i + 8], c[i + 7], DETAIL_ROLE.bark);
   return out;
@@ -403,33 +405,60 @@ const pointed = (path) => {
   const reach = Math.min(0.3, b[3] * 12) / (Math.hypot(...run) || 1);
   return [...path, [...run.map((v, k) => b[k] + v * reach), 0.001]];
 };
-// Where a trunk leaves the ground: a few roots run out and under, and crumbs of soil lie between them.
+// The last of a trunk before the ground, above which the plain round of the stem takes over: it widens in uneven lobes,
+// each running out into a root that goes under. Its lowest ring is buried, so no cut edge shows. Soil is heaped against it,
+// and grass and dead leaves touch the bark. A negative girth tells the bark shader that the height it is given is measured
+// from the floor, less FOOT_TOP, which is also what the stem above counts from.
+export const FOOT_TOP = 0.3;
 const SOIL_CRUMB = [0.4, 0.31, 0.2];
-const foot = (x, z, r, seed, ground) => {
-  const many = 3;
-  return [
-    ...Array.from({ length: many }, (_, i) => {
-      const turn = ((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2;
-      const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
-      const reach = r * (1.9 + 0.7 * luck(seed, i + 115));
-      const bend = r * (luck(seed, i + 120) - 0.5);
-      // Half buried: only the back of a root shows, swelling out of the trunk and going under.
-      return wooden([[x + dx * r * 0.3, ground + 0.09, z + dz * r * 0.3, r * 0.7], [x + dx * r * 1.2 - dz * bend, ground - 0.004 + 0.01 * luck(seed, i + 125), z + dz * r * 1.2 + dx * bend, r * 0.48],
-        [x + dx * reach, ground - 0.045, z + dz * reach, 0.012]], 5);
-    }).flat(),
-    ...Array.from({ length: 6 }, (_, i) => {
-      const [turn, away, size] = [luck(seed, i + 130) * Math.PI * 2, r * (1.3 + 2.2 * luck(seed, i + 141)), 0.012 + 0.022 * luck(seed, i + 152)];
-      const [cx, cz] = [x + Math.cos(turn) * away, z + Math.sin(turn) * away];
-      const base = [0, 1, 2].map((k) => [cx + size * Math.cos(turn + k * 2.1), ground - 0.005, cz + size * Math.sin(turn + k * 2.1)]);
-      const top = [cx + size * 0.3, ground + size * 0.7, cz];
-      const paint = coat(shade(SOIL_CRUMB, 0.75 + 0.5 * luck(seed, i + 163)), 'soil');
-      return base.flatMap((a, k) => tri(a, top, base[(k + 1) % 3], paint));
-    }).flat(),
-  ];
+const BLADES = [[0.27, 0.4, 0.14], [0.34, 0.47, 0.17], [0.45, 0.46, 0.22]];
+// Height over the floor, how wide the round is there between two roots, and how much farther it reaches along one.
+const FLARE = [[0.4, 0.88, 0], [0.29, 1.04, 0.03], [0.18, 1.1, 0.22], [0.09, 1.2, 0.75], [0.025, 1.4, 1.7], [-0.07, 1.55, 2.6]];
+const foot = (centre, r, seed, ground) => {
+  const many = 3 + (seed % 3);
+  const roots = Array.from({ length: many }, (_, i) => [((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2, 0.6 + 0.6 * luck(seed, i + 115)]);
+  const lobe = (a) => Math.max(...roots.map(([to, long]) => long * Math.max(0, Math.cos(a - to)) ** 8));
+  const spread = (a, v) => {
+    const k = Math.min(FLARE.length - 2, Math.floor(v * (FLARE.length - 1)));
+    const t = v * (FLARE.length - 1) - k;
+    const [h, wide, out] = FLARE[k].map((q, j) => q + (FLARE[k + 1][j] - q) * t);
+    return [h, r * (wide + out * lobe(a) + 0.05 * Math.sin(a * 5 + seed) * (1 - wide / 1.6))];
+  };
+  const spot = (a, far, h) => {
+    const [cx, , cz] = centre(ground + Math.max(0, h));
+    return [cx + Math.cos(a) * far, ground + h, cz + Math.sin(a) * far];
+  };
+  const around = 20;
+  const wood = skin((u, v) => { const [h, far] = spread(u * Math.PI * 2, v); return spot(u * Math.PI * 2, far, h); }, around, FLARE.length - 1, [0, 0, 0, DETAIL_ROLE.bark]);
+  // The turn runs against the angle, as it does on the stem above.
+  for (let i = 0; i < wood.length; i += 10) {
+    const k = Math.floor(i / 60), corner = (i / 10) % 6;
+    const column = (k % around) + [0, 0, 1, 1, 0, 1][corner];
+    wood[i + 6] = -(column / around) * Math.PI * 2;
+    wood[i + 7] = wood[i + 1] - ground - FOOT_TOP;
+    wood[i + 8] = -r;
+  }
+  // Heaped highest against the bark, with a ragged rim that runs out into the floor.
+  const heap = skin((u, v) => {
+    const a = u * Math.PI * 2;
+    const ragged = 1 + 0.3 * Math.sin(a * 3 + seed) + 0.18 * Math.sin(a * 7 + seed * 2);
+    return spot(a, r * (1.2 + v * 1.7 * ragged), v < 1 ? 0.045 + 0.012 * Math.sin(a * 4 + seed) : -0.012);
+  }, 14, 1, coat(SOIL_CRUMB, 'soil'), (u, v) => 0.8 + 0.25 * luck(Math.round(u * 14) % 14, seed + v));
+  const grass = Array.from({ length: 36 }, (_, i) => {
+    const tuft = Math.floor(i / 4);
+    const a = (tuft / 9) * Math.PI * 2 + 0.5 * luck(seed, tuft + 130) + 0.12 * (i % 4);
+    const [, near] = spread(a, 0.8);
+    const [x, y, z] = spot(a, near + 0.02 * luck(seed, i + 141), 0.025);
+    const [wide, high, lean_] = [0.006 + 0.004 * luck(seed, i + 152), 0.05 + 0.08 * luck(seed, i + 163), (luck(seed, i + 174) - 0.45) * 0.09];
+    const [ax, az] = [-Math.sin(a) * wide, Math.cos(a) * wide];
+    return tri([x - ax, y - 0.02, z - az], [x + Math.cos(a) * lean_, y + high, z + Math.sin(a) * lean_], [x + ax, y - 0.02, z + az], plain(BLADES[(seed + i) % BLADES.length]));
+  }).flat();
+  const [cx, , cz] = centre(ground);
+  return [...wood, ...heap, ...grass, ...litter([cx, cz], r * 3.2, 9, seed + 3, ground + 0.035, 0.6)];
 };
 // A stem near the eye: it splays into the soil, wanders off the straight, swells at its knots and thins, may fork, and throws
 // out thin twigs, each with a leaf at its end.
-export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color, ground = 0 } = {}) => {
+export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color, ground = 0, rooted = true } = {}) => {
   const [[x, y, z, r], next] = path;
   const off = (k) => luck(seed, k) - 0.5;
   const bent = path.slice(1).flatMap((b, i) => {
@@ -441,15 +470,14 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
   const run = (next[1] - y) || 1;
   const above = (up) => [x + ((next[0] - x) * (up - y)) / run, up, z + ((next[2] - z) * (up - y)) / run];
   const trunk = y < 0 && r >= 0.04;
-  const whole = trunk ? [[x, y, z, r * 1.6], [...above(ground + 0.01), r * 1.3], [...above(ground + 0.13), r * 1.04], ...bent]
+  // Near the eye a trunk begins above its foot, which is built apart.
+  const flared = trunk && rooted;
+  const whole = flared ? [[...above(ground + FOOT_TOP), r], ...bent]
     : [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
-  // A trunk swells unevenly into the ground, more where a root leaves it: round, it would stand in a ring.
-  const lobes = 2 + (seed % 3);
-  const knot = (t, i) => (trunk && i < 3 ? 1 + [0.6, 0.55, 0.12][i] * (Math.max(0, Math.cos(t * lobes + seed)) - 0.3 + 0.25 * Math.sin(t * 2 + seed * 3) + 0.15 * Math.sin(t * 5 + seed)) : 1);
-  const out = wooden(pointed(whole), sides, knot);
-  if (trunk) out.push(...foot(x, z, r, seed, ground));
+  const out = wooden(pointed(whole), sides);
+  if (flared) out.push(...foot(above, r, seed, ground));
   if (fork) {
-    const [px, py, pz, pr] = whole[3];
+    const [px, py, pz, pr] = whole[flared ? 1 : 3];
     const turn = luck(seed, 64) * Math.PI * 2;
     const [cx, cz] = [Math.cos(turn), Math.sin(turn)];
     out.push(...wooden(pointed([[px, py, pz, pr * 0.65], [px + cx * 0.11, py + 0.17, pz + cz * 0.11, pr * 0.42], [px + cx * 0.17, py + 0.42, pz + cz * 0.17, pr * 0.15]]), 4));

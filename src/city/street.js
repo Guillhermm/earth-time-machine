@@ -1121,7 +1121,7 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // keep their wood here.
   const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
   // What gathers round a trunk lies on whatever the street has laid there.
-  const rooted = items.map((item) => (item.kind === 'crowns' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)) } : item));
+  const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)) } : item));
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
   const [fine, light] = [body(rooted), items.some((item) => LIGHTENS.has(item.kind)) && body(rooted.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;

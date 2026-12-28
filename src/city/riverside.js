@@ -48,7 +48,7 @@ const thicketCards = ({ at, tips, many, size, color }) => Array.from({ length: m
   return { at: on, size: size * (0.7 + 0.6 * luck(n, 89)), kind: 6, tone: shade(color, 0.72 + 0.4 * Math.max(0, lift) + 0.22 * luck(n, 90)), n };
 });
 // A tree of many thin trunks from one foot, wide, dense at its middle and ragged at the rim, in countless small leaves.
-const thicket = ({ path, up = 7, round = 4, trunks = 9, cards: many = 900, leaf = 0.6, color = [0.46, 0.57, 0.3], seed = 1, light = false, sown }) => path.flatMap(([x, z], k) => {
+const thicket = ({ path, up = 7, round = 4, trunks = 9, cards: many = 900, leaf = 0.6, color = [0.46, 0.57, 0.3], seed = 1, light = false, sown, under }) => path.flatMap(([x, z], k) => {
   const at = seed + k * 97;
   const tips = tipsOf(x, z, at, up, round, trunks);
   const wood = Array.from({ length: trunks }, (_, i) => {
@@ -61,7 +61,7 @@ const thicket = ({ path, up = 7, round = 4, trunks = 9, cards: many = 900, leaf 
   const boughs = tips.slice(trunks, trunks * 3).map((tip, i) => [[...wood[i % trunks][1].slice(0, 3), 0.03], [...tip, 0.006]]);
   const size = light ? leaf * 2.2 : leaf;
   return [
-    ...wood.flatMap((twig, i) => stem(twig, at * 31 + i, { sides: light ? 3 : 5 })),
+    ...wood.flatMap((twig, i) => stem(twig, at * 31 + i, { sides: light ? 3 : 5, rooted: !light, ground: under?.[k] })),
     ...boughs.flatMap((bough) => wooden(bough, light ? 3 : 4)),
     ...(sown ? [] : thicketCards({ at, tips, many: light ? Math.ceil(many / 5) : many, size, color }).flatMap(({ at: on, size: wide, kind, tone, n }) => card(on, wide, kind, tone, n))),
   ];
