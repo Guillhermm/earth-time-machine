@@ -739,7 +739,7 @@ const drum = (F, s, out, color, high = 0.62) => {
 
 const crate = (F, s, out, y, color) => [
   ...[y, y + 0.12, y + 0.24].flatMap((h) => F.block(s, s + 0.38, out - 0.3, out, h, h + 0.05, coat(color, 'plaster'))),
-  ...[s, s + 0.34].flatMap((u) => F.block(u, u + 0.04, out - 0.3, out, y, y + 0.29, coat(shade(color, 0.85), 'plaster'))),
+  ...[s, s + 0.34].flatMap((u) => F.block(u, u + 0.04, out - 0.296, out - 0.004, y, y + 0.29, coat(shade(color, 0.85), 'plaster'))),
 ];
 
 // The sides and the back, seen from the sand.

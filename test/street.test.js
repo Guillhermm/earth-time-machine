@@ -193,6 +193,30 @@ test('the dark hut has its porch open and the red one a deck the sea shows throu
   assert.ok(!stands(boardHut('red'), [0.5, 1.7], [1.2, 1.9], 3.8), 'nothing closes the open end');
 });
 
+test('no hole in the sand where two frayed pieces meet before the whitewashed hut', () => {
+  const list = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/landmarks.json', import.meta.url)));
+  const placed = placeLandmarks(list, JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/city.json', import.meta.url))));
+  const floor = ['tabatingaSulNorteRua', 'tabatingaSulMeioRua'].flatMap((id) => {
+    const street = placed[list.findIndex((entry) => entry.id === id)];
+    const { floor: mesh } = streetscape(street);
+    return Array.from({ length: mesh.length / 30 }, (_, i) => [0, 1, 2].map((k) => [mesh[i * 30 + k * 10] + street.x, mesh[i * 30 + k * 10 + 2] + street.z]));
+  });
+  // The front of the hut, from its end by the red one, and the way out to the street.
+  const huts = placed[list.findIndex((entry) => entry.id === 'tabatingaSulMeio')];
+  const [a, b] = huts.items.filter((item) => item.kind === 'hut')[1].path.map(([x, z]) => [x + huts.x, z + huts.z]);
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+  const covered = ([x, z]) => floor.some((t) => {
+    const turns = t.map((p, i) => { const q = t[(i + 1) % 3]; return (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]); });
+    return turns.every((c) => c >= -1e-6) || turns.every((c) => c <= 1e-6);
+  });
+  const holes = [];
+  for (let s = 0; s <= 3; s += 0.1) for (let out = -1; out <= 2.5; out += 0.1) {
+    if (!covered([a[0] + u * s + v * out, a[1] + v * s - u * out])) holes.push([s.toFixed(1), out.toFixed(1)]);
+  }
+  assert.deepEqual(holes, []);
+});
+
 test('the kiosk is an open frame: nothing fills it at chest height between its posts', () => {
   const path = [[0, 0], [6, 0]];
   const { body } = streetscape({ items: [{ kind: 'hut', path, deep: 4, tall: 3, color: [0.3, 0.2, 0.1], look: 'kiosk' }] });
@@ -1771,7 +1795,7 @@ test('no trunk or stem of a street plant starts inside a building or a landmark 
     return { x: (x / 65535) * city.width, z: (z / 65535) * city.depth, wide: wide / 100, deep: deep / 100, c: Math.cos(angle), s: Math.sin(angle) };
   }).filter((b) => !yards.some((y) => Math.hypot(b.x - y.x, b.z - y.z) < y.r));
   // A house stands behind its front, and no farther than it is deep.
-  const houses = ['villa', 'villaShell', 'flats'].flatMap(items).filter((r) => r.path.length === 2).map(({ kind, path: [a, b], deep = kind === 'flats' ? 9 : 6 }) => {
+  const houses = ['villa', 'villaShell', 'flats', 'hut'].flatMap(items).filter((r) => r.path.length === 2).map(({ kind, path: [a, b], deep = kind === 'flats' ? 9 : 6 }) => {
     const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const [u, v] = [((a[1] - b[1]) / long) * deep, ((b[0] - a[0]) / long) * deep];
     return [a, b, [b[0] + u, b[1] + v], [a[0] + u, a[1] + v]];
