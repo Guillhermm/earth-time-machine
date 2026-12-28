@@ -24,7 +24,7 @@ const BUILTINS = {
   mix: each((a, b, t) => a + (b - a) * t), step: each((edge, v) => (v < edge ? 0 : 1)),
   smoothstep: each((a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }),
   float: (v) => Number(v), int: Math.trunc, ivec2: (...args) => vec(2)(...args).map(Math.trunc),
-  eq: scalars, ne: (a, b) => !scalars(a, b), dot, length, normalize: (a) => a.map((v) => v / length(a)), vec2: vec(2), vec3: vec(3),
+  eq: scalars, ne: (a, b) => !scalars(a, b), dot, length, normalize: (a) => a.map((v) => v / length(a)), vec2: vec(2), vec3: vec(3), vec4: vec(4),
   swizzle: (v, names) => {
     const picked = [...names].map((n) => {
       const at = 'xyzw'.indexOf(n) < 0 ? 'rgba'.indexOf(n) : 'xyzw'.indexOf(n);
@@ -37,7 +37,7 @@ const BUILTINS = {
 const BINARY = [['||'], ['&&'], ['==', '!='], ['<=', '>=', '<', '>'], ['+', '-'], ['*', '/']];
 const NAMED = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div' };
 const CALLED = { ...NAMED, '==': 'eq', '!=': 'ne' };
-const TYPES = ['float', 'vec2', 'vec3', 'ivec2', 'int', 'bool'];
+const TYPES = ['float', 'vec2', 'vec3', 'vec4', 'ivec2', 'int', 'bool'];
 
 const tokens = (text) => text.replace(/\/\/.*$/gm, '').match(/\d+\.?\d*(e-?\d+)?|\w+|<=|>=|==|!=|&&|\|\||[-+*/]=|\S/g) ?? [];
 
@@ -139,11 +139,17 @@ const translate = (source, outs, ints = new Set()) => {
       } while (next() === ',');
       return made.join(' ');
     }
-    const name = next(), op = next();
-    const value = expression();
-    if (op === '/=' && ints.has(name) && whole) throw new Error(`int division into ${name}`);
-    expect(';');
-    return assigned(name, op === '=' ? value : `${NAMED[op[0]]}(${name}, ${value})`);
+    // A call made for what it does to its arguments, or for nothing but being seen.
+    if (list[at + 1] === '(') { const made = expression(); expect(';'); return `${made};`; }
+    const made = [];
+    do {
+      const name = next(), op = next();
+      const value = expression();
+      if (op === '/=' && ints.has(name) && whole) throw new Error(`int division into ${name}`);
+      made.push(assigned(name, op === '=' ? value : `${NAMED[op[0]]}(${name}, ${value})`));
+    } while (next() === ',');
+    // Braced, since the statements a comma joins have to stay together under an if.
+    return made.length > 1 ? `{ ${made.join(' ')} }` : made[0];
   };
   const body = [];
   while (at < list.length) body.push(statement());
@@ -178,12 +184,14 @@ ${translate(body, outs, new Set(ints))}
 };
 
 // What the compiler is left with when PLAIN is defined, as scene.js defines it in the light modes, or is not.
-export const expand = (source, plain) => {
+export const expand = (source, plain, names = []) => {
   const on = [];
   return source.split('\n').filter((line) => {
-    const [, mark] = /^#(ifdef|ifndef|else|endif)\b/.exec(line) ?? [];
-    if (mark === 'ifdef') on.push(plain);
-    else if (mark === 'ifndef') on.push(!plain);
+    const [, mark, name] = /^#(ifdef|ifndef|else|endif)\b *(\w*)/.exec(line) ?? [];
+    // Any other name, as STONE or FLOOR, is defined only for programs of their own, which are read by naming it.
+    const defined = (name === 'PLAIN' && plain) || names.includes(name);
+    if (mark === 'ifdef') on.push(defined);
+    else if (mark === 'ifndef') on.push(!defined);
     else if (mark === 'else') on.push(!on.pop());
     else if (mark === 'endif') on.pop();
     return !mark && on.every(Boolean);

@@ -310,33 +310,35 @@ const part = (from, to) => {
 };
 
 const card = () => {
-  const state = { test: false, func: null, op: null, blend: null, depth: 'LESS', uniforms: {} };
+  const state = { test: false, func: null, op: null, writes: 255, blend: null, depth: 'LESS', uniforms: {} };
   const draws = [], uploads = [];
   const calls = {
     enable: (flag) => { if (flag === 'STENCIL_TEST') state.test = true; },
     disable: (flag) => { if (flag === 'STENCIL_TEST') state.test = false; },
     stencilFunc: (...args) => { state.func = args; },
     stencilOp: (...args) => { state.op = args; },
+    stencilMask: (mask) => { state.writes = mask; },
     blendFunc: (...args) => { state.blend = args; },
     depthFunc: (value) => { state.depth = value; },
     uniform1f: (name, value) => { state.uniforms[name] = value; },
     bufferData: (target, data) => uploads.push(data.length / STRIDE),
   };
   const gl = new Proxy(calls, { get: (made, name) => made[name] ?? (/^[A-Z_0-9]+$/.test(name) ? name : () => {}) });
-  const note = (what, more) => draws.push({ what, test: state.test, func: state.func, op: state.op, blend: state.blend, depth: state.depth, step: state.uniforms.step, ...more });
+  const note = (what, more) => draws.push({ what, test: state.test, func: state.func, op: state.op, writes: state.writes, blend: state.blend, depth: state.depth, step: state.uniforms.step, ...more });
   return { gl, state, draws, uploads, note };
 };
 
 const stretches = chained(rows);
 test('the river paints each spot once and gives back the depth of the ground only where it painted', () => {
   const { gl, draws, note } = card();
-  const given = { surveyed: true, moment: { sea: 0 }, use: () => (name) => name, programs: {}, gl, stream: { array: 'stream', count: 6 }, city: { streams: 3 }, blend: (paint) => paint(), scatter: () => note('river'), streamCells: {}, shown: null, runsOf: () => [], inRuns: () => note('river'), STRIDE, reaches: [] };
+  const given = { surveyed: true, moment: { sea: 0 }, use: () => (name) => name, programs: {}, gl, stream: { array: 'stream', count: 6 }, city: { streams: 3 }, blend: (paint) => paint(), scatter: () => note('river'), streamCells: {}, shown: null, runsOf: () => [], inRuns: () => note('river'), STRIDE, reaches: [], UNDERLAID: 128 };
   new Function(...Object.keys(given), 'at', part('if (surveyed && moment.sea > -5) {\n      at = use(programs.stream);', "lap('rivers');"))(...Object.values(given), null);
   // One pixel's stencil through the passes, by the rules of the card.
-  const pass = { ALWAYS: () => true, EQUAL: (ref, value) => ref === value, NOTEQUAL: (ref, value) => ref !== value, LESS: (ref, value) => ref < value };
-  const apply = (value, { func: [test, ref, mask], op: [, , op] }) => {
+  const pass = { ALWAYS: () => true, GEQUAL: (ref, value) => ref >= value, EQUAL: (ref, value) => ref === value, NOTEQUAL: (ref, value) => ref !== value, LESS: (ref, value) => ref < value };
+  const apply = (value, { func: [test, ref, mask], op: [, , op], writes }) => {
     if (!pass[test](ref & mask, value & mask)) return value;
-    return { KEEP: value, REPLACE: ref, INCR: Math.min(255, value + 1), ZERO: 0 }[op];
+    const next = { KEEP: value, REPLACE: ref, INCR: Math.min(255, value + 1), ZERO: 0 }[op];
+    return (value & ~writes) | (next & writes);
   };
   const [claim, paint, restore] = draws;
   assert.equal(draws.length, 3);

@@ -27,8 +27,8 @@ for (let i = 6; i < rows.length; i += 6) {
   }
 }
 
-// Meters of dry bank left between a spot and the water, which wanders a few decimeters past its mapped width.
 const flat = ([lon, lat]) => { const { x, z } = toWorld(city, { lon, lat }); return [x, z]; };
+// Meters of dry bank left between a spot and the water, which wanders a few decimeters past its mapped width.
 const dryAt = ([x, z]) => course.reduce((best, [cx, cz, half]) => Math.min(best, Math.hypot(x - cx, z - cz) - half), Infinity);
 const dry = (spot) => dryAt(flat(spot));
 const BANK = 0.7;

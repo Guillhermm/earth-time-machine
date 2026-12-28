@@ -42,11 +42,16 @@ const stand = () => {
   const painted = [];
   const own = {
     colorMask: (...args) => painted.push(['mask', ...args]),
+    enable: (flag) => painted.push(['on', flag]),
+    disable: (flag) => painted.push(['off', flag]),
     clearColor: (...args) => painted.push(['color', ...args]),
     clear: (bits) => painted.push(['clear', bits]),
     drawArrays: () => painted.push(['draw']),
     drawElements: () => painted.push(['draw']),
     canvas: { width: 800, height: 600 },
+    stencilMask: (mask) => painted.push(['writes', mask]),
+    stencilFunc: (...args) => painted.push(['test', ...args]),
+    stencilOp: (...args) => painted.push(['then', ...args]),
     createVertexArray: vertexArray,
     bindVertexArray: (next) => { array = next ?? none; },
     createBuffer: () => ({ size: 0 }),
@@ -105,7 +110,7 @@ test('a frame ends with the canvas made opaque again, after its last draw', asyn
   const { gl, painted, scene, city } = await openScene();
   const view = settle({ ...toWorld(city, { lon: -45.2742159, lat: -23.5757909 }), distance: 14, yaw: 157, pitch: 30 }, city);
   scene.draw(view, momentAt(STOPS.findIndex((s) => s.id === 'y1975')), 0);
-  const after = painted.slice(painted.map(([op]) => op).lastIndexOf('draw') + 1);
+  const after = painted.slice(painted.map(([op]) => op).lastIndexOf('draw') + 1).filter(([op]) => op !== 'on' && op !== 'off');
   assert.deepEqual(after, [['mask', false, false, false, true], ['color', 0, 0, 0, 1], ['clear', gl.COLOR_BUFFER_BIT], ['mask', true, true, true, true]]);
 });
 
@@ -124,4 +129,46 @@ test('every instanced draw of a view from above has data for all its instances',
   const strips = faces.filter(({ count: indices }) => indices > 6);
   assert.ok(strips.length > 0 && strips.every(({ count: indices, instances }) => indices === 24 && instances === rows), JSON.stringify(strips.slice(0, 3)));
   assert.ok(faces.filter(({ count: indices }) => indices === 6).every(({ first, instances }) => first + instances <= strips[0].first || first === strips[0].first));
+});
+
+// What the stencil lets through, followed for one spot of the screen as the graphics card would.
+const stenciled = (gl, frame) => {
+  const phases = [];
+  let writes = 255, open = null;
+  frame.forEach(([op, ...args]) => {
+    if (op === 'writes') [writes] = args;
+    if (op === 'test') open = { writes, func: args[0], ref: args[1], mask: args[2] };
+    if (op === 'then' && open) phases.push({ ...open, pass: args[2] });
+  });
+  return phases;
+};
+const through = (gl, { func, ref, mask }, held) => {
+  const [a, b] = [ref & mask, held & mask];
+  return { [gl.ALWAYS]: true, [gl.EQUAL]: a === b, [gl.GEQUAL]: a >= b, [gl.NOTEQUAL]: a !== b, [gl.LESS]: a < b }[func];
+};
+const written = (gl, { pass, ref, writes }, held) => {
+  const next = pass === gl.REPLACE ? ref : pass === gl.INCR ? held + 1 : held;
+  return (held & ~writes) | (next & writes);
+};
+
+test('the rivers pass over every spot where what was laid for depth lies on top of the land, and over no other', async () => {
+  const { gl, painted, scene, city } = await openScene();
+  const view = settle({ ...toWorld(city, { lon: -45.2752, lat: -23.5754 }), distance: 14, yaw: 72, pitch: 20 }, city);
+  scene.draw(view, momentAt(STOPS.length - 1), 0);
+  painted.length = 0;
+  scene.draw(view, momentAt(STOPS.length - 1), 0);
+  const [laid, land, ...rivers] = stenciled(gl, painted);
+  const switched = painted.filter(([op, flag]) => (op === 'on' || op === 'off') && flag === gl.STENCIL_TEST).map(([op]) => op);
+  assert.deepEqual(switched, ['on', 'off', 'on', 'off', 'on', 'off'], 'walls and floors, land and rivers each leave the test off behind them');
+  assert.equal(rivers.length, 3, 'three passes of the rivers');
+  // How many of the passes reach a spot, one after the other.
+  const reached = (steps) => rivers.reduce(({ held, count }, pass) => (through(gl, pass, held)
+    ? { held: written(gl, pass, held), count: count + 1 } : { held, count }), { held: steps.reduce((held, step) => written(gl, step, held), 0), count: 0 }).count;
+  assert.equal(reached([]), 3, 'bare water');
+  assert.equal(reached([laid]), 0, 'a wall or floor on top keeps the water off');
+  assert.equal(reached([laid, land]), 3, 'land drawn over what is buried gives the spot back');
+  assert.equal(reached([land]), 3);
+  const before = painted.slice(0, painted.findIndex(([op]) => op === 'clear'));
+  assert.deepEqual(painted.filter(([op]) => op === 'writes').at(-1), ['writes', 255], 'the next clear takes every bit');
+  assert.ok(before.every(([op, mask]) => op !== 'writes' || mask === 255));
 });
