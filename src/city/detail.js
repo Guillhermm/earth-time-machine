@@ -248,13 +248,19 @@ export const conditioner = (F, s, out, up, tone) => {
   ];
   const pipe = (lift, deep) => F.bar([[s + 0.76, out + deep, up + lift, 0.022], [s + 0.88, out + deep, up + lift - 0.02, 0.022], [s + 0.93, out + deep - 0.03, up + lift - 0.11, 0.022],
     [s + 0.93 + lift * 0.1, out + 0.035, up - 0.3, 0.022], [s + 0.91 + lift * 0.1, out - 0.01, up - 0.36, 0.022]], 6, coat([0.74, 0.73, 0.69], 'plaster'));
-  // Darkest under the hose, fading to the wall's own tone at the sides and the bottom.
+  // Darkest under the hose and the wall's own tone all around, or its edge reads as a patch.
   const stain = () => {
     const corner = (i, k) => {
-      const fade = [0, 0.7, 1, 0][i] * [1, 0.85, 0.5, 0][k];
-      return [...F.at(s + 0.6 + i * 0.075 + k * 0.012 * (i - 1.5), out + 0.004 - 0.01, up - 0.42 - k * 0.3), ...F.at(0, 1, 0).map((v, a) => v - F.at(0, 0, 0)[a]), ...coat(tone.map((v, a) => v * (1 - [0.2, 0.22, 0.27][a] * fade)), 'plaster')];
+      const fade = [0, 0.7, 1, 0][i] * [0, 0.8, 0][k];
+      return [...F.at(s + 0.6 + i * 0.075 + k * 0.012 * (i - 1.5), out + 0.004 - 0.01, up - [0.38, 0.62, 1.15][k] - 0.03 * i * (k % 2)), ...F.at(0, 1, 0).map((v, a) => v - F.at(0, 0, 0)[a]), ...coat(tone.map((v, a) => v * (1 - [0.2, 0.22, 0.27][a] * fade)), 'plaster')];
     };
-    return [0, 1, 2].flatMap((i) => [0, 1, 2].flatMap((k) => [corner(i, k), corner(i + 1, k), corner(i + 1, k + 1), corner(i, k), corner(i + 1, k + 1), corner(i, k + 1)].flat()));
+    return [0, 1, 2].flatMap((i) => [0, 1].flatMap((k) => [corner(i, k), corner(i + 1, k), corner(i + 1, k + 1), corner(i, k), corner(i + 1, k + 1), corner(i, k + 1)].flat()));
+  };
+  // The round plate that closes the hole the pipes go into, dished a little.
+  const collar = () => {
+    const at = (r, i, o) => F.at(s + 0.944 + r * Math.cos((i / 8) * Math.PI * 2), o, up - 0.36 + r * Math.sin((i / 8) * Math.PI * 2));
+    const paint = coat([0.7, 0.69, 0.66], 'concrete');
+    return Array.from({ length: 8 }, (_, i) => quad(at(0.004, i, out + 0.016), at(0.055, i, out - 0.006), at(0.055, i + 1, out - 0.006), at(0.004, i + 1, out + 0.016), paint)).flat();
   };
   return [
     ...F.block(s, s + 0.78, out + 0.04, out + 0.262, up + 0.035, up + 0.505, body),
@@ -270,7 +276,7 @@ export const conditioner = (F, s, out, up, tone) => {
       ...F.bar([[x + 0.017, out + 0.02, up - 0.27, 0.012], [x + 0.017, out + 0.27, up - 0.03, 0.012]], 4, iron)]),
     ...pipe(0.17, 0.12),
     ...pipe(0.09, 0.12),
-    ...F.block(s + 0.875, s + 0.975, out - 0.01, out + 0.012, up - 0.42, up - 0.31, body),
+    ...collar(),
     ...F.bar([[s + 0.7, out + 0.14, up, 0.009], [s + 0.72, out + 0.07, up - 0.14, 0.009], [s + 0.705, out + 0.03, up - 0.4, 0.009]], 4, plain([0.5, 0.5, 0.47])),
     ...(tone ? stain() : []),
   ];
@@ -847,7 +853,8 @@ const rendered = ({ path: [a, b], high, color, level = false, rough = false, lig
   const F = front(a, b);
   const paint = coat(color, 'plaster');
   const n = Math.max(1, Math.round(F.long / 0.5));
-  const top = (i) => high + 0.03 * (luck(i, 81) - 0.5);
+  // Each coat is carried up into the bed of the coping.
+  const top = (i) => high + 0.03 + 0.03 * (luck(i, 81) - 0.5);
   const bulge = (i) => 0.012 * (luck(i, 82) - 0.5);
   // Whitewash thrown on by the handful: a face that swells and sinks by the finger, lit smoothly, with the dark runs
   // the rain has drawn down it from under the coping, each its own width and length.
@@ -860,7 +867,7 @@ const rendered = ({ path: [a, b], high, color, level = false, rough = false, lig
     const origin = F.at(0, 0, 0);
     const [along, out] = [F.at(1, 0, 0), F.at(0, 1, 0)].map((p) => p.map((q, a) => q - origin[a]));
     const points = Array.from({ length: across + 1 }, (_, i) => Array.from({ length: upward + 1 }, (__, k) => {
-      const [s, y] = [(i * F.long) / across, -0.3 + (k * (high + 0.3)) / upward];
+      const [s, y] = [(i * F.long) / across, -0.3 + (k * (high + 0.33)) / upward];
       const below = high - y;
       const length = high * (0.1 + 0.95 * wave(s, 0.45, 84) ** 2);
       const run = Math.max(0, Math.min(1, (wave(s, 0.1, 85) - 0.55) * 4)) * Math.max(0, Math.min(1, 1.6 - (1.6 * below) / length));
@@ -967,14 +974,14 @@ const hatch = (F, { at, wide, low, high }) => {
   ];
 };
 
-// Cement render put on over blocks in several goes and broken away in places: it has a thickness, bulges a little, is darker
-// where it was mended, and where it is gone the blocks and their joints show behind it.
 // Where a wall stands, for numbers its neighbor of the same shape does not share.
 const placeOf = (F) => {
   const [x, , z] = F.at(0, 0, 0);
   return Math.round((x + ground[0] + (z + ground[1]) * 3) * 10) * 613;
 };
 
+// Cement render put on over blocks in several goes and broken away in places: it has a thickness, bulges a little, is darker
+// where it was mended, and where it is gone the blocks and their joints show behind it.
 const rendering = (F, top, color, holes, light) => {
   const here = placeOf(F);
   const step = light ? 0.5 : 0.17;
@@ -1053,13 +1060,15 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, coping =
   // Old whitewash hides the joints. Where it has worn off, the blocks show in patches.
   const bare = (s, y, n) => Math.sin(s * 1.7 + y * 2.3) + Math.sin(s * 0.6 - y * 1.9) + 1.6 * (luck(n, 94) - 0.5) > 0.9;
   const face = worn ? 'plaster' : 'concrete';
-  const backing = (out, paint) => quad(F.at(0, out, -0.3), F.at(F.long, out, -0.3), F.at(F.long, out, top(F.long) - 0.04), F.at(0, out, top(0) - 0.04), paint);
+  // A level wall is carried up into the bed of its coping, or the sky shows under the tiles.
+  const lid = (s) => (rise ? top(s) - 0.04 : courses * 0.2 + 0.05);
+  const backing = (out, paint) => quad(F.at(0, out, -0.3), F.at(F.long, out, -0.3), F.at(F.long, out, lid(F.long)), F.at(0, out, lid(0)), paint);
   const openings = holes.map((h) => ({ s: h.at, wide: h.wide, low: h.low, high: h.high }));
-  const lowest = Math.min(top(0), top(F.long)) - 0.04;
+  const lowest = Math.min(lid(0), lid(F.long));
   // An old wall is open where its windows are: the mortar behind the coat is cut there too.
   const behind = () => [
     ...pierced(F, 0, F.long, 0.052, -0.3, lowest, openings, coat([0.44, 0.43, 0.39], 'concrete')),
-    ...(rise ? quad(F.at(0, 0.052, lowest), F.at(F.long, 0.052, lowest), F.at(F.long, 0.052, top(F.long) - 0.04), F.at(0, 0.052, top(0) - 0.04), coat([0.44, 0.43, 0.39], 'concrete')) : []),
+    ...(rise ? quad(F.at(0, 0.052, lowest), F.at(F.long, 0.052, lowest), F.at(F.long, 0.052, lid(F.long)), F.at(0, 0.052, lid(0)), coat([0.44, 0.43, 0.39], 'concrete')) : []),
     ...pierced(F, 0, F.long, -0.1, -0.3, lowest, openings, coat(color, 'blocks')),
     ...rendering(F, top, color, holes, light),
     ...holes.flatMap((h) => hatch(F, h)),

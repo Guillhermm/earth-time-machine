@@ -1728,6 +1728,10 @@ test('an air conditioner shows its fan and guard, two bent pipes and a drip stai
   const stain = made.filter((c) => c[1] < 1.6 && c[9] === DETAIL_ROLE.plaster && c[6] < 0.9 && c[7] < c[6] * 0.8);
   assert.ok(stain.length > 0 && new Set(made.filter((c) => c[1] < 1.6).map((c) => c[6].toFixed(2))).size > 3, 'soft');
   assert.ok(made.some((c) => c[1] < 1.3 && Math.abs(c[6] - tone[0]) < 1e-9), 'its rim is the wall\'s own tone');
+  const marked = made.filter((c) => c[1] < 1.63 && c[2] < 0.01 && c[6] !== 0.7 && c[9] === DETAIL_ROLE.plaster && c[8] <= tone[2] + 1e-9);
+  const top = Math.max(...marked.map((c) => c[1]));
+  assert.ok(marked.filter((c) => c[1] > top - 0.05).every((c) => Math.abs(c[6] - tone[0]) < 1e-9), 'no hard upper edge');
+  assert.ok(made.filter((c) => Math.abs(Math.hypot(c[0] - 1.944, c[1] - 1.64) - 0.055) < 1e-6).length >= 16, 'a round collar where the pipes go in');
   assert.ok(new Set(made.filter((c) => c[0] > 1.1 && c[0] < 1.5 && c[1] > 2.05 && c[1] < 2.5).map((c) => c[2].toFixed(3))).size > 5, 'fan, blades and guard at their own depths');
 });
 
@@ -1738,11 +1742,19 @@ test('the back of a block wall is drawn as blocks with their joints, not as flat
   [wall, rendered_].forEach((mesh) => assert.ok(mesh.filter((_, i) => i % 10 === 9).filter((role) => role === DETAIL_ROLE.blocks).length >= 6));
 });
 
+test('a level block wall reaches the bed of its coping, so no sky shows under the tiles', () => {
+  const wall = DETAIL.blockwork({ path: [[0, 0], [3, 0]], high: 2.2, color: [0.7, 0.7, 0.7] });
+  const tops = wall.filter((_, i) => i % 10 === 9).map((role, i) => (role === DETAIL_ROLE.blocks ? wall[i * 10 + 1] : 0));
+  assert.ok(Math.max(...tops) >= 2.24, `${Math.max(...tops)}`);
+});
+
 test('two walls at different places are not copies of each other, in their tiles or in their blocks', () => {
   [{}, { rendering: true, worn: true }].forEach((kind) => {
     const [near, far] = [0, 7].map((z) => DETAIL.blockwork({ path: [[0, z], [3, z]], high: 2.2, color: [0.6, 0.6, 0.6], ...kind }));
     ['tile', 'concrete'].forEach((role) => {
-      const shape = (mesh, z) => mesh.filter((_, i) => i % 10 === 9).flatMap((r, i) => (r === DETAIL_ROLE[role] ? [`${mesh[i * 10].toFixed(3)},${mesh[i * 10 + 1].toFixed(3)},${(mesh[i * 10 + 2] - z).toFixed(3)}`] : [])).join();
+      // The coping is bedded in concrete too: only under it are the corners the blocks' own.
+      const under = role === 'tile' ? Infinity : 1.9;
+      const shape = (mesh, z) => mesh.filter((_, i) => i % 10 === 9).flatMap((r, i) => (r === DETAIL_ROLE[role] && mesh[i * 10 + 1] < under ? [`${mesh[i * 10].toFixed(3)},${mesh[i * 10 + 1].toFixed(3)},${(mesh[i * 10 + 2] - z).toFixed(3)}`] : [])).join();
       assert.notEqual(shape(near, 0), shape(far, 7), role);
     });
   });
