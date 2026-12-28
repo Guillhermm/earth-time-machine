@@ -2,12 +2,13 @@ import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap, floorRank } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
+import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -454,7 +455,7 @@ const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'ut
 
 test('the scene reaches each model as far as its items go and skips it only past that', () => {
   assert.match(scene, /const reach = reachOf\(one\);/);
-  assert.match(scene, /monument: \{ \.\.\.one, \.\.\.parts, place: one, swaps: swapped\(one\), reach,/);
+  assert.match(scene, /monument: \{ \.\.\.one, \.\.\.parts, place: one, rank: floorRank\(placed\.indexOf\(one\)\), swaps: swapped\(one\), reach,/);
   assert.match(scene, /const off = one\.swaps \? !modeled\.has\(one\.place\) \|\| \(cast && tooFar\(one, eye, clearance, cast\)\) : tooFar\(one, eye, clearance, limit\);/);
   // A street behind the view is left out by a smaller margin than a monument, which keeps the far views within budget.
   assert.match(scene, /if \(off \|\| !sees\(x, heightAt\(x, z\), z, \(model === 'street' \? 30 : 130\) \+ reach\)\) return;/);
@@ -863,7 +864,9 @@ test('the lighter shapes are taken from past the ground the pieces cover, and th
   const at = (name, x, leafy = false) => ({ name, box: [x, x + 1, 0, 1], leafy });
   const order = drawOrder([{ name: 'church' }, at('leaves', 1, true), at('far', 40), at('close', 2), { name: 'pier' }], [0, 0, 0]).map((one) => one.name);
   assert.deepEqual(order, ['church', 'pier', 'close', 'far', 'leaves']);
-  assert.match(scene, /drawOrder\(monuments, eye\)\.forEach/);
+  const street = (name, x) => ({ model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, place: {}, box: [x, x + 1, 0, 1], body: [{ array: name, count: 3, cards: 0 }] });
+  const painted = honored([[0, 0, 0]], false, 0, "honor('body', 0);", { monuments: [street('far', 40), street('close', 2)] })[0];
+  assert.deepEqual(painted.map((d) => d.array), ['close', 'far']);
   assert.match(scene, /box: parts\.far && boxOf\(one\),/);
 });
 
@@ -939,8 +942,8 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     draws = [];
     program = null;
     run(code, {
-      shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, stencil: true, ...more,
+      shadowOf, gl, eye, casting: Boolean(cast), clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', stony: 'stony', stonyCutout: 'stonyCutout', floor: 'floor', floorCutout: 'floorCutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, stencil: true, ...more,
     });
     return draws;
   });
@@ -971,7 +974,7 @@ test('walls and floors are both laid for depth under the stencil mark that holds
 test('the ground of a sown street is laid for depth as well, its loose patches with it, so that each spot is shaded once', () => {
   const floor = [{ array: 'paving', count: 9, cards: 3 }];
   const laid = (sown, coming = 1) => honored([[0, 0, 0]], false, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, arrived: () => coming, one: { floor, sown, body: [] } }).at(-1).map((d) => [d.array, d.program, d.count]);
-  assert.deepEqual(laid(true), [['paving', 'solid', 6], ['paving', 'cutout', 3]]);
+  assert.deepEqual(laid(true), [['paving', 'floor', 6], ['paving', 'floorCutout', 3]], 'a street floor has programs of its own');
   assert.deepEqual(laid(false), [], 'other floors are drawn once, as they were');
   // Painted, a street still coming in drops some of its spots, which nothing may have been kept off.
   assert.deepEqual(laid(true, 0.5), [], 'a floor still fading in is not laid for depth');
@@ -1331,7 +1334,8 @@ test('no stem, fork or bough ends in the air with a sawn face: each runs out to 
 });
 
 test('the role a stem carries is painted as bark by the shader of the street, cracks and all', () => {
-  const main = LANDMARK_FRAGMENT.slice(LANDMARK_FRAGMENT.indexOf('vec3 n = normalize(facing);'));
+  const whole_ = expand(LANDMARK_FRAGMENT, false);
+  const main = whole_.slice(whole_.indexOf('vec3 n = normalize(facing);'));
   const plain = main.indexOf('if (dye.a > 15.5)');
   // The branches by role, down to the end of the one that paints every other worked surface.
   const branches = main.slice(main.indexOf('\n  if (dye.a'), main.indexOf('\n  }\n', plain) + 4).replaceAll('return;', '');
@@ -1898,6 +1902,141 @@ test('what is solid is seen through the program without discards, and casts thro
   assert.ok(programs(1).includes('caster') && !programs(1).includes('solid'));
 });
 
+// What each surface a floor may have comes to in the floor program has to be what it comes to in the whole one.
+test('the floor program paints every surface a floor may have as the whole shader does', () => {
+  const roles = [0, ...Object.values(SURFACE), ...Object.values(DETAIL_ROLE), LOOSE + 0.5, STREWN.soil + 0.5, STREWN.pavers + 0.5].filter(onFloor);
+  // Cast and beaten floors are only ever laid flat, which the test below holds the data to.
+  const cast = (role) => role > 15.5 && role < 20.5;
+  const reached = (names) => {
+    const text = expand(SHADERS.LANDMARK_FRAGMENT, false, names);
+    const chain = [...text.split('\nvoid main() {').at(-1).matchAll(/^  if \((dye\.a[^{]*)\) \{$/gm)].map(([, test]) => [test, new Function('dye', `return ${test};`)]);
+    let calls = [];
+    const stub = (name, value) => (...args) => { calls.push(`${name} ${JSON.stringify(args)}`); return value; };
+    const flat = (value) => stub(value, 0.3);
+    const stubs = {
+      ...Object.fromEntries(['ribbed', 'asphalted', 'paved', 'glazed', 'fieldstone', 'clouded', 'flaked', 'streaked', 'weather'].map((name) => [name, stub(name, [0.2, 0.4, 0.6])])),
+      ...Object.fromEntries(['noise', 'hash', 'trowelled', 'finished', 'finishedOnce', 'dampEarth', 'solid'].map((name) => [name, flat(name)])),
+      lampOn: [1, 1, 1, 0.5], matter: stub('matter', [0.9, 0.8, 0.7, 0.1]), heightAt: () => 0, fwidth: () => 0.004, mod: (a, b) => (Array.isArray(a) ? a.map((v, i) => v % (b[i] ?? b)) : a % b),
+      cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mat2: () => 1,
+    };
+    const made = compile(text, ['surface', 'relief', 'weathered', 'detailed'], stubs);
+    return (role) => {
+      const branch = chain.find(([, holds]) => holds({ a: role }))?.[0];
+      calls = [];
+      const painted = [role > 15.5 && role < LOOSE ? made.detailed : role > 8.5 && role < LOOSE ? made.surface : null].filter(Boolean)
+        .flatMap((paint) => (cast(role) ? [[0, 1, 0]] : [[0, 1, 0], [1, 0, 0]]).map((normal) => paint([0.5, 0.4, 0.3], role, [1.3, 0.2, 2.1], normal)));
+      return { role, branch, painted, calls };
+    };
+  };
+  const [whole, floor] = [reached([]), reached(['FLOOR'])];
+  assert.ok(roles.length > 6);
+  roles.forEach((role) => assert.deepEqual(floor(role), whole(role)));
+});
+
+// A GPU that works by tiles leaves out what is hidden only until a mesh that discards comes by, so one drawn among the opaque
+// ones costs every pixel behind it.
+test('no street draws anything opaque after the first thing it draws that discards', () => {
+  const chunk = () => ({ array: 'wall', count: 12, cards: 3, rare: 3 });
+  const street = { floor: [chunk()], body: [chunk()], far: undefined, sown: true };
+  const monuments = [0, 1, 2].map((k) => ({ model: 'street', x: k, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, box: [-15, 15, -1, 1], place: { k }, leafy: true, ...street }));
+  const discarding = new Set(['cutout', 'stonyCutout', 'floorCutout']);
+  for (const then of ["honor('body', 0);", "honor('floor', 0);", "honor('floor', 0, true);", "honor('body', 0, true);"]) {
+    for (const arrived of [() => 1, (place) => (place.k === 1 ? 0.5 : 1)]) {
+      const programs = honored([[0, 0, 0]], true, 0, then, { monuments, arrived })[0].map((d) => d.program);
+      const first = programs.findIndex((p) => discarding.has(p));
+      assert.ok(programs.length > 0 && programs.slice(first < 0 ? programs.length : first).every((p) => discarding.has(p)), `${then} ${programs}`);
+    }
+  }
+});
+
+test('a street that finishes arriving between the two rounds is drawn whole in that frame', () => {
+  const drawn = (arrived) => honored([[0, 0, 0]], true, 0, "honor('body', 0);", { arrived })[0].map((d) => [d.array, d.program, d.count]);
+  let asked = 0;
+  // A clock of its own says 0.9 the first time and 1 after; told the frame's time it says 0.9 both times.
+  const crossing = (place, at) => (at === undefined && asked++ ? 1 : 0.9);
+  assert.deepEqual(drawn(crossing), drawn(() => 0.9));
+  assert.match(scene, /const arrived = \(one, now = performance\.now\(\) \/ 1000\)/);
+});
+
+test('two streets whose floors lie in one plane are never drawn at the same depth there', () => {
+  const cells = new Map();
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const apart = ([A, B]) => [A, B].some((T) => T.some((from, i) => {
+    const to = T[(i + 1) % 3];
+    const axis = [from[1] - to[1], to[0] - from[0]];
+    const span = (P) => P.map((q) => q[0] * axis[0] + q[1] * axis[1]);
+    const [u, v] = [span(A), span(B)];
+    return Math.min(Math.max(...u), Math.max(...v)) - Math.max(Math.min(...u), Math.min(...v)) <= 0.01 * Math.hypot(...axis);
+  }));
+  const tied = new Map();
+  streets.forEach((s) => s.items.forEach((item) => {
+    for (let t = shaped(item).floor, i = 0; i < t.length; i += 30) {
+      const flat = [0, 10, 20].map((o) => [s.x + t[i + o], s.z + t[i + o + 2]]);
+      const y = t[i + 1];
+      if (Math.abs(t[i + 11] - y) > 0.001 || Math.abs(t[i + 21] - y) > 0.001) continue;
+      if (Math.abs(cross([flat[1][0] - flat[0][0], flat[1][1] - flat[0][1]], [flat[2][0] - flat[0][0], flat[2][1] - flat[0][1]])) < 0.002) continue;
+      const span = (k) => [Math.floor(Math.min(...flat.map((q) => q[k]))), Math.floor(Math.max(...flat.map((q) => q[k])))];
+      const [[x0, x1], [z0, z1]] = [span(0), span(1)];
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+        const key = `${x},${z}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).forEach((other) => {
+          if (other.s !== s && Math.abs(other.y - y) < 0.002 && !tied.has(`${other.s.id} ${s.id}`) && !apart([flat, other.flat])) tied.set(`${other.s.id} ${s.id}`, [other.s, s]);
+        });
+        cells.get(key).push({ s, y, flat });
+      }
+    }
+  }));
+  assert.ok(tied.size > 5, `${tied.size}`);
+  const rank = (s) => floorRank(placed.indexOf(s));
+  assert.deepEqual([...tied].filter(([, [a, b]]) => rank(a) === rank(b)).map(([ids]) => ids), []);
+  // Every entry the scene lists, the bridges after the modeled ones, lies over all those before it.
+  const listed = placed.length + json('city.json').bridges;
+  for (let i = 1; i < listed; i++) assert.ok(floorRank(i) > floorRank(i - 1), `${i}`);
+});
+
+// The statements of the street vertex shader that place a corner, run in the single precision the card works in.
+test('a pane eight millimeters before its wall stays before it, anywhere along the view, at the city\'s coordinates', () => {
+  const f = Math.fround;
+  const each = (op) => (a, b) => (Array.isArray(a) ? a.map((v, k) => f(op(v, Array.isArray(b) ? b[k] : b))) : Array.isArray(b) ? b.map((v) => f(op(a, v))) : f(op(a, b)));
+  const times = each((a, b) => a * b);
+  const mul = (a, b) => {
+    if (a?.turn) return [f(f(a.turn[0] * b[0]) + f(a.turn[2] * b[1])), f(f(a.turn[1] * b[0]) + f(a.turn[3] * b[1]))];
+    if (a?.length !== 16) return times(a, b);
+    return [0, 1, 2, 3].map((r) => f(f(f(f(a[r] * b[0]) + f(a[4 + r] * b[1])) + f(a[8 + r] * b[2])) + f(a[12 + r] * b[3])));
+  };
+  const { run } = compile('', [], { mul, add: each((a, b) => a + b), sub: each((a, b) => a - b), mat2: (...m) => ({ turn: m.map(f) }), heightAt: () => 0, surfaceOver: () => -1e4 });
+  const placing = SHADERS.LANDMARK_VERTEX.split('\n').filter((line) => /^\s*(mat2 spin|vec2 p |vec2 off |vec3 from |spot = |gl_Position = )/.test(line)).join('\n').replace('mat2 spin', 'vec4 spin');
+  const view = { x: 29041.9, z: 2983.4, distance: 12, yaw: 47.3, pitch: -6 };
+  const eye = eyeOf(view, () => 0);
+  const whole = { camera: viewMatrix(view, eye, 1.7, 1.8), nearby: viewMatrix(view, [0, 0, 0], 1.7, 1.8), eye: eye.map(f) };
+  const street = [29012.3, 2958.7, 0];
+  const depth = (x, y, z) => {
+    const { gl_Position: [, , deep, w] } = run(placing, { ...whole, place: street.map(f), shift: [street[0] - eye[0], -eye[1], street[1] - eye[2]].map(f), corner: [f(x - street[0]), y, f(z - street[1])], lies: 1, moment: [2026, 0, 0, 0] }, ['gl_Position']);
+    return deep / w;
+  };
+  const ahead = [Math.sin(view.yaw * Math.PI / 180), -Math.cos(view.yaw * Math.PI / 180)];
+  const lost = [];
+  for (let away = 4; away < 40; away += 0.37) {
+    const at = (back) => depth(eye[0] + ahead[0] * (away + back), 3, eye[2] + ahead[1] * (away + back));
+    if (!(at(0) < at(0.008))) lost.push(Math.round(away * 100) / 100);
+  }
+  assert.deepEqual(lost, []);
+  // The difference of two city coordinates is only exact if the processor takes it.
+  assert.match(scene, /gl\.uniformMatrix4fv\(at\('nearby'\), false, casting \? seeing : fromEye\);/);
+  assert.match(scene, /gl\.uniform3f\(at\('shift'\), \.\.\.\(casting \? \[x, 0, z\] : \[x - eye\[0\], -eye\[1\], z - eye\[2\]\]\)\);/);
+});
+
+test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
+  const chunk = [{ array: 'wall', count: 12, cards: 3, rare: 3 }];
+  const one = { body: chunk, far: undefined };
+  const drawn = (cast = 0, then, more) => honored([[0, 0, 0]], true, cast, then, { one, ...more })[0].map((d) => [d.program, d.count, d.offset]);
+  assert.deepEqual(drawn(), [['solid', 6, 0], ['stony', 3, 12], ['cutout', 3, 18]]);
+  assert.deepEqual(drawn(0, undefined, { arrived: () => 0.5 }), [['cutout', 6, 0], ['cutout', 3, 18], ['stonyCutout', 3, 12]]);
+  assert.deepEqual(honored([[0, 0, 0]], false, 1, "honor('body', 1);", { one: { body: chunk, caster: chunk } })[0].map((d) => [d.program, d.count]), [['caster', 9], ['cutout', 3]]);
+  assert.deepEqual(drawn(0, "honor('body', 0, true);"), [['solid', 9, 0]]);
+});
+
 test('granite, which is cut off at the water, is painted by the program that can cut it, and only ledges have it', () => {
   const programs = (model) => honored([[0, 0, 0]], false, 0, "honor('body', 0);", { one: { model } })[0].map(({ program }) => program);
   assert.deepEqual(programs('ledge'), ['caster', 'caster']);
@@ -2093,4 +2232,31 @@ test('the rubble at a wall foot is broken stone, none like the next', () => {
   for (let i = 1; i < made.length; i += 10) if (made[i] > 0.05) heights.add(made[i].toFixed(3));
   assert.ok(heights.size > 100, `${heights.size} heights`);
   assert.ok(made.some((v, i) => i % 10 === 9 && v === DETAIL_ROLE.concrete), 'with grain');
+});
+
+test('field stone goes just before the cards, to be drawn by the one program that knows it', () => {
+  const points = new Float32Array([1, DETAIL_ROLE.plaster, DETAIL_ROLE.stone, LEAF_CARD, DETAIL_ROLE.boulder].flatMap((role) => [0, 0, 0, 0, 1, 0, 0, 0, 0, role]));
+  const sorted = cardsLast({ points, order: Uint16Array.of(2, 2, 2, 3, 3, 3, 1, 1, 1, 4, 4, 4) }, 10, isLeafCard, isStone);
+  assert.deepEqual([...sorted.order], [1, 1, 1, 2, 2, 2, 4, 4, 4, 3, 3, 3]);
+  assert.deepEqual([sorted.cards, sorted.rare], [3, 6]);
+  assert.match(LANDMARK_FRAGMENT, /#ifdef STONE\n {2}if [^\n]*return fieldstone\([^\n]*\n#endif/);
+});
+
+// The floors of the streets are drawn by a program with what only walls and plants reach left out, so a surface laid on one
+// has to be one that program paints: plain, the lawn, pavers, concrete, sand, soil, slabs, beaten earth, cobbles, asphalt
+// and the loose and strewn grounds.
+const onFloor = (role) => role === 0 || (role >= LAWN_ROLE && role <= SURFACE.sand + 0.25) || (role >= DETAIL_ROLE.concrete && role < 19.7)
+  || (role >= DETAIL_ROLE.asphalt - 0.02 && role <= 21.1) || (role >= LOOSE && role <= STREWN.pavers + 1);
+
+test('no street lays on its floor a surface the floor program leaves out', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
+  const streets = placeLandmarks(read('landmarks.json'), read('city.json')).filter((one) => one.model === 'street');
+  assert.ok(streets.length > 0);
+  for (const one of streets) {
+    const laid = corners(streetscape(one).floor);
+    // What the floor program paints of a cast or beaten floor is what it looks like lying down.
+    assert.ok(laid.every((c) => !(c[9] > 15.5 && c[9] < 20.5) || Math.abs(c[4]) > 0.7), `${one.id} stands a cast floor up`);
+    const roles = new Set(laid.map((c) => c[9]));
+    assert.deepEqual([...roles].filter((role) => !onFloor(role)), [], one.id);
+  }
 });
