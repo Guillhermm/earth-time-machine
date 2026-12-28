@@ -2047,8 +2047,6 @@ test('every vertex shader puts its corner through a camera measured from the eye
   const { run } = compile('', [], { ...ops, seen: through });
   for (const name of names) {
     const placing = SHADERS[`${name}_VERTEX`].split('\n').filter((line) => /^\s*gl_Position = /.test(line) && /seen\(|camera/.test(line)).join('\n');
-    // Spray is switched off.
-    if (name === 'SPRAY' && !placing) continue;
     assert.ok(placing, name);
     const lost = [];
     for (let away = 4; away < 40; away += 0.37) {
@@ -2084,6 +2082,12 @@ test('neither the glass, the leaf nor the reveals of an opening share a plane wi
       && [0, 1, 2].filter((b) => b !== a).every((b) => Math.min(p.spans[b][1], q.spans[b][1]) - Math.max(p.spans[b][0], q.spans[b][0]) > 0.001))).map((q) => `${p.role} and ${q.role}`));
     assert.deepEqual([...new Set(shared)], []);
   }
+});
+
+// A branch written before the camera was measured from the eye would still name the old one, which no program has now.
+test('no shader of the city but the sky\'s asks for a camera that carries city coordinates', () => {
+  const asking = Object.entries(SHADERS).filter(([name, text]) => !name.startsWith('SKY_') && typeof text === 'string' && /\bcamera \*/.test(text)).map(([name]) => name);
+  assert.deepEqual(asking, []);
 });
 
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
