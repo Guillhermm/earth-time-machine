@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { DETAIL, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
 import { GATES } from '../src/city/gates.js';
 import { WIRE, streetscape } from '../src/city/street.js';
@@ -194,4 +195,19 @@ test('a deep crown in flower shows several tones by clumps, lets leaves through 
   assert.equal(hues.size, 2);
   const light = (mesh) => mesh.reduce((sum, c) => sum + c[6] + c[7] + c[8], 0) / mesh.length;
   assert.ok(light(grown({ share: 0.5, deep: true })) < 0.95 * light(half));
+});
+
+test('an earth yard marked weedy has grass along its edges, left out from afar', () => {
+  const yard = { kind: 'ground', path: [[0, 0], [6, 0], [6, 4], [0, 4]], color: [0.42, 0.34, 0.24], y: 0.2, loose: true };
+  const [bare, weedy, far] = [yard, { ...yard, weedy: true }, { ...yard, weedy: true, light: true }].map((item) => corners(streetscape({ items: [item] }).body));
+  assert.equal(bare.length, 0);
+  assert.ok(weedy.length > 100 && far.length === 0);
+  assert.ok(weedy.every((c) => Math.min(Math.abs(c[0]), Math.abs(c[0] - 6), Math.abs(c[2]), Math.abs(c[2] - 4)) < 0.7), 'at the edges only');
+});
+
+test('the four back yards of earth in the two new streets stay loose, with grass at their edges', () => {
+  const file = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/landmarks.json', import.meta.url)));
+  const yards = file.filter((l) => ['tabatingaApolinarioRua', 'tabatingaBeneditoRua'].includes(l.id)).flatMap((l) => l.items.filter((i) => i.kind === 'ground' && i.color.join() === '0.42,0.34,0.24'));
+  assert.equal(yards.length, 4);
+  assert.ok(yards.every((i) => i.loose && i.weedy && !i.surface));
 });

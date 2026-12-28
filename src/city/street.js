@@ -708,10 +708,15 @@ const lotSpots = ({ path, width, count = 30, seed = 1 }) => {
   return Array.from({ length: count }, (_, j) => ({ at: run.at(roll(j, 1) * run.long, (roll(j, 2) - 0.5) * width), wide: 0.25 + 0.8 * roll(j, 3), dir: along(...path).dir, j }));
 };
 const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loose(heap(at, wide, 0.8, dir, (item.seed ?? 1) + j), (item.y ?? 0.124) + 0.001 * (j % 4), [LAWN, DRY, DAMP, BARE, DEEP, LAWN][j % 6]));
+// Sparse grass where a yard of earth gives way to what is beside it.
+const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? path.flatMap((a, i) => {
+  const b = path[(i + 1) % path.length];
+  return tufts(front(a, b), -0.3, 0.3, 4, seed + i, y, 2);
+}) : []);
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'leaves', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'ground', 'leaves', 'hut', 'boat', 'tractor']);
+const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
   verge: vergeFloor,

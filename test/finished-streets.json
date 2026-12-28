@@ -2,11 +2,11 @@
   "tabatingaRampa": {"floor": 0, "body": 11591, "far": 1361},
   "tabatingaOrla": {"floor": 4893, "body": 58651, "far": 15891},
   "tabatingaSulNorte": {"floor": 0, "body": 202},
-  "tabatingaSulNorteRua": {"floor": 2482, "body": 3902},
+  "tabatingaSulNorteRua": {"floor": 2482, "body": 3902, "far": 1398},
   "tabatingaSulMeio": {"floor": 0, "body": 16052, "far": 1146},
-  "tabatingaSulMeioRua": {"floor": 1279, "body": 4560},
+  "tabatingaSulMeioRua": {"floor": 1279, "body": 4560, "far": 1338},
   "tabatingaSulCurva": {"floor": 0, "body": 16556, "far": 5664},
-  "tabatingaSulCurvaRua": {"floor": 3552, "body": 11134},
+  "tabatingaSulCurvaRua": {"floor": 3552, "body": 11134, "far": 3512},
   "tabatingaMunizMata-0": {"floor": 0, "body": 16280, "far": 1048},
   "tabatingaMunizMata-1": {"floor": 0, "body": 12960, "far": 864},
   "tabatingaMunizMata-2": {"floor": 0, "body": 12960, "far": 864},
@@ -70,7 +70,7 @@
   "tabatingaSerafim": {"floor": 0, "body": 82151, "far": 6656},
   "tabatingaSerafimRua": {"floor": 31275, "body": 35638, "far": 7170},
   "tabatingaApolinario": {"floor": 0, "body": 78895, "far": 23926},
-  "tabatingaApolinarioRua": {"floor": 9272, "body": 95041, "far": 16304},
+  "tabatingaApolinarioRua": {"floor": 10266, "body": 98509, "far": 16304},
   "tabatingaBenedito": {"floor": 0, "body": 139193, "far": 21936},
-  "tabatingaBeneditoRua": {"floor": 23750, "body": 61154, "far": 9948}
+  "tabatingaBeneditoRua": {"floor": 29014, "body": 68144, "far": 9948}
 }
