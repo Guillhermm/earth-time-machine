@@ -2620,6 +2620,18 @@ float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across,
   n = normalize(n - (along * bump.x + across * bump.y) * near * (kind > 18.5 ? 0.45 : 0.8));
   return (fine - 0.5) * near;
 }
+// Damp on beaten earth: broad soft patches, with no edge to them.
+float dampEarth(vec2 q) {
+  float wet = noise(q * 0.8 + 9.0);
+#ifndef PLAIN
+  wet += 0.3 * (noise(q * 3.1) - 0.5);
+#endif
+  return 1.0 - 0.18 * smoothstep(0.4, 0.85, wet);
+}
+// The color of loose earth or growth: mottled, grainy up close, and darker where damp.
+vec3 trodden(vec3 dye, vec2 q, float near) {
+  return dye * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5)) * dampEarth(q);
+}
 // Damp, runs, chips and the shade of the corner with the ground on a wall; soot and lichen on clay.
 vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float mid, bool flat_) {
   float h = p.y - heightAt(p.xz);
@@ -2641,6 +2653,8 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     return c * (1.0 - 0.35 * mid * smoothstep(0.012, 0.003, line) * smoothstep(0.4, 0.6, noise(q * 0.7)));
   }
   if (flat_ && kind > 19.1) return c * (1.0 + 0.2 * (noise(q * 47.0) - 0.5) * mid);
+  // Yards of earth, told from concrete by their role.
+  if (flat_ && kind > ${(DETAIL_ROLE.soil - 0.03).toFixed(3)}) return c * dampEarth(q);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
   // Damp climbing from the foot, the darker the nearer the ground; thin runs under whatever juts above; chips in old paint.
   float damp = h < 1.0 ? smoothstep(0.7, -0.05, h - 0.22 * noise(q * vec2(2.2, 1.0))) : 0.0;
@@ -2763,8 +2777,7 @@ void main() {
     if (cover < 0.95 && cover < crumb * 1.1 - 0.05 + 0.12 * (hash(floor(q * 80.0)) - 0.5)) discard;
     if (thrown > 0.0) { color = vec4(0.0); return; }
     float near = smoothstep(0.08, 0.015, max(fwidth(q.x), fwidth(q.y)));
-    vec3 c = dye.rgb * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5));
-    c *= 1.0 - 0.28 * smoothstep(0.52, 0.72, noise(q * 0.8 + 9.0));
+    vec3 c = trodden(dye.rgb, q, near);
     if (dye.g > dye.r) {
       c *= 1.0 + near * 0.5 * (noise(q * vec2(61.0, 47.0)) - 0.5);
     } else {
