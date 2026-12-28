@@ -1369,27 +1369,29 @@ const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (
 
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1 }) => {
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, light = false }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
   const timber = coat([0.5, 0.46, 0.39], 'timber');
   const iron = plain([0.3, 0.3, 0.31]);
   const at = (k) => (wood ? 0.19 - 0.08 * k : 0.17 - 0.06 * k) * girth;
-  const insulator = (s, o, y) => lathe(F.at(s, o, y), lean ? [[0.014, 0], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0, 0.18]] : [[0.014, 0], [0.014, 0.05], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0.022, 0.14], [0.032, 0.17], [0, 0.19]], lean ? 6 : 9, coat([0.3, 0.45, 0.42], 'glass'));
+  // From afar an insulator is a knob and a cable coil one loop, and what is thinner than a hand is left out.
+  const insulator = (s, o, y) => lathe(F.at(s, o, y), light ? [[0.014, 0], [0.052, 0.07], [0, 0.18]] : lean ? [[0.014, 0], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0, 0.18]] : [[0.014, 0], [0.014, 0.05], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0.022, 0.14], [0.032, 0.17], [0, 0.19]], light ? 4 : lean ? 6 : 9, coat([0.3, 0.45, 0.42], 'glass'));
   const shaft = () => {
     if (wood) {
       // Eleven sides that wander a little with height, each stave weathered its own way, and the cracks of old timber.
-      const ring = (j) => Array.from({ length: 11 }, (_, i) => {
-        const [k, turned_] = [j / 12, (i / 11) * Math.PI * 2];
+      const [around, up_] = light ? [6, 2] : [11, 12];
+      const ring = (j) => Array.from({ length: around }, (_, i) => {
+        const [k, turned_] = [j / up_, (i / around) * Math.PI * 2];
         const r = at(k) * (0.93 + 0.12 * luck(i, 24) + 0.05 * luck(i * 13 + j, 25));
         return F.at(r * Math.cos(turned_), r * Math.sin(turned_), -0.4 + (tall + 0.4) * k);
       });
-      const rings = Array.from({ length: 13 }, (_, j) => ring(j));
+      const rings = Array.from({ length: up_ + 1 }, (_, j) => ring(j));
       return [
-        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % 11], high[(i + 1) % 11], p, coat(shade(j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45], 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
-        ...rings[12].slice(2).flatMap((p, i) => tri(rings[12][0], rings[12][i + 1], p, timber)),
-        ...Array.from({ length: 7 }, (_, i) => {
+        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % around], high[(i + 1) % around], p, coat(shade(j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45], 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
+        ...rings[up_].slice(2).flatMap((p, i) => tri(rings[up_][0], rings[up_][i + 1], p, timber)),
+        ...Array.from({ length: light ? 0 : 7 }, (_, i) => {
           const [turned_, y] = [luck(i, 28) * Math.PI * 2, 0.6 + luck(i, 29) * (tall - 2)];
           const r = at(y / tall) * 1.06;
           return F.bar([[r * Math.cos(turned_), r * Math.sin(turned_), y, 0.006], [r * Math.cos(turned_ + 0.12), r * Math.sin(turned_ + 0.12), y + 0.35 + 0.5 * luck(i, 30), 0.004]], 3, plain([0.1, 0.08, 0.06]));
@@ -1405,7 +1407,7 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     return [
       ...low.flatMap((p, i) => quad(p, low[(i + 1) % 8], high[(i + 1) % 8], high[i], concrete)),
       ...high.slice(2).flatMap((p, i) => tri(high[0], high[i + 1], p, concrete)),
-      ...Array.from({ length: 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
+      ...Array.from({ length: light ? 0 : 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
     ];
   };
   const corners = [
@@ -1413,18 +1415,18 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     ...[tall - 0.3, tall - 1.45].flatMap((y) => [
       ...F.block(-0.85, 0.85, 0.12, 0.21, y, y + 0.1, timber),
       ...[-0.76, -0.42, 0.42, 0.76].flatMap((s) => insulator(s, 0.165, y + 0.1)),
-      ...[-0.5, 0.5].flatMap((s) => F.bar([[s, 0.165, y, 0.014], [0, 0.14, y - 0.42, 0.014]], 4, iron)),
+      ...[-0.5, 0.5].flatMap((s) => F.bar([[s, 0.165, y, 0.014], [0, 0.14, y - 0.42, 0.014]], light ? 3 : 4, iron)),
     ]),
     // The rack of the telephone lines, and a coil of the cable left over.
     ...[6.0, 6.35, 6.7].flatMap((y) => F.block(-0.2, 0.2, -0.17, 0.17, y, y + 0.045, iron)),
-    ...[0, 1, 2].flatMap((n) => F.bar(Array.from({ length: 15 }, (_, i) => {
-      const turned_ = (i / 14) * Math.PI * 2;
+    ...(light ? [1] : [0, 1, 2]).flatMap((n) => F.bar(Array.from({ length: light ? 9 : 15 }, (_, i) => {
+      const turned_ = (i / (light ? 8 : 14)) * Math.PI * 2;
       const r = 0.24 + 0.025 * n;
-      return [r * Math.cos(turned_), -0.2 - 0.02 * n, 5.45 + r * 1.25 * Math.sin(turned_), 0.011];
+      return [r * Math.cos(turned_), -0.2 - 0.02 * n, 5.45 + r * 1.25 * Math.sin(turned_), light ? 0.022 : 0.011];
     }), 3, plain([0.05, 0.05, 0.055]))),
     ...(transformer ? [
-      ...lathe(F.at(0, -0.44, 7.0), [[0, 0], [0.27, 0.02], [0.29, 0.08], [0.29, 0.82], [0.31, 0.84], [0.31, 0.9], [0.12, 0.98], [0, 0.99]], 16, coat([0.55, 0.58, 0.56], 'concrete')),
-      ...Array.from({ length: 10 }, (_, i) => {
+      ...lathe(F.at(0, -0.44, 7.0), [[0, 0], [0.27, 0.02], [0.29, 0.08], [0.29, 0.82], [0.31, 0.84], [0.31, 0.9], [0.12, 0.98], [0, 0.99]], light ? 8 : 16, coat([0.55, 0.58, 0.56], 'concrete')),
+      ...Array.from({ length: light ? 0 : 10 }, (_, i) => {
         const [c, s] = [Math.cos(((i + 0.5) / 10) * Math.PI * 2), Math.sin(((i + 0.5) / 10) * Math.PI * 2)];
         return quad(F.at(c * 0.29, -0.44 + s * 0.29, 7.13), F.at(c * 0.37, -0.44 + s * 0.37, 7.17), F.at(c * 0.37, -0.44 + s * 0.37, 7.7), F.at(c * 0.29, -0.44 + s * 0.29, 7.75), coat([0.45, 0.48, 0.47], 'concrete'));
       }).flat(),
@@ -1434,11 +1436,11 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     // A lamp on a bent arm over the street, to the left of the way the pole is turned.
     ...(lamp ? [
       ...F.bar([[0, 0.1, tall - 2.3, 0.035], [0, 0.6, tall - 1.85, 0.032], [0, 1.25, tall - 1.7, 0.03], [0, 1.6, tall - 1.74, 0.028]], 8, iron),
-      ...lathe(F.at(0, 1.78, tall - 1.9), [[0, 0], [0.1, 0.02], [0.17, 0.1], [0.13, 0.2], [0.05, 0.24], [0, 0.25]], 12, coat([0.5, 0.52, 0.52], 'concrete')),
-      ...lathe(F.at(0, 1.78, tall - 1.97), [[0, 0], [0.08, 0.02], [0.1, 0.08]], 10, coat([0.75, 0.78, 0.72], 'glass')),
+      ...lathe(F.at(0, 1.78, tall - 1.9), [[0, 0], [0.1, 0.02], [0.17, 0.1], [0.13, 0.2], [0.05, 0.24], [0, 0.25]], light ? 6 : 12, coat([0.5, 0.52, 0.52], 'concrete')),
+      ...lathe(F.at(0, 1.78, tall - 1.97), [[0, 0], [0.08, 0.02], [0.1, 0.08]], light ? 5 : 10, coat([0.75, 0.78, 0.72], 'glass')),
     ] : []),
     ...F.bar([[0.05, at(0) + 0.02, -0.1, 0.028], [0.05, at(0.55) + 0.02, 5.2, 0.028], [0.12, at(0.6) + 0.05, 5.6, 0.028]], 6, coat([0.42, 0.42, 0.42], 'concrete')),
-    ...meter(F, -0.12, at(0.15), 1.35),
+    ...(light ? F.block(-0.26, 0.02, at(0.15), at(0.15) + 0.12, 1.35, 1.75, coat([0.55, 0.57, 0.55], 'concrete')) : meter(F, -0.12, at(0.15), 1.35)),
   ];
   return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z : v));
 };
@@ -1450,14 +1452,14 @@ const WIRES = [
   ...[-0.76, -0.42, 0.42, 0.76].flatMap((o) => [[0.01, o, 0.007, 0.3], [1.16, o, 0.009, 0.42]]),
   ...Array.from({ length: 9 }, (_, i) => [2.9 + 0.33 * (i % 3) + 0.2 * luck(i, 31), 0.34 * (luck(i, 32) - 0.5), 0.007 + 0.022 * luck(i, 33) ** 2, 0.22 + 0.5 * luck(i, 34)]),
 ];
-const wiring = ({ path, tall = 9.6, strands = WIRES.length }) => path.slice(1).flatMap((b, span) => {
+const wiring = ({ path, tall = 9.6, strands = WIRES.length, light = false }) => path.slice(1).flatMap((b, span) => {
   const a = path[span];
   const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const across = [(b[1] - a[1]) / long, -(b[0] - a[0]) / long];
   return WIRES.slice(0, strands).flatMap(([under, out, thick, sag], w) => {
     const [from, to] = [leant(a, tall - under, tall), leant(b, tall - under, tall)];
     const hang = sag * (0.75 + 0.5 * luck(w, span + 35));
-    const parts = lean ? 8 : 12;
+    const parts = light ? 5 : lean ? 8 : 12;
     return rod(Array.from({ length: parts + 1 }, (_, k) => {
       const t = k / parts;
       return [from[0] + (to[0] - from[0]) * t + across[0] * out, tall - under - hang * 4 * t * (1 - t), from[1] + (to[1] - from[1]) * t + across[1] * out, thick];
@@ -1466,9 +1468,9 @@ const wiring = ({ path, tall = 9.6, strands = WIRES.length }) => path.slice(1).f
 });
 
 // Cables sagging between two places each given with its height, of the thickness given: the drops to the houses.
-const cables = ({ path, lines }) => lines.flatMap(([from, up0, to, up1, thick = 0.012, sag = 0.25]) => {
+const cables = ({ path, lines, light = false }) => lines.flatMap(([from, up0, to, up1, thick = 0.012, sag = 0.25]) => {
   const [a, b] = [path[from], path[to]];
-  const parts = lean ? 10 : 14;
+  const parts = light ? 5 : lean ? 10 : 14;
   return rod(Array.from({ length: parts + 1 }, (_, k) => {
     const t = k / parts;
     return [a[0] + (b[0] - a[0]) * t, up0 + (up1 - up0) * t - sag * 4 * t * (1 - t), a[1] + (b[1] - a[1]) * t, thick];
@@ -1642,5 +1644,5 @@ const areca = ({ path, tall = 6.5, color = [0.24, 0.38, 0.1], light = false }) =
 });
 
 // The kinds that have a lighter shape, for when the eye is not near.
-export const LIGHTENS = new Set(['meadow', 'thicket', 'palms', 'flats', 'ruin', 'veranda', 'villa', 'palings', 'rendered', 'blockwork', 'tiers', 'boards', 'clipped', 'drape', 'shrubs', 'crowns', 'grass', 'areca']);
+export const LIGHTENS = new Set(['pylon', 'wiring', 'cables', 'meadow', 'thicket', 'palms', 'flats', 'ruin', 'veranda', 'villa', 'palings', 'rendered', 'blockwork', 'tiers', 'boards', 'clipped', 'drape', 'shrubs', 'crowns', 'grass', 'areca']);
 export const DETAIL = { villa, villaShell, palings, rendered, blockwork, tiers, louvers, boards, pylon, wiring, cables, clipped, drape, shrubs, crowns, grass, kerb, areca };

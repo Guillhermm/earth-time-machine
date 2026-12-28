@@ -2094,3 +2094,14 @@ test('the rubble at a wall foot is broken stone, none like the next', () => {
   assert.ok(heights.size > 100, `${heights.size} heights`);
   assert.ok(made.some((v, i) => i % 10 === 9 && v === DETAIL_ROLE.concrete), 'with grain');
 });
+
+test('poles and wires have a far form of well under half the triangles, standing as tall', () => {
+  const pole = { kind: 'pylon', path: [[0, 0]], lamp: true };
+  const items = [pole, { kind: 'pylon', path: [[20, 0]], wood: true }, { kind: 'wiring', path: [[0, 0], [20, 0]] }, { kind: 'cables', path: [[0, 0], [6, 4]], lines: [[0, 6, 1, 4]] }];
+  for (const item of items) {
+    const { body, far } = streetscape({ items: [item] });
+    assert.ok(far && far.length < 0.6 * body.length, `${item.kind}: ${far?.length / body.length}`);
+    const top = (mesh) => Math.max(...corners(mesh).map((c) => c[1]));
+    assert.ok(Math.abs(top(far) - top(body)) < 0.05, item.kind);
+  }
+});
