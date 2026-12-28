@@ -26,6 +26,8 @@ const stand = () => {
     if (row?.stride === 12 && joint?.stride === 24) {
       sent.add(row.offset / 12);
       faces.push({ count, instances, first: row.offset / 12 });
+      // A pointer set on an attribute that is off reads nothing: every road would lose its bend and its height.
+      if ([4, 5].some((i) => !array.on[i] || array.every[i] !== 1)) astray.push(['off', count, row.offset / 12]);
       if (joint.offset / 24 !== row.offset / 12 || ends.offset !== joint.offset + 16) astray.push([row.offset / 12, joint.offset / 24]);
     }
     painted.push(['draw']);
