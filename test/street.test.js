@@ -940,7 +940,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     program = null;
     run(code, {
       shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', floor: 'floor', floorCutout: 'floorCutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', stony: 'stony', stonyCutout: 'stonyCutout', floor: 'floor', floorCutout: 'floorCutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, ...more,
     });
     return draws;
   });
@@ -1899,6 +1899,47 @@ test('what is solid is seen through the program without discards, and casts thro
   assert.ok(programs(1).includes('caster') && !programs(1).includes('solid'));
 });
 
+// What each surface a floor may have comes to in the floor program has to be what it comes to in the whole one.
+test('the floor program paints every surface a floor may have as the whole shader does', () => {
+  const roles = [0, ...Object.values(SURFACE), ...Object.values(DETAIL_ROLE), LOOSE + 0.5, STREWN.soil + 0.5, STREWN.pavers + 0.5].filter(onFloor);
+  // Cast and beaten floors are only ever laid flat, which the test below holds the data to.
+  const cast = (role) => role > 15.5 && role < 20.5;
+  const reached = (names) => {
+    const text = expand(SHADERS.LANDMARK_FRAGMENT, false, names);
+    const chain = [...text.split('\nvoid main() {').at(-1).matchAll(/^  if \((dye\.a[^{]*)\) \{$/gm)].map(([, test]) => [test, new Function('dye', `return ${test};`)]);
+    let calls = [];
+    const stub = (name, value) => (...args) => { calls.push(`${name} ${JSON.stringify(args)}`); return value; };
+    const flat = (value) => stub(value, 0.3);
+    const stubs = {
+      ...Object.fromEntries(['ribbed', 'asphalted', 'paved', 'glazed', 'fieldstone', 'clouded', 'flaked', 'streaked', 'weather'].map((name) => [name, stub(name, [0.2, 0.4, 0.6])])),
+      ...Object.fromEntries(['noise', 'hash', 'trowelled', 'finished', 'finishedOnce', 'dampEarth', 'solid'].map((name) => [name, flat(name)])),
+      lampOn: [1, 1, 1, 0.5], matter: stub('matter', [0.9, 0.8, 0.7, 0.1]), heightAt: () => 0, fwidth: () => 0.004, mod: (a, b) => (Array.isArray(a) ? a.map((v, i) => v % (b[i] ?? b)) : a % b),
+      cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mat2: () => 1,
+    };
+    const made = compile(text, ['surface', 'relief', 'weathered', 'detailed'], stubs);
+    return (role) => {
+      const branch = chain.find(([, holds]) => holds({ a: role }))?.[0];
+      calls = [];
+      const painted = [role > 15.5 && role < LOOSE ? made.detailed : role > 8.5 && role < LOOSE ? made.surface : null].filter(Boolean)
+        .flatMap((paint) => (cast(role) ? [[0, 1, 0]] : [[0, 1, 0], [1, 0, 0]]).map((normal) => paint([0.5, 0.4, 0.3], role, [1.3, 0.2, 2.1], normal)));
+      return { role, branch, painted, calls };
+    };
+  };
+  const [whole, floor] = [reached([]), reached(['FLOOR'])];
+  assert.ok(roles.length > 6);
+  roles.forEach((role) => assert.deepEqual(floor(role), whole(role)));
+});
+
+test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
+  const chunk = [{ array: 'wall', count: 12, cards: 3, rare: 3 }];
+  const one = { body: chunk, far: undefined };
+  const drawn = (cast = 0, then, more) => honored([[0, 0, 0]], true, cast, then, { one, ...more })[0].map((d) => [d.program, d.count, d.offset]);
+  assert.deepEqual(drawn(), [['solid', 6, 0], ['stony', 3, 12], ['cutout', 3, 18]]);
+  assert.deepEqual(drawn(0, undefined, { arrived: () => 0.5 }), [['cutout', 6, 0], ['cutout', 3, 18], ['stonyCutout', 3, 12]]);
+  assert.deepEqual(honored([[0, 0, 0]], false, 1, "honor('body', 1);", { one: { body: chunk, caster: chunk } })[0].map((d) => [d.program, d.count]), [['caster', 9], ['cutout', 3]]);
+  assert.deepEqual(drawn(0, "honor('body', 0, true);"), [['solid', 9, 0]]);
+});
+
 test('granite, which is cut off at the water, is painted by the program that can cut it, and only ledges have it', () => {
   const programs = (model) => honored([[0, 0, 0]], false, 0, "honor('body', 0);", { one: { model } })[0].map(({ program }) => program);
   assert.deepEqual(programs('ledge'), ['caster', 'caster']);
@@ -2108,14 +2149,17 @@ test('field stone goes just before the cards, to be drawn by the one program tha
 // has to be one that program paints: plain, the lawn, pavers, concrete, sand, soil, slabs, beaten earth, cobbles, asphalt
 // and the loose and strewn grounds.
 const onFloor = (role) => role === 0 || (role >= LAWN_ROLE && role <= SURFACE.sand + 0.25) || (role >= DETAIL_ROLE.concrete && role < 19.7)
-  || (role >= DETAIL_ROLE.asphalt - 0.02 && role <= DETAIL_ROLE.cobbles + 0.25) || (role >= LOOSE && role <= STREWN.pavers + 1);
+  || (role >= DETAIL_ROLE.asphalt - 0.02 && role <= 21.1) || (role >= LOOSE && role <= STREWN.pavers + 1);
 
 test('no street lays on its floor a surface the floor program leaves out', () => {
   const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
   const streets = placeLandmarks(read('landmarks.json'), read('city.json')).filter((one) => one.model === 'street');
   assert.ok(streets.length > 0);
   for (const one of streets) {
-    const roles = new Set(corners(streetscape(one).floor).map((c) => c[9]));
+    const laid = corners(streetscape(one).floor);
+    // What the floor program paints of a cast or beaten floor is what it looks like lying down.
+    assert.ok(laid.every((c) => !(c[9] > 15.5 && c[9] < 20.5) || Math.abs(c[4]) > 0.7), `${one.id} stands a cast floor up`);
+    const roles = new Set(laid.map((c) => c[9]));
     assert.deepEqual([...roles].filter((role) => !onFloor(role)), [], one.id);
   }
 });

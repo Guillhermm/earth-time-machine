@@ -2461,6 +2461,8 @@ void main() {
 
 // A landmark. lies: every corner takes the height of its own spot, as paving and street furniture do.
 export const LANDMARK_VERTEX = `${CORNERS}
+// One program lays the depth of field stone and another paints it, so both have to put it at the very same one.
+invariant gl_Position;
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
