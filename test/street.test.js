@@ -2297,7 +2297,7 @@ test('the far shape of a sown street takes the farther forms, and that of a fini
   assert.ok(far(true) < 0.7 * far(false), `${far(true)} of ${far(false)}`);
 });
 
-test('the two streets north of the school hide only the seven footprints their models stand on', () => {
+test('the two streets north of the school hide only the eight footprints their models stand on', () => {
   const north = ['tabatingaNorteTravessa', 'tabatingaNorteBeco'].map((id) => streets.find((s) => s.id === id));
   assert.ok(north.every((s) => s.sown));
   north.forEach((one) => {
@@ -2305,28 +2305,51 @@ test('the two streets north of the school hide only the seven footprints their m
     assert.ok(bytes < 20e6, `${one.id} ${bytes}`);
   });
   const gone = hidden(north);
-  assert.equal(gone.length, 7);
+  assert.equal(gone.length, 8);
   const houses = north.flatMap((s) => [...of(s.id, 'villa'), ...of(s.id, 'flats')]);
   // Within a house's depth of the middle of a model, so that nothing is cleared where no model stands.
   const far = gone.map((i) => [i, Math.round(Math.min(...houses.map(({ path }) => distance(spots[i], path))))]).filter(([, d]) => d >= 15);
   assert.deepEqual(far, []);
 });
 
-test('a road of the map drawn narrower is covered from side to side by the street that narrows it', () => {
+const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
+const covers = ([i, j, k], p) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); };
+const floorsOf = (s, kinds) => s.items.filter((i) => kinds.includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
+
+test('a road of the map drawn narrower is covered from side to side and from end to end', () => {
   const narrowed = streets.flatMap((s) => s.items.filter((i) => i.narrow).map((i) => [s, i]));
   assert.ok(narrowed.length);
-  narrowed.forEach(([s, item]) => {
-    const floors = s.items.filter((i) => ['paving', 'ground'].includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
-    const [a, b] = item.path.map(([x, z]) => [s.x + x, s.z + z]);
+  const floors = streets.flatMap((s) => floorsOf(s, ['paving', 'ground']));
+  narrowed.forEach(([s]) => {
     const road = roads.find((r) => halfFor(s, r) !== r.half);
+    const { a, b } = road;
     const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
-    const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
-    const covered = (p) => floors.some(([i, j, k]) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); });
+    const near = floors.filter((t) => t.some((c) => away([c[0], c[2]], a, b) < 15));
     const bare = [];
-    for (let t = 2.5; t < long - 1; t++) {
-      for (let o = -road.half; o <= road.half; o += 0.25) if (!covered([a[0] + u * t + v * o, 0, a[1] + v * t - u * o])) bare.push(`${t} ${o}`);
+    for (let t = 0; t <= long; t += 0.25) {
+      for (let o = -road.half; o <= road.half; o += 0.25) {
+        const p = [a[0] + u * t + v * o, 0, a[1] + v * t - u * o];
+        if (!near.some((three) => covers(three, p))) bare.push(`${t} ${o}`);
+      }
     }
     assert.deepEqual(bare, []);
   });
+});
+
+test('no earth of one street lies over the paving of another, around the streets north of the school', () => {
+  const north = streets.filter((s) => /^tabatingaNorte/.test(s.id));
+  const close = streets.filter((s) => north.some((n) => Math.hypot(n.x - s.x, n.z - s.z) < 150));
+  const laid = close.map((s) => ({ s, paving: floorsOf(s, ['paving']), earth: floorsOf(s, ['ground']) }));
+  const over = north.flatMap((n) => laid.filter(({ s }) => s !== n).flatMap((other) => {
+    const own = laid.find(({ s }) => s === n);
+    return [[own, other], [other, own]].flatMap(([over_, under]) => {
+      const earth = over_.earth.filter((t) => t.some((c) => under.paving.length && Math.hypot(c[0] - n.x, c[2] - n.z) < 80));
+      return under.paving.flatMap((t) => {
+        const middle = [0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3);
+        return earth.some((e) => e[0][1] > middle[1] && covers(e, middle)) ? [`${over_.s.id} over ${under.s.id} ${(middle[0] - n.x).toFixed(1)},${(middle[2] - n.z).toFixed(1)}`] : [];
+      });
+    });
+  }));
+  assert.deepEqual(over.slice(0, 12), []);
 });

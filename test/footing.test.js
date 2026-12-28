@@ -83,8 +83,8 @@ const under = (x, z, half, [[ax, az], [bx, bz]]) => {
 
 test('no clump of a lawn or a strip of grass comes up through a wall, the skip or a house, whichever entry it belongs to', () => {
   const placed = placeLandmarks(read('landmarks.json'), city);
-  const solid = items.filter((i) => ['limewall', 'rendered', 'blockwork', 'dumpster'].includes(i.kind) && i.path.length === 2)
-    .map((i) => ({ name: i.name, half: i.kind === 'dumpster' ? 0.5 : (i.thick ?? 0.2) / 2, ends: i.path.map(world) }));
+  const solid = items.filter((i) => ['limewall', 'rendered', 'blockwork', 'dumpster', 'louvers', 'porch'].includes(i.kind) && i.path.length === 2)
+    .map((i) => ({ name: i.name, half: i.kind === 'dumpster' ? 0.5 : (i.thick ?? (i.kind === 'porch' ? 0.3 : i.kind === 'louvers' ? 0.1 : 0.2)) / 2, ends: i.path.map(world) }));
   const clumps = sow(placed.filter((l) => l.id?.startsWith('tabatinga'))).filter(({ name }) => /^(lawn|tuft)-/.test(name));
   assert.ok(clumps.length > 10000);
   const cells = new Map();

@@ -1284,7 +1284,7 @@ const filed = (boxes) => {
     return [...found];
   };
 };
-const WALLS = { limewall: 0.22, rendered: 0.2, blockwork: 0.2, boards: 0.1, stones: 0.34, clipped: 0.6, dumpster: 1.1 };
+const WALLS = { limewall: 0.22, rendered: 0.2, blockwork: 0.2, boards: 0.1, stones: 0.34, clipped: 0.6, dumpster: 1.1, louvers: 0.1, porch: 0.3 };
 const GROWN = new Set(['grass', 'verge', 'foot', 'meadow']);
 const extent = (points, k) => {
   let [low, high] = [Infinity, -Infinity];
