@@ -71,7 +71,11 @@ const translate = (source, outs, ints = new Set()) => {
   };
   const postfix = () => {
     let value = primary();
-    while (peek() === '.') { next(); value = `swizzle(${value}, '${next()}')`; whole = false; }
+    while (peek() === '.' || peek() === '[') {
+      if (next() === '.') value = `swizzle(${value}, '${next()}')`;
+      else { const at = expression(); expect(']'); value = `${value}[${at}]`; }
+      whole = false;
+    }
     return value;
   };
   const unary = () => {

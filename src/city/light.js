@@ -237,11 +237,50 @@ bool covers(mat4 lamp, float texel, float on, vec3 p, vec3 n, float slant, out v
   s = (lamp * vec4(p + n * off * (0.4 + slant) + sun * off * 0.2, 1.0)).xyz * 0.5 + 0.5;
   return on > 0.0 && min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)) >= 0.02 && s.z < 1.0;
 }
-// How much of the sun reaches a point: one comparison on the finest map that holds it, and one for what moves.
+#ifndef PLAIN
+#ifndef CORNERS
+float nearTap(vec2 uv, float ref, vec2 tilt, vec2 off) {
+  return texture(lampMaps, vec4(uv + off, 0.0, ref + dot(tilt, off)));
+}
+// The finest map smoothed over its own texels, which else show as steps: most on a face the sun only grazes, where each is
+// drawn out. ln is the face's normal through the map's matrix, side the map's texels, half_ its half side in meters, and
+// reach how many texels out it looks: more on a wall, fewer on a floor, where the leaves' own shapes are what shows.
+float softSun(vec2 uv, float ref, vec3 ln, float half_, float side, float reach) {
+  float deep = max(250.0, half_ * 2.2), facing = clamp(-ln.z * deep, 0.2, 1.0);
+  // Each tap is compared with the face's own depth there, so a wide one does not find the face shading itself.
+  vec2 tilt = ln.xy * half_ * half_ / (facing * deep);
+  vec2 lean = length(ln.xy) > 1e-6 ? normalize(ln.xy) : vec2(1.0, 0.0);
+  // Under two texels: at two, a thin line can lie where no outer tap nor the middle one sees it and an inner one would.
+  vec2 along = lean * (min(1.8, reach * mix(1.7, 1.0, smoothstep(0.2, 0.65, facing))) / side), across = vec2(-lean.y, lean.x) * (reach * 0.85 / side);
+  float outer = nearTap(uv, ref, tilt, along) + nearTap(uv, ref, tilt, -along) + nearTap(uv, ref, tilt, across) + nearTap(uv, ref, tilt, -across);
+  float middle = nearTap(uv, ref, tilt, vec2(0.0)), first = outer + middle;
+  // Clear sun or clear shade, out there and in the middle, where a thin line may run between them: no more are read.
+  if (first <= 0.0 || first >= 5.0) return 0.2 * first;
+  vec2 a = 0.5 * (along + across), b = 0.5 * (along - across);
+  float inner = nearTap(uv, ref, tilt, a) + nearTap(uv, ref, tilt, -a) + nearTap(uv, ref, tilt, b) + nearTap(uv, ref, tilt, -b);
+  return (outer + 1.5 * inner + 2.0 * middle) / 12.0;
+}
+#endif
+#endif
+// How much of the sun reaches a point near the eye's finest map, at s on it.
+float fineSun(vec3 p, vec3 n, vec3 s) {
+#ifndef PLAIN
+#ifndef CORNERS
+  float close = 1.0 - smoothstep(16.0, 22.0, distance(p, eye));
+  if (close > 0.0) {
+    float side = float(textureSize(lampMaps, 0).x);
+    float soft = softSun(s.xy, s.z, mat3(lamps[0]) * n, 0.5 * lampTexel[0] * side, side, mix(1.3, 0.7, smoothstep(0.7, 0.95, n.y)));
+    return close < 1.0 ? mix(texture(lampMaps, vec4(s.xy, 0.0, s.z)), soft, close) : soft;
+  }
+#endif
+#endif
+  return texture(lampMaps, vec4(s.xy, 0.0, s.z));
+}
+// How much of the sun reaches a point: the finest map that holds it, and one comparison for what moves.
 float sunAt(vec3 p, vec3 n) {
   float slant = 1.0 - clamp(dot(n, sun), 0.0, 1.0), lit = 1.0;
   vec3 s;
-  if (covers(lamps[0], lampTexel[0], lampOn[0], p, n, slant, s)) lit = mix(1.0, texture(lampMaps, vec4(s.xy, 0.0, s.z)), lampOn[0]);
+  if (covers(lamps[0], lampTexel[0], lampOn[0], p, n, slant, s)) lit = mix(1.0, fineSun(p, n, s), lampOn[0]);
   else if (covers(lamps[1], lampTexel[1], lampOn[1], p, n, slant, s)) lit = mix(1.0, texture(lampMaps, vec4(s.xy, 1.0, s.z)), lampOn[1]);
   else if (covers(lamps[2], lampTexel[2], lampOn[2], p, n, slant, s)) lit = mix(1.0, texture(lampMaps, vec4(s.xy, 2.0, s.z)), lampOn[2]);
   return min(lit, moving(p, n));

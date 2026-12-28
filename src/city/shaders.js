@@ -238,6 +238,8 @@ vec3 hazed(vec3 c, vec3 p) {
   return mix(toned(c), haze, max(1.0 - exp(-pow(far / 26000.0, 1.6)), rim));
 }
 ${LIGHT}`;
+// A vertex shader reads the sun once: what it reads at the corners of a card is spread across it anyway.
+const CORNERS = COMMON.replace('\n', '\n#define CORNERS 1\n');
 
 const SWELL = `
 const float OMEGA = 6.2831853 / float(${PERIOD});
@@ -327,7 +329,7 @@ void main() {
   color = vec4(sunAt(spot, n), contact(spot, n), 0.0, 1.0);
 }`;
 
-export const TERRAIN_VERTEX = `${COMMON}
+export const TERRAIN_VERTEX = `${CORNERS}
 // x and y in cells of the tile, whether the point hangs as the skirt, and the height it may reach where the ground is cut.
 layout(location = 0) in vec4 corner;
 uniform vec3 tile;
@@ -356,7 +358,7 @@ void main() {
 }`;
 
 // The sea around the viewer, in rings that open up with the distance, lifted by the swell. It is painted like the rest of the sea.
-export const SEA_VERTEX = `${COMMON}${SWELL}
+export const SEA_VERTEX = `${CORNERS}${SWELL}
 layout(location = 0) in vec2 corner;
 uniform float wedge, first;
 out vec3 spot;
@@ -820,7 +822,7 @@ export const SEA_FRAGMENT = surface(true);
 
 // The height of a corner says which part of the building it belongs to: 0 and 1 the walls, 2 the ridge, 3 and 4 the eaves,
 // 5 and 6 the inside of the parapet, 7 the foot of a pitched roof, 8 and 9 the water tank.
-export const BUILDING_VERTEX = `${COMMON}
+export const BUILDING_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec2 place;
 layout(location = 2) in vec2 size;
@@ -1154,7 +1156,7 @@ export const PAST = 2012;
 // IBGE counted 96% of its homes on paved streets. In meters of the model, as fractions of the city.
 export const CENTER = { lon: -45.412103, lat: -23.622219, radius: 900 };
 
-export const ROAD_VERTEX = `${COMMON}
+export const ROAD_VERTEX = `${CORNERS}
 // Whether a stretch had paving in a year: the highway always, the center from around 2000, every street today. A hypothesis
 // (evidence.js): the IBGE says how many homes stood on paved streets in 2000, not which streets.
 float surfaced(float highway, float fromCenter, float year) {
@@ -1356,7 +1358,7 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), alpha * there * (1.0 - smoothstep(5000.0, 11000.0, distance(spot, eye))));
 }`;
 
-export const STREAM_VERTEX = `${COMMON}
+export const STREAM_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec2 wideAlong;
@@ -1620,7 +1622,7 @@ void main() {
   color = vec4(rgb, a);
 }`;
 
-export const BRIDGE_VERTEX = `${COMMON}
+export const BRIDGE_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec2 wide;
@@ -1736,7 +1738,7 @@ bool dithered(float far) {
   return n >= smoothstep(band.x, band.y, far) || n < smoothstep(band.z, band.w, far);
 }`;
 
-export const TREE_VERTEX = `${COMMON}
+export const TREE_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 ${ROOTED}
@@ -1821,7 +1823,7 @@ vec4 shrunkCard(vec2 uv, float layer, float kept) {
   return drawn;
 }`;
 
-export const LEAFY_VERTEX = `${COMMON}
+export const LEAFY_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 card;
@@ -2021,7 +2023,7 @@ void main() {
   }
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;
-export const ROCK_VERTEX = `${COMMON}${SWELL}
+export const ROCK_VERTEX = `${CORNERS}${SWELL}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 place;
 layout(location = 2) in vec4 body;
@@ -2100,7 +2102,7 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
 }`;
 
-export const PALM_VERTEX = `${COMMON}
+export const PALM_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 blade;
 layout(location = 2) in vec3 normal;
@@ -2235,7 +2237,7 @@ void main() {
   color = vec4(hazed(shaded(c, spot, 0.26), spot), solid);
 }`;
 
-export const BEAST_VERTEX = `${COMMON}
+export const BEAST_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 uniform vec4 grove;
@@ -2312,7 +2314,7 @@ vec3 rideOf(vec2 p, float turn, float kind, float luck, out float since) {
 }
 `;
 
-export const THING_VERTEX = `${COMMON}${SWELL}${AFLOAT}
+export const THING_VERTEX = `${CORNERS}${SWELL}${AFLOAT}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
@@ -2457,7 +2459,7 @@ void main() {
 }`;
 
 // A landmark. lies: every corner takes the height of its own spot, as paving and street furniture do.
-export const LANDMARK_VERTEX = `${COMMON}
+export const LANDMARK_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
@@ -3101,7 +3103,7 @@ void main() {
 }`;
 
 // Foam lying on the water around each boulder that stands in it.
-export const COLLAR_VERTEX = `${COMMON}${SWELL}
+export const COLLAR_VERTEX = `${CORNERS}${SWELL}
 layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 place;
 layout(location = 2) in vec4 body;
@@ -3141,7 +3143,7 @@ void main() {
 }`;
 
 // Spray. Every crest that meets the rock throws drops up and back to sea, higher where it meets it head on.
-export const SPRAY_VERTEX = `${COMMON}${SWELL}
+export const SPRAY_VERTEX = `${CORNERS}${SWELL}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 place;
 out vec3 spot;
@@ -3186,7 +3188,7 @@ void main() {
 }`;
 
 // The water around a moored boat: its dark reflection, rings it sends out as it rocks, and the crest breaking on its side.
-export const WAKE_VERTEX = `${COMMON}${SWELL}${AFLOAT}
+export const WAKE_VERTEX = `${CORNERS}${SWELL}${AFLOAT}
 layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 thing;
 uniform float kind;
@@ -3247,7 +3249,7 @@ void main() {
 }`;
 
 // Walls and hedges of the gated communities, which follow the ground from one end to the other.
-export const WALL_VERTEX = `${COMMON}
+export const WALL_VERTEX = `${CORNERS}
 layout(location = 0) in vec4 corner;
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec4 trait;
