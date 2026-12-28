@@ -1373,6 +1373,8 @@ flat out vec2 halves;
 flat out vec4 meets;
 // The meters along the way on over which the water thins out.
 flat out vec2 thins;
+// The places in pts of the true ends where the creek dies away on land, the head's and the foot's; 0 for none.
+flat out vec2 stops;
 // The strip as drawn, pulled toward the eye: unlike spot, what is interpolated of it lies on the pixel's own ray.
 out vec3 drawn;
 // The stretch and two more on each side of it, so that where stretches overlap each reads the same river.
@@ -1429,6 +1431,7 @@ void main() {
   vec2 foot = footHere ? b : ahead.xy, head = headHere ? a : back.zw;
   meets = vec4(-1e6);
   thins = vec2(0.0, 1.0);
+  stops = wide < NARROW ? vec2((headHere || headNext) && dead.x > 0.5 ? (headHere ? 2.0 : 1.0) : 0.0, (footHere || footNext) && dead.y > 0.5 ? (footHere ? 3.0 : 4.0) : 0.0) : vec2(0.0);
   float further = 0.0;
   if (surveyed > 0.0 && wide < NARROW) {
     // The end seen, if it is one where nothing goes on, and the way the river was heading into it.
@@ -1445,6 +1448,8 @@ void main() {
         meets = vec4(end + way * (touching ? 0.0 : gap), way);
         thins = touching ? vec2(-3.0, ONWARD) : vec2(0.0, 2.0);
         further = (touching ? ONWARD : gap + 2.0);
+        if (atFoot) stops.y = 0.0;
+        else stops.x = 0.0;
         vec2 on = end + way * further;
         if (atFoot && footHere) ahead = vec4(on, on);
         else if (atFoot) ahead.zw = on;
@@ -1472,6 +1477,7 @@ flat in vec3 sized;
 flat in vec2 lopAhead, halves;
 flat in vec4 meets;
 flat in vec2 thins;
+flat in vec2 stops;
 // Stretches overlap where they meet. Step 0 marks the spots any of them covers, step 1 paints each spot once,
 // step 2 gives the ground back its own depth, so nothing standing by the river is cut by the water drawn in front of it.
 uniform float step;
@@ -1577,6 +1583,16 @@ float lipSeen(float e, vec2 at, float near) {
 // Whether the nearest point is the very end of a river: there chained() repeats the last point it knows.
 float tip(vec2 a, vec2 b, vec2 axis) {
   return length(a - b) < 0.01 && length(axis - a) < 0.05 ? 1.0 : 0.0;
+}
+// Which way the creek runs at its nearest point. At the very end of a river the curve has no heading left, and one made up
+// there drew water straight across the channel.
+vec2 heading(vec2 course, vec2 flow) {
+  return normalize(dot(course, course) > 1e-6 ? course : flow);
+}
+// How much is left of a creek that dies away on land, this many meters short of its mapped end, negative past it.
+// It goes in ragged patches, not as a film thinning over the lawn.
+float ebb(float left, float grain, float tuft) {
+  return smoothstep(0.35, 0.65, smoothstep(-0.8, 3.5, left + grain) + 0.6 * (tuft - 0.5));
 }
 // Where two streams meet neither knows the other, so each pixel goes to whichever stretch has its water nearest, the sooner
 // the smaller this is: water before any bank, a side bank before the round end of another. A creek's water stops some 0.3 m
@@ -1719,6 +1735,13 @@ void main() {
   // How far past the round end of a river this is. Only at a true end: round a bend too the nearest point can lie at a slant.
   float ends = max(max(tip(pts[0], pts[1], axis), tip(pts[1], pts[2], axis)), max(tip(pts[2], pts[3], axis), max(tip(pts[3], pts[4], axis), tip(pts[4], pts[5], axis))));
   float beyond = ends * abs(dot(p.xz - axis, flow));
+  // Toward a true end on land the channel narrows, and past what is left of it grass and earth break through.
+  float left = 1e3;
+  if (stops.x > 0.5) left = along - (stops.x > 1.5 ? s[2] : s[1]);
+  if (stops.y > 0.5) left = min(left, (stops.y > 3.5 ? s[4] : s[3]) - along);
+  left -= beyond;
+  float thread = left < 7.0 ? mix(0.15, 1.0, smoothstep(-0.5, 6.0, left + 1.6 * (noise(p.xz * 0.7) - 0.5))) : 1.0;
+  deep -= reach * (1.0 - thread);
   float near = t * (close > 0.0 ? claimed(deep, beyond) : 0.5);
   vec4 q = camera * vec4(eye + dir * max(near, 0.2), 1.0);
   gl_FragDepth = clamp(q.z / q.w * 0.5 + 0.5 - (step > 0.5 ? 2e-7 : 0.0), 0.0, 1.0);
@@ -1809,17 +1832,23 @@ void main() {
   vec3 rgb = close < 1.0 ? (hazed(shaded(c, p, 0.2), p) * water + hazed(shaded(wall, p, 0.2), p) * cut) / max(water + cut + damp, 1e-4) : vec3(0.0);
   if (close > 0.0) {
     // Its banks are read along the curve's own heading, or they step where one chord hands over to the next.
-    vec2 course = normalize(at.course + 1e-6);
+    vec2 course = heading(at.course, flow);
     // Past the end of a river the distance to it runs in circles, and rings with it: there the bank is read by the ground.
     bool over = beyond > 0.0;
     vec2 aside = p.xz - axis;
-    vec4 near_ = creek(p, dir, course, over ? dot(aside, vec2(-course.y, course.x)) : across < 0.0 ? -off : off, over ? along + dot(aside, course) : along, max(reach + shift - 0.3, 0.35) + 1.8 * joining);
+    vec4 near_ = creek(p, dir, course, over ? dot(aside, vec2(-course.y, course.x)) : across < 0.0 ? -off : off, over ? along + dot(aside, course) : along, max(reach + shift - 0.3, 0.35) * thread + 1.8 * joining);
     rgb = mix(rgb, hazed(shaded(near_.rgb, p, 0.2), p), close);
     a = mix(a, near_.a * fade, close);
   }
   // Past a true end water and bank give way to the ground, along a ragged line.
   float ended = 1.0 - smoothstep(0.35, 1.1, beyond * (1.0 + 0.6 * (noise(p.xz * 2.1) - 0.5)));
   a *= ended * (1.0 - joining);
+  if (left < 6.0) {
+    // What is left of the water sinks into damp earth before the grass takes over.
+    vec3 damp_ = hazed(shaded(vec3(0.2, 0.15, 0.08) * (0.7 + 0.6 * noise(p.xz * 4.3)) * lightOn(p, vec3(0.0, 1.0, 0.0), 1.0), p, 0.2), p);
+    rgb = mix(rgb, damp_, 0.85 * smoothstep(3.5, 0.5, left + 2.0 * (noise(p.xz * 1.9) - 0.5)));
+    a *= ebb(left, 2.2 * (noise(p.xz * 0.9) - 0.5) + noise(p.xz * 3.1) - 0.5, noise(p.xz * 6.0));
+  }
   if (a < 0.003) discard;
   color = vec4(rgb, a);
 }`;

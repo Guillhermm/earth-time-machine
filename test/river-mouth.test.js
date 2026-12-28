@@ -380,7 +380,7 @@ test('a creek is read along a heading that turns evenly round each bend, not alo
     if (k < 3) assert.ok(Math.abs(heading(k, 4, 1) - heading(k + 1, 1, 0)) < 1e-9, `bends ${k} and ${k + 1}`);
   }
   assert.ok(Math.abs(heading(2, 4, 1) - heading(2, 1, 0)) > 0.3, 'it does turn');
-  assert.match(STREAM_FRAGMENT, /vec2 course = normalize\(at\.course \+ 1e-6\);[\s\S]{0,400}vec4 near_ = creek\(p, dir, course, /);
+  assert.match(STREAM_FRAGMENT, /vec2 course = heading\(at\.course, flow\);[\s\S]{0,400}vec4 near_ = creek\(p, dir, course, /);
 });
 
 // The creek's own functions, run as they are written, counting what they read of the noise.
@@ -449,7 +449,7 @@ test('a creek that ends on or beside wide water goes on into it, thins out over 
   assert.match(STREAM_VERTEX, /if \(gap >= 0\.0\)/);
   assert.match(STREAM_VERTEX, /thins = touching \? vec2\(-3\.0, ONWARD\) : vec2\(0\.0, 2\.0\);/);
   assert.match(STREAM_FRAGMENT, /float past_ = dot\(p\.xz - meets\.xy, meets\.zw\), joining = distance\(p\.xz, meets\.xy\) < 2\.0 \* ONWARD \? smoothstep\(thins\.x, thins\.y, /);
-  assert.match(STREAM_FRAGMENT, /max\(reach \+ shift - 0\.3, 0\.35\) \+ 1\.8 \* joining\)/);
+  assert.match(STREAM_FRAGMENT, /max\(reach \+ shift - 0\.3, 0\.35\) \* thread \+ 1\.8 \* joining\)/);
   assert.match(STREAM_FRAGMENT, /a \*= ended \* \(1\.0 - joining\);/);
   const onward = (shader) => Number(/ONWARD = ([\d.]+)/.exec(shader)[1]);
   assert.equal(onward(STREAM_VERTEX), onward(STREAM_FRAGMENT), 'the water goes on as far as it takes to thin out');
@@ -478,9 +478,9 @@ test('the rivers are chained with the size of the town, or their distances along
 });
 
 test('the creek is drawn over the plain strip wherever the river is close enough for one', () => {
-  const block = between('if (close > 0.0) {\n    // Its banks', 'if (a < 0.003) discard;').replace('at.course', 'heading').replace('vec4 near_', 'float near_');
-  const drawn = (close) => compile(STREAM_FRAGMENT, [], { creek: () => [0.1, 0.2, 0.3, 0.8], hazed: (c) => c, shaded: (c) => c, noise: () => 0.5, float: Number })
-    .run(block, { close, rgb: [1, 1, 1], a: 0, heading: [1, 0], p: [0, 0, 0], dir: [0, -1, 0], across: 1, off: 1, along: 0, axis: [0, 0], reach: 1.3, shift: 0, deep: 1, beyond: 0, fade: 1, joining: 0 }, ['rgb', 'a']);
+  const block = between('if (close > 0.0) {\n    // Its banks', 'if (a < 0.003) discard;').replace('at.course', 'course0').replace('vec4 near_', 'float near_');
+  const drawn = (close) => compile(STREAM_FRAGMENT, [], { creek: () => [0.1, 0.2, 0.3, 0.8], hazed: (c) => c, shaded: (c) => c, noise: () => 0.5, heading: (c) => c, float: Number })
+    .run(block, { close, rgb: [1, 1, 1], a: 0, course0: [1, 0], flow: [1, 0], thread: 1, left: 1e3, p: [0, 0, 0], dir: [0, -1, 0], across: 1, off: 1, along: 0, axis: [0, 0], reach: 1.3, shift: 0, deep: 1, beyond: 0, fade: 1, joining: 0 }, ['rgb', 'a']);
   const over = drawn(1);
   [0.1, 0.2, 0.3].forEach((v, i) => assert.ok(Math.abs(over.rgb[i] - v) < 1e-9, `channel ${i}: ${over.rgb[i]}`));
   assert.ok(Math.abs(over.a - 0.8) < 1e-9);
@@ -505,4 +505,49 @@ test('the bank fades only past the true end of a river, never round a bend', () 
   assert.equal(beyond(ending, [5, 1], [5, 0], [1, 0]), 0, 'along its side');
   const head = [[0, 0], [0, 0], [0, 0], [10, 0], [20, 0], [30, 0]];
   assert.ok(beyond(head, [-0.8, 0], [0, 0], [1, 0]) > 0.7, 'before the head');
+});
+
+// Every true end of the data, as chained() tells it: where it is, the way into it, and the stops the shader gives its stretch.
+const trueEnds = () => {
+  const out = chained(rows, city), found = [];
+  const [line] = STREAM_VERTEX.match(/stops = wide < NARROW [^;]+;/);
+  const [, narrow] = STREAM_VERTEX.match(/NARROW = ([\d.]+)/);
+  for (let i = 0; i < rows.length / 6; i++) {
+    const at = (k) => [(out[i * STRIDE + k] / 65535) * city.width, (out[i * STRIDE + k + 1] / 65535) * city.depth];
+    const [a, b, back, p1, ahead, n2] = [at(0), at(2), at(6), at(8), at(10), at(12)];
+    const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.01;
+    const footHere = same(ahead, b), headHere = same(p1, a);
+    const footNext = !footHere && same(n2, ahead), headNext = !headHere && same(back, p1);
+    const dead = [out[i * STRIDE + 16] ? 1 : 0, out[i * STRIDE + 17] ? 1 : 0];
+    const wide = out[i * STRIDE + 4] / 100;
+    if (!(dead[0] || dead[1]) || wide >= Number(narrow)) continue;
+    const { stops } = compile(STREAM_VERTEX, [], { float: Number }).run(line, { stops: null, wide, NARROW: Number(narrow), headHere, headNext, footHere, footNext, dead }, ['stops']);
+    const end = (from, to) => { const l = Math.hypot(to[0] - from[0], to[1] - from[1]); return { at: to, way: [(to[0] - from[0]) / l, (to[1] - from[1]) / l], length: l }; };
+    if (dead[0]) found.push({ stop: stops[0], ...end(headHere ? b : a, headHere ? a : p1) });
+    if (dead[1]) found.push({ stop: stops[1], ...end(footHere ? a : b, footHere ? b : ahead) });
+  }
+  return found;
+};
+
+test('at every true end of the data no water is drawn across the channel, and the creek dies away short of a line', () => {
+  const { heading, ebb } = compile(STREAM_FRAGMENT, ['heading', 'ebb'], { float: Number });
+  const found = trueEnds();
+  assert.ok(found.length > 200);
+  for (const { stop, way, length } of found) {
+    assert.ok(stop > 0 && length > 0);
+    // At the end point the curve hands over no heading at all: the chord's is taken, so a spot to the side stays to the side.
+    const course = heading([0, 0], way);
+    for (const side of [-6, -3, 3, 6]) {
+      const aside = [way[0] * 0.5 - way[1] * side, way[1] * 0.5 + way[0] * side];
+      const across = aside[0] * -course[1] + aside[1] * course[0];
+      assert.ok(Math.abs(across - side) < 1e-6);
+    }
+  }
+  // Whatever the grain, nothing is left 2.4 m past the end, all of it 5.5 m short, and between them grass breaks through in
+  // patches that come and go over meters.
+  assert.equal(ebb(-2.4, 1.6, 1), 0);
+  assert.equal(ebb(5.5, -1.6, 0), 1);
+  assert.ok(ebb(1, -1.6, 0.5) === 0 && ebb(1, 1.6, 0.5) > 0.9);
+  assert.match(STREAM_FRAGMENT, /a \*= ebb\(left, /);
+  assert.match(STREAM_FRAGMENT, /deep -= reach \* \(1\.0 - thread\);/);
 });
