@@ -35,6 +35,8 @@ import { FINISH_UNIT, createFinish } from './grain.js';
 
 const TILE = 64;
 // Planted in a square of side by side cells around the viewer, drawn in parts.
+// The bit of the stencil a street's floor leaves where it lies.
+const FLOORED = 0x80;
 const GROVE = { step: 8, side: 230, part: 23, reach: 2600 };
 // Saplings and shrubs under the forest, near the viewer only.
 const UNDERSTORY = { step: 3, side: 24, part: 6 };
@@ -1000,8 +1002,16 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (!surveyed) return;
       gl.colorMask(false, false, false, false);
       honor('body', 0, true);
-      // The ground of a street too: then each spot of it is shaded once, and the land under it not at all.
+      // The ground of a street too: then each spot of it is shaded once, and the land under it not at all. It marks the high
+      // bit of the stencil, which keeps the rivers off it: the depth they leave behind is only near the ground's, and where it
+      // fell in front of the floor neither got painted and the sky showed through.
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilMask(FLOORED);
+      gl.stencilFunc(gl.ALWAYS, FLOORED, FLOORED);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
       honor('floor', 0, true);
+      gl.disable(gl.STENCIL_TEST);
+      gl.stencilMask(255);
       gl.colorMask(true, true, true, true);
     };
 
@@ -1012,6 +1022,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.uniform4fv(at('field'), city.lawn);
     };
     const paintGround = () => {
+    // Land drawn over a floor hides it, and takes its mark away: a floor under the ground must leave the river above it whole.
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilMask(FLOORED);
+    gl.stencilFunc(gl.ALWAYS, 0, FLOORED);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
     // First the raised sea, so the flat one under it is never painted.
     if (surveyed && clearance < SEA_FROM && (swellSince !== null || warming) && Math.abs(moment.sea) < 0.5 && moment.sand + moment.ice + moment.lava < 0.05) {
       useGround(programs.sea);
@@ -1032,6 +1047,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.bindVertexArray(drawn.array);
       gl.drawElements(gl.TRIANGLES, drawn.count, gl.UNSIGNED_SHORT, 0);
     });
+    gl.disable(gl.STENCIL_TEST);
+    gl.stencilMask(255);
     };
     const blend = (paint) => {
       gl.enable(gl.BLEND);
@@ -1051,7 +1068,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         inRuns(stream, rivers, STRIDE * 2, reaches);
       };
       gl.enable(gl.STENCIL_TEST);
-      gl.stencilFunc(gl.ALWAYS, 1, 255);
+      // The three passes count in the low bits and pass over every spot a floor has marked.
+      gl.stencilMask(FLOORED - 1);
+      gl.stencilFunc(gl.GEQUAL, 1, 255);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
       gl.colorMask(false, false, false, false);
       pass(0);
@@ -1064,12 +1083,13 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       gl.colorMask(false, false, false, false);
       gl.depthFunc(gl.ALWAYS);
       // Where the river was painted, the depth goes back to the ground under it.
-      gl.stencilFunc(gl.LESS, 0, 255);
+      gl.stencilFunc(gl.NOTEQUAL, 0, FLOORED - 1);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
       pass(2);
       gl.colorMask(true, true, true, true);
       gl.depthFunc(gl.LESS);
       gl.disable(gl.STENCIL_TEST);
+      gl.stencilMask(255);
     }
     lap('rivers');
     if (moment.natural < 1) {

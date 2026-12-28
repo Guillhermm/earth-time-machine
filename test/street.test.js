@@ -931,7 +931,7 @@ test('every wire of a span hangs below the straight line between its ends', () =
 const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`, more = {}) => {
   let [draws, program, band, clock] = [[], null, null, 0];
   const one = { model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, leafy, box: [-15, 15, -1, 1], place: {}, body: [{ array: 'fine', count: 9, cards: leafy ? 3 : 0 }, { array: 'fine2', count: 3, cards: 0 }], far: [{ array: 'light', count: 6, cards: leafy ? 3 : 0 }], caster: cast ? [{ array: 'masses', count: 3, cards: 0 }] : undefined, ...more.one };
-  const gl = { colorMask: (...v) => more.mask?.colorMask(...v), uniform4f: (_, ...v) => { band = v; }, uniform3f: () => {}, uniform1f: () => {}, bindVertexArray: (array) => draws.push({ array, program, band }), drawElements: (_, count, type, offset) => Object.assign(draws.at(-1), { count, offset }) };
+  const gl = { colorMask: (...v) => more.mask?.colorMask(...v), enable: () => {}, disable: () => {}, stencilMask: () => {}, stencilFunc: () => {}, stencilOp: () => {}, uniform4f: (_, ...v) => { band = v; }, uniform3f: () => {}, uniform1f: () => {}, bindVertexArray: (array) => draws.push({ array, program, band }), drawElements: (_, count, type, offset) => Object.assign(draws.at(-1), { count, offset }) };
   const code = `${part('// The bands of a mesh that stays', "// The walls lay their depth first")}${then}`;
   const lodAt = lodKeeper();
   // Each frame a tenth of a second after the one before.
@@ -940,7 +940,7 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     program = null;
     run(code, {
       shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, ...more,
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, FLOORED: 128, ...more,
     });
     return draws;
   });
