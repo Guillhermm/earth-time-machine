@@ -635,6 +635,17 @@ const FLOOR = {
   paving: ({ path, width, color, surface = 'pavers', y }) => (surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))),
 };
 
+// What no eye can find: a triangle with no area, or one wholly under the ground.
+const seen = (mesh) => {
+  const kept = [];
+  for (let i = 0; i < mesh.length; i += 30) {
+    const [ux, uy, uz] = [mesh[i + 10] - mesh[i], mesh[i + 11] - mesh[i + 1], mesh[i + 12] - mesh[i + 2]];
+    const [vx, vy, vz] = [mesh[i + 20] - mesh[i], mesh[i + 21] - mesh[i + 1], mesh[i + 22] - mesh[i + 2]];
+    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-9 || Math.max(mesh[i + 1], mesh[i + 11], mesh[i + 21]) < -0.03) continue;
+    for (let k = i; k < i + 30; k++) kept.push(mesh[k]);
+  }
+  return kept;
+};
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
@@ -642,10 +653,12 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // keep their wood here.
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
   const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
+  const floor = items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []);
+  const thrift = sown ? seen : (mesh) => mesh;
   return {
-    floor: items.flatMap((item) => FLOOR[item.kind]?.(item) ?? []),
-    body: fine,
+    floor,
+    body: thrift(fine),
     // What stands for the close pieces once the eye has moved off, where that is any lighter.
-    ...(light && light.length < fine.length && { far: light }),
+    ...(light && light.length < fine.length && { far: thrift(light) }),
   };
 };

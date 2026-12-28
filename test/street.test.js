@@ -1759,3 +1759,20 @@ test('two walls at different places are not copies of each other, in their tiles
     });
   });
 });
+
+test('a sown street carries no triangle that nothing can show', () => {
+  // A wall reaching under the ground, and a single course of bricks just above it, whose bed has no thickness.
+  const items = [{ kind: 'tiers', path: [[0, 0], [2, 0]], low: -1, high: 0.5 }, { kind: 'tiers', path: [[0, 3], [2, 3]], low: 0.02, high: 0.12 }];
+  const triangles = (mesh) => Array.from({ length: mesh.length / 30 }, (_, k) => [0, 10, 20].map((o) => mesh.slice(k * 30 + o, k * 30 + o + 3)));
+  const under = (tri) => Math.max(...tri.map((p) => p[1])) < -0.03;
+  const empty = ([a, b, c]) => {
+    const [u, v] = [b, c].map((p) => p.map((q, i) => q - a[i]));
+    return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) < 1e-9;
+  };
+  const low = (tri) => !empty(tri) && tri.every((p) => p[2] > 2 && p[1] >= 0 && p[1] < 0.3);
+  const [built, sown] = [false, true].map((on) => triangles(streetscape({ items, sown: on }).body));
+  assert.ok(built.some(under) && built.some(empty), 'as built there is something under the ground and something empty');
+  assert.ok(!sown.some(under) && !sown.some(empty));
+  assert.ok(built.some(low));
+  assert.equal(sown.filter(low).length, built.filter(low).length, 'what is just above the ground stays');
+});

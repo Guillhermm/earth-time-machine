@@ -1159,7 +1159,7 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
   const timber = coat([0.5, 0.46, 0.39], 'timber');
   const iron = plain([0.3, 0.3, 0.31]);
   const at = (k) => (wood ? 0.19 - 0.08 * k : 0.17 - 0.06 * k) * girth;
-  const insulator = (s, o, y) => lathe(F.at(s, o, y), [[0.014, 0], [0.014, 0.05], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0.022, 0.14], [0.032, 0.17], [0, 0.19]], lean ? 6 : 9, coat([0.3, 0.45, 0.42], 'glass'));
+  const insulator = (s, o, y) => lathe(F.at(s, o, y), lean ? [[0.014, 0], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0, 0.18]] : [[0.014, 0], [0.014, 0.05], [0.052, 0.07], [0.03, 0.095], [0.048, 0.115], [0.022, 0.14], [0.032, 0.17], [0, 0.19]], lean ? 6 : 9, coat([0.3, 0.45, 0.42], 'glass'));
   const shaft = () => {
     if (wood) {
       // Eleven sides that wander a little with height, each stave weathered its own way, and the cracks of old timber.
@@ -1240,8 +1240,9 @@ const wiring = ({ path, tall = 9.6, strands = WIRES.length }) => path.slice(1).f
   return WIRES.slice(0, strands).flatMap(([under, out, thick, sag], w) => {
     const [from, to] = [leant(a, tall - under, tall), leant(b, tall - under, tall)];
     const hang = sag * (0.75 + 0.5 * luck(w, span + 35));
-    return rod(Array.from({ length: 13 }, (_, k) => {
-      const t = k / 12;
+    const parts = lean ? 8 : 12;
+    return rod(Array.from({ length: parts + 1 }, (_, k) => {
+      const t = k / parts;
       return [from[0] + (to[0] - from[0]) * t + across[0] * out, tall - under - hang * 4 * t * (1 - t), from[1] + (to[1] - from[1]) * t + across[1] * out, thick];
     }), 3, WIRE);
   });
@@ -1250,8 +1251,9 @@ const wiring = ({ path, tall = 9.6, strands = WIRES.length }) => path.slice(1).f
 // Cables sagging between two places each given with its height, of the thickness given: the drops to the houses.
 const cables = ({ path, lines }) => lines.flatMap(([from, up0, to, up1, thick = 0.012, sag = 0.25]) => {
   const [a, b] = [path[from], path[to]];
-  return rod(Array.from({ length: 15 }, (_, k) => {
-    const t = k / 14;
+  const parts = lean ? 10 : 14;
+  return rod(Array.from({ length: parts + 1 }, (_, k) => {
+    const t = k / parts;
     return [a[0] + (b[0] - a[0]) * t, up0 + (up1 - up0) * t - sag * 4 * t * (1 - t), a[1] + (b[1] - a[1]) * t, thick];
   }), 4, WIRE);
 });
@@ -1368,8 +1370,8 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
   const trunk = [[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]];
   const bough = (tip, j) => [[...joins[j], 0.05], [...tip.map((q, i) => (q + joins[j][i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
   return [
-  ...(light ? rod(trunk, 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7 }), ...litter([x, z], 0.6, 16, k + 5)]),
-  ...boughs.flatMap((tip, j) => (light ? rod(bough(tip, j), 3, wood) : wooden(pointed(bough(tip, j)), 4))),
+  ...(light ? rod(trunk, lean ? 4 : 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7 }), ...litter([x, z], 0.6, 16, k + 5)]),
+  ...boughs.flatMap((tip, j) => (light ? rod(lean ? [[...joins[j], 0.05], [...tip, 0.008]] : bough(tip, j), 3, wood) : wooden(pointed(bough(tip, j)), 4))),
   ...(sown ? [] : crownCards({ k, x, z, up, round, cards, leaf, joins, boughs, color, flower, share, shaded }).flatMap(({ at, size: wide, kind, tone, n }) => card(at, wide, kind, tone, n))),
   ];
 });
