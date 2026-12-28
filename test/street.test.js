@@ -337,12 +337,18 @@ roads.forEach((r) => {
     near.get(key).push(r);
   }
 });
-const onto = ([x, , z], margin) => near.get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)?.find((r) => away([x, z], r.a, r.b) < r.half + margin);
+// Where a street's frames show a road narrower than the map has it, its paving says so, and there the paving is the carriageway.
+const halfFor = (s, r) => {
+  const mid = [(r.a[0] + r.b[0]) / 2 - (s?.x ?? 0), (r.a[1] + r.b[1]) / 2 - (s?.z ?? 0)];
+  const own = s?.items.find((i) => i.narrow && away(mid, ...i.path) < 1);
+  return own ? own.width / 2 : r.half;
+};
+const onto = ([x, , z], margin, s) => near.get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)?.find((r) => away([x, z], r.a, r.b) < halfFor(s, r) + margin);
 const BUILDINGS = ['flats', 'shed', 'panel', 'lean', 'hut', 'tables', 'villa', 'villaShell'];
 
 test('no building of any street stands on a road of the map or on its sidewalk', () => {
   streets.forEach((s) => s.items.filter((i) => BUILDINGS.includes(i.kind)).forEach((item) => {
-    low(stood(s, shaped(item).body), 2.5).forEach((p) => assert.ok(!onto(p, 1.6), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
+    low(stood(s, shaped(item).body), 2.5).forEach((p) => assert.ok(!onto(p, 1.6, s), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
   }));
 });
 
@@ -353,12 +359,12 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
     if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving') return;
     const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
-    low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
+    low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4, s), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
     const raised = triangles(floor).filter((t) => t[0][1] > 0.15);
     raised.forEach((t) => {
       const ring = t.map((c) => [c[0], c[2]]);
       const middle = [0, 1].map((k) => (ring[0][k] + ring[1][k] + ring[2][k]) / 3);
-      assert.ok(!onto([middle[0], 0, middle[1]], -0.4), `${s.id} sidewalk ${(middle[0] - s.x).toFixed(1)},${(middle[1] - s.z).toFixed(1)}`);
+      assert.ok(!onto([middle[0], 0, middle[1]], -0.4, s), `${s.id} sidewalk ${(middle[0] - s.x).toFixed(1)},${(middle[1] - s.z).toFixed(1)}`);
     });
   }));
 });
@@ -366,7 +372,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
 test('no tree, palm or pole of any street stands on the asphalt of a road of the map', () => {
   const planted = ['almonds', 'bowers', 'coconut', 'slim', 'palms', 'poles'];
   const on = streets.flatMap((s) => s.items.filter((i) => planted.includes(i.kind)).flatMap((i) => i.path
-    .filter(([a, b]) => onto([s.x + a, 0, s.z + b], 0)).map(([a, b]) => `${s.id} ${i.kind} ${a.toFixed(1)},${b.toFixed(1)} at ${(s.x + a).toFixed(1)},${(s.z + b).toFixed(1)}`)));
+    .filter(([a, b]) => onto([s.x + a, 0, s.z + b], 0, s)).map(([a, b]) => `${s.id} ${i.kind} ${a.toFixed(1)},${b.toFixed(1)} at ${(s.x + a).toFixed(1)},${(s.z + b).toFixed(1)}`)));
   assert.deepEqual(on, []);
 });
 
@@ -887,12 +893,12 @@ test('the kinds the road tests set apart are kinds a street can draw', () => {
 });
 
 test('no leaf, blade of grass or stem reaches over the asphalt of a road of the map', () => {
-  const green = ['meadow', 'thicket', 'palms', 'grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
+  const green = ['creeper', 'meadow', 'thicket', 'palms', 'grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
     const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
     const deep = corners(stood(s, shaped(item).body)).filter((c) => c[1] < 2.5)
-      .reduce((worst, c) => close.reduce((w, r) => Math.max(w, r.half - away([c[0], c[2]], r.a, r.b)), worst), 0);
+      .reduce((worst, c) => close.reduce((w, r) => Math.max(w, halfFor(s, r) - away([c[0], c[2]], r.a, r.b)), worst), 0);
     return deep > 0.02 ? [`${s.id} ${item.kind} ${deep.toFixed(2)}`] : [];
   }));
   assert.deepEqual(over, []);
@@ -2304,4 +2310,23 @@ test('the two streets north of the school hide only the seven footprints their m
   // Within a house's depth of the middle of a model, so that nothing is cleared where no model stands.
   const far = gone.map((i) => [i, Math.round(Math.min(...houses.map(({ path }) => distance(spots[i], path))))]).filter(([, d]) => d >= 15);
   assert.deepEqual(far, []);
+});
+
+test('a road of the map drawn narrower is covered from side to side by the street that narrows it', () => {
+  const narrowed = streets.flatMap((s) => s.items.filter((i) => i.narrow).map((i) => [s, i]));
+  assert.ok(narrowed.length);
+  narrowed.forEach(([s, item]) => {
+    const floors = s.items.filter((i) => ['paving', 'ground'].includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
+    const [a, b] = item.path.map(([x, z]) => [s.x + x, s.z + z]);
+    const road = roads.find((r) => halfFor(s, r) !== r.half);
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
+    const covered = (p) => floors.some(([i, j, k]) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); });
+    const bare = [];
+    for (let t = 2.5; t < long - 1; t++) {
+      for (let o = -road.half; o <= road.half; o += 0.25) if (!covered([a[0] + u * t + v * o, 0, a[1] + v * t - u * o])) bare.push(`${t} ${o}`);
+    }
+    assert.deepEqual(bare, []);
+  });
 });

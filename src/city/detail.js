@@ -1398,7 +1398,8 @@ const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (
 
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1 }) => {
+// tone stains the timber another color, pale up to the height of foot; arm carries the lamp high and far on a long curve.
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, arm }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
@@ -1416,7 +1417,7 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       });
       const rings = Array.from({ length: 13 }, (_, j) => ring(j));
       return [
-        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % 11], high[(i + 1) % 11], p, coat(shade(j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45], 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
+        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % 11], high[(i + 1) % 11], p, coat(shade((j / 12) * tall < foot ? [0.66, 0.64, 0.58] : tone ?? (j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45]), 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
         ...rings[12].slice(2).flatMap((p, i) => tri(rings[12][0], rings[12][i + 1], p, timber)),
         ...Array.from({ length: 7 }, (_, i) => {
           const [turned_, y] = [luck(i, 28) * Math.PI * 2, 0.6 + luck(i, 29) * (tall - 2)];
@@ -1461,7 +1462,11 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       ...F.block(-0.2, 0.2, -0.2, -0.12, 7.15, 7.23, plain([0.2, 0.2, 0.2])),
     ] : []),
     // A lamp on a bent arm over the street, to the left of the way the pole is turned.
-    ...(lamp ? [
+    ...(lamp && arm ? [
+      ...F.bar([[0, 0.1, tall - 2.6, 0.04], [0, 0.55, tall - 1.7, 0.036], [0, 1.15, tall - 0.95, 0.034], [0, 1.85, tall - 0.5, 0.032], [0, 2.6, tall - 0.34, 0.03]], 8, coat([0.62, 0.64, 0.66], 'concrete')),
+      ...F.block(-0.13, 0.13, 2.5, 3.1, tall - 0.44, tall - 0.3, coat([0.7, 0.71, 0.69], 'concrete')),
+      ...F.block(-0.09, 0.09, 2.66, 3.02, tall - 0.49, tall - 0.44, coat([0.75, 0.78, 0.72], 'glass')),
+    ] : lamp ? [
       ...F.bar([[0, 0.1, tall - 2.3, 0.035], [0, 0.6, tall - 1.85, 0.032], [0, 1.25, tall - 1.7, 0.03], [0, 1.6, tall - 1.74, 0.028]], 8, iron),
       ...lathe(F.at(0, 1.78, tall - 1.9), [[0, 0], [0.1, 0.02], [0.17, 0.1], [0.13, 0.2], [0.05, 0.24], [0, 0.25]], 12, coat([0.5, 0.52, 0.52], 'concrete')),
       ...lathe(F.at(0, 1.78, tall - 1.97), [[0, 0], [0.08, 0.02], [0.1, 0.08]], 10, coat([0.75, 0.78, 0.72], 'glass')),
@@ -1513,6 +1518,41 @@ export const placesOf = ({ path, every }) => (!every ? path : path.slice(1).flat
 const shrubs = (item) => {
   const { wide, tall, cards, leaf, color, flower, box, light, kinds, seed = 0, skip, behind } = item;
   return placesOf(item).flatMap((p, i) => (skip?.includes(i) ? [] : shrub(p, { wide, tall: tall * (box ? 1 : 0.75 + 0.5 * luck(i, 5)), cards, leaf, color, flower, box, light: light || behind?.includes(i), kinds, seed: i + seed + Math.round(tall * 13) })));
+};
+// Climbers that have taken a wall: one uneven face of leaves with a ragged top up to high, dark large leaves behind it so that a
+// single layer closes it, and strands trailing down in front. Deep layers of cards would cost far more to draw.
+const creeper = ({ path: [a, b], low = 0, high = 3, swell = 0.35, leaf = 0.26, color = [0.2, 0.34, 0.1], seed = 1, light = false }) => {
+  const F = front(a, b);
+  // Smooth noise: the heights and bulges change over a meter or two, not from card to card.
+  const wave = (s, k) => {
+    const i = Math.floor(s);
+    const t = (s - i) ** 2 * (3 - 2 * (s - i));
+    return luck(seed + i, k) * (1 - t) + luck(seed + i + 1, k) * t;
+  };
+  const top = (s) => low + (high - low) * (0.62 + 0.38 * wave(s / 1.3, 61)) - Math.max(0, 0.7 - s, s - F.long + 0.7) * 0.6;
+  const out = (s, y) => swell * (wave(s / 0.9 + 7 * Math.floor(y / 0.8), 62) - 0.3);
+  const tone = (s, y, n) => shade(color, 0.7 + 0.45 * wave(s / 0.7 + 13 * Math.floor(y / 0.6), 64) + 0.2 * luck(n, 65));
+  const size = light ? 2.3 : 1;
+  // The dark inside: large leaves set back, whose outline is as ragged as the face. A solid sheet showed its edges.
+  const backing = Array.from({ length: Math.round(F.long * (high - low) * 3.2) }, (_, k) => {
+    const n = seed * 1021 + k;
+    const s = luck(n, 61) * F.long;
+    const y = low + Math.max(0.3, top(s) - 0.55 - low) * luck(n, 63);
+    return card(F.at(s, out(s, y) - 0.12 - 0.12 * luck(n, 60), y), 0.85, 3, shade(color, 0.34 + 0.2 * luck(n, 59)), n);
+  }).flat();
+  const face = Array.from({ length: Math.round((F.long * (high - low) * 26) / size ** 2) }, (_, k) => {
+    const n = seed * 1013 + k;
+    const s = luck(n, 66) * F.long;
+    const y = low + (top(s) - low + 0.1) * luck(n, 67);
+    return card(F.at(s, out(s, y) + 0.1 * luck(n, 68), Math.max(0.1, y)), leaf * size * (0.75 + 0.5 * luck(n, 69)), 3, tone(s, y, n), n);
+  }).flat();
+  const strands = light ? [] : Array.from({ length: Math.round(F.long * 1.3) }, (_, k) => {
+    const n = seed * 1019 + k;
+    const s = luck(n, 70) * F.long;
+    const [from, long] = [top(s) - 0.15, 0.4 + 1.3 * luck(n, 71) ** 2];
+    return Array.from({ length: Math.ceil(long / 0.14) }, (_r, j) => card(F.at(s + 0.08 * Math.sin(j + k), out(s, from - j * 0.14) + 0.2, Math.max(0.15, from - j * 0.14)), leaf * 0.6, 3, tone(s, from, n + j), n * 31 + j)).flat();
+  }).flat();
+  return [...backing, ...face, ...strands];
 };
 // A hedge kept by the shears: a dense lumpy body with leaves only over its faces, where they are seen. Leaves through the
 // whole of it would cost several times the memory for the same look.
@@ -1671,7 +1711,7 @@ const areca = ({ path, tall = 6.5, color = [0.24, 0.38, 0.1], light = false }) =
 });
 
 // The kinds that have a lighter shape, for when the eye is not near.
-export const LIGHTENS = new Set(['meadow', 'thicket', 'palms', 'flats', 'ruin', 'veranda', 'villa', 'palings', 'rendered', 'blockwork', 'tiers', 'boards', 'clipped', 'drape', 'shrubs', 'crowns', 'grass', 'areca']);
+export const LIGHTENS = new Set(['meadow', 'thicket', 'palms', 'flats', 'ruin', 'veranda', 'villa', 'palings', 'rendered', 'blockwork', 'tiers', 'boards', 'clipped', 'creeper', 'drape', 'shrubs', 'crowns', 'grass', 'areca']);
 // A narrow sheet door in a wall: deep jambs, the leaf set back with its panels, a handle and a worn step, rust at the foot.
 const irondoor = ({ path: [a, b], high = 2.2, color = [0.07, 0.19, 0.13], wall = [0.79, 0.6, 0.17], seed = 1, light = false }) => {
   const F = front(a, b);
@@ -1845,4 +1885,4 @@ const dumpster = ({ path: [a, b], color = [0.1, 0.18, 0.36], seed = 5, light = f
   ];
 };
 
-export const DETAIL = { irondoor, stump, dumpster, villa, villaShell, palings, rendered, blockwork, tiers, louvers, boards, pylon, wiring, cables, clipped, drape, shrubs, crowns, grass, kerb, areca };
+export const DETAIL = { irondoor, stump, dumpster, villa, villaShell, palings, rendered, blockwork, tiers, louvers, boards, pylon, wiring, cables, clipped, creeper, drape, shrubs, crowns, grass, kerb, areca };
