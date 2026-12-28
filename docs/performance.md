@@ -93,7 +93,8 @@ triangles of a view, or of one step of the frame, grew by more than a tenth; `--
 with the commit when the growth is meant. `--shots <folder>` saves a picture of each view, motion stilled, and `--root <folder>`
 measures another copy of the site, such as a `git worktree` of an older commit: together they show whether a change altered
 the picture, pixel by pixel. It serves the site itself and hands the page a hook to place the camera; the hook is
-written into `src/city/main.js` as it is served, so it never ships.
+written into `src/city/main.js` as it is served, so it never ships. Pictures come back from the page in slices, because Node's
+WebSocket drops a reply over 4 MiB; a lost connection, or 120 s without a reply, ends the run with an error.
 
 Only the draws are judged. They are the same on any machine and from one run to the next, while times on a laptop swing with
 its clock, its heat and whatever else is running: two runs minutes apart gave the same step 0 ms and 15 ms. The tool prints the

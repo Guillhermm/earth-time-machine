@@ -69,11 +69,26 @@ const serve = () => new Promise((done) => {
   server.keepAliveTimeout = 100;
 });
 
+// Milliseconds any one wait on Chrome may take.
+const LIMIT = 120000;
+const within = (ms, what, run) => new Promise((done, fail) => {
+  const timer = setTimeout(() => fail(new Error(`no ${what} in ${ms / 1000} s`)), ms);
+  const settle = (then) => (value) => { clearTimeout(timer); then(value); };
+  run(settle(done), settle(fail));
+});
+
 // A minimal client of the DevTools protocol over the WebSocket that Node ships with.
-const connect = (url) => new Promise((done, fail) => {
+export const connect = (url, limit = LIMIT) => within(limit, `DevTools connection at ${url}`, (done, fail) => {
   const socket = new WebSocket(url);
   const waiting = new Map();
   let next = 0;
+  let lost;
+  const drop = (why) => {
+    lost ??= new Error(`DevTools connection at ${url} ${why}`);
+    fail(lost);
+    waiting.forEach((pending) => pending.fail(lost));
+    waiting.clear();
+  };
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data);
     const pending = waiting.get(message.id);
@@ -82,9 +97,11 @@ const connect = (url) => new Promise((done, fail) => {
     if (message.error) pending.fail(new Error(message.error.message));
     else pending.done(message.result);
   });
-  socket.addEventListener('error', () => fail(new Error(`no DevTools connection at ${url}`)));
+  socket.addEventListener('error', ({ error }) => drop(`failed: ${error?.message || 'socket error'}`));
+  socket.addEventListener('close', ({ code }) => drop(`closed with ${code}`));
   socket.addEventListener('open', () => done({
-    send: (method, params = {}) => new Promise((ok, no) => {
+    send: (method, params = {}) => within(limit, `reply to ${method}`, (ok, no) => {
+      if (lost) return no(lost);
       const id = ++next;
       waiting.set(id, { done: ok, fail: no });
       socket.send(JSON.stringify({ id, method, params }));
@@ -105,7 +122,7 @@ const launch = async () => {
     chrome.kill('SIGKILL');
   };
   Object.entries({ SIGINT: 130, SIGALRM: 142, SIGTERM: 143 }).forEach(([signal, code]) => process.once(signal, () => cut(code)));
-  const address = await new Promise((done, fail) => {
+  const address = await within(LIMIT, 'DevTools address from Chrome', (done, fail) => {
     let text = '';
     chrome.stderr.on('data', (chunk) => {
       text += chunk;
@@ -122,16 +139,28 @@ const launch = async () => {
     stop: async () => {
       const gone = new Promise((done) => chrome.once('exit', done));
       chrome.kill();
+      const force = setTimeout(() => chrome.kill('SIGKILL'), 4000);
       await gone;
+      clearTimeout(force);
       await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
   };
 };
 
-const evaluate = async (page, expression) => {
-  const { result, exceptionDetails } = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-  return result.value;
+const SLICE = 1 << 20;
+// Node's WebSocket drops a compressed reply over 4 MiB, which the picture of a detailed view passes, so every value comes
+// back as text in slices.
+export const evaluate = async (page, expression) => {
+  const run = async (code) => {
+    const { result, exceptionDetails } = await page.send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  const size = await run(`(async () => { window.__long = JSON.stringify(await (${expression})); return window.__long?.length ?? 0; })()`);
+  let text = '';
+  for (let at = 0; at < size; at += SLICE) text += await run(`window.__long.slice(${at}, ${at + SLICE})`);
+  await run('delete window.__long');
+  return size ? JSON.parse(text) : undefined;
 };
 
 const say = (...words) => { if (process.env.VERBOSE) console.error(...words); };
