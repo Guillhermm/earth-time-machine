@@ -177,6 +177,22 @@ test('the open almonds stand taller than the tropical kind and show their old le
   assert.doesNotMatch(LEAFY_FRAGMENT, /bare/, 'yellow and red leaves stay on the open ones too');
 });
 
+const boardHut = (look) => streetscape({ items: [{ kind: 'hut', path: [[0, 0], [7.2, 0]], deep: 3.8, tall: 2.6, color: [0.22, 0.16, 0.11], look }] }).body;
+// Whether anything has a corner between the two heights, along that span, from just behind the front to that depth.
+const stands = (mesh, [from, to], [low, high], depth) => corners(mesh).some(([x, y, z]) => x > from && x < to && y > low && y < high && z > 0.15 && z < depth);
+
+test('the three huts across from the school are each their own and weigh no more than three boxes of boards', () => {
+  const made = ['porch', 'whitewash', 'red'].map(boardHut);
+  assert.equal(new Set(made.map((mesh) => mesh.length)).size, 3);
+  assert.ok(made.reduce((sum, mesh) => sum + mesh.length, 0) <= 3 * boardHut('plank').length);
+});
+
+test('the dark hut has its porch open and the red one a deck the sea shows through', () => {
+  assert.ok(!stands(boardHut('porch'), [0.5, 2.4], [1.2, 1.9], 1.2), 'the wall stands back from the porch');
+  assert.ok(stands(boardHut('plank'), [0.5, 2.4], [1.2, 1.9], 4), 'a closed box has something there');
+  assert.ok(!stands(boardHut('red'), [0.5, 1.7], [1.2, 1.9], 3.8), 'nothing closes the open end');
+});
+
 test('the kiosk is an open frame: nothing fills it at chest height between its posts', () => {
   const path = [[0, 0], [6, 0]];
   const { body } = streetscape({ items: [{ kind: 'hut', path, deep: 4, tall: 3, color: [0.3, 0.2, 0.1], look: 'kiosk' }] });
@@ -1160,7 +1176,7 @@ test('every card of a crown sits on one of its boughs, and a picket fence may st
 
 test('every boat, tractor and hut fills the same room far off as near', () => {
   const pieces = [{ kind: 'tractor' }, { kind: 'boat', make: 'motorboat' }, { kind: 'boat', make: 'inflatable' },
-    ...['white', 'plank', 'kiosk'].map((look) => ({ kind: 'hut', look, deep: 4, tall: 3, color: [0.3, 0.2, 0.1] }))];
+    ...['white', 'plank', 'kiosk', 'porch', 'whitewash', 'red'].map((look) => ({ kind: 'hut', look, deep: 4, tall: 3, color: [0.3, 0.2, 0.1] }))];
   pieces.forEach((piece) => {
     const { body, far } = streetscape({ items: [{ ...piece, path: piece.kind === 'hut' ? [[0, 0], [4, 0]] : [[0, 0]] }] });
     const [near, afar] = [body, far].map((mesh) => [0, 1, 2].map((axis) => corners(mesh).reduce(([low, high], c) => [Math.min(low, c[axis]), Math.max(high, c[axis])], [Infinity, -Infinity])));
