@@ -2468,6 +2468,9 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
 uniform vec3 place;
 uniform float lies, floored;
+// The camera measured from a point, and that point: the eye, or the city's own corner for a lamp.
+uniform mat4 nearby;
+uniform vec3 origin;
 out vec3 spot;
 out vec3 ray;
 out vec3 local;
@@ -2485,17 +2488,21 @@ void main() {
   bool bank = paint.a > 5.5 && paint.a < 7.5;
   // Two meters under the ground, deeper than the nudge toward the eye below.
   if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
+  // The place is taken from the origin before the corner is added. At city coordinates single precision is millimeters, and
+  // the depth of a corner put through the whole camera comes out wrong by decimeters: a pane lost to the wall behind it.
+  vec2 off = (place.xy - origin.xz) + spin * corner.xz;
+  vec3 from = vec3(off.x, spot.y - origin.y, off.y);
   // From the eye, as for the leaves of the trees: card normals taken from city-wide places are noise up close.
   ray = spot - eye;
   local = corner;
   dye = paint;
   shining = thrown <= 0.0 && dye.a > 21.5 ? sunAt(spot, vec3(0.0, 1.0, 0.0)) : 1.0;
-  gl_Position = camera * vec4(spot, 1.0);
-  if (floored > 0.5) gl_Position.z -= 0.0003 * gl_Position.w;
+  gl_Position = nearby * vec4(from, 1.0);
+  if (floored > 0.5) gl_Position.z -= 0.0003 * floored * gl_Position.w;
   // Bank rock: the ground's 28 m triangles stand above heightAt by the river and would bite straight notches out of its foot,
   // so its depth is taken half a meter nearer the eye.
   if (bank) {
-    vec4 nearer = camera * vec4(spot + normalize(eye - spot) * min(0.5, 0.05 * distance(eye, spot)), 1.0);
+    vec4 nearer = nearby * vec4(from + normalize(eye - spot) * min(0.5, 0.05 * distance(eye, spot)), 1.0);
     gl_Position.z = nearer.z / nearer.w * gl_Position.w;
   }
 }`;

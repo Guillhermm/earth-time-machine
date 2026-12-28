@@ -2,9 +2,10 @@ import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap, floorRank } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
+import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
 import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
@@ -454,7 +455,7 @@ const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'ut
 
 test('the scene reaches each model as far as its items go and skips it only past that', () => {
   assert.match(scene, /const reach = reachOf\(one\);/);
-  assert.match(scene, /monument: \{ \.\.\.one, \.\.\.parts, place: one, swaps: swapped\(one\), reach,/);
+  assert.match(scene, /monument: \{ \.\.\.one, \.\.\.parts, place: one, rank: floorRank\(placed\.indexOf\(one\)\), swaps: swapped\(one\), reach,/);
   assert.match(scene, /const off = one\.swaps \? !modeled\.has\(one\.place\) \|\| \(cast && tooFar\(one, eye, clearance, cast\)\) : tooFar\(one, eye, clearance, limit\);/);
   // A street behind the view is left out by a smaller margin than a monument, which keeps the far views within budget.
   assert.match(scene, /if \(off \|\| !sees\(x, heightAt\(x, z\), z, \(model === 'street' \? 30 : 130\) \+ reach\)\) return;/);
@@ -1955,6 +1956,58 @@ test('a street that finishes arriving between the two rounds is drawn whole in t
   const crossing = (place, at) => (at === undefined && asked++ ? 1 : 0.9);
   assert.deepEqual(drawn(crossing), drawn(() => 0.9));
   assert.match(scene, /const arrived = \(one, now = performance\.now\(\) \/ 1000\)/);
+});
+
+test('two streets whose floors lie in one plane are never drawn at the same depth there', () => {
+  const cells = new Map();
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const apart = ([A, B]) => [A, B].some((T) => T.some((from, i) => {
+    const to = T[(i + 1) % 3];
+    const axis = [from[1] - to[1], to[0] - from[0]];
+    const span = (P) => P.map((q) => q[0] * axis[0] + q[1] * axis[1]);
+    const [u, v] = [span(A), span(B)];
+    return Math.min(Math.max(...u), Math.max(...v)) - Math.max(Math.min(...u), Math.min(...v)) <= 0.01 * Math.hypot(...axis);
+  }));
+  const tied = new Map();
+  streets.forEach((s) => s.items.forEach((item) => {
+    for (let t = shaped(item).floor, i = 0; i < t.length; i += 30) {
+      const flat = [0, 10, 20].map((o) => [s.x + t[i + o], s.z + t[i + o + 2]]);
+      const y = t[i + 1];
+      if (Math.abs(t[i + 11] - y) > 0.001 || Math.abs(t[i + 21] - y) > 0.001) continue;
+      if (Math.abs(cross([flat[1][0] - flat[0][0], flat[1][1] - flat[0][1]], [flat[2][0] - flat[0][0], flat[2][1] - flat[0][1]])) < 0.002) continue;
+      const span = (k) => [Math.floor(Math.min(...flat.map((q) => q[k]))), Math.floor(Math.max(...flat.map((q) => q[k])))];
+      const [[x0, x1], [z0, z1]] = [span(0), span(1)];
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+        const key = `${x},${z}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).forEach((other) => {
+          if (other.s !== s && Math.abs(other.y - y) < 0.002 && !tied.has(`${other.s.id} ${s.id}`) && !apart([flat, other.flat])) tied.set(`${other.s.id} ${s.id}`, [other.s, s]);
+        });
+        cells.get(key).push({ s, y, flat });
+      }
+    }
+  }));
+  assert.ok(tied.size > 5, `${tied.size}`);
+  const rank = (s) => floorRank(placed.indexOf(s));
+  assert.deepEqual([...tied].filter(([, [a, b]]) => rank(a) === rank(b)).map(([ids]) => ids), []);
+});
+
+// Put through the whole camera, a corner of the city lands centimeters from where it is in single precision.
+test('a pane eight millimeters before its wall stays before it, in single precision, anywhere in the city', () => {
+  const view = { x: 29041.9, z: 2983.4, distance: 12, yaw: 47.3, pitch: -6 };
+  const eye = eyeOf(view, () => 0).map(Math.fround);
+  const matrix = viewMatrix(view, [0, 0, 0], 1.7, 1.8);
+  const f = Math.fround;
+  const depth = (point) => {
+    const off = point.map((v, k) => f(f(v) - eye[k]));
+    const row = (r) => f(f(f(f(matrix[r] * off[0]) + f(matrix[4 + r] * off[1])) + f(matrix[8 + r] * off[2])) + matrix[12 + r]);
+    return f(row(2) / row(3));
+  };
+  const ahead = [Math.sin(47.3 * Math.PI / 180), 0, -Math.cos(47.3 * Math.PI / 180)];
+  for (let away = 2; away < 40; away += 0.37) {
+    const at = (back) => [eye[0] + ahead[0] * (away + back), 3, eye[2] + ahead[2] * (away + back)];
+    assert.ok(depth(at(0)) < depth(at(0.008)), `${away}`);
+  }
 });
 
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {

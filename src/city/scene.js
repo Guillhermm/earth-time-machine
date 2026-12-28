@@ -17,7 +17,7 @@ import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard, isStone } from './detail.js';
 import { coverage, walkShelf } from './walks.js';
-import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf, floorRank } from './landmarks.js';
 import { createLamps, lampStamp, MOVERS, planLamps, SUN } from './light.js';
 import { createGroundMask } from './groundmask.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
@@ -656,7 +656,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const leafy = Object.values(parts).some((list) => list.some(({ cards }) => cards));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
-    return { floors, monument: { ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0, names: Object.keys(parts) } };
+    return { floors, monument: { ...one, ...parts, place: one, rank: floorRank(placed.indexOf(one)), swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0, names: Object.keys(parts) } };
   };
   const groundsOf = (one, shapes) => (shapes.floor ?? []).map((mesh) => Float64Array.from(coverage(mesh, one)));
   const hang = (one, shapes) => assemble(one, Object.fromEntries(Object.entries(shapes).map(([name, list]) => [name, list.map(weave)])), groundsOf(one, shapes));
@@ -869,6 +869,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const clearance = eye[1] - heightAt(eye[0], eye[2], moment.sea);
     const camera = viewMatrix(view, eye, w / h, clearance);
     let sees = lens(camera);
+    const fromEye = viewMatrix(view, [0, 0, 0], w / h, clearance);
     // The camera in use, and whether it is a lamp's, drawing what casts onto a sun map.
     let seeing = camera, casting = false, texel = 0;
     clearLots(moment.year);
@@ -891,6 +892,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const use = ({ handle, at }, cast = 0) => {
       gl.useProgram(handle);
       gl.uniformMatrix4fv(at('camera'), false, seeing);
+      gl.uniformMatrix4fv(at('nearby'), false, casting ? seeing : fromEye);
+      gl.uniform3fv(at('origin'), casting ? [0, 0, 0] : eye);
       sunMaps.upload(at, casting);
       groundMask.upload(at);
       gl.uniform1i(at('materials'), MATERIAL_UNIT);
@@ -1000,7 +1003,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
             gl.uniform4f(at('band'), ...band);
             gl.uniform3f(at('place'), x, z, turn);
             gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
-            gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
+            gl.uniform1f(at('floored'), part === 'floor' ? 1 + (one.rank ?? 0) : 0);
             runs.forEach(([array, first, length]) => {
               gl.bindVertexArray(array);
               gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, first * 2);
