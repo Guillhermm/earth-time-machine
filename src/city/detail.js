@@ -269,9 +269,10 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
 // Dead leaves lying about the foot of a plant, each pointed, curled at one tip and of its own brown.
 const FALLEN = [[0.42, 0.29, 0.13], [0.33, 0.21, 0.11], [0.55, 0.42, 0.16], [0.24, 0.17, 0.1]];
 // The outline of a fallen leaf: from the stalk, how far along it and how far to each side, out to the point.
-const BLADE = [[-0.95, 0], [-0.45, 0.46], [0.2, 0.5], [1, 0.02], [0.3, -0.48], [-0.4, -0.42]];
+const BLADE = [[-0.95, 0], [-0.4, 0.48], [0.4, 0.38], [1, 0.02], [0, -0.46]];
 // y and lift lay them on a floor other than the soil, flatter than under a plant.
-export const litter = ([x, z], reach, many, seed, y = 0, lift = 1) => Array.from({ length: many }, (_, i) => {
+// A blade takes five corners where a square took four: three leaves in four keep the streets at their weight.
+export const litter = ([x, z], reach, many, seed, y = 0, lift = 1) => Array.from({ length: Math.floor(many * 0.76) }, (_, i) => {
   const n = seed * 131 + i;
   const [a, turn, far] = [luck(n, 65) * Math.PI * 2, luck(n, 66) * Math.PI * 2, reach * Math.sqrt(luck(n, 67))];
   const [long, high] = [0.04 + 0.045 * luck(n, 68), (0.012 + 0.014 * luck(n, 69)) * lift];

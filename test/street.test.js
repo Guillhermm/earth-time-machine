@@ -1370,10 +1370,10 @@ test('grass can stand on raised ground and grow tall, and fallen leaves can be l
   assert.ok(Math.abs(Math.min(...raised) - Math.min(...low) - 0.2) < 0.01);
   assert.ok(Math.max(...raised) - Math.min(...raised) > (Math.max(...low) - Math.min(...low)) * 1.7);
   const leaves = litter([10, 10], 1, 40, 3, 0.297, 0.04);
-  // Each has a leaf's outline: six corners, longer than it is wide, not a square.
-  assert.equal(leaves.length, 40 * 120);
-  const first = Array.from({ length: 12 }, (_, i) => `${leaves[i * 10].toFixed(5)} ${leaves[i * 10 + 2].toFixed(5)}`);
-  assert.equal(new Set(first).size, 6);
+  // Each has a leaf's outline: five corners, longer than it is wide, not a square.
+  assert.equal(leaves.length, 30 * 90);
+  const first = Array.from({ length: 9 }, (_, i) => `${leaves[i * 10].toFixed(5)} ${leaves[i * 10 + 2].toFixed(5)}`);
+  assert.equal(new Set(first).size, 5);
   const points = Array.from({ length: leaves.length / 10 }, (_, i) => leaves.slice(i * 10, i * 10 + 3));
   assert.ok(points.every(([x, y, z]) => y >= 0.297 && y < 0.3 && Math.hypot(x - 10, z - 10) < 1.11));
 });
