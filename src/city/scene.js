@@ -687,7 +687,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const rising = new Map();
   // Set once the city has its first view, before which a street may appear whole.
   let open = false;
-  const arrived = (one) => Math.min(1, (performance.now() / 1000 - (born.get(one) ?? -Infinity)) / ARRIVE);
+  const arrived = (one, now = performance.now() / 1000) => Math.min(1, (now - (born.get(one) ?? -Infinity)) / ARRIVE);
   const onDemand = createStreets(placed.filter(coming), {
     limit: GATES,
     workers,
@@ -950,7 +950,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       let current = null;
       // Everything that discards is drawn after everything that does not. One discarding mesh among the others costs the GPU
       // the hidden surfaces it would have left out, which on these streets was 8 to 11 ms a frame.
-      (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => drawOrder(monuments, eye).forEach((one) => {
+      const ordered = drawOrder(monuments, eye);
+      (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => ordered.forEach((one) => {
         const { model, x, z, turn, from, to, lies, reach } = one;
         // Only the floors of a sown street are laid for depth: they lie in many patches, one over another.
         if (part === 'floor' && solidOnly && !one.sown) return;
@@ -963,7 +964,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         if (off || !sees(x, heightAt(x, z), z, (model === 'street' ? 30 : 130) + reach)) return;
         // Half faded in it casts nothing yet: its estimated houses still do.
         if (cast && model === 'street' && !landed.has(one.place)) return;
-        const coming = arrived(one.place);
+        // Both rounds have to find a street as far in as each other, or one that arrives between them lacks a half.
+        const coming = arrived(one.place, now);
         const fading = lod.kept < 1 || coming < 1;
         const other = lod.shape === 'far' ? one[part] : one.far;
         const drawn = coming < 1 ? [[shape, takes(coming)]] : fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]];

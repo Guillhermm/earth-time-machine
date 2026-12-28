@@ -863,7 +863,9 @@ test('the lighter shapes are taken from past the ground the pieces cover, and th
   const at = (name, x, leafy = false) => ({ name, box: [x, x + 1, 0, 1], leafy });
   const order = drawOrder([{ name: 'church' }, at('leaves', 1, true), at('far', 40), at('close', 2), { name: 'pier' }], [0, 0, 0]).map((one) => one.name);
   assert.deepEqual(order, ['church', 'pier', 'close', 'far', 'leaves']);
-  assert.match(scene, /drawOrder\(monuments, eye\)\.forEach/);
+  const street = (name, x) => ({ model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, place: {}, box: [x, x + 1, 0, 1], body: [{ array: name, count: 3, cards: 0 }] });
+  const painted = honored([[0, 0, 0]], false, 0, "honor('body', 0);", { monuments: [street('far', 40), street('close', 2)] })[0];
+  assert.deepEqual(painted.map((d) => d.array), ['close', 'far']);
   assert.match(scene, /box: parts\.far && boxOf\(one\),/);
 });
 
@@ -1944,6 +1946,15 @@ test('no street draws anything opaque after the first thing it draws that discar
       assert.ok(programs.length > 0 && programs.slice(first < 0 ? programs.length : first).every((p) => discarding.has(p)), `${then} ${programs}`);
     }
   }
+});
+
+test('a street that finishes arriving between the two rounds is drawn whole in that frame', () => {
+  const drawn = (arrived) => honored([[0, 0, 0]], true, 0, "honor('body', 0);", { arrived })[0].map((d) => [d.array, d.program, d.count]);
+  let asked = 0;
+  // A clock of its own says 0.9 the first time and 1 after; told the frame's time it says 0.9 both times.
+  const crossing = (place, at) => (at === undefined && asked++ ? 1 : 0.9);
+  assert.deepEqual(drawn(crossing), drawn(() => 0.9));
+  assert.match(scene, /const arrived = \(one, now = performance\.now\(\) \/ 1000\)/);
 });
 
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
