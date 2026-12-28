@@ -1296,7 +1296,7 @@ test('the role a stem carries is painted as bark by the shader of the street, cr
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     compile(LANDMARK_FRAGMENT, [], {
       noise3: () => noise3, noise: () => 0.5, hash: () => 0, fwidth: () => 0.001, dFdx: slope([1, 0, 0]), dFdy: slope([0, 0, -1]), sign: Math.sign,
-      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], shaded: (c) => c, hazed: (c) => c, lightOn: () => [1, 1, 1], sunAt: () => 1, sunOnRoad: () => 1, vec4: (c) => painted.push(c),
+      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], shaded: (c) => c, hazed: (c) => c, lightOn: () => [1, 1, 1], sunAt: () => 1, vec4: (c) => painted.push(c),
     }).run(branches, { color: null, dye: [1, 0.5, 0.02, role], n: [0, 1, 0], sun: [0, 1, 0], spot: [0, 0, 0], ray: [0, 0, 0], local: [0, 1, 0] }, []);
     return painted[0];
   };

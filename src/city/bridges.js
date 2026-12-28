@@ -1,5 +1,5 @@
 import { LOOSE, coat, front, luck, shade } from './detail.js';
-import { tri } from './shapes.js';
+import { box, tri } from './shapes.js';
 
 // The bridges of the map up to LONG_BRIDGE, all built the same way. Only the small one over the creek on the riverside street appears in street
 // photos; the form of the others is illustration. Their many pieces are one box, one stone and one weed drawn over and over
@@ -14,9 +14,7 @@ const CONCRETE = [0.62, 0.6, 0.55];
 const WORN = [0.45, 0.44, 0.41];
 const TIMBER = [0.4, 0.36, 0.29];
 const SILVERED = [0.55, 0.54, 0.5];
-const NEW_WOOD = [0.53, 0.43, 0.3];
-const NAIL = [0.17, 0.13, 0.11];
-const RUST = [0.34, 0.2, 0.11];
+const NEW_WOOD = [0.52, 0.47, 0.38];
 const DAMP_WOOD = [0.68, 0.7, 0.6];
 const GRIME = [0.7, 0.68, 0.6];
 const EARTH = [0.42, 0.33, 0.22];
@@ -49,29 +47,51 @@ const longOf = ([ax, az, bx, bz]) => Math.hypot(bx - ax, bz - az);
 // The rows of the bridges too long to be built here, as the card takes them.
 export const longDecks = (data, city) => Uint16Array.from(rowsOf(data).filter((row) => longOf(endsOf(row, city)) > LONG_BRIDGE).flatMap((row) => [...row]));
 
-// Whether a road of the map leads on from an end of a deck, `out` being the way the deck points there.
-const carriedOn = (roads, city, [x, z], [dx, dz]) => {
+// Side of the squares by which the roads near the deck ends are found, and how far past its square a road still counts.
+const BY = 256;
+const SPARE = 24;
+
+// For each deck end the rows of roads.bin that pass near it. One look at each of the city's roads, and nothing made for
+// those elsewhere.
+const roadsBy = (roads, { width, depth }, ends) => {
+  const [sx, sz] = [width / 65535, depth / 65535];
+  const wanted = new Map(ends.map(([x, z]) => [Math.floor(x / BY) * 4096 + Math.floor(z / BY), []]));
   for (let i = 0; i < roads.length; i += 6) {
-    const [ax, az, bx, bz] = endsOf(roads.subarray(i, i + 4), city);
-    // Quick to pass over: no stretch of the table is longer than this.
-    if (Math.abs(ax - x) > 400 || Math.abs(az - z) > 400) continue;
-    const [vx, vz] = [bx - ax, bz - az];
-    for (const [px, pz] of [[x + dx * 2, z + dz * 2], [x, z]]) {
-      const f = Math.min(1, Math.max(0, ((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz || 1)));
-      if (Math.hypot(px - ax - vx * f, pz - az - vz * f) > 1.5) continue;
-      // A stretch that only runs back under the deck does not count.
-      const reach = Math.max((ax - x) * dx + (az - z) * dz, (bx - x) * dx + (bz - z) * dz);
-      const aside = Math.max(Math.abs((ax - x) * dz - (az - z) * dx), Math.abs((bx - x) * dz - (bz - z) * dx));
-      if (reach > 1 || aside > 3) return true;
+    const ax = roads[i] * sx;
+    const az = roads[i + 1] * sz;
+    const bx = roads[i + 2] * sx;
+    const bz = roads[i + 3] * sz;
+    const right = Math.floor(((ax > bx ? ax : bx) + SPARE) / BY);
+    const far = Math.floor(((az > bz ? az : bz) + SPARE) / BY);
+    for (let u = Math.floor(((ax < bx ? ax : bx) - SPARE) / BY); u <= right; u++) {
+      for (let v = Math.floor(((az < bz ? az : bz) - SPARE) / BY); v <= far; v++) wanted.get(u * 4096 + v)?.push(i);
     }
   }
-  return false;
+  return ([x, z]) => (wanted.get(Math.floor(x / BY) * 4096 + Math.floor(z / BY)) ?? []).map((i) => endsOf(roads.subarray(i, i + 4), { width, depth }));
 };
+
+const off = (x, z, [ax, az, bx, bz]) => {
+  const [vx, vz] = [bx - ax, bz - az];
+  const f = Math.min(1, Math.max(0, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+  return Math.hypot(x - ax - vx * f, z - az - vz * f);
+};
+
+// Whether a road of the map leads on from an end of a deck, `out` being the way the deck points there.
+const carriedOn = (near, [x, z], [dx, dz]) => near.some((road) => {
+  const [ax, az, bx, bz] = road;
+  if (off(x + dx * 2, z + dz * 2, road) > 1.5 && off(x, z, road) > 1.5) return false;
+  // A stretch that only runs back under the deck does not count.
+  const reach = Math.max((ax - x) * dx + (az - z) * dz, (bx - x) * dx + (bz - z) * dz);
+  const aside = Math.max(Math.abs((ax - x) * dz - (az - z) * dx), Math.abs((bx - x) * dz - (bz - z) * dx));
+  return reach > 1 || aside > 3;
+});
 
 // Each bridge of bridges.bin as a landmark: its middle, its heading and the ground under the places that shape it, all
 // heights from the ground at the middle, which is where the shader stands it.
-export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) => rowsOf(data).map((row, i) => {
-  const [ax, az, bx, bz] = endsOf(row, city);
+export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) => {
+  const built = rowsOf(data).map((row) => ({ row, at: endsOf(row, city) }));
+  const around = roadsBy(roads, city, built.filter(({ row, at }) => row[4] > FOOT_WIDE * 100 && longOf(at) <= LONG_BRIDGE).flatMap(({ at: [ax, az, bx, bz] }) => [[ax, az], [bx, bz]]));
+  return built.map(({ row, at: [ax, az, bx, bz] }, i) => {
   const wide = row[4] / 100;
   const [x, z, long] = [(ax + bx) / 2, (az + bz) / 2, longOf([ax, az, bx, bz])];
   if (long < 1 || long > LONG_BRIDGE) return null;
@@ -83,19 +103,25 @@ export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) =>
   const half = long / 2;
   const at = (s) => heightAt(x + cos * s, z + sin * s) - base;
   const steps = Math.max(2, Math.ceil(long / 0.6));
-  const dead = [-1, 1].map((side) => !foot && roads.length > 0 && !carriedOn(roads, city, [x + cos * half * side, z + sin * half * side], [cos * side, sin * side]));
+  const tips = [-1, 1].map((side) => [x + cos * half * side, z + sin * half * side]);
+  const near = !foot && roads.length > 0 ? tips.map(around) : null;
+  const dead = [-1, 1].map((side, e) => Boolean(near) && !carriedOn(near[e], tips[e], [cos * side, sin * side]));
   const ramps = dead.map((ends) => (ends ? TRACK : ramp));
+  // Where the road turns away at the end, the approach runs past it onto open ground.
+  const turned = [-1, 1].map((side, e) => Boolean(near) && !dead[e]
+    && !near[e].some((road) => off(tips[e][0] + cos * 7 * side, tips[e][1] + sin * 7 * side, road) < wide / 2));
   const items = [{ kind: 'span', path: [[-cos * (half + ramps[0]), -sin * (half + ramps[0])], [cos * (half + ramps[1]), sin * (half + ramps[1])]] }];
   const seen = SEEN.find(({ lon, lat }) => Math.hypot(((lon - city.west) / (city.east - city.west)) * city.width - x, ((city.north - lat) / (city.north - city.south)) * city.depth - z) < 3);
   return {
-    model: 'bridge', sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead,
+    model: 'bridge', sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead, turned,
     // The year the road along it opens (mark_highway.py), or the one it is first seen in.
     from: seen?.from ?? (row[5] || SINCE), to: Infinity, items,
     under: Array.from({ length: steps + 1 }, (_, k) => at((k / steps) * long - half)),
     approach: [-1, 1].map((side, e) => [0, 0.5, 1].map((f) => at(side * (half + f * ramps[e])))),
     beyond: [at(-half - 12), at(half + 12)],
   };
-}).filter(Boolean);
+  }).filter(Boolean);
+};
 
 // The deck rests on the higher bank, and higher still when the road beyond it climbs.
 export const deckOf = ({ wide, approach, beyond }) =>
@@ -217,10 +243,13 @@ const course = (one, F, deck, light) => {
 const ramp = (one, F, side, deck, light) => {
   const foot = one.wide <= FOOT_WIDE;
   const dead = one.dead?.[side < 0 ? 0 : 1];
+  const turned = one.turned?.[side < 0 ? 0 : 1];
+  // Where the pavement gives out along the approach: at once on a track, past the road it meets where that turns away.
+  const end = dead ? 0.16 : turned ? 0.64 : 1;
   const half = one.wide / 2;
   const at = slope(one, side, deck);
   const { long } = at(0);
-  const rows = light ? (dead ? 4 : 2) : Math.ceil(long / 0.5);
+  const rows = light ? (dead || turned ? 6 : 2) : Math.ceil(long / 0.5);
   const across = foot ? (light ? [-1, 0, 1] : [-1, -0.62, -0.2, 0.2, 0.62, 1]) : light ? [-1, -0.8, 0, 0.8, 1] : ACROSS;
   const seed = one.seed * 13 + side * 5 + 9;
   // Each row across: the foot of one shoulder, the walked surface and the foot of the other.
@@ -244,8 +273,13 @@ const ramp = (one, F, side, deck, light) => {
         const earth = shade(EARTH, 0.85 + 0.3 * luck(seed + r * 3, k));
         const ruts = Math.abs(Math.abs(v) - 0.45) < 0.2 ? 0 : 1;
         color = mix(mix(color, earth, smooth(0.04, 0.3, f + 0.12 * (luck(seed + r, k) - 0.5))), GRASS, smooth(0.4, 0.9, f) * (0.35 + 0.65 * ruts));
+      } else if (turned) {
+        // Tongues of earth and grass run along the way, each column of the face its own length.
+        const ragged = f + 0.4 * (luck(seed + k * 11, 1) - 0.5) + 0.16 * (luck(seed + r * 5, k) - 0.5);
+        const soil = mix(shade(SAND, 0.9 + 0.2 * luck(seed + r, k + 3)), shade(EARTH, 0.85 + 0.3 * luck(seed + r * 3, k)), smooth(0.68, 0.85, ragged));
+        color = mix(mix(color, soil, smooth(0.5, 0.7, ragged)), GRASS, smooth(0.85, 1.05, ragged));
       }
-      return [F.at(s, o, p.top + (light ? 0.03 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
+      return [F.at(s, o, p.top + (light ? 0.03 : turned ? 0.035 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
     });
     const bank = (edge, k) => [F.at(p.s + jitter(30 + k, 0.4), edge * (wide + spread), p.ground - 0.12), shade(GRASS, 0.88 + 0.22 * luck(seed + r * 7, k + 20))];
     return [bank(-1, 0), ...surface, bank(1, 1)];
@@ -255,15 +289,21 @@ const ramp = (one, F, side, deck, light) => {
     const [a, b] = [grid[r], next];
     const f = (r + 0.5) / rows;
     // Over a track the faces are loose, and less of them hold the farther it goes.
-    const paved = !foot && !(dead && f > 0.16);
-    const middle = paved ? ASPHALT_ROLE : foot ? coat(WORN, 'concrete')[3] : loose(0.98 * (1 - smooth(0.55, 1, f)));
+    const paved = !foot && f <= end;
+    const middle = paved ? ASPHALT_ROLE : foot ? coat(WORN, 'concrete')[3] : loose(0.98 * (1 - smooth(turned ? 0.7 : 0.55, 1.02, f)));
     const last = a.length - 1;
     const shoulder = dead ? loose(0.9 * (1 - smooth(0.5, 1, f))) : loose(0);
     // Both kinds of surface never meet inside one face: the number that tells them apart would be blended across it.
     const edges = foot
       ? sewn(a.slice(1, 3), b.slice(1, 3), loose(0.98), side < 0).concat(sewn(a.slice(last - 2, last), b.slice(last - 2, last), loose(0.98), side < 0))
       : [];
-    const walked = foot ? sewn(a.slice(2, last - 1), b.slice(2, last - 1), middle, side < 0) : sewn(a.slice(1, last), b.slice(1, last), middle, side < 0);
+    // Where the road turns away the asphalt gives out column by column, so that no line across it ends it.
+    const broken = () => Array.from({ length: last - 2 }, (_, k) => {
+      const reach = f - 0.3 * (luck(seed + k * 7, 3) - 0.5);
+      const role = reach <= end ? ASPHALT_ROLE : loose(0.98 * (1 - smooth(0.68, 1.02, reach)));
+      return sewn(a.slice(k + 1, k + 3), b.slice(k + 1, k + 3), role, side < 0);
+    }).flat();
+    const walked = foot ? sewn(a.slice(2, last - 1), b.slice(2, last - 1), middle, side < 0) : turned ? broken() : sewn(a.slice(1, last), b.slice(1, last), middle, side < 0);
     return [...sewn(a.slice(0, 2), b.slice(0, 2), shoulder, side < 0), ...edges, ...walked, ...sewn(a.slice(last - 1), b.slice(last - 1), shoulder, side < 0)];
   });
 };
@@ -288,6 +328,36 @@ const overgrown = (one, put, side, deck) => {
     const off = (luck(seed, i + 302) - 0.5) * 2;
     put.stone(p.s, Math.sign(off) * half * (0.88 + 0.2 * Math.abs(off)), p.top - 0.01, 0.04 + 0.07 * luck(seed, i + 301) ** 2, seed * 71 + i);
   });
+};
+
+// A board one meter each way standing on its foot, its length along z: soft runs of grain lengthwise, its middle worn
+// pale by feet, fading out to the ends, and two nail heads over each beam.
+export const plankShape = (v) => {
+  const seed = 877 + v * 41;
+  const role = coat([1, 1, 1], 'earth')[3];
+  const [across, along] = [8, 8];
+  const point = (x, y, z, tone) => [x, y, z, 0, 1, 0, ...tone, role];
+  const corner = (i, j) => {
+    const [x, z] = [i / across - 0.5, j / along - 0.5];
+    const grain = 0.14 * (luck(seed, i) - 0.5) + 0.05 * (drift(j * 0.45, seed + i * 7) - 0.5);
+    const feet = 0.1 * Math.exp(-(((z - 0.1 * (luck(seed, 90) - 0.5)) / 0.24) ** 2));
+    const tone = Math.min(1.2, 0.95 + grain + feet);
+    // The runs wander a little: a straight one reads as ruled.
+    return point(x + (i && i < across ? 0.04 * (drift(j * 0.6, seed + i) - 0.5) : 0), 1, z, [tone, tone, tone]);
+  };
+  const quad = (a, b, c, d) => [a, c, d, a, d, b].flat();
+  const top = Array.from({ length: across }, (_, i) => Array.from({ length: along }, (_, j) => quad(corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)))).flat(2);
+  // Rusted heads, a centimeter and a half on a board of a usual size.
+  const nails = [-1, 1].flatMap((edge) => [-0.2, 0.2].flatMap((x, k) => {
+    const [cx, cz] = [x + 0.08 * (luck(seed, k + edge + 30) - 0.5), edge * 0.37];
+    const rust = luck(seed, k * 3 + edge + 40) > 0.5 ? [0.55, 0.36, 0.24] : [0.34, 0.3, 0.28];
+    const at = (dx, dz) => point(cx + dx * 0.045, 1.01, cz + dz * 0.0035, rust);
+    return quad(at(-1, -1), at(1, -1), at(-1, 1), at(1, 1));
+  }));
+  const whole = box([-0.5, 0, -0.5], [0.5, 1, 0.5], coat([0.85, 0.85, 0.85], 'earth'));
+  // box() has its own top, which the grain above replaces.
+  const sides = Array.from({ length: whole.length / 30 }, (_, k) => whole.slice(k * 30, k * 30 + 30)).filter((face) => !(face[1] === 1 && face[11] === 1 && face[21] === 1));
+  return [...top, ...nails, ...sides.flat()];
 };
 
 // What holds each end: a concrete face going into the bank, wings turned back along the sides and stones at its foot.
@@ -336,35 +406,16 @@ const footbridge = (one, put, deck, light) => {
       const top = deck - 0.014 * luck(i, one.seed);
       const tone = i === fresh ? shade(NEW_WOOD, 0.95 + 0.1 * luck(i, 2)) : wood(i + 40);
       const ends = [-half - 0.06 * luck(i, 3), half + 0.06 * luck(i, 4)];
-      // A plank that has warped stands proud at one end; the feet of years have worn the middle of each pale and low.
-      const warp = luck(i, one.seed + 12) > 0.86 ? 0.016 : 0;
-      const trod = [-half * (0.12 + 0.5 * luck(i, 8)), half * (0.12 + 0.5 * luck(i, 9))];
-      const cuts = [ends[0], trod[0], trod[1], ends[1]];
-      // The grain of the card's timber lies along the world, not along a plank: here it is laid on, run by run.
-      const rise = (k) => (k === 1 ? -0.004 : k === 2 ? warp : 0);
-      [shade(tone, 0.95), shade(tone, 1.05 + 0.08 * luck(i, 10)), shade(tone, 0.92)].forEach((color, k) =>
-        put.box(a, b, cuts[k], cuts[k + 1], top - 0.045, top + rise(k), color));
-      Array.from({ length: 7 }, (_, g) => {
-        const n = i * 7 + g;
-        const x = a + 0.012 + (b - a - 0.024) * luck(n, 21);
-        const from = ends[0] + (ends[1] - ends[0]) * 0.75 * luck(n, 22);
-        const to = Math.min(ends[1] - 0.01, from + 0.12 + 0.55 * luck(n, 23));
-        const k = from < trod[0] ? 0 : from < trod[1] ? 1 : 2;
-        put.box(x - 0.002, x + 0.002 + 0.004 * luck(n, 24), from, to, top - 0.01, top + Math.max(0, rise(k)) + 0.0015, shade(tone, g % 3 ? 0.83 : 1.12));
-      });
-      // Two nails into each beam, their heads rusted, and a stain of rust about some.
-      [-1, 1].forEach((edge) => [0.3, 0.7].forEach((f, k) => {
-        const [x, o] = [a + (b - a) * f, edge * (half - 0.22) + 0.03 * (luck(i, edge + k + 20) - 0.5)];
-        const up = top + (edge > 0 ? warp : 0);
-        put.box(x - 0.009, x + 0.009, o - 0.009, o + 0.009, up - 0.01, up + 0.003, NAIL, 'timber');
-        if (luck(i * 4 + k, edge + 30) > 0.6) put.box(x - 0.016, x + 0.016, o - 0.014, o + 0.014, up - 0.01, up + 0.001, RUST, 'timber');
-      }));
-      // A split along the grain from one end.
-      if (luck(i, one.seed + 15) > 0.7) {
+      // A board that has warped stands proud of its neighbors.
+      const warp = luck(i, one.seed + 12) > 0.86 ? 0.01 : 0;
+      // One board, one tone from rail to rail: its grain, the wear of its middle and its nails are in its shape.
+      put.plank(a, b, ends[0], ends[1], top - 0.045, top + warp, tone, i);
+      // A short split along the grain, from an end.
+      if (luck(i, one.seed + 15) > 0.82) {
         const end = luck(i, 16) > 0.5 ? 1 : 0;
         const x = a + (b - a) * (0.3 + 0.4 * luck(i, 17));
-        const into = ends[end] + (end ? -1 : 1) * (0.14 + 0.3 * luck(i, 18));
-        put.box(x - 0.003, x + 0.003, Math.min(ends[end], into), Math.max(ends[end], into), top - 0.01, top + (end ? warp : 0) + 0.002, shade(tone, 0.35));
+        const stop = ends[end] + (end ? -1 : 1) * (0.05 + 0.11 * luck(i, 18));
+        put.box(x - 0.0015, x + 0.0015, Math.min(ends[end], stop), Math.max(ends[end], stop), top - 0.01, top + warp + 0.001, shade(tone, 0.55));
       }
       s += wide;
     }
@@ -388,8 +439,7 @@ const footbridge = (one, put, deck, light) => {
       const paint = wood(i + edge * 30 + Math.round(up * 100), 1.04);
       put.box(stands[i] - 0.03, b + 0.03, out - 0.035, out + 0.035, deck + up + sag, deck + up + sag + 0.085, paint);
       // Checks opened along the top of a rail by sun and rain.
-      const from = stands[i] + (b - stands[i]) * 0.6 * luck(i, up * 9 + edge);
-      put.box(from, from + 0.2 + 0.4 * luck(i, up * 5), out - 0.004, out + 0.004, deck + up + sag + 0.07, deck + up + sag + 0.087, shade(paint, 0.5));
+      if (luck(i, up * 9 + edge) > 0.7) put.box(stands[i] + 0.03, stands[i] + 0.1 + 0.14 * luck(i, up * 5), out - 0.002, out + 0.002, deck + up + sag + 0.07, deck + up + sag + 0.086, shade(paint, 0.6));
     }));
   });
   places(one.long, 3.2).slice(1, -1).forEach((s) => [-1, 1].forEach((edge) =>
@@ -452,6 +502,7 @@ export const bridgePieces = (one) => {
   const place = (name, s, o, y, size, color, band) => out.push({ name, from: one.from, to: one.to, about, band,
     row: [one.x + cos * s + sin * o, one.z + sin * s - cos * o, one.base + y, one.turn, ...size, 1, ...color] });
   const putting = (band, fine) => ({
+    plank: (s0, s1, o0, o1, y0, y1, color, n) => place(`plank-${n % 4}`, (s0 + s1) / 2, (o0 + o1) / 2, y0, [s1 - s0, y1 - y0, o1 - o0], color, band),
     box: (s0, s1, o0, o1, y0, y1, color, kind = 'concrete') => place(`box-${kind}`, (s0 + s1) / 2, (o0 + o1) / 2, y0, [s1 - s0, y1 - y0, o1 - o0], color, band),
     stone: (s, o, y, size, n) => fine && place(`stone-${n % 3}`, s, o, y, [size, size, size], shade(STONE, 0.8 + 0.4 * luck(n, 20)), [0, PIECES_NEAR]),
     // Blades for the most part, with a broader leaf now and then.

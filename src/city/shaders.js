@@ -2914,14 +2914,6 @@ float emerged(vec3 p) {
   // Noise wants small numbers: at city coordinates its finest octaves turn to speckle.
   return p.y - level + 0.05 * (noise(mod(p.xz, 512.0) * 0.9 + time * 0.3) - 0.5);
 }
-// One look into the sun map leaves the shadow of a thin rail toothed on the deck it falls on: near by, the asphalt takes
-// four more about the spot.
-float sunOnRoad(vec3 p, vec3 n, float role) {
-  float sunlit = sunAt(p, n);
-  if (abs(role - ${DETAIL_ROLE.asphalt.toFixed(5)}) > 0.02 || distance(p, eye) > 40.0) return sunlit;
-  for (int k = 0; k < 4; k++) sunlit += sunAt(p + 0.035 * vec3(k < 2 ? 1.0 : -1.0, 0.0, k == 1 || k == 2 ? 1.0 : -1.0), n);
-  return sunlit * 0.2;
-}
 in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
@@ -3043,7 +3035,7 @@ void main() {
     vec3 smooth_ = n;
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
     // The maps are read with the face's own normal, so the grain does not speckle the shadow.
-    c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunOnRoad(spot, smooth_, dye.a) : 0.0);
+    c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }

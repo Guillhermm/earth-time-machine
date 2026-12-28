@@ -5,7 +5,8 @@ import { APPROACH_NEAR, BRIDGE_WITHIN, LONG_BRIDGE, FOOT_WIDE, PIECES_NEAR, brid
 import { shareChunks } from '../src/city/cull.js';
 import { PLANT, arrange, gather, shapeOf } from '../src/city/sward.js';
 import { DETAIL_ROLE } from '../src/city/detail.js';
-import { BRIDGE_VERTEX } from '../src/city/shaders.js';
+import { BRIDGE_VERTEX, LANDMARK_FRAGMENT } from '../src/city/shaders.js';
+import { SURFACE } from '../src/city/street.js';
 
 const at = (name) => new URL(`../data/city/caraguatatuba/${name}`, import.meta.url);
 const city = JSON.parse(readFileSync(at('city.json')));
@@ -166,10 +167,14 @@ test('where the map’s road ends at its bridge a track goes on and the grass ta
 });
 
 test('the planks of a footbridge differ, gap and carry their nails', () => {
-  const planks = near(foot).filter(({ name, row }) => name === 'box-concrete' && row[6] > 0.2 && row[4] > 0.08 && row[4] < 0.3);
+  const planks = near(foot).filter(({ name }) => name.startsWith('plank'));
+  // One board is one piece from rail to rail.
+  assert.ok(planks.length > 3 * foot.long && planks.every(({ row }) => row[6] >= foot.wide));
   assert.ok(new Set(planks.map(({ row }) => row[4].toFixed(3))).size > 8, 'widths');
   assert.ok(new Set(planks.map(({ row }) => row.slice(8, 11).map((v) => v.toFixed(2)).join())).size > 8, 'tones');
-  assert.ok(near(foot).filter(({ row }) => row[4] < 0.02 && row[6] < 0.02).length > 4 * foot.long, 'nails');
+  const shape = corners(shapeOf(planks[0].name)[0]);
+  assert.equal(shape.filter(([, y]) => y > 1).length, 24, 'two nails over each beam');
+  assert.ok(!near(foot).some(({ name, row }) => name.startsWith('box') && row[4] < 0.03 && row[6] < 0.04), 'no nail is a piece of its own');
 });
 
 test('the footbridge of the creek street comes with its street, and the long bridges wait for their road', () => {
@@ -187,4 +192,33 @@ test('the footbridge of the creek street comes with its street, and the long bri
 
 test('every bridge is sown, or no deck would ever show', () => {
   assert.ok(crossings.every(({ sown, within, long }) => sown === true && within === BRIDGE_WITHIN && long <= LONG_BRIDGE));
+});
+
+test('where the road turns away at a bridge the asphalt breaks up into sand and earth, not in a line', () => {
+  const one = nearest([-45.285887, -23.571458]);
+  assert.deepEqual([one.dead, one.turned], [[false, false], [true, true]]);
+  const tip = corners(bridge(one).body).filter(([x]) => x > one.long / 2 + one.ramps[1] - 1.2);
+  assert.ok(tip.length && tip.every((p) => p[9] !== ASPHALT));
+  assert.ok(new Set(tip.map((p) => p[9].toFixed(2))).size > 2, 'ragged');
+  // The asphalt ends at a different distance along each column of the face, so no line across the road ends it.
+  const reaches = new Map();
+  corners(bridge(one).body).filter((p) => p[9] === ASPHALT && p[0] > one.long / 2).forEach((p) => {
+    const column = Math.round(p[2]);
+    reaches.set(column, Math.max(reaches.get(column) ?? 0, p[0]));
+  });
+  assert.ok(Math.max(...reaches.values()) - Math.min(...reaches.values()) > 0.5, JSON.stringify([...reaches]));
+});
+
+test('no surface or role comes near the role of the asphalt', () => {
+  // street.js adds up to 16 m of wall, in 64ths, to the role of a surface.
+  Object.values(SURFACE).forEach((role) => assert.ok(ASPHALT < role - 0.05 || ASPHALT > role + 0.3, `${role}`));
+  Object.entries(DETAIL_ROLE).filter(([name]) => name !== 'asphalt').forEach(([name, role]) => assert.ok(Math.abs(role - ASPHALT) > 0.2, name));
+});
+
+test('the landmark shader paints the asphalt’s role as asphalt, not as the cobbles its number passes', () => {
+  const [, head] = /\nvec3 detailed\(vec3 base, float kind, vec3 p, inout vec3 n\) \{\n([\s\S]*?)\n  bool flat_/.exec(LANDMARK_FRAGMENT);
+  const painted = new Function('base', 'kind', 'p', 'n', 'ribbed', 'asphalted', 'heightAt', `${head.replace(/float /g, 'let ').replace(/abs\(/g, 'Math.abs(')}\n  return 'on to the other roles';`);
+  const paint = (role) => painted(0, role, { xz: 0, y: 0 }, 0, () => 'ribbed', () => 'asphalted', () => 0);
+  assert.equal(paint(DETAIL_ROLE.asphalt), 'asphalted');
+  assert.equal(paint(DETAIL_ROLE.cobbles), 'on to the other roles');
 });

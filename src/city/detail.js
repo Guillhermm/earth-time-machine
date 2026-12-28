@@ -7,8 +7,8 @@ import { limb } from './trees.js';
 export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
   // Walls of lane.js, which carry their own dirt, old and freshly painted; and beaten sand.
   paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625,
-  // Asphalt with the grain the roads of the ground have.
-  asphalt: 19.15625,
+  // Asphalt with the grain the roads of the ground have, where no surface of street.js reaches with its height added.
+  asphalt: 20.75,
   // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
   // to the role as meters / 32.
   ribbed: 15.625, eaved: 15.75 };

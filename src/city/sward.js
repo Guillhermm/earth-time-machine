@@ -2,7 +2,7 @@
 // turned, sized and tinted on its own, in place of one mesh that holds every one of them.
 import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, tufts } from './detail.js';
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
-import { bridgePieces, stoneShape } from './bridges.js';
+import { bridgePieces, plankShape, stoneShape } from './bridges.js';
 import { box } from './shapes.js';
 import { grassStrips } from './street.js';
 
@@ -48,6 +48,7 @@ export const shapeOf = (name) => {
     const whole = box([-0.5, 0, -0.5], [0.5, 1, 0.5], coat([1, 1, 1], rest[0]));
     return [whole, whole];
   }
+  if (family === 'plank') return [plankShape(v), plankShape(v)];
   if (family === 'stone') return [stoneShape(v), stoneShape(v)];
   if (family === 'blot') return [blotShape(v), blotShape(v)];
   if (family === 'meadow') return [meadowClump(v, false), meadowClump(v, true)];
