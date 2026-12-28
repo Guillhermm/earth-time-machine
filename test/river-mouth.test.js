@@ -418,11 +418,23 @@ test('the fine grain of a creek is read only from near', () => {
   assert.deepEqual([near.read.count, far.read.count], [3, 1]);
 });
 
-test('water is claimed nearer than any bank, so no stretch paints its mud over the water of another', () => {
-  const [, claim] = STREAM_FRAGMENT.match(/float near = t \* \(([^;]+)\);/);
-  const at = new Function('deep', 'close', `return ${claim};`);
-  assert.ok(at(0.5, 1) < at(-0.5, 1));
-  assert.equal(at(-0.5, 0), at(0.5, 0), 'a river with no creek is claimed as before');
+test('where streams meet, each spot goes to the stretch whose water is nearest', () => {
+  const { claimed } = compile(STREAM_FRAGMENT, ['claimed'], { float: Number });
+  assert.ok(claimed(0.5, 0) < claimed(0.2, 0), 'water before any bank');
+  assert.ok(claimed(0, 0) < claimed(-0.5, 0), 'the nearer bank');
+  assert.ok(claimed(-0.5, 0) < claimed(-0.5, 0.4), 'a side bank before the round end of another stretch');
+  assert.equal(claimed(1, 0.4), claimed(2, 0), 'water is water, round an end too');
+  assert.match(STREAM_FRAGMENT, /float near = t \* \(close > 0\.0 \? claimed\(deep, beyond\) : 0\.5\);/);
+});
+
+test('the bank round the end of a river fades into the ground', () => {
+  const [, line] = STREAM_FRAGMENT.match(/float ended = ([^;]+);/);
+  const smoothstep = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+  const ended = new Function('deep', 'beyond', 'smoothstep', `return ${line};`);
+  assert.equal(ended(-0.5, 0, smoothstep), 1, 'a side bank keeps all of itself');
+  assert.equal(ended(-0.5, 1.2, smoothstep), 0);
+  assert.equal(ended(1, 1.2, smoothstep), 1, 'water keeps its round end');
+  assert.match(STREAM_FRAGMENT, /a = mix\(a, near_\.a \* fade \* ended, close\);/);
 });
 
 test('what stands in a creek is seen down to its water, below the land', () => {
