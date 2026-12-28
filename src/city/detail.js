@@ -342,7 +342,9 @@ const meter = (F, s, out, up) => [
   ...F.block(s, s + 0.34, out, out + 0.11, up, up + 0.46, coat([0.55, 0.56, 0.55], 'concrete')),
   ...F.block(s + 0.025, s + 0.315, out + 0.11, out + 0.125, up + 0.025, up + 0.435, coat([0.66, 0.67, 0.66], 'concrete')),
   ...F.bar([[s + 0.17, out + 0.12, up + 0.29, 0.07], [s + 0.17, out + 0.15, up + 0.29, 0.066]], 10, coat([0.2, 0.26, 0.3], 'glass')),
-  ...F.bar([[s + 0.17, out + 0.04, up + 0.46, 0.02], [s + 0.17, out + 0.04, up + 2.2, 0.02]], 6, coat([0.4, 0.4, 0.4], 'concrete')),
+  // Its conduit goes back into the wall by an elbow.
+  ...F.bar([[s + 0.17, out + 0.04, up + 0.46, 0.02], [s + 0.17, out + 0.04, up + 2.2, 0.02], [s + 0.17, out + 0.02, up + 2.24, 0.02], [s + 0.17, out - 0.03, up + 2.25, 0.02]], 6, coat([0.4, 0.4, 0.4], 'concrete')),
+  ...F.block(s + 0.135, s + 0.205, out, out + 0.012, up + 2.215, up + 2.285, coat([0.66, 0.65, 0.6], 'concrete')),
 ];
 
 // A leaf card: a drawing of leaves on a flat square turned at random. The shader reads where in the drawing each corner falls
