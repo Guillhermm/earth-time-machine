@@ -4,7 +4,7 @@ import { DETAIL_ROLE, capping, doorIn, front, pierced as walled, tiles, windowIn
 import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
 import { SHRUB } from './grove.js';
 import { bridge } from './bridges.js';
-import { shrubbery, streetscape } from './street.js';
+import { frayed, shrubbery, streetscape } from './street.js';
 
 // Places built one by one after photos. Each model looks along x and stands on y = 0.
 // floor is paving laid on the ground, body is what stands. In a model that lies along the ground every corner takes the height of its
@@ -1261,12 +1261,12 @@ const BESIDE = 30;
 const bared = (placed) => {
   const patches = placed.flatMap(({ x, z, items = [] }) => items
     .filter(({ kind, surface, color }) => kind === 'ground' && surface !== 'lawn' && (surface || color?.[0] >= color?.[1]))
-    .map(({ path }) => path.map(([a, b]) => [a + x, b + z])));
+    .map(({ path, ragged }) => Object.assign(path.map(([a, b]) => [a + x, b + z]), { drawn: (ragged ? frayed(path, ragged) : path).map(([a, b]) => [a + x, b + z]) })));
   return placed.map((one) => (!one.items?.some(({ style, mown }) => style?.turf || mown) ? one : {
     ...one,
     items: one.items.map((item) => (!item.style?.turf && !item.mown ? item : {
       ...item,
-      bare: patches.filter(([[px, pz]]) => item.path.some(([a, b]) => Math.hypot(px - one.x - a, pz - one.z - b) < BESIDE)).map((ring) => ring.map(([px, pz]) => [px - one.x, pz - one.z])),
+      bare: patches.filter(([[px, pz]]) => item.path.some(([a, b]) => Math.hypot(px - one.x - a, pz - one.z - b) < BESIDE)).map((ring) => (item.mown ? ring.drawn : ring).map(([px, pz]) => [px - one.x, pz - one.z])),
     })),
   }));
 };

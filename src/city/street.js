@@ -63,7 +63,7 @@ const laid = (a, b, c, y, coat) => {
   return [...laid(p, mid, r, y, coat), ...laid(mid, q, r, y, coat)];
 };
 // Bare ground has no ruled edge: each side is cut every couple of meters and pushed in or out by up to ragged meters.
-const frayed = (ring, ragged) => ring.flatMap((a, i) => {
+export const frayed = (ring, ragged) => ring.flatMap((a, i) => {
   const b = ring[(i + 1) % ring.length];
   const { long, dir } = along(a, b);
   const n = Math.max(1, Math.round(long / 2));
@@ -900,9 +900,11 @@ export const yardBlades = (item) => {
 // A mown lawn laid as a patch of its own: a dull green broken by thin and parched spots, under clumps that sward.js draws
 // near the eye. Sparser than a yard's, which is small and seen from its door.
 const MOWN = 0.15;
-const DULL = [0.32, 0.37, 0.19];
-const PARCHED = [0.5, 0.46, 0.24];
-const WORN = [0.5, 0.41, 0.27];
+const RUN = 0.5;
+// A dry, pale olive with yellow in it, lighter than the verge.
+const DULL = [0.47, 0.48, 0.27];
+const PARCHED = [0.61, 0.56, 0.32];
+const WORN = [0.57, 0.47, 0.31];
 // Where the grass is thin, with the earth showing, or parched: one spot to some 9 m2, each wholly inside the lawn, so that
 // the floor and the blades over it agree.
 const spotsOf = ({ path, seed = 1 }) => {
@@ -919,7 +921,44 @@ const spotsOf = ({ path, seed = 1 }) => {
     return { ring, thin: roll(i, 5) < 0.4 };
   }).filter(({ ring }) => ring.every(([x, z]) => insideRing(x, z, path)));
 };
+// Where a mown lawn meets a yard of bare earth: spots along the yard's edge, each with the way into the earth. Ruts and
+// wheel patches are too small to count, and between two yards there is no grass.
+const YARD_SIZED = 12;
+const area = (ring) => Math.abs(ring.reduce((sum, [ax, az], i) => {
+  const [bx, bz] = ring[(i + 1) % ring.length];
+  return sum + ax * bz - bx * az;
+}, 0)) / 2;
+export const seamOf = ({ path, bare = [] }) => {
+  const yards = bare.filter((ring) => area(ring) > YARD_SIZED);
+  const onEarth = (x, z) => yards.some((ring) => insideRing(x, z, ring));
+  return yards.flatMap((ring) => ring.flatMap((a, i) => {
+    const { long, dir } = along(a, ring[(i + 1) % ring.length]);
+    return Array.from({ length: Math.floor(long / 0.3) }, (_, k) => {
+      const [x, z] = [a[0] + dir[0] * (k + 0.5) * 0.3, a[1] + dir[1] * (k + 0.5) * 0.3];
+      const [left, right] = [onEarth(x - dir[1] * 0.3, z + dir[0] * 0.3), onEarth(x + dir[1] * 0.3, z - dir[0] * 0.3)];
+      if (!insideRing(x, z, path) || left === right) return null;
+      return { x, z, into: left ? [-dir[1], dir[0]] : [dir[1], -dir[0]] };
+    }).filter(Boolean);
+  }));
+};
+// Tongues of grass on the earth and crumbs of earth in the grass, up to half a meter either way, so the two run into each
+// other instead of parting on a line.
+const seamFloor = (item) => {
+  const roll = chance((item.seed ?? 1) + 17);
+  return seamOf(item).flatMap(({ x, z, into }, i) => {
+    const grass = i % 3 !== 2;
+    const far = (grass ? 1 : -1) * (roll(i, 1) ** 1.5) * 0.45;
+    const out = 0.07 + 0.2 * roll(i, 2) * (1 - Math.abs(far));
+    const ring = Array.from({ length: 7 }, (_, k) => {
+      const [a, r] = [(k / 7) * Math.PI * 2, out * (0.55 + 0.9 * roll(i * 7 + k, 3))];
+      return [x + into[0] * far + r * Math.cos(a), z + into[1] * far + r * Math.sin(a)];
+    });
+    if (!ring.every((p) => insideRing(p[0], p[1], item.path))) return [];
+    return loose(ring, item.y + (grass ? 0.028 : 0.005) + 0.0002 * (i % 5), grass ? DULL : WORN);
+  });
+};
 const mownFloor = (item) => [
+  ...seamFloor(item),
   ...loose(frayed(item.path, item.ragged ?? 0.15), item.y, DULL),
   ...spotsOf(item).flatMap(({ ring, thin }, i) => loose(ring, item.y + 0.0004 * (1 + (i % 8)), thin ? WORN : PARCHED)),
 ];
@@ -930,6 +969,9 @@ export const mownBlades = (item) => {
   const [across, down] = [Math.ceil((Math.max(...xs) - x0) / MOWN), Math.ceil((Math.max(...zs) - z0) / MOWN)];
   const bare = bySquare(item.bare ?? [], CLEAR);
   const spots = bySquare(spotsOf(item).map(({ ring, thin }) => Object.assign(ring, { thin })), CLEAR);
+  const seam = bySquare(seamOf(item).map(({ x, z }) => [[x, z]]), RUN);
+  // How far a spot is from where the lawn meets a yard of earth.
+  const off = (x, z) => seam(x, z).reduce((best, [[a, b]]) => Math.min(best, Math.hypot(x - a, z - b)), Infinity);
   const mark = (item.seed ?? 1) * 7919;
   return Array.from({ length: across * down }, (_, i) => {
     const n = mark + i;
@@ -939,7 +981,9 @@ export const mownBlades = (item) => {
     if (!insideRing(x + 0.2 * Math.sin(z * 4.1 + x * 1.7), z + 0.2 * Math.sin(x * 3.7 - z * 1.3), edge)) return null;
     const spot = spots(x, z).find((ring) => insideRing(x, z, ring));
     const thick = 0.5 + 0.3 * Math.sin(x * 2.1 + Math.sin(z * 1.3) * 2) + 0.2 * Math.sin(z * 2.7 - x * 0.9);
-    if (luck(n, 118) > (spot?.thin ? 0.12 : 0.4 + 0.7 * thick) || bare(x, z).some((ring) => onPatch(x, z, ring))) return null;
+    if (luck(n, 118) > (spot?.thin ? 0.12 : 0.4 + 0.7 * thick)) return null;
+    // Grass runs on into the earth, ever thinner.
+    if (bare(x, z).some((ring) => onPatch(x, z, ring)) && luck(n, 121) > 0.8 * (1 - off(x, z) / RUN)) return null;
     const tall = (0.45 + 0.6 * luck(n, 117)) * (0.6 + 0.8 * thick) * (spot ? 0.6 : 1);
     const shade = 0.85 + 0.3 * luck(n, 114);
     return { x, z, y: item.y - 0.008, tall, tint: (spot ? PARCHED : DULL).map((c, k) => (c * shade) / MEADOW[k]), n };

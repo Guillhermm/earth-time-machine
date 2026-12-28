@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, hasSward, gather, lawnsOf, shapeOf, sow, sowable, supply } from '../src/city/sward.js';
-import { LAWN_ROLE, mownBlades } from '../src/city/street.js';
+import { LAWN_ROLE, mownBlades, seamOf } from '../src/city/street.js';
 import { toWorld } from '../src/city/camera.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
@@ -308,4 +308,16 @@ test('the lawn by the boat trailers stops at the walls of the yard next to it', 
   const behind = clumps.filter(({ x, z }) => walls.some(([[ax, az], [bx, bz]]) => z > az && z < bz - 0.2 && x < ax + ((bx - ax) * (z - az)) / (bz - az) + 0.05));
   assert.ok(clumps.length > 5000);
   assert.equal(behind.length, 0, `${behind.length} clumps at or behind the walls`);
+});
+
+test('grass and the earth of a yard run into each other over half a meter, and ruts keep their own edge', () => {
+  const yard = [[10, -2], [30, -2], [30, 14], [10, 14]];
+  const rut = [[2, 2], [8, 2], [8, 2.2], [2, 2.2]];
+  const lawn = { kind: 'ground', surface: 'lawn', mown: true, color: [0.3, 0.4, 0.16], path: [[0, 0], [20, 0], [20, 12], [0, 12]], y: 0.11, seed: 3, bare: [yard, rut] };
+  const seam = seamOf(lawn);
+  assert.ok(seam.length > 30);
+  assert.ok(seam.every(({ x, into }) => Math.abs(x - 10) < 1e-6 && into[0] === 1), 'along the yard alone, the way into it');
+  const past = mownBlades(lawn).filter(({ x, z }) => x > 10.1 && x < 20 && z > 0 && z < 12);
+  assert.ok(past.length > 30, `${past.length} clumps run onto the earth`);
+  assert.ok(past.every(({ x }) => x < 10 + 0.55), 'and no farther than half a meter');
 });
