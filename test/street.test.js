@@ -194,6 +194,15 @@ test('the dark hut has its porch open and the red one a deck the sea shows throu
   assert.ok(!stands(boardHut('red'), [0.5, 1.7], [1.2, 1.9], 3.8), 'nothing closes the open end');
 });
 
+// Through the gaps between boards the one would flicker over the other.
+test('the lining of the porch and the back of the side wall never lie in one plane', () => {
+  const sheets = triangles(boardHut('porch')).filter((t) => t.every(([x]) => Math.abs(x - t[0][0]) < 1e-6) && Math.max(...t.map((c) => c[1])) - Math.min(...t.map((c) => c[1])) > 2);
+  const planes = (red) => [...new Set(sheets.filter(([c]) => Math.abs(c[6] - red) < 1e-6).map(([c]) => c[0].toFixed(3)))];
+  const [black, brown] = [0.07, 0.3].map(planes);
+  assert.ok(black.length > 0 && brown.length > 0);
+  for (const x of black) for (const other of brown) assert.ok(Math.abs(x - other) > 0.005, `${x} and ${other}`);
+});
+
 test('no hole in the sand where two frayed pieces meet before the whitewashed hut', () => {
   const list = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/landmarks.json', import.meta.url)));
   const placed = placeLandmarks(list, JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/city.json', import.meta.url))));

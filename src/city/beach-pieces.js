@@ -803,7 +803,7 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
     ...(light ? [] : [[[0, 0], [0, back]], [[L, back], [L, 0]]].flatMap((ends, i) => {
       const [u, v] = ends.map(([s, out]) => F.at(s, out, 0)).map(([x, , z]) => [x, z]);
       const H = front(u, v);
-      return planks(H, 0.02, H.long - 0.02, 0.06, -0.1, tall - 0.04, color, seed + 110 + i * 20);
+      return planks(H, 0.02, H.long - 0.02, 0.07, -0.1, tall - 0.04, color, seed + 110 + i * 20);
     })),
     ...[0.09, L * 0.36, L * 0.68, L - 0.09].flatMap((s, i) => pole(F, s, -0.08, tall + 0.06, shade(WEATHERED, 0.9), seed + i, light)),
     ...roof(F, -0.25, L + 0.3, [0.5, tall + 0.04], [-deep - 0.3, tall + 0.95], [0.4, 0.37, 0.34], seed, light),
