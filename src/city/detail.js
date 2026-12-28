@@ -4,7 +4,8 @@ import { WIRE, plain, quad, rod, tri } from './shapes.js';
 import { limb } from './trees.js';
 
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
-export const DETAIL_ROLE = { plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
+// 15 is the bare blockwork the streets' surfaces draw, joints and all.
+export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
   // Walls of lane.js, which carry their own dirt, old and freshly painted; and beaten sand.
   paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625,
   // Asphalt with the grain the roads of the ground have, where no surface of street.js reaches with its height added.
@@ -170,34 +171,108 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
     });
   }).flat());
 };
-// Half round tiles laid along a ridge or the top of a wall.
+// Half round tiles laid along a ridge or the top of a wall, bedded in mortar. Each is wider at one end, where it rides on the
+// narrow end of the one before, none sits quite straight, and lichen takes them unevenly. The run is closed at both ends.
+const AROUND = [-0.2, 0.62, 1.57, 2.52, 3.34];
+const MORTAR = [0.62, 0.6, 0.55];
 export const capping = (F, s0, s1, out, up, color, radius = 0.11, light = false) => {
   if (light) return F.bar([[s0, out, up, radius], [s1, out, up, radius]], 4, coat(shade(color, 0.97), 'tile'));
-  const n = Math.max(1, Math.round((s1 - s0) / 0.34));
-  return Array.from({ length: n }, (_, i) => {
-    const [a, b] = [s0 + (i * (s1 - s0)) / n, s0 + ((i + 1.12) * (s1 - s0)) / n];
-    const tilt = 0.012 * luck(i, 3);
-    return F.bar([[a, out, up + tilt, radius * 0.92], [Math.min(b, s1), out, up + 0.02 + tilt, radius * 1.05]], 7, coat(shade(color, 0.8 + 0.35 * luck(i, 4)), 'tile'));
+  const origin = F.at(0, 0, 0);
+  const [along, side] = [F.at(1, 0, 0), F.at(0, 1, 0)].map((p) => p.map((v, i) => v - origin[i]));
+  const key = Math.round((origin[0] + origin[2] + ground[0] + ground[1] + out * 3 + up) * 10);
+  const n = Math.max(1, Math.round((s1 - s0) / 0.36));
+  const long = (s1 - s0) / n;
+  const tiled = Array.from({ length: n }, (_, i) => {
+    const roll = 0.22 * (luck(key + i, 181) - 0.5);
+    const tone = shade(color, 0.76 + 0.4 * luck(key + i, 182));
+    const ends = [
+      { s: Math.max(s0, s0 + i * long - 0.035), o: out + 0.022 * (luck(key + i, 183) - 0.5), y: up + 0.016, r: radius * 1.08 },
+      { s: Math.min(s1, s0 + (i + 1) * long + 0.012), o: out + 0.022 * (luck(key + i, 184) - 0.5), y: up, r: radius * 0.9 },
+    ];
+    const corner = (end, j, r, facing, paint) => {
+      const a = AROUND[j] + roll;
+      const [c, h] = [Math.cos(a), Math.sin(a)];
+      return [...F.at(end.s, end.o + r * c, end.y + r * h), ...(facing ?? [side[0] * c, h, side[2] * c]), ...paint];
+    };
+    // Gray lichen and black mold, in soft patches from one corner to the next.
+    const paint = (e, j) => {
+      const l = luck(key + i * 11 + j + e * 5, 185);
+      const stain = l < 0.14 ? [0.55, 0.56, 0.45] : l > 0.86 ? [0.24, 0.2, 0.17] : tone;
+      return coat(tone.map((v, k) => v + (stain[k] - v) * 0.65), 'tile');
+    };
+    const back = along.map((v) => -v);
+    return AROUND.slice(1).flatMap((_a, j) => {
+      const [p, q, r, u] = [corner(ends[0], j, ends[0].r, null, paint(0, j)), corner(ends[1], j, ends[1].r, null, paint(1, j)),
+        corner(ends[1], j + 1, ends[1].r, null, paint(1, j + 1)), corner(ends[0], j + 1, ends[0].r, null, paint(0, j + 1))];
+      const rim = coat(shade(tone, 0.72), 'tile');
+      const lip = [corner(ends[0], j, ends[0].r, back, rim), corner(ends[0], j + 1, ends[0].r, back, rim),
+        corner(ends[0], j + 1, ends[0].r - 0.018, back, rim), corner(ends[0], j, ends[0].r - 0.018, back, rim)];
+      return [...p, ...q, ...r, ...p, ...r, ...u, ...lip[0], ...lip[1], ...lip[2], ...lip[0], ...lip[2], ...lip[3]];
+    });
   }).flat();
+  // The bed shows under both edges, never level, and fills the mouth at each end of the run.
+  const drop = (k) => 0.02 + 0.035 * luck(key + k, 186);
+  const low = up + radius * Math.sin(AROUND[0]);
+  const bed = coat(MORTAR, 'concrete');
+  const beads = [-1, 1].flatMap((e) => Array.from({ length: n }, (_, i) => {
+    const [a, b] = [s0 + i * long, s0 + (i + 1) * long];
+    return quad(F.at(a, out + e * radius * 0.9, low + 0.02), F.at(b, out + e * radius * 0.9, low + 0.02), F.at(b, out + e * radius * 0.84, low - drop(i + 1)), F.at(a, out + e * radius * 0.84, low - drop(i)), bed);
+  }).flat());
+  const plugs = [[s0 + 0.012, radius * 1.04, 0.016], [s1 - 0.012, radius * 0.86, 0]].flatMap(([s, r, lift]) =>
+    AROUND.slice(1).flatMap((a, j) => tri(F.at(s, out, up - drop(j) * 0.5), F.at(s, out + r * Math.cos(AROUND[j]), up + lift + r * Math.sin(AROUND[j])), F.at(s, out + r * Math.cos(a), up + lift + r * Math.sin(a)), bed)));
+  return [...tiled, ...beads, ...plugs];
 };
 
-// An outdoor unit of an air conditioner on its brackets, with its grille, fan ring and drain hose.
-export const conditioner = (F, s, out, up) => {
-  const body = coat([0.86, 0.86, 0.83], 'concrete');
-  const dark = plain([0.12, 0.12, 0.13]);
-  const ring = Array.from({ length: 13 }, (_, i) => [s + 0.3 + 0.17 * Math.cos((i / 12) * Math.PI * 2), out + 0.305, up + 0.27 + 0.17 * Math.sin((i / 12) * Math.PI * 2), 0.012]);
+// An outdoor unit of an air conditioner on two angle brackets: the fan behind its round guard, the service panel beside it,
+// the insulated pipes bent back into the wall, the drain hose and the stain its drips leave on a wall of the given tone.
+export const conditioner = (F, s, out, up, tone) => {
+  const body = coat([0.84, 0.84, 0.81], 'concrete');
+  const dark = plain([0.1, 0.1, 0.11]);
+  const iron = coat([0.34, 0.33, 0.31], 'concrete');
+  const front_ = out + 0.28;
+  const [cx, cy] = [s + 0.29, up + 0.27];
+  const spot = (r, turn, o) => F.at(cx + r * Math.cos(turn), o, cy + r * Math.sin(turn));
+  const around = (i) => (i / 16) * Math.PI * 2;
+  const annulus = (r0, r1, o, paint) => Array.from({ length: 16 }, (_, i) => quad(spot(r0, around(i), o), spot(r1, around(i), o), spot(r1, around(i + 1), o), spot(r0, around(i + 1), o), paint)).flat();
+  const fan = [
+    ...annulus(0, 0.205, front_ + 0.002, dark),
+    ...[0, 1, 2].flatMap((i) => {
+      const turn = 0.5 + (i * Math.PI * 2) / 3;
+      return quad(spot(0.03, turn - 0.5, front_ + 0.004), spot(0.185, turn - 0.2, front_ + 0.006), spot(0.185, turn + 0.55, front_ + 0.008), spot(0.03, turn + 0.6, front_ + 0.006), plain([0.27, 0.28, 0.29]));
+    }),
+    ...[0.075, 0.125, 0.17].flatMap((r) => annulus(r, r + 0.008, front_ + 0.018, body)),
+    ...annulus(0.2, 0.222, front_ + 0.022, body),
+    ...annulus(0, 0.035, front_ + 0.022, body),
+    ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => quad(spot(0.03, around(2 * i) - 0.12, front_ + 0.02), spot(0.205, around(2 * i) - 0.02, front_ + 0.02),
+      spot(0.205, around(2 * i) + 0.02, front_ + 0.02), spot(0.03, around(2 * i) + 0.12, front_ + 0.02), body)),
+  ];
+  const pipe = (lift, deep) => F.bar([[s + 0.76, out + deep, up + lift, 0.022], [s + 0.88, out + deep, up + lift - 0.02, 0.022], [s + 0.93, out + deep - 0.03, up + lift - 0.11, 0.022],
+    [s + 0.93 + lift * 0.1, out + 0.035, up - 0.3, 0.022], [s + 0.91 + lift * 0.1, out - 0.01, up - 0.36, 0.022]], 6, coat([0.74, 0.73, 0.69], 'plaster'));
+  // Darkest under the hose, fading to the wall's own tone at the sides and the bottom.
+  const stain = () => {
+    const corner = (i, k) => {
+      const fade = [0, 0.7, 1, 0][i] * [1, 0.85, 0.5, 0][k];
+      return [...F.at(s + 0.6 + i * 0.075 + k * 0.012 * (i - 1.5), out + 0.004 - 0.01, up - 0.42 - k * 0.3), ...F.at(0, 1, 0).map((v, a) => v - F.at(0, 0, 0)[a]), ...coat(tone.map((v, a) => v * (1 - [0.2, 0.22, 0.27][a] * fade)), 'plaster')];
+    };
+    return [0, 1, 2].flatMap((i) => [0, 1, 2].flatMap((k) => [corner(i, k), corner(i + 1, k), corner(i + 1, k + 1), corner(i, k), corner(i + 1, k + 1), corner(i, k + 1)].flat()));
+  };
   return [
-    ...F.block(s, s + 0.78, out, out + 0.24, up + 0.035, up + 0.505, body),
-    ...F.block(s + 0.035, s + 0.745, out, out + 0.28, up, up + 0.54, body),
-    // Its corners are rounded, and the coil shows as fins along the side.
-    ...[[0.035, 0.035], [0.745, 0.035], [0.035, 0.505], [0.745, 0.505]].flatMap(([x, y]) => F.bar([[s + x, out, up + y, 0.036], [s + x, out + 0.262, up + y, 0.036]], 7, body)),
-    ...Array.from({ length: 11 }, (_, i) => F.block(s - 0.006, s, out + 0.04, out + 0.22, up + 0.09 + i * 0.036, up + 0.105 + i * 0.036, coat([0.5, 0.5, 0.49], 'concrete'))).flat(),
-    ...F.block(s + 0.01, s + 0.77, out - 0.005, out + 0.29, up + 0.54, up + 0.57, coat([0.74, 0.74, 0.72], 'concrete')),
-    ...F.face(s + 0.11, s + 0.49, out + 0.282, up + 0.08, up + 0.46, dark),
-    ...Array.from({ length: 9 }, (_, i) => F.block(s + 0.1, s + 0.5, out + 0.285, out + 0.3, up + 0.085 + i * 0.043, up + 0.096 + i * 0.043, body)).flat(),
-    ...F.bar(ring, 5, body),
-    ...[s + 0.08, s + 0.66].flatMap((x) => [...F.block(x, x + 0.035, out - 0.02, out + 0.3, up - 0.035, up, dark), ...F.bar([[x, out, up - 0.22, 0.014], [x, out + 0.27, up - 0.02, 0.014]], 4, dark)]),
-    ...F.bar([[s + 0.72, out + 0.1, up + 0.06, 0.016], [s + 0.82, out + 0.03, up - 0.2, 0.016], [s + 0.8, out + 0.02, up - 0.9, 0.016], [s + 0.84, out + 0.04, up - 1.25, 0.016]], 5, plain([0.55, 0.55, 0.5])),
+    ...F.block(s, s + 0.78, out + 0.04, out + 0.262, up + 0.035, up + 0.505, body),
+    ...F.block(s + 0.035, s + 0.745, out + 0.04, front_, up, up + 0.54, body),
+    ...[[0.035, 0.035], [0.745, 0.035], [0.035, 0.505], [0.745, 0.505]].flatMap(([x, y]) => F.bar([[s + x, out + 0.04, up + y, 0.035], [s + x, out + 0.264, up + y, 0.035]], 6, body)),
+    ...F.block(s - 0.004, s + 0.784, out + 0.03, front_ + 0.012, up + 0.54, up + 0.565, coat([0.73, 0.73, 0.7], 'concrete')),
+    // The coil shows as fins along the side.
+    ...Array.from({ length: 11 }, (_, i) => F.face(s + 0.04, s + 0.2, out + 0.039, up + 0.07 + i * 0.038, up + 0.085 + i * 0.038, iron)).flat(),
+    ...Array.from({ length: 6 }, (_, i) => F.face(s + 0.57, s + 0.71, front_ + 0.001, up + 0.3 + i * 0.03, up + 0.31 + i * 0.03, iron)).flat(),
+    ...F.face(s + 0.545, s + 0.549, front_ + 0.002, up + 0.02, up + 0.52, iron),
+    ...fan,
+    ...[s + 0.09, s + 0.66].flatMap((x) => [...F.block(x, x + 0.035, out, out + 0.32, up - 0.035, up, iron), ...F.block(x, x + 0.035, out, out + 0.025, up - 0.3, up, iron),
+      ...F.bar([[x + 0.017, out + 0.02, up - 0.27, 0.012], [x + 0.017, out + 0.27, up - 0.03, 0.012]], 4, iron)]),
+    ...pipe(0.17, 0.12),
+    ...pipe(0.09, 0.12),
+    ...F.block(s + 0.875, s + 0.975, out - 0.01, out + 0.012, up - 0.42, up - 0.31, body),
+    ...F.bar([[s + 0.7, out + 0.14, up, 0.009], [s + 0.72, out + 0.07, up - 0.14, 0.009], [s + 0.705, out + 0.03, up - 0.4, 0.009]], 4, plain([0.5, 0.5, 0.47])),
+    ...(tone ? stain() : []),
   ];
 };
 
@@ -705,7 +780,7 @@ const HOUSE = {
     return [
       ...(!unit ? meter(F, s1 - 0.62, 0.005, 0.85)
         : light ? F.block(s1 - 1.1, s1 - 0.32, 0.01, 0.29, 2.0 + (seed % 2) * 0.12, 2.54 + (seed % 2) * 0.12, coat([0.8, 0.8, 0.78], 'concrete'))
-          : conditioner(F, s1 - 1.1, 0.01, 2.0 + (seed % 2) * 0.12)),
+          : conditioner(F, s1 - 1.1, 0.01, 2.0 + (seed % 2) * 0.12, tone)),
       ...(seed % 2 ? meter(F, s1 - 0.5, 0.005, 0.7) : []),
       ...F.bar([[s1 - 0.09, 0.09, -0.1, 0.045], [s1 - 0.09, 0.09, top, 0.045], [s1 - 0.09, 0.45, top + 0.27, 0.045]], 8, pipe),
       ...[0.5, 2.3, 4.3].filter((y) => y < top).flatMap((y) => F.block(s1 - 0.15, s1 - 0.03, 0, 0.14, y, y + 0.04, pipe)),
@@ -815,9 +890,7 @@ const rendered = ({ path: [a, b], high, color, level = false, rough = false, lig
     ...[0, F.long].flatMap((s) => F.bar([[s, 0, -0.3, 0.11], [s, 0, high, 0.11]], 10, paint)),
     ...F.block(0, F.long, -0.13, 0.13, -0.3, 0.3, coat(shade(color, 0.72), 'concrete')),
     ...(level ? F.block(0, F.long, -0.12, 0.12, high - 0.02, high + 0.06, coat(shade(color, 0.93), 'concrete')) : [
-      ...capping(F, 0, F.long, 0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
-      ...capping(F, 0.12, F.long, -0.1, high + 0.05, [0.72, 0.36, 0.22], 0.09, light),
-      ...capping(F, 0, F.long, 0, high + 0.13, [0.66, 0.32, 0.2], 0.085, light),
+      ...capping(F, 0, F.long, 0, high + 0.06, [0.69, 0.34, 0.21], 0.145, light),
     ]),
   ];
   if (!light && !rough) wall.push(...[0.108, -0.108].flatMap((out) => cracks(F, out, { foot: 0.3, top: high - 0.02, tone: color })));
@@ -850,11 +923,27 @@ const verge = (F, top, light) => {
 const stops = (from, to, step, edges) => [...new Set([...Array.from({ length: Math.ceil((to - from) / step - 1e-6) }, (_, i) => from + i * step), ...edges, to].map((v) => Math.round(v * 1000) / 1000))]
   .filter((v) => v >= from && v <= to).sort((p, q) => p - q);
 
-// A concrete block with chamfered edges, proud of the mortar it is laid in.
-const laid = (F, s0, s1, y0, y1, back, face_, paint) => {
-  const ring = (inset, out) => [F.at(s0 + inset, out, y0 + inset), F.at(s1 - inset, out, y0 + inset), F.at(s1 - inset, out, y1 - inset), F.at(s0 + inset, out, y1 - inset)];
-  const [root, front_] = [ring(0, back), ring(0.006, face_)];
+// A concrete block with chamfered edges, proud of the mortar it is laid in. No two corners are whole alike: each is
+// knocked off or out of square by its own amount.
+const laid = (F, s0, s1, y0, y1, back, face_, paint, n) => {
+  const chip = (k, way) => way * 0.022 * luck(n * 8 + k, 191) ** 2;
+  const at = (k, inset, out, [s, y, ds, dy]) => F.at(s + ds * (inset + chip(k, 1)), out, y + dy * (inset + chip(k + 4, 1)));
+  const corners = [[s0, y0, 1, 1], [s1, y0, -1, 1], [s1, y1, -1, -1], [s0, y1, 1, -1]];
+  const root = corners.map((c, k) => at(k, 0, back, c));
+  const front_ = corners.map((c, k) => at(k, 0.006, face_, c));
   return [...quad(...front_, paint), ...root.flatMap((p, k) => quad(p, root[(k + 1) % 4], front_[(k + 1) % 4], front_[k], paint))];
+};
+
+// Mortar the trowel left smeared over a joint: an uneven flat daub, thin enough to follow the face.
+const daub = (F, s, y, out, n) => {
+  const [wide, high] = [0.05 + 0.11 * luck(n, 192), 0.014 + 0.03 * luck(n, 193)];
+  const rim = Array.from({ length: 6 }, (_, k) => {
+    const turn = (k / 6) * Math.PI * 2;
+    const reach = 0.55 + 0.75 * luck(n * 6 + k, 194);
+    return F.at(s + wide * reach * Math.cos(turn), out, y + high * reach * Math.sin(turn));
+  });
+  const paint = coat(shade([0.66, 0.64, 0.58], 0.9 + 0.2 * luck(n, 195)), 'concrete');
+  return rim.flatMap((p, k) => tri(F.at(s, out, y), p, rim[(k + 1) % 6], paint));
 };
 
 // A small window left in an unfinished wall: the reveal through the render, a sill, a timber frame, two bars and the dark room.
@@ -880,7 +969,14 @@ const hatch = (F, { at, wide, low, high }) => {
 
 // Cement render put on over blocks in several goes and broken away in places: it has a thickness, bulges a little, is darker
 // where it was mended, and where it is gone the blocks and their joints show behind it.
+// Where a wall stands, for numbers its neighbor of the same shape does not share.
+const placeOf = (F) => {
+  const [x, , z] = F.at(0, 0, 0);
+  return Math.round((x + ground[0] + (z + ground[1]) * 3) * 10) * 613;
+};
+
 const rendering = (F, top, color, holes, light) => {
+  const here = placeOf(F);
   const step = light ? 0.5 : 0.17;
   const inside = (s, y) => holes.some((h) => s > h.at && s < h.at + h.wide && y > h.low && y < h.high);
   const across = stops(0, F.long, step, holes.flatMap((h) => [h.at, h.at + h.wide]));
@@ -890,12 +986,17 @@ const rendering = (F, top, color, holes, light) => {
   // One place for each corner, so that neighbors meet.
   const corner = (i, j) => {
     const [s, y] = [across[i], Math.min(up[j], top(across[i]))];
-    const n = i * 191 + j;
+    const n = here + i * 191 + j;
     const edge = holes.some((h) => (Math.abs(s - h.at) < 1e-3 || Math.abs(s - h.at - h.wide) < 1e-3 || Math.abs(y - h.low) < 1e-3 || Math.abs(y - h.high) < 1e-3));
     const mended = patch(s, y);
-    const tone = (mended > 0.7 ? 0.84 : mended < -0.8 ? 1.08 : 0.97) + 0.07 * (luck(n, 92) - 0.5);
+    // Newer cement shades off into the old: a tone of its own at each corner reads as zigzags.
+    const share = (from) => Math.max(0, Math.min(1, (from - 0.4) / 0.6));
+    const tone = 0.97 - 0.14 * share(mended) + 0.11 * share(-mended - 0.1) + 0.015 * (luck(n, 92) - 0.5);
     const paint = coat(shade(color, tone), 'plaster');
-    return [...F.at(s, edge ? 0.1 : 0.1 + 0.012 * (luck(n, 91) - 0.5), y), ...F.at(0, 1, 0).map((v, k) => v - F.at(0, 0, 0)[k]), ...paint];
+    // Inside the wall no corner keeps to the grid, or every break would step like a staircase.
+    const free = !edge && i > 0 && i < across.length - 1 && j > 0 && y < top(s) - 0.09;
+    const [ds, dy] = free ? [0.13 * (luck(n, 196) - 0.5), 0.13 * (luck(n, 197) - 0.5)] : [0, 0];
+    return [...F.at(s + ds, edge ? 0.1 : 0.1 + 0.008 * Math.sin(s * 3.1 + y * 1.7) + 0.004 * (luck(n, 91) - 0.5), y + dy), ...F.at(0, 1, 0).map((v, k) => v - F.at(0, 0, 0)[k]), ...paint];
   };
   const cells = across.slice(1).map((s1, i) => up.slice(1).map((y1, j) => {
     const [s, y] = [(across[i] + s1) / 2, (up[j] + y1) / 2];
@@ -917,11 +1018,12 @@ const rendering = (F, top, color, holes, light) => {
   // Blocks only where they can be seen: under the breaks.
   const shows = (s0, s1, y0, y1) => cells.some((column, i) => across[i] < s1 && across[i + 1] > s0 && column.some((cell, j) => cell === 'bare' && up[j] < y1 && up[j + 1] > y0));
   const blocks = Array.from({ length: Math.ceil((Math.max(top(0), top(F.long)) + 0.2) / 0.2) }, (_, j) => Array.from({ length: Math.ceil(F.long / 0.4) + 1 }, (__, i) => {
-    const n = j * 131 + i;
+    const n = here + j * 131 + i;
     const [s0, s1] = [Math.max(0, i * 0.4 - (j % 2) * 0.2) + 0.008, Math.min(F.long, (i + 1) * 0.4 - (j % 2) * 0.2) - 0.008];
     const y0 = -0.2 + j * 0.2;
     if (s1 - s0 < 0.05 || !shows(s0, s1, y0, y0 + 0.2) || inside((s0 + s1) / 2, y0 + 0.1) || y0 + 0.2 > top((s0 + s1) / 2) + 0.01) return [];
-    return laid(F, s0, s1, y0 + 0.008, y0 + 0.192, 0.052, 0.074 + 0.008 * (luck(n, 93) - 0.5), coat(shade([0.56, 0.54, 0.49], 0.8 + 0.3 * luck(n, 94)), 'concrete'));
+    const block = laid(F, s0, s1, y0 + 0.008, y0 + 0.192, 0.052, 0.074 + 0.008 * (luck(n, 93) - 0.5), coat(shade([0.56, 0.54, 0.49], 0.8 + 0.3 * luck(n, 94)), 'concrete'), n);
+    return luck(n, 198) < 0.45 ? [...block, ...daub(F, s0 + (s1 - s0) * luck(n, 199), y0 + 0.2 * Math.round(luck(n, 200)), 0.0785, n)] : block;
   }).flat()).flat();
   return [...skin, ...blocks];
 };
@@ -958,16 +1060,16 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, coping =
   const behind = () => [
     ...pierced(F, 0, F.long, 0.052, -0.3, lowest, openings, coat([0.44, 0.43, 0.39], 'concrete')),
     ...(rise ? quad(F.at(0, 0.052, lowest), F.at(F.long, 0.052, lowest), F.at(F.long, 0.052, top(F.long) - 0.04), F.at(0, 0.052, top(0) - 0.04), coat([0.44, 0.43, 0.39], 'concrete')) : []),
-    ...pierced(F, 0, F.long, -0.1, -0.3, lowest, openings, coat(color, 'concrete')),
+    ...pierced(F, 0, F.long, -0.1, -0.3, lowest, openings, coat(color, 'blocks')),
     ...rendering(F, top, color, holes, light),
     ...holes.flatMap((h) => hatch(F, h)),
   ];
   const wall = [
     ...(broken ? behind() : [
       ...backing(worn ? 0.1 : 0.085, coat(shade(color, worn ? 1 : 0.8), face)),
-      ...backing(-0.1, coat(color, 'concrete')),
+      ...backing(-0.1, coat(color, 'blocks')),
       ...Array.from({ length: courses }, (_, j) => Array.from({ length: Math.ceil(F.long / 0.4) + 1 }, (__, i) => {
-        const n = j * 131 + i;
+        const n = placeOf(F) + j * 131 + i;
         const [s0, s1] = [Math.max(0, i * 0.4 - (j % 2) * 0.2) + 0.007, Math.min(F.long, (i + 1) * 0.4 - (j % 2) * 0.2) - 0.007];
         if (s1 - s0 < 0.05 || (j + 1) * 0.2 > top((s0 + s1) / 2) + 0.01) return [];
         const [y0, y1, o] = [j * 0.2 + 0.007, j * 0.2 + 0.193, 0.1 + 0.014 * (luck(n, 91) - 0.5)];
@@ -977,16 +1079,12 @@ const blockwork = ({ path: [a, b], high, color, rise = 0, worn = false, coping =
           const skew = (k) => 0.03 * (luck(n, k) - 0.5);
           return quad(F.at(s0 + skew(95), 0.102, y0 + skew(96)), F.at(s1 + skew(97), 0.102, y0 + skew(98)), F.at(s1 + skew(99), 0.102, y1 + skew(100)), F.at(s0 + skew(101), 0.102, y1 + skew(102)), rough);
         }
-        const paint = coat(shade(color, 0.9 + 0.15 * luck(n, 92)), 'concrete');
-        const ring = (inset, out) => [F.at(s0 + inset, out, y0 + inset), F.at(s1 - inset, out, y0 + inset), F.at(s1 - inset, out, y1 - inset), F.at(s0 + inset, out, y1 - inset)];
-        const [back, face_] = [ring(0, 0.085), ring(0.003, o)];
-        return [...quad(...face_, paint), ...back.flatMap((p, k) => quad(p, back[(k + 1) % 4], face_[(k + 1) % 4], face_[k], paint))];
+        const block = laid(F, s0, s1, y0, y1, 0.085, o, coat(shade(color, 0.9 + 0.15 * luck(n, 92)), 'concrete'), n);
+        return !light && luck(n, 198) < 0.3 ? [...block, ...daub(F, s0 + (s1 - s0) * luck(n, 199), y0 + 0.19 * Math.round(luck(n, 200)), 0.109, n)] : block;
       }).flat()).flat(),
     ]),
     ...(rise ? verge(F, top, light) : !coping ? F.block(0, F.long, -0.12, 0.12, courses * 0.2, courses * 0.2 + 0.07, coat(shade(color, 0.72), 'concrete')) : [
-    ...capping(F, 0, F.long, 0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
-    ...capping(F, 0.1, F.long, -0.09, courses * 0.2 + 0.05, [0.7, 0.35, 0.22], 0.09, light),
-    ...capping(F, 0, F.long, 0, courses * 0.2 + 0.12, [0.64, 0.31, 0.2], 0.08, light),
+    ...capping(F, 0, F.long, 0, courses * 0.2 + 0.06, [0.67, 0.33, 0.21], 0.14, light),
     ]),
   ];
   return worn ? blackened(wall, (x, z) => top(Math.max(0, Math.min(F.long, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / F.long)))) : wall;

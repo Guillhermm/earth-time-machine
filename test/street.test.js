@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape } from '../src/city/street.js';
 import { compile } from './glsl.js';
-import { cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly } from '../src/city/detail.js';
+import { capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
@@ -1707,4 +1707,43 @@ test('nothing that Rua Apolinário or Rua Benedito Serrado plants stands before 
   const plants = [...treesOf(entries), ...shrubsOf(entries), ...palmsOf(entries)];
   assert.ok(plants.length > 20);
   [1975, 2000].forEach((year) => assert.deepEqual(plants.filter(({ born }) => !(born > year)), [], `${year}`));
+});
+
+test('the tiles along a wall top overlap, differ one from the next, sit on mortar and are closed at both ends', () => {
+  const F = wallFront([0, 0], [4, 0]);
+  const made = corners(capping(F, 0, 4, 0, 2, [0.7, 0.34, 0.2], 0.14));
+  const clay = made.filter((c) => c[9] === DETAIL_ROLE.tile);
+  const mortar = made.filter((c) => c[9] === DETAIL_ROLE.concrete);
+  assert.ok(new Set(clay.map((c) => `${c[6].toFixed(2)} ${c[7].toFixed(2)}`)).size > 30, 'lichen and clay of many tones');
+  assert.ok(new Set(mortar.filter((c) => c[1] < 1.96).map((c) => c[1].toFixed(3))).size > 8, 'an uneven bed under the edge');
+  [0.012, 3.988].forEach((x) => assert.ok(mortar.filter((c) => Math.abs(c[0] - x) < 1e-6).length >= 12, `plug at ${x}`));
+  const starts = [...new Set(clay.filter((c) => Math.abs(c[3]) > 0.9).map((c) => c[0].toFixed(3)))];
+  assert.ok(starts.length >= 10 && Number(starts[1]) < 4 / 11, 'each rides on the one before');
+});
+
+test('an air conditioner shows its fan and guard, two bent pipes and a drip stain that fades into the wall', () => {
+  const F = wallFront([0, 0], [4, 0]);
+  const tone = [0.8, 0.6, 0.4];
+  const made = corners(conditioner(F, 1, 0, 2, tone));
+  const stain = made.filter((c) => c[1] < 1.6 && c[9] === DETAIL_ROLE.plaster && c[6] < 0.9 && c[7] < c[6] * 0.8);
+  assert.ok(stain.length > 0 && new Set(made.filter((c) => c[1] < 1.6).map((c) => c[6].toFixed(2))).size > 3, 'soft');
+  assert.ok(made.some((c) => c[1] < 1.3 && Math.abs(c[6] - tone[0]) < 1e-9), 'its rim is the wall\'s own tone');
+  assert.ok(new Set(made.filter((c) => c[0] > 1.1 && c[0] < 1.5 && c[1] > 2.05 && c[1] < 2.5).map((c) => c[2].toFixed(3))).size > 5, 'fan, blades and guard at their own depths');
+});
+
+
+test('the back of a block wall is drawn as blocks with their joints, not as flat grainy cement', () => {
+  const wall = DETAIL.blockwork({ path: [[0, 0], [3, 0]], high: 2, color: [0.5, 0.5, 0.5] });
+  const rendered_ = DETAIL.blockwork({ path: [[0, 0], [3, 0]], high: 2, color: [0.5, 0.5, 0.5], rendering: true, worn: true });
+  [wall, rendered_].forEach((mesh) => assert.ok(mesh.filter((_, i) => i % 10 === 9).filter((role) => role === DETAIL_ROLE.blocks).length >= 6));
+});
+
+test('two walls at different places are not copies of each other, in their tiles or in their blocks', () => {
+  [{}, { rendering: true, worn: true }].forEach((kind) => {
+    const [near, far] = [0, 7].map((z) => DETAIL.blockwork({ path: [[0, z], [3, z]], high: 2.2, color: [0.6, 0.6, 0.6], ...kind }));
+    ['tile', 'concrete'].forEach((role) => {
+      const shape = (mesh, z) => mesh.filter((_, i) => i % 10 === 9).flatMap((r, i) => (r === DETAIL_ROLE[role] ? [`${mesh[i * 10].toFixed(3)},${mesh[i * 10 + 1].toFixed(3)},${(mesh[i * 10 + 2] - z).toFixed(3)}`] : [])).join();
+      assert.notEqual(shape(near, 0), shape(far, 7), role);
+    });
+  });
 });

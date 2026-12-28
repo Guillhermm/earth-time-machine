@@ -141,7 +141,7 @@ const blankless = (G, floors, story, color, seed, light) => {
     ...Array.from({ length: floors - 1 }, (_, f) => G.block(0, G.long, 0, 0.06, (f + 1) * story - 0.1, (f + 1) * story, coat(SLAB, 'concrete'))).flat(),
     ...G.bar([[G.long - 0.25, 0.1, -0.1, 0.055], [G.long - 0.25, 0.1, top, 0.055]], light ? 4 : 7, coat([0.55, 0.56, 0.55], 'concrete')),
     ...(light ? [] : [
-      ...holes.filter((o, i) => !o.small && luck(seed + i, 93) < 0.3).flatMap((o) => conditioner(G, o.s + 0.25, 0.02, o.low - 0.75)),
+      ...holes.filter((o, i) => !o.small && luck(seed + i, 93) < 0.3).flatMap((o) => conditioner(G, o.s + 0.25, 0.02, o.low - 0.75, color)),
     ]),
   ];
 };
@@ -178,7 +178,7 @@ const flats = ({ path: [a, b], deep = 9, floors = 4, story = 2.9, color = [0.56,
         ...[s0 - 0.11, s1 + 0.09].flatMap((s) => F.block(s, s + 0.03, -0.1, 0.4, y + 1.05, y + 1.09, plain(RAIL))),
         // Something of the people who live here: a towel over the rail or a unit on the wall.
         ...(luck(seed, 94) < 0.25 ? F.face(s0 + 0.5, s0 + 1.2, 0.45, y + 0.45, y + 1.12, coat(luck(seed, 95) < 0.5 ? [0.3, 0.4, 0.62] : [0.85, 0.35, 0.3], 'plaster')) : []),
-        ...(!light && luck(seed, 96) < 0.4 ? conditioner(F, s1 - 1.1, -1.23, y + 0.2) : []),
+        ...(!light && luck(seed, 96) < 0.4 ? conditioner(F, s1 - 1.1, -1.23, y + 0.2, shade(color, 0.86)) : []),
       ]),
     ];
   }).flat()).flat();

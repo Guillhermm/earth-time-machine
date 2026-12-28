@@ -83,10 +83,14 @@ test('a tree behind a wall hangs down its face, no lower than asked, from a trun
 test('a wall capped with tiles carries clay along its top, and fewer corners of it from afar', () => {
   const wall = { path, high: 2, color: [0.9, 0.9, 0.86], seed: 3 };
   const over = (item) => corners(ALLEY.limewall(item)).filter((c) => c[1] > 2.05);
-  const clay = (c) => c[6] > c[8] * 1.6;
+  // Lichen grays a tile without taking the clay out of it, and mortar is far from either.
+  const clay = (c) => c[6] > c[8] * 1.4;
   assert.ok(!over(wall).some(clay), 'mortar alone');
   const tiled = over({ ...wall, cap: 'tiles' });
-  assert.ok(tiled.filter(clay).length > tiled.length * 0.9);
+  const [tile, mortar] = [true, false].map((is) => tiled.filter((c) => (c[9] === DETAIL_ROLE.tile) === is));
+  assert.ok(tile.length > 0 && tile.every(clay));
+  const highest = (all) => Math.max(...all.map((c) => c[1]));
+  assert.ok(mortar.length > 0 && !mortar.some(clay) && highest(mortar) < highest(tile), 'mortar only under the tiles');
   assert.ok(Math.max(...tiled.map((c) => c[1])) > 2.12, 'a ridge above its two eaves');
   assert.ok(over({ ...wall, cap: 'tiles', light: true }).length < tiled.length / 2);
 });
