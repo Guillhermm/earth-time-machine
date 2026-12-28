@@ -5,17 +5,33 @@ export const STRIDE = 16;
 export const chained = (streams) => {
   const count = streams.length / 6;
   const out = new Uint16Array(count * STRIDE);
+  // A river mapped as several ways carries on in a row further off. It is followed only where one stretch ends and one starts:
+  // where two streams meet, neither has a single way on.
+  const starts = new Map(), ends = new Map();
+  const note = (map, key, i) => map.set(key, map.has(key) ? -1 : i);
+  for (let i = 0; i < count; i++) {
+    note(starts, `${streams[i * 6]} ${streams[i * 6 + 1]}`, i);
+    note(ends, `${streams[i * 6 + 2]} ${streams[i * 6 + 3]}`, i);
+  }
+  const carried = (i, k) => {
+    const at = `${streams[i * 6 + 2]} ${streams[i * 6 + 3]}`;
+    return ends.get(at) === i && (starts.get(at) ?? -1) === k;
+  };
+  const after_ = (i) => (i >= 0 ? starts.get(`${streams[i * 6 + 2]} ${streams[i * 6 + 3]}`) ?? -1 : -1);
+  const before_ = (i) => (i >= 0 ? ends.get(`${streams[i * 6]} ${streams[i * 6 + 1]}`) ?? -1 : -1);
   const joins = (i, k) => k >= 0 && k < count && streams[k * 6 + 2] === streams[i * 6] && streams[k * 6 + 3] === streams[i * 6 + 1];
+  const previous = (i) => (i < 0 ? -1 : joins(i, i - 1) ? i - 1 : before_(i) >= 0 && carried(before_(i), i) ? before_(i) : -1);
+  const following = (i) => (i < 0 ? -1 : i + 1 < count && joins(i + 1, i) ? i + 1 : after_(i) >= 0 && carried(i, after_(i)) ? after_(i) : -1);
   for (let i = 0; i < count; i++) {
     out.set(streams.subarray(i * 6, i * 6 + 6), i * STRIDE);
-    const one = joins(i, i - 1), two = one && joins(i - 1, i - 2);
-    const next = joins(i + 1, i), after = next && joins(i + 2, i + 1);
+    const one = previous(i), two = previous(one);
+    const next = following(i), later = following(next);
     const point = (k, end) => [streams[k * 6 + end], streams[k * 6 + end + 1]];
-    const p1 = one ? point(i - 1, 0) : point(i, 0);
-    const p2 = two ? point(i - 2, 0) : p1;
-    const n1 = next ? point(i + 1, 2) : point(i, 2);
-    const n2 = after ? point(i + 2, 2) : n1;
-    out.set([...p2, ...p1, ...n1, ...n2, streams[(one ? i - 1 : i) * 6 + 4], streams[(next ? i + 1 : i) * 6 + 4]], i * STRIDE + 6);
+    const p1 = one >= 0 ? point(one, 0) : point(i, 0);
+    const p2 = two >= 0 ? point(two, 0) : p1;
+    const n1 = next >= 0 ? point(next, 2) : point(i, 2);
+    const n2 = later >= 0 ? point(later, 2) : n1;
+    out.set([...p2, ...p1, ...n1, ...n2, streams[(one >= 0 ? one : i) * 6 + 4], streams[(next >= 0 ? next : i) * 6 + 4]], i * STRIDE + 6);
   }
   return out;
 };

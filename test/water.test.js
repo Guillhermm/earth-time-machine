@@ -64,3 +64,14 @@ test('each stretch knows how wide the river is just before and just after it', (
   const out = chained(new Uint16Array([0, 0, 10, 0, 1000, 1, 10, 0, 20, 0, 1200, 2, 20, 0, 30, 0, 1400, 3]));
   assert.deepEqual([0, 1, 2].map((i) => [...out.subarray(i * STRIDE + 14, i * STRIDE + 16)]), [[1000, 1200], [1000, 1400], [1200, 1400]]);
 });
+
+test('a river mapped as two ways carries on across them, and a confluence does not', () => {
+  const row = (ax, az, bx, bz, width) => [ax, az, bx, bz, width, 0];
+  const around = (rows, i) => [...chained(new Uint16Array(rows.flat())).subarray(i * STRIDE + 6, i * STRIDE + STRIDE)];
+  const wide = row(0, 0, 10, 0, 2600), other = row(100, 100, 110, 100, 300), narrow = row(10, 0, 20, 0, 1400);
+  assert.deepEqual(around([wide, other, narrow], 0), [0, 0, 0, 0, 20, 0, 20, 0, 2600, 1400]);
+  assert.deepEqual(around([wide, other, narrow], 2), [0, 0, 0, 0, 20, 0, 20, 0, 2600, 1400]);
+  const joining = row(10, 9, 10, 0, 300);
+  assert.deepEqual(around([wide, other, narrow, other, joining], 0).slice(4), [10, 0, 10, 0, 2600, 2600], 'two ways end there');
+  assert.deepEqual(around([wide, other, narrow, other, joining], 2).slice(0, 4), [10, 0, 10, 0]);
+});

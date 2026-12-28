@@ -1498,7 +1498,7 @@ float grit(vec2 q) {
 const float SUNK = 0.34, SLOPE = 0.95;
 float shore(float x, float a, float half_) {
   float north = sign(x);
-  return abs(x) - half_ - 0.55 * (noise(vec2(a * 0.7, north * 3.0 + 9.0)) - 0.5) - 0.22 * (noise(vec2(a * 2.9, north * 7.0)) - 0.5);
+  return abs(x) - half_ - 0.75 * (noise(vec2(a * 0.45, north * 3.0 + 9.0)) - 0.5) - 0.1 * (noise(vec2(a * 1.7, north * 7.0)) - 0.5);
 }
 float bedUnder(float x, float a, float half_) {
   float up = smoothstep(0.0, SLOPE, shore(x, a, half_));
@@ -1532,14 +1532,14 @@ vec4 creek(vec3 p, vec3 look, vec2 flow, float across, float along, float half_)
   vec2 q = vec2(a, x);
   float fine = smoothstep(40.0, 12.0, distance(at, eye));
   if (e <= 0.0) {
-    float deep = 0.04 + 0.3 * smoothstep(0.0, 0.8, -e);
-    vec3 bed = mix(vec3(0.15, 0.12, 0.06), vec3(0.34, 0.27, 0.14), noise(q * 2.3)) * (0.8 + 0.4 * noise(q * 9.0));
+    float deep = 0.015 + 0.26 * smoothstep(0.1, 1.2, -e);
+    vec3 bed = mix(vec3(0.26, 0.2, 0.1), vec3(0.55, 0.45, 0.25), noise(q * 2.3)) * (0.8 + 0.4 * noise(q * 9.0));
     vec4 pebble = strewnAt(q * 5.5, 0.55);
     bed = mix(bed, mix(vec3(0.2, 0.19, 0.14), vec3(0.45, 0.39, 0.27), fract(pebble.w * 3.1)) * (1.0 + 0.7 * pebble.y), pebble.x * fine);
     vec4 leaf = strewnAt(q * 7.0 + 3.0, 0.2);
     bed = mix(bed, vec3(0.3, 0.14, 0.04), leaf.x * fine * 0.8);
-    vec3 through = exp(-deep * vec3(3.0, 3.2, 6.0));
-    vec3 body = (bed * through + vec3(0.045, 0.05, 0.02) * (1.0 - through)) * lightOn(at, vec3(0.0, 1.0, 0.0), sunlit);
+    vec3 through = exp(-deep * vec3(2.4, 2.8, 5.5));
+    vec3 body = (bed * through + vec3(0.07, 0.085, 0.035) * (1.0 - through)) * lightOn(at, vec3(0.0, 1.0, 0.0), sunlit);
     vec2 wave = vec2((a - time * 0.25) * 2.2, x * 3.4);
     float h = noise(wave) + 0.4 * noise(wave * 2.7 + 5.0);
     vec2 slope = vec2(noise(wave + vec2(0.1, 0.0)) + 0.4 * noise((wave + vec2(0.1, 0.0)) * 2.7 + 5.0), noise(wave + vec2(0.0, 0.1)) + 0.4 * noise((wave + vec2(0.0, 0.1)) * 2.7 + 5.0)) - h;
@@ -1549,16 +1549,25 @@ vec4 creek(vec3 p, vec3 look, vec2 flow, float across, float along, float half_)
     // Above a creek stand its banks and the crowns, with the sky in the gaps between them.
     vec2 over = at.xz + up.xz / max(up.y, 0.15) * 5.0;
     float crowns = noise(over * 0.55) * 0.65 + noise(over * 2.1) * 0.35;
-    vec3 leaves = mix(vec3(0.02, 0.032, 0.008), vec3(0.11, 0.16, 0.045), smoothstep(0.25, 0.75, noise(over * 3.3))) * (0.6 + 0.6 * sunlit);
+    vec3 leaves = mix(vec3(0.035, 0.06, 0.015), vec3(0.2, 0.29, 0.08), smoothstep(0.25, 0.75, noise(over * 3.3))) * (0.6 + 0.6 * sunlit);
     vec3 sky = mix(haze * 0.9, zenith, clamp(up.y * 1.6, 0.0, 1.0));
-    vec3 above = mix(leaves, sky, smoothstep(0.52, 0.66, crowns) * smoothstep(0.1, 0.45, up.y));
-    float mirror = min(0.04 + 0.96 * pow(1.0 - max(dot(-look, n), 0.0), 4.0), 0.7);
-    vec3 c = mix(body, above, mirror) * (1.0 - 0.4 * smoothstep(-0.22, 0.0, e));
+    vec3 above = mix(leaves, sky, smoothstep(0.43, 0.6, crowns) * smoothstep(0.1, 0.45, up.y));
+    // Water takes more of what stands over it than a mirror law alone gives, or from above it reads as a hole. The shallows
+    // stay clear to the bed.
+    float mirror = min(0.04 + 0.96 * pow(1.0 - max(dot(-look, n), 0.0), 4.0) + 0.22 * smoothstep(0.1, 0.6, -e), 0.7);
+    vec3 c = mix(body, above, mirror);
     c += vec3(1.0, 0.95, 0.8) * pow(max(dot(up, sun), 0.0), 300.0) * sunlit * 0.8;
+    // A broken thread of light where the surface climbs the mud, and stones that stand out of the shallows.
+    c += sky * 0.5 * smoothstep(-0.06, -0.01, e) * smoothstep(0.45, 0.75, noise(q * 7.0));
+    vec4 standing = strewnAt(q * vec2(3.0, 3.6) + 11.0, 0.3 * smoothstep(-0.4, -0.05, e));
+    vec3 top = mix(vec3(0.2, 0.19, 0.16), vec3(0.46, 0.41, 0.32), fract(standing.w * 5.7)) * (0.8 + 0.4 * noise(q * 14.0)) * (1.0 + 0.9 * standing.z);
+    c = mix(c, top * lightOn(at, vec3(0.0, 1.0, 0.0), sunlit), standing.x * fine);
     return vec4(c, 1.0);
   }
   float up = smoothstep(0.0, SLOPE, e);
-  vec3 soil = mix(vec3(0.075, 0.055, 0.032), vec3(0.3, 0.215, 0.13), smoothstep(0.04, 0.45, up));
+  // Mud pales as it dries, up from a wet glossy foot whose height wanders.
+  float dried = up + 0.2 * (noise(q * 1.6) - 0.5);
+  vec3 soil = mix(mix(vec3(0.14, 0.1, 0.055), vec3(0.3, 0.22, 0.12), smoothstep(0.08, 0.3, dried)), vec3(0.48, 0.39, 0.25), smoothstep(0.3, 0.75, dried));
   soil *= 0.65 + 0.45 * noise(q * 4.0) + 0.25 * fine * noise(q * 23.0);
   // Roots that the current laid bare run down the slope, lit along one side.
   float wind = a * 3.1 + 1.4 * noise(vec2(a * 0.8, e * 2.4));
@@ -1572,15 +1581,16 @@ vec4 creek(vec3 p, vec3 look, vec2 flow, float across, float along, float half_)
   vec4 leaf = strewnAt(q * 9.0, 0.3 * smoothstep(0.3, 0.8, up));
   soil = mix(soil, mix(vec3(0.33, 0.17, 0.05), vec3(0.45, 0.34, 0.1), fract(leaf.w * 11.0)) * (0.8 + 0.8 * abs(leaf.z)), leaf.x * fine);
   // Grass hangs over the lip in tufts, its blades down the slope.
-  float tuft = noise(vec2(a * 2.3, sign(x) * 5.0));
+  float tuft = noise(vec2(a * 1.4, sign(x) * 5.0));
   float blade = noise(vec2(a * 26.0 + e * 9.0 * (noise(vec2(a * 3.0, 2.0)) - 0.5), e * 2.2));
-  float grown = smoothstep(-0.04, 0.04, up + 0.75 * (tuft - 0.5) + 0.6 * (blade - 0.5) - 0.72);
+  float grown = smoothstep(-0.04, 0.04, up + 1.6 * (tuft - 0.5) + 0.6 * (blade - 0.5) - 0.6);
   vec3 green = mix(vec3(0.07, 0.11, 0.025), vec3(0.27, 0.36, 0.09), blade) * (0.8 + 0.4 * noise(q * 6.0));
   soil = mix(soil, green, grown);
   // The slope faces the water, so one bank takes the sun and the other stands in its own shade.
-  float steep = SUNK / SLOPE * 6.0 * up * (1.0 - up) + 0.15;
+  float steep = SUNK / SLOPE * 3.5 * up * (1.0 - up) + 0.1;
   vec3 n = normalize(vec3(-sign(x) * side.x * steep, 1.0, -sign(x) * side.y * steep));
-  vec3 c = soil * lightOn(at, n, sunlit) * (0.55 + 0.45 * smoothstep(0.0, 0.35, up));
+  vec3 c = soil * lightOn(at, n, sunlit) * (0.85 + 0.15 * smoothstep(0.0, 0.35, up));
+  c += haze * 0.18 * smoothstep(0.14, 0.0, up) * smoothstep(0.4, 0.8, noise(q * 11.0));
   float seen = 1.0 - smoothstep(SLOPE * 0.8, SLOPE + 0.45, e + 0.8 * (noise(at.xz * 2.2) - 0.5) + 0.3 * (noise(at.xz * 9.0) - 0.5));
   return vec4(c, seen);
 }
