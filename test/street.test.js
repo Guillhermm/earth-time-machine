@@ -3,11 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
-import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
+import { LAWN_ROLE, SURFACE, WIRE, streetscape, unburied, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe } from '../src/city/detail.js';
+import { quad } from '../src/city/shapes.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { ALLEY } from '../src/city/lane.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
@@ -2136,7 +2137,7 @@ test('a moldy wall is thrown rough, on both faces', () => {
   assert.ok(!wall(false).some((c) => c[9] === DETAIL_ROLE.roughcast));
 });
 
-test('the school block has its ocher wall and pillared fence on the school side and houses only across the street, its two streets under 20 MB', () => {
+test('the school block has its ocher wall and pillared fence on the school side and houses only across the street', () => {
   const school = streets.find((s) => s.id === 'tabatingaEscola');
   const across = streets.find((s) => s.id === 'tabatingaPereira');
   assert.ok(school.sown && across.sown && school.from === 2021.15 && across.from === 2021.15);
@@ -2146,14 +2147,39 @@ test('the school block has its ocher wall and pillared fence on the school side 
   // The one building on the school side is its own low range, seen over the wall only and so drawn light.
   assert.ok(school.items.filter((i) => i.kind === 'villa').every((i) => i.tall < 3.5 && i.light));
   assert.ok(across.items.some((i) => i.kind === 'villa') && across.items.some((i) => i.kind === 'limewall' && i.stripe));
-  // The corner and the lots behind are not in this figure: with them the block is near 27 MB, and fitting it all in
-  // 20 MB would take detail out. They are meshes of their own, held to the same ceiling between them.
+});
+
+test('each of the two streets of the school block weighs under 20 MB, meshes and shapes together', () => {
   const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
-  const meshes = (list) => weigh(list.flatMap((one) => Object.values(landmarkShapes(one)).flat()));
-  const apart = ['tabatingaEscolaCorner', 'tabatingaEscolaBacks'].map((id) => streets.find((s) => s.id === id));
-  const shapes = weigh([...new Set(sow([school, across, apart[1]]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
-  assert.ok(meshes([school, across]) + shapes < 20e6, `${meshes([school, across])} ${shapes}`);
-  assert.ok(meshes(apart) + shapes < 20e6, `${meshes(apart)} ${shapes}`);
+  Object.entries({
+    'Manoel Pereira dos Santos': ['tabatingaEscola', 'tabatingaPereira', 'tabatingaEscolaBacks'],
+    'Antônio M. de Oliveira Filho': ['tabatingaEscolaCorner'],
+  }).forEach(([name, ids]) => {
+    const list = ids.map((id) => streets.find((s) => s.id === id));
+    const meshes = weigh(list.flatMap((one) => Object.values(landmarkShapes(one)).flat()));
+    const sown = list.filter((one) => one.sown);
+    const shapes = weigh([...new Set(sow(sown).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+    assert.ok(meshes + shapes < 20e6, `${name}: ${meshes} ${shapes}`);
+  });
+});
+
+test('a face shut against a larger one is left out, and the two faces of a sheet stay', () => {
+  const at = (mesh) => mesh.length / 30;
+  const wall = quad([0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [1, 1, 1, 0]);
+  const back = quad([0.5, 0.5, 0], [0.5, 0.8, 0], [0.8, 0.8, 0], [0.8, 0.5, 0], [1, 1, 1, 0]);
+  const sheet = [...quad([0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1], [1, 1, 1, 0]), ...quad([0, 0, 1], [0, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1, 1, 0])];
+  assert.equal(at(unburied([...wall, ...back])), at(wall));
+  assert.equal(at(unburied(sheet)), at(sheet));
+  // Beside the wall, in its plane but not on it, a face that looks the other way is seen.
+  assert.equal(at(unburied([...wall, ...back.map((v, i) => (i % 10 === 0 ? v + 5 : v))])), at(wall) + at(back));
+});
+
+test('the balusters of a street at its weight share their corners and keep their moldings', () => {
+  const made = (on) => leanly(on, () => lathe([0, 0, 0], BALUSTER, 8, [1, 1, 1, 0]));
+  const stored = (mesh) => shareCorners(new Float32Array(mesh), 10).points.length / 10;
+  assert.equal(made(true).length, made(false).length);
+  assert.ok(stored(made(true)) < stored(made(false)) * 0.65, `${stored(made(true))} of ${stored(made(false))}`);
+  assert.ok(stored(made(true)) >= 8 * 2 * (BALUSTER.length - 1), 'one ring at each side of each molding');
 });
 
 test('the house backs that look onto the school block lots have openings, a lawn and blades', () => {

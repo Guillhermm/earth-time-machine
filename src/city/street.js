@@ -933,6 +933,60 @@ const seen = (mesh) => {
   }
   return kept;
 };
+// A face pressed against a larger one that looks the other way, as the back of a sill against its wall, is shut inside
+// that wall. Two faces of one size are kept: they are the two sides of a sheet.
+export const unburied = (mesh) => {
+  const count = mesh.length / 30;
+  // For each triangle: its normal, how far its plane is from the middle of the street, its area and its box.
+  const about = new Float64Array(count * 11);
+  const planes = new Map();
+  for (let n = 0, i = 0; n < count; n++, i += 30) {
+    const [ux, uy, uz] = [mesh[i + 10] - mesh[i], mesh[i + 11] - mesh[i + 1], mesh[i + 12] - mesh[i + 2]];
+    const [vx, vy, vz] = [mesh[i + 20] - mesh[i], mesh[i + 21] - mesh[i + 1], mesh[i + 22] - mesh[i + 2]];
+    let [x, y, z] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const length = Math.sqrt(x * x + y * y + z * z) || 1;
+    [x, y, z] = [x / length, y / length, z / length];
+    // Both ways of facing in one plane are filed together.
+    const way = (Math.abs(x) > 0.05 ? x : Math.abs(y) > 0.05 ? y : z) < 0 ? -1 : 1;
+    const far = way * (x * mesh[i] + y * mesh[i + 1] + z * mesh[i + 2]);
+    about.set([x, y, z, far, length / 2, way], n * 11);
+    for (let k = 0; k < 3; k++) about[n * 11 + 6 + k] = Math.min(mesh[i + k], mesh[i + 10 + k], mesh[i + 20 + k]) - 0.002;
+    const key = (Math.round(way * x * 50) + 60) * 1e10 + (Math.round(way * y * 50) + 60) * 1e8 + (Math.round(way * z * 50) + 60) * 1e6 + Math.round(far * 100);
+    const plane = planes.get(key);
+    if (plane) plane.push(n);
+    else planes.set(key, [n]);
+  }
+  const holds = (n, px, py, pz) => {
+    const i = n * 30;
+    for (let k = 0; k < 3; k++) {
+      const a = i + k * 10, b = i + ((k + 1) % 3) * 10;
+      const [ex, ey, ez, wx, wy, wz] = [mesh[b] - mesh[a], mesh[b + 1] - mesh[a + 1], mesh[b + 2] - mesh[a + 2], px - mesh[a], py - mesh[a + 1], pz - mesh[a + 2]];
+      const side = (ey * wz - ez * wy) * about[n * 11] + (ez * wx - ex * wz) * about[n * 11 + 1] + (ex * wy - ey * wx) * about[n * 11 + 2];
+      if (side < -0.001 * Math.sqrt(ex * ex + ey * ey + ez * ez)) return false;
+    }
+    return true;
+  };
+  const buried = new Uint8Array(count);
+  planes.forEach((plane) => {
+    const ways = [plane.filter((n) => about[n * 11 + 5] > 0), plane.filter((n) => about[n * 11 + 5] < 0)];
+    ways.forEach((list, w) => list.forEach((n) => {
+      const i = n * 30, at = n * 11;
+      // Its corners, drawn in a little so that a shared edge does not decide, and its middle.
+      const mid = [0, 1, 2].map((k) => (mesh[i + k] + mesh[i + 10 + k] + mesh[i + 20 + k]) / 3);
+      const covers = ways[1 - w].filter((o) => about[o * 11 + 4] > about[at + 4] * 1.3
+        && Math.abs(about[o * 11 + 3] - about[at + 3]) < 0.001
+        && [0, 1, 2].every((k) => about[o * 11 + 6 + k] <= mid[k]));
+      if (covers.length && [0, 1, 2, 3].every((corner) => {
+        const [px, py, pz] = mid.map((m, k) => (corner < 3 ? mesh[i + corner * 10 + k] * 0.98 + m * 0.02 : m));
+        return covers.some((o) => holds(o, px, py, pz));
+      })) buried[n] = 1;
+    }));
+  });
+  if (!buried.includes(1)) return mesh;
+  const kept = [];
+  for (let n = 0; n < count; n++) if (!buried[n]) for (let k = n * 30; k < n * 30 + 30; k++) kept.push(mesh[k]);
+  return kept;
+};
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
@@ -941,7 +995,7 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
   const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
   const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
-  const thrift = sown ? seen : (mesh) => mesh;
+  const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
   return {
     floor,
     body: thrift(fine),

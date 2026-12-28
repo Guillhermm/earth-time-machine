@@ -76,13 +76,21 @@ export const front = (a, b) => {
 
 // A turned piece: rings of the radius and height of a profile about an upright axis.
 export const lathe = ([cx, cy, cz], profile, sides, paint) => {
-  const ring = ([r, y]) => Array.from({ length: sides + 1 }, (_, i) => {
-    const a = (i / sides) * Math.PI * 2;
-    return [cx + r * Math.cos(a), cy + y, cz + r * Math.sin(a)];
-  });
+  // The last corner of a ring is the first one again, to the bit, so that they are stored once.
+  const turn = (i) => ((i % sides) / sides) * Math.PI * 2;
+  const ring = ([r, y]) => Array.from({ length: sides + 1 }, (_, i) => [cx + r * Math.cos(turn(i)), cy + y, cz + r * Math.sin(turn(i))]);
   return profile.slice(1).flatMap((next, k) => {
     const [low, high] = [ring(profile[k]), ring(next)];
-    return Array.from({ length: sides }, (_, i) => quad(low[i], low[i + 1], high[i + 1], high[i], paint)).flat();
+    if (!lean) return Array.from({ length: sides }, (_, i) => quad(low[i], low[i + 1], high[i + 1], high[i], paint)).flat();
+    // Lit round where the street is at its weight: neighboring faces share their corners, each molding keeping its edges.
+    const [dr, dy] = [next[0] - profile[k][0], next[1] - profile[k][1]];
+    const long = Math.hypot(dr, dy) || 1;
+    // The same way the flat faces of quad() look, so that the two are lit alike.
+    const lit = (spot, i) => [...spot, (-Math.cos(turn(i)) * dy) / long, dr / long, (-Math.sin(turn(i)) * dy) / long, ...paint];
+    return Array.from({ length: sides }, (_, i) => {
+      const [p, q, r, t] = [lit(low[i], i), lit(low[i + 1], i + 1), lit(high[i + 1], i + 1), lit(high[i], i)];
+      return [...p, ...q, ...r, ...p, ...r, ...t];
+    }).flat();
   });
 };
 
