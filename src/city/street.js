@@ -968,18 +968,34 @@ export const unburied = (mesh) => {
   };
   const buried = new Uint8Array(count);
   planes.forEach((plane) => {
-    const ways = [plane.filter((n) => about[n * 11 + 5] > 0), plane.filter((n) => about[n * 11 + 5] < 0)];
+    // Most planes hold faces that all look one way, which nothing can shut.
+    if (plane.every((n) => about[n * 11 + 5] === about[plane[0] * 11 + 5])) return;
+    // The largest first: the search for covers stops at the first one too small to be one.
+    const ways = [1, -1].map((way) => plane.filter((n) => about[n * 11 + 5] === way).sort((a, b) => about[b * 11 + 4] - about[a * 11 + 4]));
     ways.forEach((list, w) => list.forEach((n) => {
       const i = n * 30, at = n * 11;
-      // Its corners, drawn in a little so that a shared edge does not decide, and its middle.
-      const mid = [0, 1, 2].map((k) => (mesh[i + k] + mesh[i + 10 + k] + mesh[i + 20 + k]) / 3);
-      const covers = ways[1 - w].filter((o) => about[o * 11 + 4] > about[at + 4] * 1.3
-        && Math.abs(about[o * 11 + 3] - about[at + 3]) < 0.001
-        && [0, 1, 2].every((k) => about[o * 11 + 6 + k] <= mid[k]));
-      if (covers.length && [0, 1, 2, 3].every((corner) => {
-        const [px, py, pz] = mid.map((m, k) => (corner < 3 ? mesh[i + corner * 10 + k] * 0.98 + m * 0.02 : m));
-        return covers.some((o) => holds(o, px, py, pz));
-      })) buried[n] = 1;
+      let covers, mx, my, mz;
+      for (const o of ways[1 - w]) {
+        if (about[o * 11 + 4] <= about[at + 4] * 1.3) break;
+        if (Math.abs(about[o * 11 + 3] - about[at + 3]) >= 0.001) continue;
+        if (covers === undefined) {
+          mx = (mesh[i] + mesh[i + 10] + mesh[i + 20]) / 3;
+          my = (mesh[i + 1] + mesh[i + 11] + mesh[i + 21]) / 3;
+          mz = (mesh[i + 2] + mesh[i + 12] + mesh[i + 22]) / 3;
+          covers = [];
+        }
+        if (about[o * 11 + 6] <= mx && about[o * 11 + 7] <= my && about[o * 11 + 8] <= mz) covers.push(o);
+      }
+      if (!covers?.length) return;
+      // Its middle and its corners, drawn in a little so that a shared edge does not decide.
+      for (let corner = 0; corner < 4; corner++) {
+        const k = i + corner * 10;
+        const px = corner < 3 ? mesh[k] * 0.98 + mx * 0.02 : mx;
+        const py = corner < 3 ? mesh[k + 1] * 0.98 + my * 0.02 : my;
+        const pz = corner < 3 ? mesh[k + 2] * 0.98 + mz * 0.02 : mz;
+        if (!covers.some((o) => holds(o, px, py, pz))) return;
+      }
+      buried[n] = 1;
     }));
   });
   if (!buried.includes(1)) return mesh;
