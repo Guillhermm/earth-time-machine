@@ -1398,7 +1398,8 @@ const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (
 
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
-// tone stains the timber another color, pale up to the height of foot; arm carries the lamp high and far on a long curve.
+// tone stains the timber another color, pale up to the height of foot; arm carries the lamp high and far on a long curve toward
+// turn.
 const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, arm }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
@@ -1462,10 +1463,11 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       ...F.block(-0.2, 0.2, -0.2, -0.12, 7.15, 7.23, plain([0.2, 0.2, 0.2])),
     ] : []),
     // A lamp on a bent arm over the street, to the left of the way the pole is turned.
+    // The long arm reaches the way the pole is turned, in line with the crossarms: turned across the street, it is over it.
     ...(lamp && arm ? [
-      ...F.bar([[0, 0.1, tall - 2.6, 0.04], [0, 0.55, tall - 1.7, 0.036], [0, 1.15, tall - 0.95, 0.034], [0, 1.85, tall - 0.5, 0.032], [0, 2.6, tall - 0.34, 0.03]], 8, coat([0.62, 0.64, 0.66], 'concrete')),
-      ...F.block(-0.13, 0.13, 2.5, 3.1, tall - 0.44, tall - 0.3, coat([0.7, 0.71, 0.69], 'concrete')),
-      ...F.block(-0.09, 0.09, 2.66, 3.02, tall - 0.49, tall - 0.44, coat([0.75, 0.78, 0.72], 'glass')),
+      ...F.bar([[0.1, 0, tall - 2.6, 0.05], [0.55, 0, tall - 1.7, 0.046], [1.15, 0, tall - 0.95, 0.043], [1.85, 0, tall - 0.5, 0.04], [2.6, 0, tall - 0.34, 0.038]], 8, coat([0.72, 0.74, 0.76], 'concrete')),
+      ...F.block(2.5, 3.15, -0.15, 0.15, tall - 0.44, tall - 0.28, coat([0.78, 0.79, 0.77], 'concrete')),
+      ...F.block(2.68, 3.06, -0.1, 0.1, tall - 0.5, tall - 0.44, coat([0.75, 0.78, 0.72], 'glass')),
     ] : lamp ? [
       ...F.bar([[0, 0.1, tall - 2.3, 0.035], [0, 0.6, tall - 1.85, 0.032], [0, 1.25, tall - 1.7, 0.03], [0, 1.6, tall - 1.74, 0.028]], 8, iron),
       ...lathe(F.at(0, 1.78, tall - 1.9), [[0, 0], [0.1, 0.02], [0.17, 0.1], [0.13, 0.2], [0.05, 0.24], [0, 0.25]], 12, coat([0.5, 0.52, 0.52], 'concrete')),
@@ -1531,7 +1533,12 @@ const creeper = ({ path: [a, b], low = 0, high = 3, swell = 0.35, leaf = 0.26, c
   };
   const top = (s) => low + (high - low) * (0.62 + 0.38 * wave(s / 1.3, 61)) - Math.max(0, 0.7 - s, s - F.long + 0.7) * 0.6;
   const out = (s, y) => swell * (wave(s / 0.9 + 7 * Math.floor(y / 0.8), 62) - 0.3);
-  const tone = (s, y, n) => shade(color, 0.7 + 0.45 * wave(s / 0.7 + 13 * Math.floor(y / 0.6), 64) + 0.2 * luck(n, 65));
+  // The sun takes the upper sprays, lighter and yellower. Flowers keep their own color.
+  const sunned = color[1] > color[0] ? [1.55, 1.4, 0.8] : [1, 1, 1];
+  const tone = (s, y, n) => {
+    const own = shade(color, 0.7 + 0.45 * wave(s / 0.7 + 13 * Math.floor(y / 0.6), 64) + 0.2 * luck(n, 65));
+    return y > low + 0.55 * (top(s) - low) && luck(n, 72) < 0.45 ? own.map((v, k) => Math.min(1, v * sunned[k])) : own;
+  };
   const size = light ? 2.3 : 1;
   // The dark inside: large leaves set back, whose outline is as ragged as the face. A solid sheet showed its edges.
   const backing = Array.from({ length: Math.round(F.long * (high - low) * 3.2) }, (_, k) => {

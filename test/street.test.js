@@ -2353,3 +2353,25 @@ test('no earth of one street lies over the paving of another, around the streets
   }));
   assert.deepEqual(over.slice(0, 12), []);
 });
+
+test('a long lamp arm ends over the street, from a pole on either side of it', () => {
+  // The lamp is what stands highest and farthest from the foot of its pole.
+  const head = (item) => {
+    const [x, z] = item.path[0];
+    const far = corners(shaped(item).body).filter((c) => c[1] > item.tall - 0.6 && Math.hypot(c[0] - x, c[2] - z) > 2.4);
+    assert.ok(far.length);
+    return [0, 2].map((k) => far.reduce((sum, c) => sum + c[k], 0) / far.length);
+  };
+  // A street along x, with a pole four meters off on each side, turned toward it.
+  [[4, 270], [-4, 90]].forEach(([side, turn]) => {
+    const [x, z] = head({ kind: 'pylon', path: [[0, side]], turn, tall: 9, wood: true, lamp: true, arm: true, transformer: false });
+    assert.ok(Math.abs(z) < 1.5 && Math.abs(x) < 0.3, `${x} ${z}`);
+  });
+  const armed = streets.flatMap((s) => s.items.filter((i) => i.kind === 'pylon' && i.arm).map((i) => [s, i]));
+  assert.ok(armed.length);
+  armed.forEach(([s, item]) => {
+    const [foot, lamp] = [item.path[0], head(item)].map(([a, b]) => [s.x + a, s.z + b]);
+    const off = (p) => Math.min(...roads.map((r) => away(p, r.a, r.b)));
+    assert.ok(off(lamp) < off(foot) - 2, `${s.id} ${off(foot)} ${off(lamp)}`);
+  });
+});
