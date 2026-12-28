@@ -2736,10 +2736,13 @@ vec3 glazed(vec3 base, vec2 q, vec3 p, vec3 n) {
 }
 // Smooth painted plaster: only the broad waves the trowel leaves. Its cracks are pieces of the mesh (detail.js).
 float trowelled(vec2 q, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
-  if (mid <= 0.0) return 0.0;
-  vec2 r = q * vec2(3.0, 4.5);
-  float here = noise(r);
-  n = normalize(n - (along * (noise(r + vec2(0.3, 0.0)) - here) + across * (noise(r + vec2(0.0, 0.3)) - here)) * mid * 0.16);
+#ifndef PLAIN
+  if (mid > 0.0) {
+    vec2 r = q * vec2(3.0, 4.5);
+    float here = noise(r);
+    n = normalize(n - (along * (noise(r + vec2(0.3, 0.0)) - here) + across * (noise(r + vec2(0.0, 0.3)) - here)) * mid * 0.16);
+  }
+#endif
   return 0.0;
 }
 // Old paint by the sea: washed nearly white over large stretches, and come away in dark patches with a ragged rim.
@@ -2763,29 +2766,31 @@ vec3 clouded(vec3 c, vec2 q) {
   float splash = smoothstep(0.85, 0.05, q.y - 0.45 * noise(q * vec2(1.7, 3.0) + 13.0) - 0.16 * noise(q * 11.0));
   return mix(c, c * vec3(0.68, 0.56, 0.41), splash * 0.85);
 }
-// Turns the normal by the lumps of wood, clay or concrete and returns their grain.
 // Lumps of mortar thrown on by the trowel, two sizes of them, each on its own slant so that no lattice shows, and each
 // fading out before a pixel grows as wide as it is.
 float roughcast(vec2 q, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+#ifdef PLAIN
+  return 0.0;
+#else
   float pixel = max(fwidth(q.x), fwidth(q.y));
   float big = smoothstep(0.032, 0.012, pixel), fine = smoothstep(0.013, 0.005, pixel);
+  float broad = (noise(q * 4.3 + 2.0) - 0.5) * 0.8;
+  if (big + fine <= 0.0) return broad;
   vec2 r = mat2(0.86, 0.5, -0.5, 0.86) * q * 24.0 + 0.6 * noise(q * 9.0), s = mat2(0.6, -0.8, 0.8, 0.6) * q * 57.0;
   float lump = noise(r), grit = noise(s);
   vec2 turned = (vec2(noise(r + vec2(0.3, 0.0)), noise(r + vec2(0.0, 0.3))) - lump) * 1.5 * big;
   vec2 slope = mat2(0.86, -0.5, 0.5, 0.86) * turned + (vec2(noise(s + vec2(0.3, 0.0)), noise(s + vec2(0.0, 0.3))) - grit) * 0.9 * fine;
   n = normalize(n - along * slope.x - across * slope.y);
-  return (lump - 0.5) * 1.1 * big + (grit - 0.5) * 0.8 * fine + (noise(q * 4.3 + 2.0) - 0.5) * 0.8;
+  return (lump - 0.5) * 1.1 * big + (grit - 0.5) * 0.8 * fine + broad;
+#endif
 }
+// Turns the normal by the lumps of wood, clay or concrete and returns their grain.
 float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
   if (abs(kind - ${DETAIL_ROLE.roughcast.toFixed(5)}) < 0.02) return roughcast(q, near, mid, along, across, n);
   if (kind < 16.2) return trowelled(q, near, mid, along, across, n);
   if (kind < 16.5) {
     trowelled(q, near, mid, along, across, n);
-#ifdef PLAIN
     return finished(q, along, n, 2.2);
-#else
-    return finished(q, along, n, 2.2);
-#endif
   }
   if (near <= 0.0) return 0.0;
   // Wood runs upright on a wall: its grain is drawn out along the height.

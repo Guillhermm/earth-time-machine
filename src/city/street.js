@@ -856,7 +856,7 @@ const blocks = (x, z, [a, b, c]) => {
   return within || offSegment(x, z, a, b) < CLEAR || offSegment(x, z, b, c) < CLEAR || offSegment(x, z, c, a) < CLEAR;
 };
 // Whether a spot is on a patch laid on the ground, or so near it that a clump would reach over its edge.
-const onPatch = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
+export const onPatch = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
   const [bx, bz] = ring[(i + 1) % ring.length];
   return (az > z) !== (bz > z) && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !odd : odd;
 }, false) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
@@ -1009,7 +1009,7 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
-  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
+  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
   return {

@@ -1256,18 +1256,29 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
   });
   return bared(placed);
 };
-// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's.
+// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's. Neither they
+// nor the tufts of a strip of grass come up through a wall or the skip, whichever entry it belongs to.
 const BESIDE = 30;
+const WALLS = { limewall: 0.22, rendered: 0.2, blockwork: 0.2, boards: 0.1, stones: 0.34, clipped: 0.6, dumpster: 1.1 };
 const bared = (placed) => {
-  const patches = placed.flatMap(({ x, z, items = [] }) => items
-    .filter(({ kind, surface, color }) => kind === 'ground' && surface !== 'lawn' && (surface || color?.[0] >= color?.[1]))
-    .map(({ path }) => path.map(([a, b]) => [a + x, b + z])));
-  return placed.map((one) => (!one.items?.some(({ style }) => style?.turf) ? one : {
+  const shifted = (keep) => placed.flatMap(({ x, z, items = [] }) => items.filter(keep).map((item) => ({ item, path: item.path.map(([a, b]) => [a + x, b + z]) })));
+  const patches = shifted(({ kind, surface, color }) => kind === 'ground' && surface !== 'lawn' && (surface || color?.[0] >= color?.[1])).map(({ path }) => path);
+  const solids = shifted(({ kind, path }) => kind in WALLS && path?.length === 2).map(({ item, path: [[ax, az], [bx, bz]] }) => {
+    const out = (item.thick ?? WALLS[item.kind]) / 2 / Math.hypot(bx - ax, bz - az);
+    const [dx, dz] = [(bz - az) * out, (ax - bx) * out];
+    return [[ax + dx, az + dz], [bx + dx, bz + dz], [bx - dx, bz - dz], [ax - dx, az - dz]];
+  });
+  const grown = new Set(['grass', 'verge', 'foot', 'meadow']);
+  const sown = (item) => item.style?.turf || grown.has(item.kind);
+  return placed.map((one) => (!one.items?.some(sown) ? one : {
     ...one,
-    items: one.items.map((item) => (!item.style?.turf ? item : {
-      ...item,
-      bare: patches.filter(([[px, pz]]) => item.path.some(([a, b]) => Math.hypot(px - one.x - a, pz - one.z - b) < BESIDE)).map((ring) => ring.map(([px, pz]) => [px - one.x, pz - one.z])),
-    })),
+    items: one.items.map((item) => {
+      if (!sown(item)) return item;
+      const [xs, zs] = [0, 1].map((k) => item.path.map((at) => at[k] + (k ? one.z : one.x)));
+      const near = (rings) => rings.filter((ring) => [xs, zs].every((of, k) => Math.max(...ring.map((at) => at[k])) > Math.min(...of) - BESIDE
+        && Math.min(...ring.map((at) => at[k])) < Math.max(...of) + BESIDE)).map((ring) => ring.map(([px, pz]) => [px - one.x, pz - one.z]));
+      return grown.has(item.kind) ? { ...item, solid: near(solids) } : { ...item, bare: [...near(patches), ...near(solids)] };
+    }),
   }));
 };
 

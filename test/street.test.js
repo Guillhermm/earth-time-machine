@@ -2149,6 +2149,13 @@ test('the school block has its ocher wall and pillared fence on the school side 
   assert.ok(across.items.some((i) => i.kind === 'villa') && across.items.some((i) => i.kind === 'limewall' && i.stripe));
 });
 
+test('a coped yard wall carries jointed slabs and the runs the rain draws under them', () => {
+  const house = (coped) => corners(DETAIL.villa({ path: [[0, 0], [6, 0]], count: 1, part: 'back', style: { back: true, coped } }));
+  const wall = (made) => made.filter((c) => c[9] >= DETAIL_ROLE.eaved && c[9] < DETAIL_ROLE.plaster);
+  assert.ok(wall(house(true)).length > wall(house(false)).length);
+  assert.ok(house(true).length > house(false).length, 'more than the one slab');
+});
+
 test('each of the two streets of the school block weighs under 20 MB, meshes and shapes together', () => {
   const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
   Object.entries({
@@ -2183,10 +2190,96 @@ test('the balusters of a street at its weight share their corners and keep their
 });
 
 test('the house backs that look onto the school block lots have openings, a lawn and blades', () => {
-  const rows = ['tabatingaPereira', 'tabatingaEscolaBacks'].flatMap((id) => streets.find((s) => s.id === id).items.filter((i) => i.kind === 'villa'));
-  assert.ok(rows.length >= 5);
+  // The houses with a range built against them have no yard.
+  const rows = streets.find((s) => s.id === 'tabatingaPereira').items.filter((i) => i.kind === 'villa' && i.style.back);
+  assert.ok(rows.length >= 3);
   rows.forEach((row) => {
     assert.ok(backsOf(row).every(({ list }) => list.some((o) => o.kind === 'door')));
     assert.ok(streetscape({ items: [row] }).floor.length > 0 && yardBlades(row).length > 100);
   });
+});
+
+test('the lumps of roughcast are drawn near the eye and left out of the plain build and of far walls', () => {
+  const relief = (plain) => expand(SHADERS.LANDMARK_FRAGMENT, plain);
+  const body = (source, name) => source.match(new RegExp(`\\nfloat ${name}\\([^)]*\\) \\{\\n([\\s\\S]*?)\\n\\}`))[1];
+  assert.match(body(relief(false), 'relief'), new RegExp(`${DETAIL_ROLE.roughcast.toFixed(5)}.*return roughcast\\(`));
+  assert.match(body(relief(false), 'roughcast'), /if \(big \+ fine <= 0\.0\) return broad;/);
+  assert.match(body(relief(false), 'roughcast'), /n = normalize\(n - along \* slope\.x - across \* slope\.y\);/);
+  ['roughcast', 'trowelled'].forEach((name) => assert.doesNotMatch(body(relief(true), name), /noise/));
+});
+
+test('a moldy wall is washed darker and greener along its top than a dry one', () => {
+  const top = (moldy) => {
+    const made = corners(ALLEY.limewall({ path: [[0, 0], [6, 0]], high: 2.2, color: [0.64, 0.5, 0.25], old: true, moldy, seed: 9 })).filter((c) => Math.abs(c[1] - 2.2) < 1e-6 && Math.abs(Math.abs(c[2]) - 0.11) < 1e-6);
+    return [6, 7, 8].map((k) => made.reduce((sum, c) => sum + c[k], 0) / made.length);
+  };
+  const [dry, damp] = [top(false), top(true)];
+  assert.ok(damp[0] < dry[0] * 0.85, `${damp[0]} of ${dry[0]}`);
+  assert.ok(damp[1] / damp[0] > (dry[1] / dry[0]) * 1.05);
+});
+
+test('a painted stripe runs under the top of a wall on both of its faces', () => {
+  const blue = [0.16, 0.33, 0.6];
+  const made = corners(ALLEY.limewall({ path: [[0, 0], [4, 0]], high: 2.05, color: [0.93, 0.93, 0.9], stripe: blue }))
+    .filter((c) => blue.every((v, i) => Math.abs(c[6 + i] - v) < 1e-6));
+  assert.ok(made.some((c) => c[2] > 0.11) && made.some((c) => c[2] < -0.11));
+  assert.deepEqual(extent(made, 1).map((y) => +y.toFixed(2)), [1.81, 1.95]);
+});
+
+test('a no parking sign is crossed from corner to corner in red, or by a level dark bar where it says so', () => {
+  const bar = (mark) => detail({ kind: 'noParking', path: [[0, 0]], post: false, mark }).filter((c) => c[2] < -0.2);
+  const height = (made) => extent(made, 1)[1] - extent(made, 1)[0];
+  assert.ok(height(bar(true)) < 0.1, `${height(bar(true))}`);
+  assert.ok(height(bar(false)) > 0.4, `${height(bar(false))}`);
+});
+
+test('the refuse skip is weathered: rust and mud at its foot, its paint uneven above', () => {
+  const sheet = corners(DETAIL.dumpster({ path: [[0, 0], [1.5, 0]] })).filter((c) => c[9] === DETAIL_ROLE.timber);
+  const brown = (c) => c[6] > c[8];
+  const low = sheet.filter((c) => c[1] < 0.3);
+  assert.ok(low.filter(brown).length > low.length * 0.3, `${low.filter(brown).length} of ${low.length}`);
+  assert.ok(sheet.filter((c) => c[1] > 0.6 && !brown(c)).length > sheet.length * 0.2);
+  assert.ok(new Set(sheet.map((c) => c.slice(6, 9).map((v) => v.toFixed(2)).join())).size > 300);
+});
+
+test('rust runs up the foot of the iron door', () => {
+  const rust = corners(DETAIL.irondoor({ path: [[0, 0], [1.05, 0]] })).filter((c) => Math.abs(c[6] - 0.34) < 1e-6 && Math.abs(c[7] - 0.17) < 1e-6);
+  assert.ok(rust.length >= 30);
+  assert.ok(rust.every((c) => c[1] < 0.4));
+});
+
+test('the bark left on the cut sea almond lies in patches and pores of their own shades', () => {
+  const skin = [0.5, 0.47, 0.41];
+  const made = corners(DETAIL.stump({ path: [[0, 0]], tall: 3.9, reach: [5, 0] })).filter((c) => c[9] === DETAIL_ROLE.concrete);
+  const shades = made.map((c) => c[6] / skin[0]).filter((k, i) => Math.abs(made[i][7] / skin[1] - k) < 1e-3);
+  assert.ok(shades.filter((k) => Math.abs(k - 0.62) < 1e-3).length > 100, 'pores');
+  assert.ok(new Set(shades.map((k) => k.toFixed(2))).size > 15, 'patches');
+});
+
+test('a list of flower colors gives one shrub one of them and another shrub another', () => {
+  const colors = [[0.9, 0.1, 0.1], [0.9, 0.8, 0.1]];
+  const worn = new Set(Array.from({ length: 12 }, (_, seed) => colors.findIndex((color) => corners(shrub([0, 0], { cards: 200, flower: colors, seed })).some((c) => Math.abs(c[7] - color[1]) < 1e-6 && Math.abs(c[6] - color[0]) < 1e-6))));
+  assert.deepEqual([...worn].sort(), [0, 1]);
+});
+
+test('a face is kept when a larger one shuts only its middle', () => {
+  const small = quad([0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0], [1, 1, 1, 0]);
+  const strip = quad([0.4, -1, 0], [0.9, -1, 0], [0.9, 2, 0], [0.4, 2, 0], [1, 1, 1, 0]);
+  assert.equal(unburied([...small, ...strip]).length, small.length + strip.length);
+});
+
+test('an old wall takes the color asked of its cast slabs, warm ones beside warm yard walls', () => {
+  const top = (slab) => corners(ALLEY.limewall({ path: [[0, 0], [3, 0]], high: 1.6, color: [0.7, 0.7, 0.7], old: true, slab })).filter((c) => c[1] > 1.63);
+  const warmth = (made) => made.reduce((sum, c) => sum + c[6] / c[8], 0) / made.length;
+  assert.ok(warmth(top([0.68, 0.6, 0.46])) > 1.3);
+  assert.ok(warmth(top()) < 1.05);
+});
+
+test('the far form of a house row and of the skip keeps its openings and drops what is a speck from afar', () => {
+  const row = { kind: 'villa', path: [[0, 0], [9, 0]], count: 1, light: true, style: { back: true, coped: true, dressed: true, balcony: false, planting: [], openings: [{ s: 1, wide: 1.3, low: 1, high: 2.2 }], roof: { color: [0.6, 0.3, 0.2], rise: 1.4 } } };
+  const skip = { kind: 'dumpster', path: [[0, 0], [2.4, 0]], light: true };
+  [row, skip].forEach((item) => assert.ok(DETAIL[item.kind]({ ...item, afar: true }).length < 0.7 * DETAIL[item.kind](item).length, item.kind));
+  // Glass still stands in the window from afar.
+  const glass = corners(DETAIL.villa({ ...row, afar: true, part: 'walls' })).filter((c) => c[1] > 1 && c[1] < 2.2 && c[6] < 0.2 && c[8] > c[6]);
+  assert.ok(glass.length >= 6);
 });

@@ -4,7 +4,7 @@ import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, standing
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
 import { bridgePieces, plankShape, stoneShape } from './bridges.js';
 import { box } from './shapes.js';
-import { MEADOW, grassStrips, yardBlades } from './street.js';
+import { MEADOW, grassStrips, onPatch, yardBlades } from './street.js';
 
 // Floats of one plant: east, south, height, turn, its size along, up and across, whether the height is over the sea and not
 // over the ground, and the tint.
@@ -43,6 +43,9 @@ export const sowable = ({ kind, flower, box }) => kind === 'meadow' || kind === 
 const turfed = ({ kind, style }) => kind === 'villa' && Boolean(style?.turf);
 export const hasSward = ({ sown, items = [] }) => Boolean(sown) || items.some(turfed);
 const grows = (street) => street.items.filter((item) => turfed(item) || (street.sown && (sowable(item) || item.kind === 'crowns' || item.kind === 'thicket')));
+
+// Whether a wall or the skip stands on a spot.
+const within = ({ solid }, x, z) => Boolean(solid?.some((ring) => onPatch(x, z, ring)));
 
 const leafKey = (kind, leaf, v) => `shrub-${kind}-${leaf <= 0.32 ? 'fine' : 'broad'}-${v}`;
 
@@ -107,7 +110,7 @@ const plants = (item) => {
       .map(({ at: [x, y, z], size, kind, tone, n }) => [`leaves-${kind}-${n % VARIANTS}`, x, z, y, luck(n, 35) * Math.PI * 2, size / CARD, size / CARD, size / CARD, 0, ...tone.map((c) => c / MODEL.gray)]);
   }
   if (item.kind === 'meadow') {
-    return meadowSpots(item).map(({ at: [x, z], high, color, n }) => [`meadow-${n % (VARIANTS + 2)}`, x, z, 0, luck(n, 31) * Math.PI * 2, 1, high, 1, 0, ...color]);
+    return meadowSpots(item).filter(({ at: [x, z] }) => !within(item, x, z)).map(({ at: [x, z], high, color, n }) => [`meadow-${n % (VARIANTS + 2)}`, x, z, 0, luck(n, 31) * Math.PI * 2, 1, high, 1, 0, ...color]);
   }
   if (item.kind === 'shrubs') {
     const { wide = 1.2, tall = 1.4, leaf = 0.34, color, kinds = [0], seed = 0, skip = [] } = item;
@@ -128,8 +131,9 @@ const plants = (item) => {
     const F = front(a, b);
     return Array.from({ length: Math.round(F.long * per) }, (_, i) => {
       const [x, , z] = F.at(luck(i, seed) * F.long, o0 + luck(i, seed + 1) * (o1 - o0), 0);
+      if (within(item, x, z)) return null;
       return [`tuft-${(i + seed) % (VARIANTS + 2)}`, x, z, y, luck(i, seed + 9) * Math.PI * 2, 1, tall * (0.6 + 0.8 * luck(i, seed + 3)), 1, 0, 1, 1, 1];
-    });
+    }).filter(Boolean);
   });
 };
 
