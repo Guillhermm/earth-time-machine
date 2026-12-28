@@ -2776,7 +2776,9 @@ float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across,
   }
   if (near <= 0.0) return 0.0;
   // Wood runs upright on a wall: its grain is drawn out along the height.
-  vec2 r = q * (kind < 17.5 ? vec2(2.2, 0.12) * 30.0 : vec2(kind < 18.5 ? 24.0 : 34.0));
+  vec2 r = q * (kind < 17.5 ? vec2(2.2, 0.12) * 30.0 : vec2(24.0));
+  // Cast concrete has a fine grain, its lattice turned or it shows as squares, and it goes sooner with distance.
+  if (kind > 18.5) r = mat2(0.8, 0.6, -0.6, 0.8) * q * 110.0, near *= near;
   float fine = noise(r);
   vec2 bump = vec2(noise(r + vec2(0.35, 0.0)), noise(r + vec2(0.0, 0.35))) - fine;
   n = normalize(n - (along * bump.x + across * bump.y) * near * (kind > 18.5 ? 0.45 : 0.8));

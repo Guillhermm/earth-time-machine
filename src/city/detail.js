@@ -156,20 +156,28 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
   const wide = (s1 - s0) / across;
   const at = (s, t, lift) => F.at(s, ridgeOut + (eaveOut - ridgeOut) * t, ridgeUp + (eaveUp - ridgeUp) * t + lift);
   const cross_ = lean ? [[0.02, 0], [0.5, 0.065], [0.98, 0]] : [[0.02, 0], [0.3, 0.055], [0.7, 0.055], [0.98, 0]];
-  // The boards the tiles lie on and the rafters under them, so that no sky shows between the tiles from below.
-  const boards = coat([0.5, 0.39, 0.28], 'timber');
+  // The channel tiles, seen between the cover tiles and from below, and the rafters under them: clay in shadow, darkest at
+  // the mouth of the eave.
+  const channels = Array.from({ length: across }, (_, i) => {
+    const tone = 0.52 + 0.16 * luck(i, seed + 2);
+    const [upper, lower] = [1, 0.5].map((k) => coat(shade(color, tone * k), 'tile'));
+    const [p, q] = [s0 + i * wide, s0 + (i + 1) * wide];
+    const [a, b, c, d] = [at(p, 0, -0.015), at(q, 0, -0.015), at(q, 1, -0.015), at(p, 1, -0.015)];
+    const up = tri(a, b, c, upper).slice(3, 6);
+    return [a, b, c, a, c, d].flatMap((spot) => [...spot, ...up, ...(spot === a || spot === b ? upper : lower)]);
+  }).flat();
   const rafters = Math.max(1, Math.round((s1 - s0) / 0.55));
   const under = [
-    ...quad(at(s0, 0, -0.015), at(s1, 0, -0.015), at(s1, 1, -0.015), at(s0, 1, -0.015), boards),
+    ...channels,
     ...Array.from({ length: rafters }, (_, k) => {
       const s = s0 + ((k + 0.5) * (s1 - s0)) / rafters;
-      return F.bar([[s, ridgeOut, ridgeUp - 0.05, 0.035], [s, eaveOut, eaveUp - 0.05, 0.035]], 4, coat([0.4, 0.3, 0.21], 'timber'));
+      return F.bar([[s, ridgeOut, ridgeUp - 0.055, 0.035], [s, eaveOut, eaveUp - 0.055, 0.035]], 4, coat([0.4, 0.3, 0.21], 'timber'));
     }).flat(),
   ];
   // Lit round, so that the strips of a tile share their corners, which is what keeps a street of tiled roofs in weight.
   const faces = cross_.slice(1).map(([u, h], k) => {
     const [pu, ph] = cross_[k];
-    return tri(at(s0 + pu * wide, 0, ph * 0.7), at(s0 + u * wide, 0, h * 0.7), at(s0 + u * wide, 1 / down, h + 0.035), boards).slice(3, 6);
+    return tri(at(s0 + pu * wide, 0, ph * 0.7), at(s0 + u * wide, 0, h * 0.7), at(s0 + u * wide, 1 / down, h + 0.035), [0, 0, 0, 0]).slice(3, 6);
   });
   const round = cross_.map((_, k) => {
     const sum = [faces[k - 1], faces[k]].filter(Boolean).reduce((a, b) => a.map((v, i) => v + b[i]));
@@ -773,7 +781,9 @@ const fixtures = (G, list, seed, tall, taken) => {
     if (kind === 2) {
       // A waste pipe from high on the wall to the ground, held by two collars.
       const top = Math.min(tall - 0.6, 1.7 + 1.6 * luck(seed + i, 73));
-      return [...G.bar([[s, 0.0, top + 0.1, 0.038], [s, 0.08, top, 0.038], [s, 0.08, 0.12, 0.038], [s, 0.2, 0.02, 0.038]], 6, metal),
+      // Out of the wall by an elbow, through a ring of mortar.
+      return [...G.bar([[s, -0.03, top + 0.14, 0.038], [s, 0.035, top + 0.13, 0.038], [s, 0.074, top + 0.09, 0.038], [s, 0.08, top, 0.038], [s, 0.08, 0.12, 0.038], [s, 0.2, 0.02, 0.038]], 6, metal),
+        ...G.block(s - 0.075, s + 0.075, 0, 0.012, top + 0.07, top + 0.21, stone),
         ...[0.45, top - 0.3].flatMap((y) => G.block(s - 0.06, s + 0.06, 0, 0.13, y, y + 0.035, metal))];
     }
     return washTub(G, s, seed * 5 + i);
@@ -858,6 +868,9 @@ const rearWall = (F, s0, s1, { tone, door, dressed }, { deep, tall, mark, light 
   ];
 };
 
+// The height at the wall of a soffit that stays under a slope reaching past it, down to an eave.
+const underSlope = (eave, rise, deep, reach) => eave + ((rise + 0.1) * reach) / (deep / 2 + reach) - 0.06;
+
 // One house of a row, between s0 and s1 of the front, its wall at out 0 and the street toward positive out. part says which
 // of its pieces to make, since all of them together are more corners than one mesh can tell apart.
 const HOUSE = {
@@ -905,7 +918,7 @@ const HOUSE = {
     const ends = last ? front(...[0, -deep].map((out) => { const [x, , z] = F.at(s1, out, 0); return [x, z]; })) : null;
     return [
       // The eave: its soffit, the board along the edge, the rafter ends, the gutter and the pipe down from it.
-      ...(roof.hip ? [] : [...quad(F.at(s0 - 0.3, -deep - reach, eave - 0.03), F.at(s1 + 0.3, -deep - reach, eave - 0.03), F.at(s1 + 0.3, -deep, eave + 0.2), F.at(s0 - 0.3, -deep, eave + 0.2), coat(shade(wood, 0.8), 'timber')),
+      ...(roof.hip ? [] : [...quad(F.at(s0 - 0.3, -deep - reach, eave - 0.03), F.at(s1 + 0.3, -deep - reach, eave - 0.03), F.at(s1 + 0.3, -deep, underSlope(eave, roof.rise, deep, reach)), F.at(s0 - 0.3, -deep, underSlope(eave, roof.rise, deep, reach)), coat(shade(wood, 0.8), 'timber')),
         ...F.block(s0 - 0.3, s1 + 0.3, -deep - reach - 0.05, -deep - reach, eave - 0.13, eave, board),
         ...Array.from({ length: light ? 0 : Math.floor((s1 - s0) / 0.6) + 1 }, (_, i) => F.block(s0 + i * 0.6, s0 + i * 0.6 + 0.07, -deep - reach, -deep, eave - 0.1, eave - 0.03, board)).flat(),
         // From afar the slopes are flat sheets, so their courses are lined on them.
@@ -956,7 +969,7 @@ const HOUSE = {
       ...tiles(F, s0 - 0.3, s1 + 0.3, [mid, ridge], [-deep - 0.45, eave], color, seed + 9, light),
       ...capping(F, s0 - 0.32, s1 + 0.32, mid, ridge + 0.04, color, 0.11, light),
       // The soffit under the eave, the board along its edge, the rafter ends and the gable walls.
-      ...quad(F.at(s0 - 0.3, 0.55, eave - 0.03), F.at(s1 + 0.3, 0.55, eave - 0.03), F.at(s1 + 0.3, 0, eave + 0.22), F.at(s0 - 0.3, 0, eave + 0.22), coat([0.78, 0.76, 0.7], 'timber')),
+      ...quad(F.at(s0 - 0.3, 0.55, eave - 0.03), F.at(s1 + 0.3, 0.55, eave - 0.03), F.at(s1 + 0.3, 0, underSlope(eave, rise, deep, 0.55)), F.at(s0 - 0.3, 0, underSlope(eave, rise, deep, 0.55)), coat([0.78, 0.76, 0.7], 'timber')),
       ...F.block(s0 - 0.3, s1 + 0.3, 0.52, 0.57, eave - 0.14, eave - 0.01, board),
       ...Array.from({ length: light ? 0 : Math.floor((s1 - s0) / 0.55) + 1 }, (_, i) => F.block(s0 + i * 0.55, s0 + i * 0.55 + 0.08, 0, 0.52, eave - 0.11, eave - 0.03, board)).flat(),
       ...[s0, s1].flatMap((s) => tri(F.at(s, 0, tall), F.at(s, -deep, tall), F.at(s, mid, ridge - 0.08), coat(tone, 'plaster'))),

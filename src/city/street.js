@@ -772,7 +772,8 @@ const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loos
 // The ground behind a house whose row stands on turf: beaten bare against the wall and along the way out from each door,
 // with patches of a lighter or a darker growth beyond.
 const BEHIND = 0.214;
-const GROWTH = [[0.72, 0.8, 0.8], [1, 1, 1], [1.45, 1.22, 1.3]];
+// The one green of the street's lawns, which the blades of a yard grow from.
+export const MEADOW = [0.33, 0.4, 0.2];
 // Grass that grows thicker than the lawn round it, and grass the sun has paled.
 const [RANK, PALE] = [[0.31, 0.4, 0.17], [0.4, 0.46, 0.21]];
 const backYard = (item) => (item.part && item.part !== 'back' ? [] : backsOf(item).filter(({ house }) => house.back && house.turf).map(({ G, list, mark, house }) => {
@@ -789,6 +790,7 @@ const backYard = (item) => (item.part && item.part !== 'back' ? [] : backsOf(ite
 // Where the lawn grows thicker or paler, rounded and uneven: a star of long points would read as paint.
 const growthOf = ({ G, mark, flat, reach }) => Array.from({ length: Math.round(G.long * 0.9) }, (_, g) => ({
   at: flat(0.6 + Math.max(0, G.long - 1.2) * luck(mark * 7 + g, 101), 0.8 + Math.max(0, Math.min(3, reach - 0.8)) * luck(mark * 7 + g, 102)),
+  out: 0.8 + Math.max(0, Math.min(3, reach - 0.8)) * luck(mark * 7 + g, 102),
   wide: 0.25 + 0.5 * luck(mark + g, 103), turn: luck(mark + g, 104) * 6.3, pale: (mark + g) % 2,
 }));
 const wornOut = (mark, k) => 0.3 + 0.55 * luck(mark + k, 93) ** 2;
@@ -796,6 +798,10 @@ const yardFloor = (item) => backYard(item).flatMap((yard) => {
   const { G, mark, flat, doors } = yard;
   const along_ = stops(0.05, G.long - 0.05, 0.45);
   const strip = [...along_.map((s) => flat(s, -0.2)), ...along_.map((s, k) => flat(s, wornOut(mark, k))).reverse()];
+  // Its own lawn, past all that lies on it: not every lot stands on the street's.
+  const far = Math.max(Math.min(3.6, yard.reach) + 0.6, ...growthOf(yard).map(({ out, wide }) => out + 1.5 * wide));
+  const rim = stops(-0.7, G.long + 0.7, 0.6);
+  const lawn = loose([flat(-0.75, -0.45), flat(G.long + 0.75, -0.45), ...rim.map((s, k) => flat(s, far + 0.3 * luck(mark + k, 94))).reverse()], BEHIND - 0.0155, MEADOW);
   const growth = growthOf(yard).flatMap(({ at, wide, turn, pale }, g) => {
     const ring = Array.from({ length: 14 }, (__, k) => {
       const [a, r] = [(k / 14) * Math.PI * 2, wide * (1 + 0.3 * Math.sin(k * 0.9 + turn) + 0.3 * (luck(mark + g * 14 + k, 105) - 0.5))];
@@ -803,16 +809,66 @@ const yardFloor = (item) => backYard(item).flatMap((yard) => {
     });
     return loose(ring, BEHIND - 0.006 + 0.0004 * g, [RANK, PALE][pale]);
   });
-  return [...growth, ...loose(strip, BEHIND, BARE), ...doors.flatMap(({ sway, half, at }, d) => loose(
+  return [...lawn, ...growth, ...loose(strip, BEHIND, BARE), ...doors.flatMap(({ sway, half, at }, d) => loose(
     [...at.map((t, k) => flat(sway(t) - half(t, k), t)), ...at.map((t, k) => flat(sway(t) + half(t, k + 40), t)).reverse()], BEHIND + 0.001 * (d + 1), BARE))];
 });
 
-// Side of the squares of which each yard holds one blade of its lawn, in meters.
-const BLADES = 0.13;
+// Side of the squares of which each yard holds one clump of its lawn, in meters.
+const BLADES = 0.11;
+// How near a clump may come to a step, a sink or a wall between yards.
+const CLEAR = 0.1;
+const TRODDEN = [1.45, 1.15, 1.05];
+// How far a spot of the ground is from the segment between two others.
+const offSegment = (x, z, [ax, az], [bx, bz]) => {
+  const [dx, dz] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - t * dx, z - az - t * dz);
+};
+// Side in meters of the squares things are filed by, so that a spot of a yard is tried against those about it alone.
+const SQUARE = 0.4;
+// Triangles and segments seen from above, filed in the squares their boxes reach with `margin` round them.
+const bySquare = (things, margin) => {
+  const squares = new Map();
+  things.forEach((points) => {
+    const [x0, x1, z0, z1] = [0, 1].flatMap((k) => [Math.min(...points.map((p) => p[k])) - margin, Math.max(...points.map((p) => p[k])) + margin]).map((v) => Math.floor(v / SQUARE));
+    for (let i = x0; i <= x1; i++) {
+      for (let k = z0; k <= z1; k++) {
+        const key = `${i} ${k}`;
+        if (!squares.has(key)) squares.set(key, []);
+        squares.get(key).push(points);
+      }
+    }
+  });
+  return (x, z) => squares.get(`${Math.floor(x / SQUARE)} ${Math.floor(z / SQUARE)}`) ?? [];
+};
+// What of a row stands through the height of its grass, as triangles seen from above.
+const standingIn = (item) => ['walls', 'back'].flatMap((part) => {
+  const body = DETAIL.villa({ ...item, part });
+  return Array.from({ length: body.length / 30 }, (_, i) => [0, 10, 20].map((o) => body.slice(i * 30 + o, i * 30 + o + 3)))
+    .filter((t) => Math.min(...t.map((p) => p[1])) < BEHIND + 0.14 && Math.max(...t.map((p) => p[1])) > BEHIND - 0.01)
+    .map((t) => t.map(([x, , z]) => [x, z]));
+});
+const blocks = (x, z, [a, b, c]) => {
+  const sides = [[a, b], [b, c], [c, a]].map(([p, q]) => (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]));
+  // A wall seen from above is a sliver with no inside.
+  const within = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 1e-6 && (sides.every((v) => v >= 0) || sides.every((v) => v <= 0));
+  return within || offSegment(x, z, a, b) < CLEAR || offSegment(x, z, b, c) < CLEAR || offSegment(x, z, c, a) < CLEAR;
+};
+// Whether a spot is on a patch laid on the ground, or so near it that a clump would reach over its edge.
+const onPatch = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
+  const [bx, bz] = ring[(i + 1) % ring.length];
+  return (az > z) !== (bz > z) && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !odd : odd;
+}, false) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
 // The blades of the lawns behind a turfed row, which sward.js draws near the eye: none to speak of where people walk, few
 // on the beaten strip by the wall, and everywhere else taller and shorter, darker and paler by patches whose edges they
 // cross. x and z are in the street's own meters.
-export const yardBlades = (item) => backYard(item).flatMap((yard) => {
+export const yardBlades = (item) => {
+  const yards = backYard(item);
+  if (!yards.length) return [];
+  const solids = bySquare(standingIn(item), CLEAR);
+  // Paving stones and bare earth that any street lays in the yards.
+  const bare = bySquare(item.bare ?? [], CLEAR);
+  return yards.flatMap((yard) => {
   const { G, mark, flat, reach, doors } = yard;
   const growth = growthOf(yard);
   const [across, out] = [Math.round((G.long + 0.9) / BLADES), Math.round((Math.min(3.6, reach) - 0.05) / BLADES)];
@@ -824,14 +880,21 @@ export const yardBlades = (item) => backYard(item).flatMap((yard) => {
     const beaten = off < 0 || t < wornOut(mark, Math.round(s / 0.45));
     if (beaten ? luck(n, 113) > 0.07 : off < 0.2 && luck(n, 113) > 0.5) return null;
     const [x, z] = flat(s, t);
+    // Clumps stand thick here and thin there.
+    const thick = 0.5 + 0.3 * Math.sin(x * 5.1 + Math.sin(z * 3.3) * 2) + 0.2 * Math.sin(z * 6.7 - x * 2.9);
+    if (luck(n, 118) > 0.45 + 0.75 * thick || solids(x, z).some((t) => blocks(x, z, t))
+      || bare(x, z).some((ring) => onPatch(x, z, ring))) return null;
     // Ragged by a hand, so that the blades of one growth stand among those of the next.
     const [u, v] = [x + 0.5 * (luck(n, 114) - 0.5), z + 0.5 * (luck(n, 115) - 0.5)];
     const patch = growth.find(({ at, wide }) => Math.hypot(u - at[0], (v - at[1]) / 0.75) < wide * 1.1);
     const swell = 0.5 + 0.25 * Math.sin(x * 2.3 + z * 1.1) + 0.25 * Math.sin(z * 3.7 - x * 1.9);
-    const tall = (0.4 + 0.7 * swell) * (beaten || off < 0.2 ? 0.6 : 1) * (patch ? (patch.pale ? 0.8 : 1.35) : 1);
-    return { x, z, y: BEHIND - 0.012, tall, tint: patch ? GROWTH[patch.pale ? 2 : 0] : GROWTH[1], n };
+    const tall = (0.4 + 0.7 * swell) * (0.6 + 0.8 * luck(n, 117)) * (beaten || off < 0.2 ? 0.6 : 1) * (patch ? (patch.pale ? 0.8 : 1.25) : 1);
+    // The roots take the color of the ground under them; what is trodden is dry.
+    const tint = beaten ? TRODDEN : (patch ? (patch.pale ? PALE : RANK) : MEADOW).map((c, k) => c / MEADOW[k]);
+    return { x, z, y: BEHIND - 0.012, tall, tint, n };
   }).filter(Boolean);
-});
+  });
+};
 
 // Sparse grass where a yard of earth gives way to what is beside it.
 const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? path.flatMap((a, i) => {

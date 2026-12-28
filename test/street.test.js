@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
-import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades } from '../src/city/street.js';
+import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
-import { sow } from '../src/city/sward.js';
+import { sow, shapeOf } from '../src/city/sward.js';
 import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
@@ -1174,12 +1174,15 @@ test('the hull of a boat rests on the bunks of its trailer, near and far', () =>
   }));
 });
 
-test('the boards under the tiles of a roof close it from below', () => {
+test('the channels under the tiles of a roof close it from below, darkest at the eave', () => {
   const F = { at: (s, out, up) => [s, up, out], bar: () => [] };
-  const deck = tiles(F, 0, 4, [0, 3], [2, 2], [0.7, 0.3, 0.2]).slice(0, 60);
-  const at = [0, 10, 20, 30, 40, 50].map((i) => deck.slice(i, i + 3));
-  assert.deepEqual([...new Set(at.map(([x]) => x))].sort(), [0, 4]);
-  assert.deepEqual([...new Set(at.map(([, y]) => Math.round(y * 1000) / 1000))].sort(), [1.985, 2.985]);
+  // Nineteen tiles across four meters, a channel under each.
+  const deck = corners(tiles(F, 0, 4, [0, 3], [2, 2], [0.7, 0.3, 0.2]).slice(0, 19 * 60));
+  const spots = [...new Set(deck.map(([x]) => Math.round(x * 1000) / 1000))].sort((p, q) => p - q);
+  assert.deepEqual([spots.length, spots[0], spots.at(-1)], [20, 0, 4]);
+  assert.deepEqual([...new Set(deck.map(([, y]) => Math.round(y * 1000) / 1000))].sort(), [1.985, 2.985]);
+  assert.ok(deck.every((c) => c[9] === DETAIL_ROLE.tile && c[6] < 0.5));
+  assert.ok(Math.max(...deck.filter((c) => c[1] < 2.5).map((c) => c[6])) < Math.min(...deck.filter((c) => c[1] > 2.5).map((c) => c[6])));
 });
 
 test('no tree or shrub listed anywhere in Tabatinga stands on the asphalt of a road of the map', () => {
@@ -1563,11 +1566,123 @@ test('behind a house on turf the ground is worn from each of its doors, with gra
       assert.ok(near(ax, az, 1) > 40, `${near(ax, az, 1)} blades in the lawn`);
     });
   });
-  assert.ok(new Set(blades.map((b) => b.tint.join())).size === 3 && new Set(blades.map((b) => b.tall.toFixed(1))).size > 4, 'growth of several kinds');
+  assert.ok(new Set(blades.map((b) => b.tint.join())).size === 4 && new Set(blades.map((b) => b.tall.toFixed(1))).size > 4, 'growth of several kinds');
   const sown = sow([{ items: [row], x: at[0], z: at[1], from: 2000 }]);
   assert.equal(sown.length, blades.length);
   assert.equal(sow([{ items: [{ ...row, style: { back: true, dressed: true } }], x: at[0], z: at[1] }]).length, 0);
   assert.equal(made({ ...row, style: { back: true, dressed: true } }).floor.length, 0);
+});
+
+// Triangles seen from above, filed by the squares of ground their boxes reach, so that a blade is held against a few.
+const bySquare = (triangles) => {
+  const squares = new Map();
+  triangles.forEach((t) => {
+    const [x0, x1, z0, z1] = [0, 2].flatMap((k) => [Math.min(...t.map((p) => p[k])) - 0.25, Math.max(...t.map((p) => p[k])) + 0.25]).map(Math.floor);
+    for (let i = x0; i <= x1; i++) for (let k = z0; k <= z1; k++) (squares.get(`${i} ${k}`) ?? squares.set(`${i} ${k}`, []).get(`${i} ${k}`)).push(t);
+  });
+  return (x, z) => squares.get(`${Math.floor(x)} ${Math.floor(z)}`) ?? [];
+};
+const trianglesOf = (mesh, dx = 0, dz = 0) => Array.from({ length: mesh.length / 30 }, (_, k) => [0, 10, 20].map((o) => [mesh[k * 30 + o] + dx, mesh[k * 30 + o + 1], mesh[k * 30 + o + 2] + dz, [mesh[k * 30 + o + 6], mesh[k * 30 + o + 7], mesh[k * 30 + o + 8]]]));
+// Every turfed street as the page shapes it, once for all these tests: its blades, and the floor of both of its entries.
+let yardsShaped;
+const yards = () => (yardsShaped ??= ['Apolinario', 'Benedito'].map((name) => {
+  const ids = json('landmarks.json').map(({ id }) => id);
+  const [houses, road] = [`tabatinga${name}`, `tabatinga${name}Rua`].map((id) => placed[ids.indexOf(id)]);
+  const at = [houses.x, houses.z];
+  const [own, beyond] = [streetscape(houses), streetscape(road)];
+  const floor = [...trianglesOf(own.floor), ...trianglesOf(beyond.floor, road.x - houses.x, road.z - houses.z)];
+  const blades = standingAt(at, () => houses.items.filter(({ style }) => style?.turf).flatMap((item) => yardBlades(item)));
+  return { houses, road, own, floor, blades };
+}));
+const holds = ([a, b, c], x, z) => {
+  const sides = [[a, b], [b, c], [c, a]].map(([p, q]) => (q[0] - p[0]) * (z - p[2]) - (q[2] - p[2]) * (x - p[0]));
+  return sides.every((v) => v >= -1e-9) || sides.every((v) => v <= 1e-9);
+};
+const offLine = (x, z, [ax, az], [bx, bz]) => {
+  const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 || 1)));
+  return Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az));
+};
+const flatArea = ([a, b, c]) => Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]));
+
+test('every blade and every patch of the real yards has a floor just under it', () => {
+  yards().forEach(({ own, floor, blades }) => {
+    assert.ok(blades.length > 500);
+    const under = bySquare(floor);
+    const floating = blades.filter(({ x, y, z }) => !under(x, z).some((t) => t[0][1] <= y && t[0][1] > y - 0.02 && holds(t, x, z)));
+    assert.equal(floating.length, 0, `${floating.length} of ${blades.length} blades`);
+    const lawns = floor.filter(([a]) => a[1] < 0.2 && a[1] > 0.19 && a[3].every((v, k) => Math.abs(v - MEADOW[k]) < 1e-6));
+    const patches = corners(own.floor).filter((c) => c[1] > 0.2 && c[1] < 0.22);
+    const bare = patches.filter(([x, , z]) => !under(x, z).some((t) => t[0][1] <= 0.202 && t[0][1] > 0.19 && holds(t, x, z)));
+    assert.ok(lawns.length > 0);
+    assert.equal(bare.length, 0, `${bare.length} of ${patches.length} corners of patches`);
+  });
+});
+
+test('no blade comes through a step, a sink or a wall', () => {
+  yards().forEach(({ houses, own, blades }) => {
+    const through = trianglesOf(own.body).filter((t) => t.some((p) => p[1] < 0.3) && t.some((p) => p[1] > 0.22));
+    const solid = bySquare(through.filter((t) => flatArea(t) > 1e-4));
+    const inside = blades.filter(({ x, z }) => solid(x, z).some((t) => holds(t, x, z)));
+    assert.equal(inside.length, 0, `${inside.length} of ${blades.length} inside a step or a sink`);
+    // Upright faces are lines from above: the walls between the yards and the back walls of the houses among them.
+    const upright = bySquare(through.filter((t) => flatArea(t) <= 1e-4));
+    const close = blades.filter(({ x, z }) => upright(x, z).some((t) => t.some((p, i) => offLine(x, z, [p[0], p[2]], [t[(i + 1) % 3][0], t[(i + 1) % 3][2]]) < 0.08)));
+    assert.equal(close.length, 0, `${close.length} of ${blades.length} against an upright face`);
+  });
+});
+
+test('no blade comes through the stepping stones or the bare earth any street lays in a yard', () => {
+  let laid = 0;
+  yards().forEach(({ houses, road, blades }) => {
+    const rings = [[houses, 0, 0], [road, road.x - houses.x, road.z - houses.z]].flatMap(([one, dx, dz]) => one.items
+      .filter(({ kind, surface, color }) => kind === 'ground' && (surface === 'concrete' || (!surface && color[0] >= color[1])))
+      .map(({ path }) => path.map(([a, b]) => [a + dx, b + dz])));
+    const within = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
+      const [bx, bz] = ring[(i + 1) % ring.length];
+      return (az > z) !== (bz > z) && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !odd : odd;
+    }, false);
+    const through = blades.filter(({ x, z }) => rings.some((ring) => within(x, z, ring)));
+    assert.equal(through.length, 0, `${through.length} of ${blades.length}`);
+    // Some of them lie where the yard would otherwise be sown.
+    const item = houses.items.find(({ style }) => style?.turf);
+    laid += standingAt([houses.x, houses.z], () => yardBlades({ ...item, bare: [] }).length - yardBlades(item).length);
+  });
+  assert.ok(laid > 0);
+});
+
+test('the soffits of a pitched roof stay under its slopes', () => {
+  [6, 9].forEach((deep) => {
+    const item = { kind: 'villa', path: [[0, 0], [14, 0]], count: 2, deep, part: 'roof', style: { back: true } };
+    const F = wallFront(...item.path);
+    const made = corners(standingAt([0, 0], () => DETAIL.villa(item)));
+    const local = made.map((c) => ({ out: (c[0] - F.at(0, 0, 0)[0]) * (F.at(0, 1, 0)[0] - F.at(0, 0, 0)[0]) + (c[2] - F.at(0, 0, 0)[2]) * (F.at(0, 1, 0)[2] - F.at(0, 0, 0)[2]), y: c[1], mark: c[9] }));
+    // The ridge stands over the middle of the house, and the slopes fall from it in straight lines.
+    const ridge = Math.max(...local.filter((c) => c.mark === DETAIL_ROLE.tile && Math.abs(c.out + deep / 2) < 0.2).map((c) => c.y));
+    // The porch roof over a balcony is of tiles too, a floor lower.
+    const eave = Math.min(...local.filter((c) => c.mark === DETAIL_ROLE.tile && c.out > 0.45 && c.y > ridge - 1.6).map((c) => c.y));
+    const slope = (out) => ridge - ((ridge - eave) * Math.abs(out + deep / 2)) / (deep / 2 + 0.55);
+    const wall = local.filter((c) => c.mark === DETAIL_ROLE.timber && c.y > eave - 0.05 && (Math.abs(c.out) < 0.01 || Math.abs(c.out + deep) < 0.01));
+    assert.ok(wall.length > 0);
+    wall.forEach((c) => assert.ok(c.y < slope(c.out) - 0.02, `${deep} m deep: ${c.y} against ${slope(c.out)} at ${c.out}`));
+  });
+});
+
+test('the grass of a yard is low, grows from the color of the ground, and keeps within its reach', () => {
+  const row = { ...rowBack, style: { back: true, dressed: true, turf: true } };
+  const blades = standingAt([0, 0], () => yardBlades(row));
+  const houses = standingAt([0, 0], () => backsOf(row));
+  blades.forEach(({ x, y, z, tall }) => {
+    assert.ok(y > 0.198 && y < 0.214, `${y}`);
+    assert.ok(tall > 0 && tall < 2, `${tall}`);
+    const out = Math.min(...houses.map(({ G }) => { const [a, , b] = G.at(0, 0, 0); const [c, , d] = G.at(0, 1, 0); return (x - a) * (c - a) + (z - b) * (d - b); }));
+    assert.ok(out > -0.1 && out < 3.75, `${out}`);
+  });
+  [0, 1, 2, 3].forEach((v) => {
+    const corners_ = corners(shapeOf(`lawn-${v}`)[0]);
+    assert.ok(Math.max(...corners_.map((c) => c[1])) < 0.08, 'mown short');
+    assert.ok(corners_.some((c) => c[1] > 0 && c[1] < 0.015), 'some lie over');
+    corners_.forEach((c) => (c[1] === 0 ? c.slice(6, 9).forEach((w, k) => assert.ok(Math.abs(w - MEADOW[k]) < 1e-6)) : assert.ok(c[7] > MEADOW[1], 'paler at the tip')));
+  });
 });
 
 test('a laundry sink is a hollow basin with a washboard, under a rim, on its foot', () => {
@@ -1591,9 +1706,12 @@ test('a laundry sink is a hollow basin with a washboard, under a rim, on its foo
 test('the strips of a roof tile share the corners between them', () => {
   const slope = (seed) => tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], seed);
   const made = corners(slope(1)).filter((c) => c[9] === DETAIL_ROLE.tile);
-  // Ten tiles across and three down, four points across each and two ends.
-  assert.equal(new Set(made.map(String)).size, 30 * 8);
+  // Ten tiles across and three down, four points across each and two ends, and four corners to each channel under them.
+  assert.equal(new Set(made.map(String)).size, 30 * 8 + 10 * 4);
   made.forEach((c) => assert.ok(Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6 && c[4] > 0, 'unit normals, facing the sky'));
+  // Round: the two flanks of a tile face apart.
+  const across = made.map((c) => c[3]);
+  assert.ok(Math.min(...across) < -0.5 && Math.max(...across) > 0.5, 'lit round');
 });
 
 test('a row told of its back gets openings set into it, an eave, the laundry and the walls between the yards', () => {

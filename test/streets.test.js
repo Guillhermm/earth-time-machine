@@ -282,3 +282,12 @@ test('Rua Apolinario is shaped when the viewer comes near it and freed when far,
   assert.equal(dropped.length, 2);
   assert.ok(!entries.some((one) => streets.built(one)));
 });
+
+test('the lawns a worker found are handed over with the street', () => {
+  const given = [];
+  const { made, see } = setup([street(0)], { add: (one, parts, floors, lawns) => given.push(lawns) });
+  see(0);
+  made[0].onmessage({ data: { i: 0, parts: {}, lawns: [[0, []]] } });
+  see(0);
+  assert.deepEqual(given, [[[0, []]]]);
+});

@@ -10,7 +10,7 @@ import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
 import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
-import { PLANT, createSward, hasSward, shapeOf } from './sward.js';
+import { PLANT, createSward, hasSward, shapeOf, supply } from './sward.js';
 import { longDecks, readBridges } from './bridges.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
@@ -680,7 +680,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const onDemand = createStreets(placed.filter(coming), {
     limit: GATES,
     workers,
-    add: (one, shapes, grounds) => {
+    add: (one, shapes, grounds, lawns) => {
       let job = rising.get(one);
       if (!job) {
         job = { todo: Object.entries(shapes).flatMap(([name, list]) => list.map((mesh) => [name, mesh])), parts: Object.fromEntries(Object.keys(shapes).map((name) => [name, []])) };
@@ -696,6 +696,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         } while (job.todo.length && performance.now() < until);
         if (job.todo.length || hasSward(one)) return false;
       }
+      if (lawns) supply(one, lawns);
       if (hasSward(one) && !sward.raise(one)) return false;
       rising.delete(one);
       join(assemble(one, job.parts, grounds ?? groundsOf(one, shapes)));

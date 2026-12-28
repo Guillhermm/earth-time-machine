@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, hasSward, gather, shapeOf, sow, sowable } from '../src/city/sward.js';
+import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, hasSward, gather, lawnsOf, shapeOf, sow, sowable, supply } from '../src/city/sward.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { streetscape } from '../src/city/street.js';
@@ -28,6 +28,44 @@ test('flowering and box shrubs stay in the mesh, having colors no shared shape c
   assert.ok(!sowable({ kind: 'shrubs', flower: [1, 0, 0] }));
   assert.ok(!sowable({ kind: 'shrubs', box: true }));
   assert.ok(sowable({ kind: 'verge' }));
+});
+
+test('the blades of a yard are drawn only near the eye', () => {
+  const yard = sow([{ x: 0, z: 0, from: 0, to: Infinity, items: [{ kind: 'villa', path: [[0, 0], [12, 0]], count: 1, deep: 7, style: { back: true, turf: true } }] }]);
+  assert.ok(yard.length > 500 && yard.every(({ name }) => name.startsWith('lawn-')));
+  const field = arrange(yard);
+  const [x, z] = [0, 1].map((k) => yard.reduce((sum, { row }) => sum + row[k], 0) / yard.length);
+  const seen = (away, far) => [...gather(field, [x + away, 1, z], 2020)].filter(([name]) => name.endsWith(':far') === far)
+    .reduce((sum, [, rows]) => sum + rows.length / PLANT, 0);
+  assert.equal(seen(0, false) + seen(0, true), yard.length);
+  assert.equal(seen(RANGES.lawn.whole + 9, false), 0);
+  assert.equal(seen(RANGES.lawn.far + 9, true), 0);
+  assert.ok(RANGES.lawn.near <= 14 && RANGES.lawn.far <= 30);
+});
+
+test('a clump of lawn has all its blades only close by, and the light modes draw fewer of them, simple', () => {
+  [0, 1, 2, 3].forEach((v) => assert.deepEqual(shapeOf(`lawn-${v}`).map((points) => points.length / 30), [16, 6]));
+  const yard = sow([{ x: 0, z: 0, from: 0, to: Infinity, items: [{ kind: 'villa', path: [[0, 0], [12, 0]], count: 1, deep: 7, style: { back: true, turf: true } }] }]);
+  const field = arrange(yard);
+  const [x, z] = [0, 1].map((k) => yard.reduce((sum, { row }) => sum + row[k], 0) / yard.length);
+  const seen = (detail) => [...gather(field, [x, 1.6, z], 2020, detail)].map(([name, rows]) => ({ far: name.endsWith(':far'), many: rows.length / PLANT }));
+  const count = (list, far) => list.filter((bed) => bed.far === far).reduce((sum, { many }) => sum + many, 0);
+  const full = seen(1);
+  assert.ok(count(full, false) > 0 && count(full, true) > 0);
+  assert.ok(yard.filter(({ row }) => Math.hypot(row[0] - x, row[1] - z) < RANGES.lawn.whole).length >= count(full, false));
+  const light = seen(0.7);
+  assert.equal(count(light, false), 0);
+  assert.ok(count(light, true) < 0.85 * yard.length && count(light, true) > 0.55 * yard.length, `${count(light, true)} of ${yard.length}`);
+});
+
+test('the lawns a worker found come with the street, and its row is not built again', () => {
+  const street = () => ({ x: 0, z: 0, from: 0, to: Infinity, items: [{ kind: 'villa', path: [[0, 0], [12, 0]], count: 1, deep: 7, style: { back: true, turf: true } }] });
+  const [there, here] = [street(), street()];
+  const lawns = lawnsOf(there);
+  assert.equal(lawns.length, 1);
+  assert.equal(lawns[0][1].length, sow([there]).length);
+  supply(here, structuredClone([[0, lawns[0][1].slice(0, 7)]]));
+  assert.equal(sow([here]).length, 7);
 });
 
 test('every plant has a place of its own and a shape that can be built', () => {
@@ -140,7 +178,12 @@ test('a street is sorted over several frames, a lot of its plants at a time, and
   }
   const total = sow([big]).length;
   assert.ok(total > 2 * SOW_BATCH);
+  // Every lot is sorted in a frame of its own.
   assert.ok(frames > big.items.filter(sowable).length + total / SOW_BATCH - 1, `${frames}`);
+  const hurried = createSward({ now: () => 0 });
+  let steps = 1;
+  while (!hurried.raise(big)) steps += 1;
+  assert.ok(steps >= Math.ceil(total / SOW_BATCH), `${steps} steps for ${total}`);
   // The same plants as sorted in one go, give or take those the thinning by distance picks in another order.
   const whole = [...gather(arrange(sow([big])), ...eye).values()].reduce((sum, rows) => sum + rows.length / PLANT, 0);
   assert.ok(Math.abs(sown(sward.gather(...eye)) - whole) < whole * 0.03);

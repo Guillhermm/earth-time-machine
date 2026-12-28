@@ -4,7 +4,7 @@ import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, standing
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
 import { bridgePieces, plankShape, stoneShape } from './bridges.js';
 import { box } from './shapes.js';
-import { grassStrips, yardBlades } from './street.js';
+import { MEADOW, grassStrips, yardBlades } from './street.js';
 
 // Floats of one plant: east, south, height, turn, its size along, up and across, whether the height is over the sea and not
 // over the ground, and the tint.
@@ -19,6 +19,8 @@ const LEAVES = { fine: { cards: 90, leaf: 0.28 }, broad: { cards: 70, leaf: 0.45
 export const RANGES = {
   meadow: { near: 12, far: 42, keep: 0.12 },
   tuft: { near: 14, far: 30, keep: 0.15 },
+  // A lawn's clump has all its blades only within `whole` meters, and the light modes draw `light` of its clumps, simple.
+  lawn: { near: 14, far: 30, keep: 0.15, whole: 4, light: 0.75 },
   shrub: { near: 22, far: 220, keep: 1 },
   leaves: { near: 30, far: 450, keep: 1 },
 };
@@ -64,6 +66,9 @@ export const shapeOf = (name) => {
     const points = whole.map((q, i) => (i % 10 === 0 ? q - along : q));
     return [points, points.slice(0, points.length / 2)];
   }
+  if (family === 'lawn') {
+    return [lawnClump(v, 16), lawnClump(v, 6, 1.6)];
+  }
   if (family === 'leaves') {
     const [kind] = rest;
     const clump = (many, size) => Array.from({ length: many }, (_, i) => {
@@ -76,6 +81,24 @@ export const shapeOf = (name) => {
   const [kind, size] = rest;
   return [false, true].map((light) => shrub([0, 0], { wide: MODEL.wide, tall: MODEL.tall, ...LEAVES[size], color: gray, seed: 31 + v * 57, kinds: [Number(kind)], light }));
 };
+
+// A clump of mown grass: short narrow blades, some lying over, the color of the ground at the root and paler at the tip.
+// Lit as the ground is, so that none reads dark against it.
+const TIP = [1.75, 1.65, 1.35];
+// From farther off fewer blades, broader, cover as much.
+const lawnClump = (v, blades, broad = 1) => Array.from({ length: blades }, (_, i) => {
+  const n = v * 37 + i;
+  const [a, r, turn] = [luck(n, 51) * Math.PI * 2, 0.07 * Math.sqrt(luck(n, 52)), luck(n, 53) * Math.PI * 2];
+  const [x, z] = [r * Math.cos(a), r * Math.sin(a)];
+  const lying = luck(n, 54) < 0.22;
+  const [reach, high] = lying ? [0.04 + 0.025 * luck(n, 55), 0.012] : [0.008 + 0.03 * luck(n, 55), 0.035 + 0.042 * luck(n, 56)];
+  const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  // Tipped a little the way the blade leans, so that the sun tells one from the next.
+  const corner = (px, y, pz, color) => [px, y, pz, 0.34 * c, 0.94, 0.34 * s, ...color, 0];
+  const tip = MEADOW.map((m, k) => m * TIP[k] * (0.78 + 0.34 * luck(n, 57)));
+  const half = 0.006 * broad;
+  return [...corner(x - s * half, 0, z + c * half, MEADOW), ...corner(x + s * half, 0, z - c * half, MEADOW), ...corner(x + c * reach, high, z + s * reach, tip)];
+}).flat();
 
 const plants = (item) => {
   if (item.kind === 'crowns' || item.kind === 'thicket') {
@@ -99,7 +122,7 @@ const plants = (item) => {
     });
   }
   if (item.kind === 'villa') {
-    return yardBlades(item).map(({ x, z, y, tall, tint, n }) => [`tuft-${n % (VARIANTS + 2)}`, x, z, y, luck(n, 116) * Math.PI * 2, 1.5, tall, 1.5, 0, ...tint]);
+    return yardBlades(item).map(({ x, z, y, tall, tint, n }) => [`lawn-${n % (VARIANTS + 2)}`, x, z, y, luck(n, 116) * Math.PI * 2, 1.5, tall, 1.5, 0, ...tint]);
   }
   return grassStrips(item).flatMap(([a, b, o0, o1, per, y, tall, seed]) => {
     const F = front(a, b);
@@ -110,10 +133,17 @@ const plants = (item) => {
   });
 };
 
+// Finding where the grass of a row may stand builds the whole of its houses, more than a frame has: the worker that shapes
+// the street finds it, and it comes with the street.
+const found = new WeakMap();
+const plantsOf = (item, street) => found.get(item) ?? standingAt([street.x, street.z], () => plants(item));
+export const lawnsOf = (street) => (street.items ?? []).flatMap((item, i) => (turfed(item) ? [[i, plantsOf(item, street)]] : []));
+export const supply = (street, lawns) => lawns.forEach(([i, list]) => found.set(street.items[i], list));
+
 // Every plant of the sown streets, in city meters, with a rank that says which give way first as they thin out.
 export const sow = (placed) => placed.filter(hasSward).flatMap((street) => grows(street)
   // What stands where decides how the back of a house is laid out.
-  .flatMap((item) => standingAt([street.x, street.z], () => plants(item)).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to }))))
+  .flatMap((item) => plantsOf(item, street).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to }))))
   .concat(placed.filter(({ model }) => model === 'bridge').flatMap(bridgePieces))
   .map((plant, i) => Object.assign(plant, { rank: luck(i, 77) }));
 
@@ -180,11 +210,12 @@ export const arrange = (plants) => {
 // The light modes bring every distance in, and thin the grass more.
 const rerange = (field, detail) => {
   field.families.forEach((family, i) => {
-    const { near, far, keep } = RANGES[family];
+    const { near, far, keep, whole = near, light = 1 } = RANGES[family];
     const kept = keep < 1 ? keep * detail : 1;
     const share = kept < 1 ? Math.min(1, (1 - field.rank[i]) / (1 - kept)) : 1;
-    field.near[i] = (near * detail) ** 2;
-    field.gone[i] = ((near + share * (far - near)) * detail) ** 2;
+    field.near[i] = detail < 1 && light < 1 ? 0 : (whole * detail) ** 2;
+    // Drawn apart from the rank and the lift, which thin by distance and by height.
+    field.gone[i] = detail < 1 && luck(i, 92) >= light ? 0 : ((near + share * (far - near)) * detail) ** 2;
   });
   field.detail = detail;
 };
@@ -233,7 +264,7 @@ export const gather = (field, [x, height, z], year, detail = 1) => {
 
 // Sorting a whole street takes tens of milliseconds, more than a frame has. It is sown item by item and sorted so many
 // plants at a time, each lot by itself, for about so many milliseconds a frame.
-export const SOW_BATCH = 2500;
+export const SOW_BATCH = 1500;
 const SOW_SLICE = 5;
 
 // The plants of the sown streets that stand. raise() is called each frame for a street on its way and returns true once all
@@ -251,9 +282,17 @@ export const createSward = ({ now = () => performance.now(), slice = SOW_SLICE }
       rising.set(street, job);
     }
     const until = now() + slice;
+    let worked = false;
     do {
-      if (job.waiting.length >= SOW_BATCH || (!job.todo.length && job.waiting.length)) job.lots.push(arrange(job.waiting.splice(0, SOW_BATCH)));
-      else if (job.todo.length) {
+      if (job.waiting.length >= SOW_BATCH || (!job.todo.length && job.waiting.length)) {
+        // Sorting a lot takes most of a slice, so it has one to itself.
+        if (worked) break;
+        job.lots.push(arrange(job.waiting.splice(0, SOW_BATCH)));
+        worked = true;
+        break;
+      }
+      worked = true;
+      if (job.todo.length) {
         sow([{ ...street, items: [job.todo.shift()] }]).forEach((plant) => {
           plant.rank = luck(job.count++, 77);
           job.waiting.push(plant);

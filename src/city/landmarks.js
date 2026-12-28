@@ -1247,13 +1247,28 @@ export const AT_SEA = new Set(['jetty', 'lighthouse']);
 
 export const placeLandmarks = (list, { west, east, north, south, width, depth }) => {
   const at = ([lon, lat, ...rest]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth, ...rest];
-  return list.map((one) => {
+  const placed = list.map((one) => {
     const path = one.path?.map(at);
     const [x, z] = path ? [0, 1].map((k) => (path[0][k] + path.at(-1)[k]) / 2) : at([one.lon, one.lat]);
     const own = (line) => line?.map(at).map(([a, b, ...rest]) => [a - x, b - z, ...rest]);
     const items = one.items?.map((item) => ({ ...item, path: own(item.path), ...(item.way && { way: own(item.way) }), ...(item.walls && { walls: item.walls.map(own) }) }));
     return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: own(one.path), items, rings: one.rings?.map((ring) => ring.map(at)) };
   });
+  return bared(placed);
+};
+// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's.
+const BESIDE = 30;
+const bared = (placed) => {
+  const patches = placed.flatMap(({ x, z, items = [] }) => items
+    .filter(({ kind, surface, color }) => kind === 'ground' && surface !== 'lawn' && (surface || color?.[0] >= color?.[1]))
+    .map(({ path }) => path.map(([a, b]) => [a + x, b + z])));
+  return placed.map((one) => (!one.items?.some(({ style }) => style?.turf) ? one : {
+    ...one,
+    items: one.items.map((item) => (!item.style?.turf ? item : {
+      ...item,
+      bare: patches.filter(([[px, pz]]) => item.path.some(([a, b]) => Math.hypot(px - one.x - a, pz - one.z - b) < BESIDE)).map((ring) => ring.map(([px, pz]) => [px - one.x, pz - one.z])),
+    })),
+  }));
 };
 
 export const landmarkMesh = (one) => Object.fromEntries(Object.entries(MODELS[one.model](one)).map(([name, points]) => [name, new Float32Array(points)]));

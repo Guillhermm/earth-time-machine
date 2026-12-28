@@ -70,8 +70,8 @@ export const createStreets = (placed, { limit, workers = 2, make = start, add, d
   };
   const hire = () => {
     const held = { worker: make(), street: null };
-    held.worker.onmessage = ({ data: { parts, floors } }) => {
-      Object.assign(held.street, { state: 'shaped', parts, floors });
+    held.worker.onmessage = ({ data: { parts, floors, lawns } }) => {
+      Object.assign(held.street, { state: 'shaped', parts, floors, lawns });
       failures = 0;
       held.street = null;
       // The next goes at once: waiting for a frame between two would be most of the time a street takes to arrive.
@@ -123,15 +123,15 @@ export const createStreets = (placed, { limit, workers = 2, make = start, add, d
       if (street.state === 'gone' || street.state === 'shaping' || margin(street, eyes) <= KEEP) return;
       // One shaped may be half way up to the card.
       if (street.state === 'built' || street.state === 'shaped') drop(street.one);
-      Object.assign(street, { state: 'gone', parts: null, floors: null });
+      Object.assign(street, { state: 'gone', parts: null, floors: null, lawns: null });
     });
     const all = [...streets.values()];
     const eye = eyes.at(-1)[0];
     const until = now() + SHARE;
     for (const ready of ordered(all.filter((s) => s.state === 'shaped'), focus, eye)) {
       try {
-        if (add(ready.one, ready.parts, ready.floors) === false) break;
-        Object.assign(ready, { state: 'built', parts: null, floors: null });
+        if (add(ready.one, ready.parts, ready.floors, ready.lawns) === false) break;
+        Object.assign(ready, { state: 'built', parts: null, floors: null, lawns: null });
       } catch (error) {
         console.warn('A street could not join, its plain shape stays:', error.message);
         drop(ready.one);
