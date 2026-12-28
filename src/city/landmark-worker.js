@@ -1,6 +1,6 @@
 import { cardsLast } from './cull.js';
 import { isLeafCard } from './detail.js';
-import { landmarkShapes } from './landmarks.js';
+import { groundNames, landmarkShapes } from './landmarks.js';
 import { lawnsOf } from './sward.js';
 import { coverage } from './walks.js';
 
@@ -10,7 +10,7 @@ import { coverage } from './walks.js';
 onmessage = ({ data: { placed, at } }) => {
   placed.forEach((one, i) => {
     const parts = Object.fromEntries(Object.entries(landmarkShapes(one)).map(([name, list]) => [name, list.map((mesh) => cardsLast(mesh, 10, isLeafCard))]));
-    const floors = one.model === 'street' ? (parts.floor ?? []).map((mesh) => Float64Array.from(coverage(mesh, one))) : [];
+    const floors = one.model === 'street' ? groundNames(parts).flatMap((name) => parts[name]).map((mesh) => Float64Array.from(coverage(mesh, one))) : [];
     postMessage({ i: at?.[i] ?? i, parts, floors, lawns: lawnsOf(one) }, [...Object.values(parts).flat().flatMap(({ points, order }) => [points.buffer, order.buffer]), ...floors.map(({ buffer }) => buffer)]);
   });
 };

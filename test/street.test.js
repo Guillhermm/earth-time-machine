@@ -2,7 +2,7 @@ import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, screened, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, screened, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, groundNames, PATCH_BEYOND, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
 import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import * as SHADERS from '../src/city/shaders.js';
@@ -970,7 +970,7 @@ test('walls and floors are both laid for depth under the stencil mark that holds
 
 test('the ground of a sown street is laid for depth as well, its loose patches with it, so that each spot is shaded once', () => {
   const floor = [{ array: 'paving', count: 9, cards: 3 }];
-  const laid = (sown, coming = 1) => honored([[0, 0, 0]], false, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, arrived: () => coming, one: { floor, sown, body: [] } }).at(-1).map((d) => [d.array, d.program, d.count]);
+  const laid = (sown, coming = 1) => honored([[0, 0, 0]], false, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, arrived: () => coming, one: { floor, sown, body: [], patches: [] } }).at(-1).map((d) => [d.array, d.program, d.count]);
   assert.deepEqual(laid(true), [['paving', 'solid', 6], ['paving', 'cutout', 3]]);
   assert.deepEqual(laid(false), [], 'other floors are drawn once, as they were');
   // Painted, a street still coming in drops some of its spots, which nothing may have been kept off.
@@ -2154,4 +2154,52 @@ test('past the distance where their grain shows, tiles, concrete and beaten eart
   }
   assert.equal(sheet(DETAIL_ROLE.tile, 0)[1], 0);
   assert.equal(run('trodden', [0.4, 0.3, 0.2], [1, 1], 0)[1], run('trodden', [0.4, 0.3, 0.2], [1, 1], 1)[1] - 1);
+});
+
+test('scattered ground is cut into squares whose far form covers the same strip with a fraction of the triangles', () => {
+  const verge = { kind: 'verge', path: [[0, 0], [40, 0]], side: -1, width: 2.1, seed: 4, poles: [9] };
+  const lot = { kind: 'lot', path: [[0, 8], [24, 8]], width: 6, count: 60 };
+  const paving = { kind: 'paving', path: [[0, -3], [40, -3]], width: 3, color: [0.6, 0.5, 0.4], y: 0.12 };
+  const whole = streetscape({ items: [verge, lot, paving] });
+  const apart = streetscape({ items: [verge, lot, paving], apart: true });
+  assert.equal(apart.floor.length, streetscape({ items: [paving] }).floor.length);
+  const names = groundNames(apart).filter((name) => name !== 'floor');
+  assert.ok(names.length >= 3);
+  const near = names.flatMap((name) => apart[name]);
+  const far = names.flatMap((name) => apart[`${name}far`]);
+  assert.equal(near.length, whole.floor.length - apart.floor.length, 'near, nothing is added or lost');
+  assert.ok(far.length < 0.35 * near.length, `${far.length / near.length}`);
+  // The spots solid ground covers, as seen from above.
+  const covered = (mesh) => {
+    const flat = Array.from({ length: mesh.length / 30 }, (_, i) => [0, 10, 20].map((o) => [mesh[i * 30 + o], mesh[i * 30 + o + 2]]));
+    return (x, z) => flat.some((t) => {
+      const sides = t.map((p, k) => { const q = t[(k + 1) % 3]; return (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]); });
+      return sides.every((v) => v >= 0) || sides.every((v) => v <= 0);
+    });
+  };
+  // The far form of a band ends on the same corners, so the edge by the paving and the edge by the land do not move.
+  const rim = (mesh) => new Set(corners(mesh).filter((c) => c[1] === 0.28).map((c) => `${c[0].toFixed(3)} ${c[2].toFixed(3)} ${c[9]}`));
+  const afar = rim(far);
+  assert.ok([...rim(near)].every((c) => afar.has(c)));
+  const [close, distant] = [near, far].map((mesh) => covered(mesh));
+  for (let x = 1; x < 39; x += 0.37) {
+    for (let z = 0.15; z < 1.95; z += 0.17) {
+      assert.ok(distant(x, z), `the strip has a hole at ${x} ${z}`);
+    }
+  }
+  const share = (of) => {
+    let n = 0;
+    for (let x = 0; x < 24; x += 0.31) for (let z = 4.5; z < 11.5; z += 0.29) n += of(x, z);
+    return n;
+  };
+  assert.ok(Math.abs(share(distant) - share(close)) < 0.1 * share(close), `the lot keeps its share of growth: ${share(distant)} ${share(close)}`);
+});
+
+test('a square of ground takes its far form only well past the distance at which its edge could be seen to change', () => {
+  const box = [0, 16, 0, 16];
+  const from = (far, was) => lodOf(box, [16 + far, 1.7, 8], 1.7, was, PATCH_BEYOND, 0);
+  assert.ok(PATCH_BEYOND - LIGHT_SLACK > 25);
+  assert.equal(from(25, 'body'), 'body');
+  assert.equal(from(25, 'far'), 'body');
+  assert.equal(from(PATCH_BEYOND + LIGHT_SLACK + 1, 'body'), 'far');
 });

@@ -659,8 +659,8 @@ const stops = (from, to, every) => {
   return Array.from({ length: gaps + 1 }, (_, i) => from + ((to - from) * i) / gaps);
 };
 // A patch with no two sides alike.
-const heap = ([x, z], wide, deep, [dx, dz], seed) => Array.from({ length: 11 }, (_, k) => {
-  const [a, r] = [(k / 11) * Math.PI * 2, wide * (0.45 + 0.85 * luck(seed, k))];
+const heap = ([x, z], wide, deep, [dx, dz], seed, sides = 11) => Array.from({ length: sides }, (_, k) => {
+  const [a, r] = [(k / sides) * Math.PI * 2, wide * (0.45 + 0.85 * luck(seed, k))];
   const [u, v] = [Math.cos(a) * r, Math.sin(a) * r * deep];
   return [x + dx * u - dz * v, z + dz * u + dx * v];
 });
@@ -680,7 +680,14 @@ return heaps;
 
 // The ground of one side of a street: path is the edge toward the paving, side the hand the verge lies on, width how far it
 // reaches. gates and poles are distances along the path where the ground is worn bare.
-const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles = [] }) => {
+// A unit of scattered ground: the spot it is filed by, what is drawn of it near and what from afar.
+const unit = (near, far = [], at = [0, 2].map((k) => (near[k] + near[k + 10] + near[k + 20]) / 3)) => ({ at, near, far });
+const triangles = (mesh) => Array.from({ length: mesh.length / 30 }, (_, i) => mesh.slice(i * 30, (i + 1) * 30));
+// What share of the lawn of a verge its patches cover, and their mean tone: from afar the lawn takes the two together.
+const PATCHED = 0.35;
+const PATCHES = [DRY, DEEP, BARE, DRY, LAWN, DEEP];
+const AFAR = LAWN.map((c, k) => c + PATCHED * (PATCHES.reduce((sum, tone) => sum + tone[k], 0) / PATCHES.length - c));
+const vergeUnits = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles = [] }) => {
   const [run, roll] = [course(path, side), chance(seed)];
   const heading = (s) => { const [a, b] = [run.at(Math.max(0, s - 0.3)), run.at(Math.min(run.long, s + 0.3))]; return along(a, b).dir; };
   // A slow swell with a quicker one over it, so that no run of an edge is straight.
@@ -696,10 +703,11 @@ const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles =
     }));
   };
   const patchAt = (s, out, wide, deep, y, color, n) => loose(heap(run.at(s, out), wide, deep, heading(s), seed + n), y, color);
-  const out = [band(0, width, 0.28, SOIL, 1), band(0.6, width - 0.25, 0.29, LAWN, 3)];
+  const [bands, afar] = [LAWN, AFAR].map((lawn) => triangles([...band(0, width, 0.28, SOIL, 1), ...band(0.6, width - 0.25, 0.29, lawn, 3)]));
+  const out = [];
   for (let s = 0.6, k = 0; s < run.long - 0.4; s += 0.9 + 0.9 * roll(k, 6), k++) {
     const q = 0.7 + 1.1 * roll(k, 2);
-    out.push(patchAt(s, q, 0.25 + 0.55 * roll(k, 3), 0.55, 0.295, [DRY, DEEP, BARE, DRY, LAWN, DEEP][Math.floor(roll(k, 1) * 6)], k * 4));
+    out.push(patchAt(s, q, 0.25 + 0.55 * roll(k, 3), 0.55, 0.295, PATCHES[Math.floor(roll(k, 1) * 6)], k * 4));
     // A second patch across the first breaks its edge.
     out.push(patchAt(s + 0.35, q + 0.3 * (2 * roll(k, 7) - 1), 0.15 + 0.3 * roll(k, 8), 0.6, 0.2935, [DEEP, DRY, LAWN][k % 3], k * 4 + 1));
     // Earth drifted over the pavers, and washed up over the curb.
@@ -724,8 +732,9 @@ const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles =
     // On the floor they are lit as the floor is.
     out.push(leaves.map((v, i) => (i % 10 === 4 ? 1 : i % 10 === 3 || i % 10 === 5 ? 0 : v)));
   }
-  return out.flat();
+  return [...bands.map((near, i) => unit(near, afar[i])), ...triangles(out.flat()).map((near) => unit(near))];
 };
+const vergeFloor = (item) => vergeUnits(item).flatMap(({ near }) => near);
 // The strips of grass of a verge, of the foot of a wall or of a strip by itself, as tufts() takes them.
 const vergeStrips = ({ path, side = 1, width = 2.1, seed = 1, poles = [] }) => {
   const [run, roll] = [course(path, side), chance(seed)];
@@ -768,7 +777,12 @@ const lotSpots = ({ path, width, count = 30, seed = 1 }) => {
   const [run, roll] = [course(path), chance(seed)];
   return Array.from({ length: count }, (_, j) => ({ at: run.at(roll(j, 1) * run.long, (roll(j, 2) - 0.5) * width), wide: 0.25 + 0.8 * roll(j, 3), dir: along(...path).dir, j }));
 };
-const lotFloor = (item) => lotSpots(item).flatMap(({ at, wide, dir, j }) => loose(heap(at, wide, 0.8, dir, (item.seed ?? 1) + j), (item.y ?? 0.124) + 0.001 * (j % 4), [LAWN, DRY, DAMP, BARE, DEEP, LAWN][j % 6]));
+// From afar each patch is a pentagon of the same area, on the average of its uneven corners.
+const lotUnits = (item) => lotSpots(item).map(({ at, wide, dir, j }) => {
+  const patchOf = (size, sides) => loose(heap(at, size, 0.8, dir, (item.seed ?? 1) + j, sides), (item.y ?? 0.124) + 0.001 * (j % 4), [LAWN, DRY, DAMP, BARE, DEEP, LAWN][j % 6]);
+  return unit(patchOf(wide, 11), patchOf(wide * 1.12, 5), at);
+});
+const lotFloor = (item) => lotUnits(item).flatMap(({ near }) => near);
 // The ground behind a house whose row stands on turf: beaten bare against the wall and along the way out from each door,
 // with patches of a lighter or a darker growth beyond.
 const BEHIND = 0.214;
@@ -921,6 +935,30 @@ const FLOOR = {
   },
 };
 
+// The scattered ground that has a form for afar is cut into squares, each of which changes form on its own: the viewer
+// always stands on some of a street.
+const APART = { verge: vergeUnits, lot: lotUnits };
+export const PIECE = 16;
+const FEW = 300;
+const pieced = (items, x, z) => {
+  const squares = new Map();
+  items.filter((item) => APART[item.kind]).forEach((item) => standingAt([x, z], () => APART[item.kind](item)).forEach(({ at, near, far }) => {
+    const key = at.map((v) => Math.floor(v / PIECE)).join();
+    if (!squares.has(key)) squares.set(key, [[], []]);
+    [near, far].forEach((mesh, i) => squares.get(key)[i].push(mesh));
+  }));
+  // A square with a few triangles is not worth draws of its own: it goes with the nearest that is.
+  const weight = ([near]) => near.reduce((sum, mesh) => sum + mesh.length / 30, 0);
+  const full = [...squares].filter(([, lists]) => weight(lists) >= FEW);
+  const middle = (key) => key.split(',').map(Number);
+  [...squares].filter(([, lists]) => weight(lists) < FEW && full.length).forEach(([key, lists]) => {
+    const off = (other) => Math.hypot(...middle(other).map((v, k) => v - middle(key)[k]));
+    const [, into] = full.reduce((best, next) => (off(next[0]) < off(best[0]) ? next : best));
+    lists.forEach((list, i) => list.forEach((mesh) => into[i].push(mesh)));
+    squares.delete(key);
+  });
+  return Object.fromEntries([...squares.values()].flatMap(([near, far], i) => [[`patch${i}`, near.flat()], [`patch${i}far`, far.flat()]]));
+};
 // What no eye can find: a triangle with no area, or one wholly under the ground.
 const seen = (mesh) => {
   const kept = [];
@@ -933,16 +971,17 @@ const seen = (mesh) => {
   return kept;
 };
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
-export const streetscape = ({ items, sown, afar = sown, x = 0, z = 0 }) => {
+export const streetscape = ({ items, sown, afar = sown, apart, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
   const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true, ...(afar && { afar: true }) })))];
-  const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
+  const floor = items.flatMap((item) => (apart && APART[item.kind] ? [] : standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []));
   const thrift = sown ? seen : (mesh) => mesh;
   return {
     floor,
+    ...(apart && pieced(items, x, z)),
     body: thrift(fine),
     // What stands for the close pieces once the eye has moved off, where that is any lighter.
     ...(light && light.length < fine.length && { far: thrift(light) }),
