@@ -1031,7 +1031,7 @@ test('a row of eight houses is cut into meshes that each hold their corners, who
   const corner = (points, i) => Array.from(points.subarray(i * 10, i * 10 + 10), (v) => Math.round(v * 1e4) || 0).join();
   const drawn = chunks.flatMap(({ points, order }) => Array.from(order, (i) => corner(points, i)));
   assert.deepEqual(drawn, Array.from({ length: body.length / 10 }, (_, i) => corner(body, i)), 'the same corners in the same order');
-  const roof = { ...row, items: [{ ...row.items[0], part: 'roof' }] };
+  const roof = { ...row, items: [{ ...row.items[0], path: [[0, 0], [96, 0]], count: 16, part: 'roof' }] };
   assert.ok(landmarkShapes(roof).body.length > 1);
   const whole = detail(row.items[0]).length;
   assert.equal(whole, ['walls', 'balcony', 'roof', 'fittings', 'yard'].reduce((n, name) => n + detail({ ...row.items[0], part: name }).length, 0));
@@ -1586,6 +1586,14 @@ test('a laundry sink is a hollow basin with a washboard, under a rim, on its foo
     assert.ok(made.every((c) => c.every(Number.isFinite)));
     assert.ok(corners(washTub(F, 1, seed, true)).length < made.length * 0.7, 'lighter on a row drawn for weight');
   });
+});
+
+test('the strips of a roof tile share the corners between them', () => {
+  const slope = (seed) => tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], seed);
+  const made = corners(slope(1)).filter((c) => c[9] === DETAIL_ROLE.tile);
+  // Ten tiles across and three down, four points across each and two ends.
+  assert.equal(new Set(made.map(String)).size, 30 * 8);
+  made.forEach((c) => assert.ok(Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6 && c[4] > 0, 'unit normals, facing the sky'));
 });
 
 test('a row told of its back gets openings set into it, an eave, the laundry and the walls between the yards', () => {

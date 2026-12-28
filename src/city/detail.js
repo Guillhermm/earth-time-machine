@@ -166,6 +166,15 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
       return F.bar([[s, ridgeOut, ridgeUp - 0.05, 0.035], [s, eaveOut, eaveUp - 0.05, 0.035]], 4, coat([0.4, 0.3, 0.21], 'timber'));
     }).flat(),
   ];
+  // Lit round, so that the strips of a tile share their corners, which is what keeps a street of tiled roofs in weight.
+  const faces = cross_.slice(1).map(([u, h], k) => {
+    const [pu, ph] = cross_[k];
+    return tri(at(s0 + pu * wide, 0, ph * 0.7), at(s0 + u * wide, 0, h * 0.7), at(s0 + u * wide, 1 / down, h + 0.035), boards).slice(3, 6);
+  });
+  const round = cross_.map((_, k) => {
+    const sum = [faces[k - 1], faces[k]].filter(Boolean).reduce((a, b) => a.map((v, i) => v + b[i]));
+    return sum.map((v) => v / Math.hypot(...sum));
+  });
   return under.concat(Array.from({ length: across * down }, (_, n) => {
     const [i, j] = [n % across, Math.floor(n / across)];
     const slip = j === down - 1 ? 0.35 * luck(n, seed) : 0.08 * luck(n, seed);
@@ -174,7 +183,9 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
     return cross_.slice(1).flatMap(([u, h], k) => {
       const [pu, ph] = cross_[k];
       const [a, b] = [s0 + (i + pu) * wide, s0 + (i + u) * wide];
-      return quad(at(a, t0, ph * 0.7), at(b, t0, h * 0.7), at(b, t1, h + 0.035), at(a, t1, ph + 0.035), paint);
+      const [p, q, r, v] = [[at(a, t0, ph * 0.7), k], [at(b, t0, h * 0.7), k + 1], [at(b, t1, h + 0.035), k + 1], [at(a, t1, ph + 0.035), k]]
+        .map(([spot, side]) => [...spot, ...round[side], ...paint]);
+      return [...p, ...q, ...r, ...p, ...r, ...v];
     });
   }).flat());
 };
