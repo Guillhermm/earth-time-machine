@@ -2280,6 +2280,13 @@ test('the far form of a house row and of the skip keeps its openings and drops w
   const skip = { kind: 'dumpster', path: [[0, 0], [2.4, 0]], light: true };
   [row, skip].forEach((item) => assert.ok(DETAIL[item.kind]({ ...item, afar: true }).length < 0.7 * DETAIL[item.kind](item).length, item.kind));
   // Glass still stands in the window from afar.
-  const glass = corners(DETAIL.villa({ ...row, afar: true, part: 'walls' })).filter((c) => c[1] > 1 && c[1] < 2.2 && c[6] < 0.2 && c[8] > c[6]);
-  assert.ok(glass.length >= 6);
+  // Set back from the front only, which stands on z 0: the windows of the back are a house deep behind it.
+  const glass = corners(DETAIL.villa({ ...row, afar: true, part: 'walls' })).filter((c) => Math.abs(Math.abs(c[2]) - 0.12) < 0.001 && c[6] < 0.2 && c[8] > c[6]);
+  assert.equal(glass.length, 6);
+});
+
+test('the far shape of a sown street takes the farther forms, and that of a finished street does not', () => {
+  const row = { kind: 'villa', path: [[0, 0], [9, 0]], count: 1, style: { back: true, coped: true, dressed: true, balcony: false, planting: [], openings: [{ s: 1, wide: 1.3, low: 1, high: 2.2 }, { s: 4, wide: 1.3, low: 1, high: 2.2 }], roof: { color: [0.6, 0.3, 0.2], rise: 1.4 } } };
+  const far = (sown) => streetscape({ items: [row], sown }).far.length;
+  assert.ok(far(true) < 0.7 * far(false), `${far(true)} of ${far(false)}`);
 });
