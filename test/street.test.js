@@ -8,7 +8,7 @@ import { compile, expand } from './glsl.js';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, windowIn, doorIn } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, gasBottle, windowIn, doorIn } from '../src/city/detail.js';
 import { quad } from '../src/city/shapes.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { ALLEY } from '../src/city/lane.js';
@@ -1805,6 +1805,29 @@ test('a laundry sink is a hollow basin with a washboard, under a rim, on its foo
     assert.ok(local.some((c) => c.y < 0 && c.out < 0.45), 'stands on the ground');
     assert.ok(made.every((c) => c.every(Number.isFinite)));
     assert.ok(corners(washTub(F, 1, seed, true)).length < made.length * 0.7, 'lighter on a row drawn for weight');
+  });
+});
+
+test('a gas cylinder has round shoulders, a guard open on one side, a foot ring and chips, and one of two has its hose', () => {
+  const F = wallFront([0, 0], [4, 0]);
+  const [x, , z] = F.at(1, 0.24, 0);
+  [1, 2, 3, 4].forEach((seed) => {
+    const made = corners(gasBottle(F, 1, seed, true));
+    assert.ok(made.every((c) => c.every(Number.isFinite)));
+    const away = (c) => Math.hypot(c[0] - x, c[2] - z);
+    const body = made.filter((c) => away(c) > 0.17 && away(c) < 0.182);
+    assert.ok(body.length > 0, 'as wide as a 13 kg cylinder');
+    body.forEach((c) => assert.ok((c[3] * (c[0] - x) + c[5] * (c[2] - z)) / away(c) > 0.9, 'lit round, facing out'));
+    // Shoulders: the radius falls off by steps as it rises, not at one edge.
+    assert.ok(new Set(made.filter((c) => c[1] > 0.3 && c[1] < 0.46 && away(c) > 0.05).map((c) => away(c).toFixed(3))).size > 3);
+    const guard = made.filter((c) => c[1] > 0.52);
+    const angles = guard.filter((c) => away(c) > 0.1).map((c) => Math.atan2(c[2] - z, c[0] - x)).sort((p, q) => p - q);
+    const gap = Math.max(...angles.map((v, i) => (i ? v - angles[i - 1] : v + 2 * Math.PI - angles.at(-1))));
+    assert.ok(gap > 1.2 && gap < 2, `${gap}`);
+    assert.ok(made.some((c) => c[1] < 0.02 && away(c) > 0.13), 'stands on its ring');
+    assert.ok(made.some((c) => c[6] > c[8] + 0.1 && c[1] < 0.1 && away(c) > 0.1), 'rust at the foot');
+    const wall = (list) => list.some((c) => c[1] > 0.7 && Math.abs((c[0] - x) * (F.at(0, 1, 0)[0]) + (c[2] - z) * F.at(0, 1, 0)[2]) > 0.2);
+    assert.ok(wall(made) && !wall(corners(gasBottle(F, 1, seed, false))));
   });
 });
 

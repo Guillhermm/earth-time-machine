@@ -1,6 +1,6 @@
 // Street pieces made to be looked at from a few meters: openings with depth, roof tiles one by one, turned balusters, leaves
 // as cutout cards. Each is set out along a front from a to b, "out" being meters to the left of that walk and "up" the height.
-import { WIRE, plain, quad, rod, tri } from './shapes.js';
+import { WIRE, plain, quad, rod, tri, skin } from './shapes.js';
 import { limb } from './trees.js';
 
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
@@ -841,8 +841,55 @@ const leanTo = (G, s0, s1, seed, light, dressed) => {
   }).flat()];
 };
 
+// A kitchen gas cylinder (13 kg): a foot ring, a body with round shoulders, an open guard about the valve, and on the one in
+// use the regulator with its hose into the wall. The paint is chipped to rust, most near the ground, and dust lies on top.
+const RUST = [0.36, 0.22, 0.14];
+const DUST = [0.62, 0.55, 0.44];
+export const gasBottle = (G, s, seed, hose, floor = 0) => {
+  const out = 0.24;
+  const paint = shade(luck(seed, 69) < 0.6 ? [0.3, 0.42, 0.58] : [0.55, 0.57, 0.58], 0.9 + 0.2 * luck(seed, 70));
+  const [x, , z] = G.at(s, out, 0);
+  // Turned on the upright: u goes round, against the angle so that the faces look outward, and v up the profile.
+  const turned_ = (profile, color, sides, from = 0, round = 1) => skin((u, v) => {
+    const k = v * (profile.length - 1);
+    const i = Math.min(profile.length - 2, Math.floor(k));
+    const [r, y] = [0, 1].map((n) => profile[i][n] + (profile[i + 1][n] - profile[i][n]) * (k - i));
+    const a = -(from + u * round) * Math.PI * 2;
+    return [x + r * Math.cos(a), floor + y, z + r * Math.sin(a)];
+  }, sides, profile.length - 1, coat(color, 'concrete'));
+  const body = turned_([[0.001, 0.05], [0.1, 0.045], [0.16, 0.065], [0.18, 0.11], [0.181, 0.2], [0.181, 0.235], [0.181, 0.33], [0.172, 0.385], [0.14, 0.425], [0.08, 0.45], [0.001, 0.455]], paint, 16);
+  const foot = turned_([[0.14, 0], [0.146, 0.012], [0.138, 0.07]], shade(paint, 0.85), 16);
+  // Both faces of the guard, which is open toward the street.
+  const turn = 0.2 + 0.6 * luck(seed, 71);
+  const guard = [[[0.115, 0.435], [0.12, 0.525], [0.112, 0.535]], [[0.104, 0.535], [0.106, 0.525], [0.102, 0.445]]].flatMap((ring) => turned_(ring, shade(paint, 0.92), 12, turn, 0.74));
+  const weathered_ = [...body, ...foot, ...guard];
+  for (let i = 0; i < weathered_.length; i += 10) {
+    const [px, up, pz, , ny] = weathered_.slice(i, i + 5);
+    const y = up - floor;
+    // By place, so that the faces that share a corner agree.
+    const spot = luck(Math.round(px * 90) + seed * 7, Math.round(y * 90) * 31 + Math.round(pz * 90));
+    const chipped = spot < (y < 0.09 ? 0.45 : 0.07);
+    const dusty = Math.max(0, ny) * (y > 0.3 ? 0.55 : 0) + (y < 0.03 ? 0.5 : 0);
+    for (let k = 0; k < 3; k++) {
+      const c = chipped ? RUST[k] : weathered_[i + 6 + k];
+      weathered_[i + 6 + k] = c + (DUST[k] - c) * dusty;
+    }
+  }
+  const brass = coat([0.55, 0.47, 0.26], 'concrete');
+  const valve = [
+    ...G.bar([[s, out, floor + 0.45, 0.022], [s, out, floor + 0.5, 0.022]], 6, brass),
+    ...(hose
+      ? [...G.bar([[s, out, floor + 0.495, 0.048], [s, out, floor + 0.54, 0.048]], 8, coat([0.6, 0.61, 0.62], 'concrete')),
+        ...G.bar([[s + 0.04, out, floor + 0.52, 0.009], [s + 0.13, out - 0.03, floor + 0.55, 0.009], [s + 0.17, out - 0.12, floor + 0.66, 0.009], [s + 0.17, out - 0.2, floor + 0.74, 0.009], [s + 0.17, -0.02, floor + 0.76, 0.009]], 5, coat([0.78, 0.68, 0.3], 'concrete')),
+        ...G.bar([[s + 0.17, 0, floor + 0.76, 0.022], [s + 0.17, 0.02, floor + 0.76, 0.022]], 8, brass)]
+      // The one in reserve still has its seal.
+      : G.bar([[s, out, floor + 0.495, 0.028], [s, out, floor + 0.515, 0.028]], 6, coat([0.82, 0.8, 0.74], 'concrete'))),
+  ];
+  return [...weathered_, ...valve];
+};
+
 // The laundry under it: the basin on its two legs, a line with washing and the gas bottles.
-const laundry = (G, s0, s1, seed, light, dressed) => {
+const laundry = (G, s0, s1, seed, light, dressed, floor) => {
   const stone = coat([0.7, 0.69, 0.64], 'concrete');
   const basin = [...G.block(s0 + 0.15, s0 + 0.75, 0.02, 0.5, 0.62, 0.68, stone), ...G.block(s0 + 0.15, s0 + 0.75, 0.45, 0.5, 0.68, 0.9, stone),
     ...[s0 + 0.15, s0 + 0.7].flatMap((s) => [...G.block(s, s + 0.05, 0.02, 0.5, 0.68, 0.9, stone), ...G.block(s, s + 0.05, 0.3, 0.45, 0, 0.62, stone)])];
@@ -861,7 +908,7 @@ const laundry = (G, s0, s1, seed, light, dressed) => {
       return quad(G.at(a, 1.05, 1.77), G.at(b, 1.05, 1.77), G.at(b, next, hem), G.at(a, out, low), coat(shade(washing[(seed + i) % washing.length], k % 2 ? 0.82 : 1), 'plaster'));
     }).flat();
   }).flat();
-  const bottles = luck(seed, 57) < 0.5 ? [] : [s1 - 0.75, s1 - 0.36].flatMap((s) => lathe(G.at(s, 0.24, 0), [[0.001, 0], [0.13, 0.01], [0.17, 0.07], [0.17, 0.43], [0.13, 0.5], [0.06, 0.53], [0.1, 0.54], [0.1, 0.62], [0.001, 0.62]], 8, coat(shade([0.45, 0.52, 0.6], 0.9 + 0.2 * luck(seed + Math.round(s * 9), 69)), 'concrete')));
+  const bottles = luck(seed, 57) < 0.5 ? [] : [s1 - 0.75, s1 - 0.36].flatMap((at, i) => gasBottle(G, at, seed + i * 13, i === 0, floor));
   return [...sink, ...line, ...cloths, ...bottles];
 };
 
@@ -971,7 +1018,7 @@ const HOUSE = {
       ...F.bar([[s0 - 0.3, -deep - reach - 0.09, eave - 0.07, 0.055], [s1 + 0.3, -deep - reach - 0.09, eave - 0.11, 0.055]], light ? 4 : 7, pipe),
       ...G.bar([[drop, reach + 0.09, eave - 0.12, 0.045], [drop, 0.09, eave - 0.55, 0.045], [drop, 0.09, 0.2, 0.045], [drop, house.parting === 0 ? 0.09 : 0.28, 0.06, 0.045]], light ? 4 : 7, pipe),
       ...(covered ? leanTo(G, a, b, mark, light, house.dressed && !afar) : []),
-      ...(covered && !afar ? laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed) : []),
+      ...(covered && !afar ? laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed, house.turf ? 0.2 : 0) : []),
       // A dressed wall has things fixed to it.
       ...(!house.dressed || light ? [] : fixtures(G, list, mark, tall, covered ? [{ s: a, wide: b - a }] : [])),
       // On some walls a patch of newer mortar.
