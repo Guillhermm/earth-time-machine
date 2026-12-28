@@ -960,9 +960,11 @@ test('before the ground the walls lay their depth alone: no color, nothing that 
 
 test('the ground of a sown street is laid for depth as well, its loose patches with it, so that each spot is shaded once', () => {
   const floor = [{ array: 'paving', count: 9, cards: 3 }];
-  const laid = (sown) => honored([[0, 0, 0]], false, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, one: { floor, sown, body: [] } }).at(-1).map((d) => [d.array, d.program, d.count]);
+  const laid = (sown, coming = 1) => honored([[0, 0, 0]], false, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, arrived: () => coming, one: { floor, sown, body: [] } }).at(-1).map((d) => [d.array, d.program, d.count]);
   assert.deepEqual(laid(true), [['paving', 'solid', 6], ['paving', 'cutout', 3]]);
   assert.deepEqual(laid(false), [], 'other floors are drawn once, as they were');
+  // Painted, a street still coming in drops some of its spots, which nothing may have been kept off.
+  assert.deepEqual(laid(true, 0.5), [], 'a floor still fading in is not laid for depth');
   assert.match(scene, /gl\.depthFunc\(gl\.LEQUAL\);\s*if \(surveyed\) honor\('floor', 0\);\s*gl\.depthFunc\(gl\.LESS\);/);
 });
 

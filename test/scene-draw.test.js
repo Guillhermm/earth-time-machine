@@ -42,6 +42,8 @@ const stand = () => {
   const painted = [];
   const own = {
     colorMask: (...args) => painted.push(['mask', ...args]),
+    enable: (flag) => painted.push(['on', flag]),
+    disable: (flag) => painted.push(['off', flag]),
     clearColor: (...args) => painted.push(['color', ...args]),
     clear: (bits) => painted.push(['clear', bits]),
     drawArrays: () => painted.push(['draw']),
@@ -108,7 +110,7 @@ test('a frame ends with the canvas made opaque again, after its last draw', asyn
   const { gl, painted, scene, city } = await openScene();
   const view = settle({ ...toWorld(city, { lon: -45.2742159, lat: -23.5757909 }), distance: 14, yaw: 157, pitch: 30 }, city);
   scene.draw(view, momentAt(STOPS.findIndex((s) => s.id === 'y1975')), 0);
-  const after = painted.slice(painted.map(([op]) => op).lastIndexOf('draw') + 1);
+  const after = painted.slice(painted.map(([op]) => op).lastIndexOf('draw') + 1).filter(([op]) => op !== 'on' && op !== 'off');
   assert.deepEqual(after, [['mask', false, false, false, true], ['color', 0, 0, 0, 1], ['clear', gl.COLOR_BUFFER_BIT], ['mask', true, true, true, true]]);
 });
 
@@ -156,6 +158,8 @@ test('the rivers pass over every spot where a street floor lies on top of the la
   painted.length = 0;
   scene.draw(view, momentAt(STOPS.length - 1), 0);
   const [floor, land, ...rivers] = stenciled(gl, painted);
+  const switched = painted.filter(([op, flag]) => (op === 'on' || op === 'off') && flag === gl.STENCIL_TEST).map(([op]) => op);
+  assert.deepEqual(switched, ['on', 'off', 'on', 'off', 'on', 'off'], 'floors, land and rivers each leave the test off behind them');
   assert.equal(rivers.length, 3, 'three passes of the rivers');
   // How many of the passes reach a spot, one after the other.
   const reached = (steps) => rivers.reduce(({ held, count }, pass) => (through(gl, pass, held)

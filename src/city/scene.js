@@ -34,9 +34,9 @@ import { MOUTH_FLAT } from './sand.js';
 import { FINISH_UNIT, createFinish } from './grain.js';
 
 const TILE = 64;
-// Planted in a square of side by side cells around the viewer, drawn in parts.
 // The bit of the stencil a street's floor leaves where it lies.
 const FLOORED = 0x80;
+// Planted in a square of side by side cells around the viewer, drawn in parts.
 const GROVE = { step: 8, side: 230, part: 23, reach: 2600 };
 // Saplings and shrubs under the forest, near the viewer only.
 const UNDERSTORY = { step: 3, side: 24, part: 6 };
@@ -956,6 +956,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         const fading = lod.kept < 1 || coming < 1;
         const other = lod.shape === 'far' ? one[part] : one.far;
         const drawn = coming < 1 ? [[shape, takes(coming)]] : fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]];
+        // Laid for depth a floor is whole, while painted it may still be coming in: the land and rivers it kept off would
+        // leave the sky in every spot it has yet to fill.
+        if (solidOnly && fading) return;
         drawn.forEach(([chunks, band]) => {
           // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
           (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => {
