@@ -1335,7 +1335,7 @@ test('a hipped roof falls to all four sides past the walls, and a level wall top
   assert.ok(!detail({ ...wall, level: true }).some((c) => c[9] === DETAIL_ROLE.tile));
 });
 
-test('no estimated block of the map is left standing inside a house of Rua Victor Soares or of the unnamed street along the river', () => {
+test('no estimated block of the map is left standing inside a house of Rua Victor Soares or of the unnamed street along the creek', () => {
   const file = readFileSync(new URL('../data/city/caraguatatuba/buildings.bin', import.meta.url));
   const table = new Uint16Array(file.buffer, file.byteOffset, file.length / 2);
   const gone = yardsOf(placed);

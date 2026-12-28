@@ -1,4 +1,4 @@
-// What stands along the river in Tabatinga and no other street has yet: the meadow of the bank, the feathery tree at its
+// What stands along the creek in Tabatinga and no other street has yet: the meadow of the bank, the feathery tree at its
 // bend, the block of flats, the unfinished wall, a timber veranda and the things left about the yards.
 import { card, coat, conditioner, front, lathe, luck, pierced, shade, stem, tiles, tufts, windowIn, wooden } from './detail.js';
 import { plain, quad, tri } from './shapes.js';

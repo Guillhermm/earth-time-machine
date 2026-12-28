@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLANT, RANGES, SOW_BATCH, arrange, createSward, gather, shapeOf, sow, sowable } from '../src/city/sward.js';
+import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, gather, shapeOf, sow, sowable } from '../src/city/sward.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { streetscape } from '../src/city/street.js';
@@ -58,12 +58,24 @@ test('plants are whole up close, simple and fewer farther off, and grass gives w
   assert.equal(gather(field, [103, 1, 200], 1999).size, 0);
 });
 
-test('the sown streets of the river weigh under 20 MB, meshes and shapes together', () => {
+test('the sown streets of the creek weigh under 20 MB, meshes and shapes together', () => {
   const bytes = sownStreets.reduce((sum, one) => sum + Object.values(landmarkShapes(one)).flat()
     .reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0), 0);
   const shapes = [...new Set(plants.map(({ name }) => name))].flatMap(shapeOf)
     .map((points) => shareCorners(new Float32Array(points), 10)).reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0);
   assert.ok(sownStreets.length === 4 && bytes + shapes < 20e6, `${bytes} ${shapes}`);
+});
+
+test('blades thin as the eye climbs, shrinking before they go, and shrubs stay', () => {
+  const field = arrange(sow([street]));
+  const seen = (height, family) => [...gather(field, [103, height, 200], 2020)].filter(([name]) => name.startsWith(family))
+    .flatMap(([, rows]) => Array.from({ length: rows.length / PLANT }, (_, i) => rows[i * PLANT + 5]));
+  const [low, mid, high] = [2, 16, 29].map((h) => seen(h, 'meadow'));
+  assert.ok(mid.length < low.length && high.length < mid.length && high.length > 0);
+  assert.ok(high.length < low.length * 0.25);
+  assert.deepEqual(seen(LIFT.from, 'meadow'), low);
+  assert.ok(mid.some((tall) => tall < Math.min(...low)), 'some are on their way out');
+  assert.equal(seen(16, 'shrub').length, seen(2, 'shrub').length);
 });
 
 test('the light modes draw fewer plants, and fewer of them whole', () => {
@@ -173,6 +185,15 @@ test('a sown street joins only once its plants are sorted, and takes them with i
   assert.equal(frames, 3, 'the meshes in one frame, the plants in three');
   hooks.drop(street);
   assert.deepEqual(calls.at(-1), 'drop a');
+});
+
+test('the pieces of the bridges stand from the opening, though no street has arrived', () => {
+  const scene = sceneText();
+  const code = scene.slice(scene.indexOf('// The pieces of the bridges are sown'), scene.indexOf('const free = (array)'));
+  const sward = createSward();
+  const bridge = { model: 'bridge', seed: 1, x: 100, z: 200, turn: 0, wide: 2.5, long: 9, base: 1, from: 1901, to: Infinity, under: [0, -1, 0], approach: [[0, 0, 0], [0, 0, 0]], beyond: [0, 0] };
+  new Function('sward', 'sow', 'fixed', code)(sward, sow, [bridge]);
+  assert.ok(sown(sward.gather([100, 2, 200], 2026, 1)) > 50);
 });
 
 test('a street of one mesh with its plants in it joins at once', () => {

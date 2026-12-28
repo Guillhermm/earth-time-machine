@@ -3,6 +3,7 @@ import { barrierAt, splash } from './beach-pieces.js';
 import { DETAIL_ROLE, capping, doorIn, front, pierced as walled, tiles, windowIn } from './detail.js';
 import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
 import { SHRUB } from './grove.js';
+import { bridge } from './bridges.js';
 import { shrubbery, streetscape } from './street.js';
 
 // Places built one by one after photos. Each model looks along x and stands on y = 0.
@@ -1238,7 +1239,7 @@ const MODELS = {
   promenade: ({ path }) => promenade(path),
   waves, median, canalMedian, lawn, stageRoof,
   grove: () => ({}), palmRows: () => ({}), woods: () => ({}),
-  ledge, martimPlaza, jetty, lighthouse, street: streetscape,
+  ledge, martimPlaza, jetty, lighthouse, street: streetscape, bridge,
 };
 export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'canalMedian', 'lawn', 'ledge', 'martimPlaza', 'court', 'street']);
 // Those that stand on the sea take their heights from the water, not from the sea floor under them.

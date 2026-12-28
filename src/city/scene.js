@@ -10,7 +10,8 @@ import { arrivals } from './arrivals.js';
 import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
 import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
-import { PLANT, createSward, shapeOf } from './sward.js';
+import { PLANT, createSward, shapeOf, sow } from './sward.js';
+import { readBridges } from './bridges.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
@@ -163,14 +164,6 @@ const wallMesh = () => new Float32Array([[[0, 0], [1, 0], -1, 0.97, 0.08], [[0, 
   return [[p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], [p(1, 0, 0), p(0, 0, 0), p(0, 1, 0), p(1, 1, 0)], [p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), p(0, 1, 0)], [p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)], [p(1, 0, 1), p(1, 0, 0), p(1, 1, 0), p(1, 1, 1)]]
     .flatMap(([q, r, s, t]) => [q, r, s, q, s, t].flat());
 }).concat(razorSheet));
-// A deck with a parapet on each side. The second number is the height in meters over the road.
-const deckMesh = () => new Float32Array([[-0.5, 0.5, -0.9, 0], [-0.5, -0.46, 0, 0.95], [0.46, 0.5, 0, 0.95]].flatMap(([a, b, low, top]) => {
-  const face = (p, q, r, s) => [p, q, r, p, r, s].flat();
-  const [p, q, r, s] = [[a, low], [b, low], [b, top], [a, top]];
-  const at = (x) => ([z, y]) => [x, y, z];
-  return [[p, q], [q, r], [r, s], [s, p]].flatMap(([m, n]) => face(at(0)(m), at(1)(m), at(1)(n), at(0)(n))).concat([0, 1].flatMap((x) => face(...[p, q, r, s].map(at(x)))));
-}));
-
 const treeMesh = (coarse) => {
   const rings = coarse ? [[0.22, 0.45], [0.55, 1], [0.85, 0.68]] : [[0.22, 0.3], [0.52, 1], [0.84, 0.72]];
   const sides = coarse ? 4 : 6;
@@ -233,7 +226,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     sea: build(gl, source.SEA_VERTEX, inMode(source.SEA_FRAGMENT)),
     road: build(gl, source.ROAD_VERTEX, inMode(source.ROAD_FRAGMENT)),
     stream: build(gl, source.STREAM_VERTEX, inMode(source.STREAM_FRAGMENT)),
-    bridge: build(gl, source.BRIDGE_VERTEX, inMode(source.BRIDGE_FRAGMENT)),
     tree: build(gl, source.TREE_VERTEX, inMode(source.TREE_FRAGMENT)),
     leafy: build(gl, source.LEAFY_VERTEX, inMode(source.LEAFY_FRAGMENT)),
     landmark: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', ''))),
@@ -305,7 +297,9 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(7, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, cols, rows, 0, gl.RGB, gl.UNSIGNED_BYTE, marks));
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   await breathe(0.08);
-  const placed = placeLandmarks(landmarks, city);
+  // The bridges of the map are built on the measured ground and drawn with the other landmarks.
+  const crossings = readBridges(bridges, city, (x, z) => groundHeight(notches, measured, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, 0, true));
+  const placed = [...placeLandmarks(landmarks, city), ...crossings];
   // The modeled streets are shaped as the viewer comes near them; everything else stands from the opening.
   const fixed = placed.filter((one) => one.model !== 'street');
   const workers = shapersFor(navigator.deviceMemory, globalThis.matchMedia?.('(pointer: coarse)').matches);
@@ -501,7 +495,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const streamCells = cellsOf(chained(streams), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
-  const bridge = mesh(deckMesh(), bridges, [[4, 0], [2, 8]], 12);
   const [tree, roughTree] = [false, true].map((coarse) => mesh(treeMesh(coarse)));
   const empty = gl.createVertexArray();
   await breathe(0.26);
@@ -596,9 +589,10 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       const [name, far] = key.split(':');
       if (!shapes3.has(name)) shapes3.set(name, shapeOf(name));
       const sorted = cardsLast(shareCorners(new Float32Array(shapes3.get(name)[far ? 1 : 0]), 10), 10, isLeafCard);
-      bed = { ...woven(sorted, [3, 3, 4]), places: gl.createBuffer(), many: 0, leafy: name.startsWith('shrub') || name.startsWith('leaves') };
+      bed = { ...woven(sorted, [3, 3, 4]), places: gl.createBuffer(), many: 0, // What is thick enough to shade something; blades are not.
+        leafy: /^(shrub|leaves)/.test(name), solid: /^(box|stone)/.test(name) };
       gl.bindBuffer(gl.ARRAY_BUFFER, bed.places);
-      [[4, 0], [2, 4], [3, 6]].forEach(([size, offset], i) => {
+      [[4, 0], [4, 4], [3, 8]].forEach(([size, offset], i) => {
         gl.enableVertexAttribArray(3 + i);
         gl.vertexAttribPointer(3 + i, size, gl.FLOAT, false, PLANT * 4, offset * 4);
         gl.vertexAttribDivisor(3 + i, 1);
@@ -659,6 +653,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     await breathe(0.6 + (0.34 * i) / fixed.length);
     await take(i);
   }
+  // The pieces of the bridges are sown like plants, and stand from the opening as their bridges do.
+  sward.stand('fixed', sow(fixed));
   const free = (array) => {
     gl.bindVertexArray(array);
     const buffers = [gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING), ...[0, 1, 2].map((i) => gl.getVertexAttrib(i, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING))];
@@ -976,11 +972,12 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         });
       });
     };
-    const plantOut = (cast) => [false, true].forEach((leafy) => {
-      const drawn = [...beds.values()].filter((bed) => bed.many && bed.leafy === leafy);
+    const plantOut = (cast) => ['blades', 'solid', 'leafy'].forEach((kind) => {
+      const drawn = [...beds.values()].filter((bed) => bed.many && (bed.leafy ? 'leafy' : bed.solid ? 'solid' : 'blades') === kind);
       // Blades are too thin to shade anything worth the draw.
-      if (!drawn.length || (cast && !leafy)) return;
-      at = use(leafy ? programs.leaves : programs.blades, cast);
+      if (!drawn.length || (cast && kind === 'blades')) return;
+      // Only leaf cards discard: what is solid is shaded once, behind nothing.
+      at = use(kind === 'leafy' ? programs.leaves : programs.blades, cast);
       gl.uniform4f(at('band'), -2, -1, 1e8, 2e8);
       drawn.forEach((bed) => {
         gl.bindVertexArray(bed.array);
@@ -1092,12 +1089,6 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     }
 
     lap('roads');
-    if (surveyed && moment.year > 1900) {
-      use(programs.bridge);
-      gl.bindVertexArray(bridge.array);
-      scatter(bridge.count, city.bridges);
-    }
-
     };
 
     const build3d = (cast) => {

@@ -7,7 +7,7 @@ const corners = (flat) => Array.from({ length: flat.length / 10 }, (_, i) => fla
 const front = [[0, 0], [18, 0]];
 const made = (kind, args) => corners(RIVERSIDE[kind](args));
 
-test('every piece of the river street is drawn in finite corners, and lighter from afar', () => {
+test('every piece of the creek street is drawn in finite corners, and lighter from afar', () => {
   const all = { meadow: { path: front }, thicket: { path: [[0, 0]] }, palms: { path: [[0, 0]] }, flats: { path: front }, ruin: { path: front }, veranda: { path: front }, clutter: { path: front } };
   Object.entries(all).forEach(([kind, args]) => {
     const [near, far] = [made(kind, args), made(kind, { ...args, light: true })];

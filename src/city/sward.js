@@ -1,11 +1,14 @@
-// Grass and shrubs of a street marked as sown: a few shapes drawn many times over, each turned, sized and tinted on its
-// own, in place of one mesh that holds every blade of the street.
-import { GREENS, card, crownLeaves, front, luck, placesOf, shrub, tufts } from './detail.js';
+// Grass and shrubs of a street marked as sown, and the pieces of the bridges: a few shapes drawn many times over, each
+// turned, sized and tinted on its own, in place of one mesh that holds every one of them.
+import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, tufts } from './detail.js';
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
+import { blotShape, bridgePieces, stoneShape } from './bridges.js';
+import { box } from './shapes.js';
 import { grassStrips } from './street.js';
 
-// Floats of one plant: east, south, height over the ground, turn, width, height and the tint of its leaves.
-export const PLANT = 9;
+// Floats of one plant: east, south, height, turn, its size along, up and across, whether the height is over the sea and not
+// over the ground, and the tint.
+export const PLANT = 11;
 const VARIANTS = 4;
 // A shrub is the heaviest of the shapes, and its turn and size already tell one from the next.
 const SHRUBS = 2;
@@ -18,6 +21,14 @@ export const RANGES = {
   tuft: { near: 14, far: 30, keep: 0.15 },
   shrub: { near: 22, far: 220, keep: 1 },
   leaves: { near: 30, far: 450, keep: 1 },
+};
+// Seen from high up, blades are smaller than a pixel and the lawn's own color says as much: past `from` meters over the
+// ground they thin, until at `to` only `least` of them stand. Each shrinks over a `band` of ranks before it goes, so that
+// none vanishes at once while the eye climbs, and no ring shows on the ground.
+export const LIFT = { from: 4, to: 28, least: 0.2, band: 0.25 };
+const thinnedAt = (height) => {
+  const up = Math.min(1, Math.max(0, (height - LIFT.from) / (LIFT.to - LIFT.from)));
+  return 1 + LIFT.band - up * up * (3 - 2 * up) * (1 + LIFT.band - LIFT.least);
 };
 // The leaves of a tree are drawn in clumps of this many, each clump standing for as many of its cards.
 const CLUMP = 8;
@@ -32,6 +43,13 @@ const leafKey = (kind, leaf, v) => `shrub-${kind}-${leaf <= 0.32 ? 'fine' : 'bro
 export const shapeOf = (name) => {
   const [family, ...rest] = name.split('-');
   const v = Number(rest.at(-1));
+  if (family === 'box') {
+    // One meter each way, standing on its foot.
+    const whole = box([-0.5, 0, -0.5], [0.5, 1, 0.5], coat([1, 1, 1], rest[0]));
+    return [whole, whole];
+  }
+  if (family === 'stone') return [stoneShape(v), stoneShape(v)];
+  if (family === 'blot') return [blotShape(v), blotShape(v)];
   if (family === 'meadow') return [meadowClump(v, false), meadowClump(v, true)];
   if (family === 'tuft') {
     const whole = tufts(front([0, 0], [1, 0]), 0, 0, 1, 17 + v * 29, 0, 1);
@@ -57,10 +75,10 @@ const plants = (item) => {
   if (item.kind === 'crowns' || item.kind === 'thicket') {
     // Every eighth card gives its place, size and green to a clump.
     return (item.kind === 'crowns' ? crownLeaves : thicketLeaves)(item).filter((_, i) => i % CLUMP === 0)
-      .map(({ at: [x, y, z], size, kind, tone, n }) => [`leaves-${kind}-${n % VARIANTS}`, x, z, y, luck(n, 35) * Math.PI * 2, size / CARD, size / CARD, ...tone.map((c) => c / MODEL.gray)]);
+      .map(({ at: [x, y, z], size, kind, tone, n }) => [`leaves-${kind}-${n % VARIANTS}`, x, z, y, luck(n, 35) * Math.PI * 2, size / CARD, size / CARD, size / CARD, 0, ...tone.map((c) => c / MODEL.gray)]);
   }
   if (item.kind === 'meadow') {
-    return meadowSpots(item).map(({ at: [x, z], high, color, n }) => [`meadow-${n % (VARIANTS + 2)}`, x, z, 0, luck(n, 31) * Math.PI * 2, 1, high, ...color]);
+    return meadowSpots(item).map(({ at: [x, z], high, color, n }) => [`meadow-${n % (VARIANTS + 2)}`, x, z, 0, luck(n, 31) * Math.PI * 2, 1, high, 1, 0, ...color]);
   }
   if (item.kind === 'shrubs') {
     const { wide = 1.2, tall = 1.4, leaf = 0.34, color, kinds = [0], seed = 0, skip = [] } = item;
@@ -71,14 +89,14 @@ const plants = (item) => {
       const high = tall * (0.75 + 0.5 * luck(i, 5));
       // The shape is stretched to the plant, its leaves with it: pick the one whose leaves come out nearest.
       const stretch = Math.sqrt((wide / MODEL.wide) * (high / MODEL.tall));
-      return [[leafKey(kinds[Math.floor(luck(n, 7) * kinds.length)], leaf / stretch, n % SHRUBS), x, z, 0, luck(n, 33) * Math.PI * 2, wide / MODEL.wide, high / MODEL.tall, ...tone.map((c) => c / MODEL.gray)]];
+      return [[leafKey(kinds[Math.floor(luck(n, 7) * kinds.length)], leaf / stretch, n % SHRUBS), x, z, 0, luck(n, 33) * Math.PI * 2, wide / MODEL.wide, high / MODEL.tall, wide / MODEL.wide, 0, ...tone.map((c) => c / MODEL.gray)]];
     });
   }
   return grassStrips(item).flatMap(([a, b, o0, o1, per, y, tall, seed]) => {
     const F = front(a, b);
     return Array.from({ length: Math.round(F.long * per) }, (_, i) => {
       const [x, , z] = F.at(luck(i, seed) * F.long, o0 + luck(i, seed + 1) * (o1 - o0), 0);
-      return [`tuft-${(i + seed) % (VARIANTS + 2)}`, x, z, y, luck(i, seed + 9) * Math.PI * 2, 1, tall * (0.6 + 0.8 * luck(i, seed + 3)), 1, 1, 1];
+      return [`tuft-${(i + seed) % (VARIANTS + 2)}`, x, z, y, luck(i, seed + 9) * Math.PI * 2, 1, tall * (0.6 + 0.8 * luck(i, seed + 3)), 1, 0, 1, 1, 1];
     });
   });
 };
@@ -86,6 +104,7 @@ const plants = (item) => {
 // Every plant of the sown streets, in city meters, with a rank that says which give way first as they thin out.
 export const sow = (placed) => placed.filter(({ sown }) => sown).flatMap((street) => street.items.filter((item) => sowable(item) || item.kind === 'crowns' || item.kind === 'thicket')
   .flatMap((item) => plants(item).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to }))))
+  .concat(placed.filter(({ model }) => model === 'bridge').flatMap(bridgePieces))
   .map((plant, i) => Object.assign(plant, { rank: luck(i, 77) }));
 
 // Side in meters of the squares the plants are filed by, so that those far from the viewer are passed over together.
@@ -95,19 +114,32 @@ const CELL = 8;
 export const arrange = (plants) => {
   const cellOf = ({ row }) => `${Math.floor(row[0] / CELL)} ${Math.floor(row[1] / CELL)}`;
   const filed = new Map();
-  plants.forEach((plant) => {
+  plants.filter(({ band }) => !band).forEach((plant) => {
     const key = cellOf(plant);
     if (!filed.has(key)) filed.set(key, []);
     filed.get(key).push(plant);
   });
   const sorted = [...filed.values()].flat();
-  const names = [...new Set(sorted.flatMap(({ name }) => [name, `${name}:far`]))];
+  const pieces = plants.filter(({ band }) => band);
+  const names = [...new Set([...sorted.flatMap(({ name }) => [name, `${name}:far`]), ...pieces.map(({ name }) => name)])];
   const beds = new Map(names.map((name, i) => [name, i]));
   const sizes = new Int32Array(names.length);
   sorted.forEach(({ name }) => {
     sizes[beds.get(name)] += PLANT;
     sizes[beds.get(`${name}:far`)] += PLANT;
   });
+  pieces.forEach(({ name }) => { sizes[beds.get(name)] += PLANT; });
+  // A piece of a bridge comes and goes with the whole of it, so those of one bridge and one distance are copied together,
+  // and measured from the bridge and not from itself.
+  const wholes = new Map();
+  pieces.forEach(({ name, row, from, to, about, band }) => {
+    const key = `${about.x} ${about.z} ${band}`;
+    if (!wholes.has(key)) wholes.set(key, { ...about, from, to, band, rows: new Map() });
+    const { rows: shapes } = wholes.get(key);
+    if (!shapes.has(beds.get(name))) shapes.set(beds.get(name), []);
+    shapes.get(beds.get(name)).push(...row);
+  });
+  const groups = [...wholes.values()].map((group) => ({ ...group, rows: [...group.rows].map(([bed, list]) => [bed, Float32Array.from(list)]) }));
   const column = (of, Type = Float64Array) => Type.from(sorted, of);
   let first = 0;
   const cells = [...filed.values()].map((list) => {
@@ -121,11 +153,14 @@ export const arrange = (plants) => {
   const rows = new Float32Array(sorted.length * PLANT);
   sorted.forEach(({ row }, i) => rows.set(row, i * PLANT));
   return {
-    names, cells, rows,
+    names, cells, groups, rows,
     x: column(({ row }) => row[0]), z: column(({ row }) => row[1]),
     from: column(({ from }) => from), to: column(({ to }) => to),
     whole: column(({ name }) => beds.get(name), Int32Array), simple: column(({ name }) => beds.get(`${name}:far`), Int32Array),
     families: sorted.map(({ name }) => name.slice(0, name.indexOf('-'))), rank: column(({ rank }) => rank),
+    // Drawn apart from the rank: distance takes the high ranks first, and height would then take the same plants.
+    lift: Float64Array.from(sorted, (_, i) => luck(i, 91)),
+    blades: column(({ name }) => (RANGES[name.slice(0, name.indexOf('-'))].keep < 1 ? 1 : 0), Uint8Array),
     // The squares of the distances within which each plant is whole and past which it is gone, for one detail.
     near: new Float64Array(sorted.length), gone: new Float64Array(sorted.length), detail: null,
     out: names.map((_, i) => new Float32Array(sizes[i])), filled: new Int32Array(names.length),
@@ -150,6 +185,7 @@ export const gather = (field, [x, height, z], year, detail = 1) => {
   if (field.detail !== detail) rerange(field, detail);
   const { cells, rows, out, filled, near, gone, from, to, whole, simple } = field;
   filled.fill(0);
+  const standing = thinnedAt(height);
   for (let c = 0; c < cells.length; c++) {
     const cell = cells[c];
     const [cx, cz, limit] = [cell.x - x, cell.z - z, cell.far * detail + cell.reach];
@@ -158,13 +194,28 @@ export const gather = (field, [x, height, z], year, detail = 1) => {
       const dx = field.x[i] - x, dz = field.z[i] - z;
       const d = dx * dx + dz * dz + height * height;
       if (d > gone[i] || year < from[i] || year >= to[i]) continue;
+      const size = field.blades[i] ? Math.min(1, (standing - field.lift[i]) / LIFT.band) : 1;
+      if (size <= 0) continue;
       const bed = d > near[i] ? simple[i] : whole[i];
       const into = out[bed];
       let at = filled[bed];
       for (let k = i * PLANT, end = k + PLANT; k < end; k++) into[at++] = rows[k];
+      if (size < 1) for (let k = at - PLANT + 4; k < at - PLANT + 7; k++) into[k] *= size;
       filled[bed] = at;
     }
   }
+  field.groups.forEach(({ x: gx, z: gz, reach, band: [lo, hi], from: since, to: until, rows: shapes }) => {
+    if (year < since || year >= until) return;
+    const away = Math.hypot(gx - x, gz - z) - reach;
+    const d = (away > 0 ? away * away : 0) + height * height;
+    // The pieces give way to the large ones at a distance the light modes bring in.
+    const [first, last] = [lo === 0 ? 0 : lo * detail, lo === 0 ? hi * detail : hi];
+    if (d < first * first || d >= last * last) return;
+    shapes.forEach(([bed, list]) => {
+      out[bed].set(list, filled[bed]);
+      filled[bed] += list.length;
+    });
+  });
   const seen = new Map();
   for (let bed = 0; bed < out.length; bed++) if (filled[bed]) seen.set(field.names[bed], out[bed].subarray(0, filled[bed]));
   return seen;
@@ -206,6 +257,11 @@ export const createSward = ({ now = () => performance.now(), slice = SOW_SLICE }
   };
   return {
     raise,
+    // What is light enough to be sorted at once, as the pieces of the bridges at the opening.
+    stand: (key, plants) => {
+      standing.set(key, [arrange(plants)]);
+      version += 1;
+    },
     drop: (street) => {
       rising.delete(street);
       if (standing.delete(street)) version += 1;
