@@ -2,7 +2,7 @@
 // turned, sized and tinted on its own, in place of one mesh that holds every one of them.
 import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, tufts } from './detail.js';
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
-import { blotShape, bridgePieces, stoneShape } from './bridges.js';
+import { bridgePieces, stoneShape } from './bridges.js';
 import { box } from './shapes.js';
 import { grassStrips } from './street.js';
 

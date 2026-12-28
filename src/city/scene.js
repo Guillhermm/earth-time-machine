@@ -11,7 +11,7 @@ import { shapeLandmarks, shapersFor } from './shapers.js';
 import { createStreets } from './streets.js';
 import { jointsOf, markLooseEnds, drapedRoads, onDrawnGround, roadFace } from './joints.js';
 import { PLANT, createSward, shapeOf } from './sward.js';
-import { readBridges } from './bridges.js';
+import { longDecks, readBridges } from './bridges.js';
 import { eyeOf, nearPlane, toWorld, viewMatrix } from './camera.js';
 import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './cull.js';
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
@@ -164,6 +164,13 @@ const wallMesh = () => new Float32Array([[[0, 0], [1, 0], -1, 0.97, 0.08], [[0, 
   return [[p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], [p(1, 0, 0), p(0, 0, 0), p(0, 1, 0), p(1, 1, 0)], [p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), p(0, 1, 0)], [p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)], [p(1, 0, 1), p(1, 0, 0), p(1, 1, 0), p(1, 1, 1)]]
     .flatMap(([q, r, s, t]) => [q, r, s, q, s, t].flat());
 }).concat(razorSheet));
+const deckMesh = () => new Float32Array([[-0.5, 0.5, -0.9, 0], [-0.5, -0.46, 0, 0.95], [0.46, 0.5, 0, 0.95]].flatMap(([a, b, low, top]) => {
+  const face = (p, q, r, s) => [p, q, r, p, r, s].flat();
+  const [p, q, r, s] = [[a, low], [b, low], [b, top], [a, top]];
+  const at = (x) => ([z, y]) => [x, y, z];
+  return [[p, q], [q, r], [r, s], [s, p]].flatMap(([m, n]) => face(at(0)(m), at(1)(m), at(1)(n), at(0)(n))).concat([0, 1].flatMap((x) => face(...[p, q, r, s].map(at(x)))));
+}));
+
 const treeMesh = (coarse) => {
   const rings = coarse ? [[0.22, 0.45], [0.55, 1], [0.85, 0.68]] : [[0.22, 0.3], [0.52, 1], [0.84, 0.72]];
   const sides = coarse ? 4 : 6;
@@ -226,6 +233,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     sea: build(gl, source.SEA_VERTEX, inMode(source.SEA_FRAGMENT)),
     road: build(gl, source.ROAD_VERTEX, inMode(source.ROAD_FRAGMENT)),
     stream: build(gl, source.STREAM_VERTEX, inMode(source.STREAM_FRAGMENT)),
+    bridge: build(gl, source.BRIDGE_VERTEX, inMode(source.BRIDGE_FRAGMENT)),
     tree: build(gl, source.TREE_VERTEX, inMode(source.TREE_FRAGMENT)),
     leafy: build(gl, source.LEAFY_VERTEX, inMode(source.LEAFY_FRAGMENT)),
     landmark: build(gl, source.LANDMARK_VERTEX, inMode(source.LANDMARK_FRAGMENT.replace('if (drawn.a < 0.45) discard;', '').replace('if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;', ''))),
@@ -298,7 +306,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   texture(8, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, banks));
   await breathe(0.08);
   // The bridges of the map are built on the measured ground and drawn with the other landmarks.
-  const crossings = readBridges(bridges, city, (x, z) => groundHeight(notches, measured, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, 0, true));
+  const crossings = readBridges(bridges, city, (x, z) => groundHeight(notches, measured, cols, rows, (x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5, 0, true), roads);
+  const long = longDecks(bridges, city);
   const placed = [...placeLandmarks(landmarks, city), ...crossings];
   // The modeled streets and the bridges are shaped as the viewer comes near them; everything else stands from the opening.
   const coming = (one) => one.model === 'street' || one.model === 'bridge';
@@ -496,6 +505,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const streamCells = cellsOf(chained(streams), STRIDE, city);
   const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
+  const bridge = mesh(deckMesh(), long, [[4, 0], [2, 8]], 12);
   const [tree, roughTree] = [false, true].map((coarse) => mesh(treeMesh(coarse)));
   const empty = gl.createVertexArray();
   await breathe(0.26);
@@ -1088,6 +1098,11 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     }
 
     lap('roads');
+    if (surveyed && moment.year > 1900) {
+      use(programs.bridge);
+      gl.bindVertexArray(bridge.array);
+      scatter(bridge.count, long.length / 6);
+    }
     };
 
     const build3d = (cast) => {

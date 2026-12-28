@@ -1,25 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { APPROACH_NEAR, BRIDGE_WITHIN, LONG_BRIDGE, FOOT_WIDE, PIECES_NEAR, bridge, bridgePieces, deckOf, readBridges } from '../src/city/bridges.js';
+import { APPROACH_NEAR, BRIDGE_WITHIN, LONG_BRIDGE, FOOT_WIDE, PIECES_NEAR, bridge, bridgePieces, deckOf, longDecks, readBridges } from '../src/city/bridges.js';
 import { shareChunks } from '../src/city/cull.js';
 import { PLANT, arrange, gather, shapeOf } from '../src/city/sward.js';
+import { DETAIL_ROLE } from '../src/city/detail.js';
+import { BRIDGE_VERTEX } from '../src/city/shaders.js';
 
 const at = (name) => new URL(`../data/city/caraguatatuba/${name}`, import.meta.url);
 const city = JSON.parse(readFileSync(at('city.json')));
 const raw = readFileSync(at('bridges.bin'));
 const data = new Uint16Array(raw.buffer, raw.byteOffset, raw.length / 2);
 const flat = () => 2;
-const crossings = readBridges(data, city, flat);
+const roadsRaw = readFileSync(at('roads.bin'));
+const roads = new Uint16Array(roadsRaw.buffer, roadsRaw.byteOffset, roadsRaw.length / 2);
+const crossings = readBridges(data, city, flat, roads);
+const metres = ([lon, lat]) => [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth];
+const nearest = (where) => {
+  const [x, z] = metres(where);
+  return crossings.reduce((best, c) => (Math.hypot(c.x - x, c.z - z) < Math.hypot(best.x - x, best.z - z) ? c : best));
+};
 const corners = (points) => Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 10));
 const foot = crossings.find(({ wide, long }) => wide <= FOOT_WIDE && long > 8);
 const road = crossings.find(({ wide, long }) => wide > FOOT_WIDE && long > 20);
 
 test('every bridge of the map becomes a landmark', () => {
-  assert.equal(crossings.length, city.bridges);
+  assert.equal(crossings.length + longDecks(data, city).length / 6, city.bridges);
   crossings.forEach(({ model, long, wide, from, items }) => {
     assert.equal(model, 'bridge');
-    assert.ok(long >= 1 && wide >= 2 && from === 1901);
+    assert.ok(long >= 1 && wide >= 2 && (from === 1901 || from >= 2010));
     const reach = Math.hypot(...items[0].path[0]);
     assert.ok(reach > long / 2, 'the reach covers the approaches');
   });
@@ -81,7 +90,7 @@ test('the approaches come down from the deck to the ground', () => {
     const points = corners(bridge(one).far);
     const tip = Math.max(...points.map(([x]) => x));
     const top = Math.max(...points.filter(([x]) => x > tip - 0.3).map(([, y]) => y));
-    assert.ok(tip > one.long / 2 + 2 && top < 0.2);
+    assert.ok(tip > one.long / 2 + 2 && top < (one.wide > FOOT_WIDE && !one.dead[1] ? 0.3 : 0.2), `${top}`);
   });
 });
 
@@ -93,7 +102,7 @@ test('the deck stands above the banks and above the road beyond', () => {
 });
 
 test('a road bridge has one tone of slab, not stripes along it', () => {
-  const lengthwise = near(road).filter(({ name, row }) => name === 'box-concrete' && row[4] > 2 && Math.abs(across(road, { row }).top - deckOf(road)) < 0.001);
+  const lengthwise = near(road).filter(({ name, row }) => name === 'box-concrete' && row[4] > 2 && Math.abs(across(road, { row }).top - deckOf(road) + 0.08) < 0.001);
   assert.ok(lengthwise.length);
   lengthwise.forEach(({ row }) => assert.ok(Math.abs(row[6] - road.wide) < 0.001, 'every casting is as wide as the deck'));
 });
@@ -121,23 +130,61 @@ test('the footbridge over the creek lands clear of the shed beyond it', () => {
   });
 });
 
-test('what stains the slab is flat, uneven and lit as the slab is', () => {
-  const stains = near(road).filter(({ name }) => name.startsWith('blot'));
-  assert.ok(stains.length > road.long);
-  stains.forEach(({ name }) => {
-    const points = corners(shapeOf(name)[0]);
-    assert.ok(points.length >= 36 && points.every(([, y, , nx, ny, nz]) => y === 0 && nx === 0 && ny > 0.99 && nz === 0));
-    assert.ok(new Set(points.map(([x, , z]) => Math.hypot(x, z).toFixed(3))).size > 8);
-    // No edge: the rim is the slab's own tone, and the heart less than a tenth darker.
-    const far = Math.max(...points.map(([x, , z]) => Math.hypot(x, z)));
-    points.forEach(([x, , z, , , , tone]) => assert.ok(tone >= 0.9 && (tone === 1 || Math.hypot(x, z) < far * 0.95)));
-    assert.ok(points.some(([, , , , , , tone]) => tone === 1) && points.some(([, , , , , , tone]) => tone < 0.98));
+const ASPHALT = DETAIL_ROLE.asphalt;
+const paving = (one) => corners(bridge(one).body).filter((p) => p[9] === ASPHALT);
+// Along and across a bridge, the flat ground of these tests putting its middle at the origin.
+const level = (points, s) => points.filter(([x]) => Math.abs(x - s) < 0.35).map(([, y]) => y);
+
+test('the road runs over a bridge with no step, level with the road on the ground past it', () => {
+  const one = crossings.find(({ wide, long, dead }) => wide > 7.5 && long > 12 && !dead[0] && !dead[1]);
+  const points = paving(one);
+  const half = one.long / 2;
+  for (let s = -half - 6; s <= half + 6; s += 0.5) assert.ok(level(points, s).length, `asphalt at ${s}`);
+  [-half, half].forEach((joint) => {
+    const near = level(points, joint);
+    assert.ok(Math.max(...near) - Math.min(...near) < 0.06, 'level across the joint');
+    const tar = points.filter(([x, , , , , , r, g]) => Math.abs(x - joint) < 0.13 && r < 0.3 && g < 0.3);
+    assert.ok(new Set(tar.map(([x]) => x.toFixed(3))).size > 6, 'a ragged line of tar');
   });
+  // The road of the ground is painted 0.25 over it.
+  const tip = level(points, half + one.ramps[1]);
+  tip.forEach((y) => assert.ok(y >= 0.25 && y < 0.29, `${y}`));
+  // Sand at the sides, asphalt between.
+  const middle = points.filter(([x, , z]) => Math.abs(x) < 2 && Math.abs(z) < 1);
+  const side = points.filter(([x, , z]) => Math.abs(x) < 3 && Math.abs(z) > one.wide / 2 - 0.35);
+  const warmth = (list) => list.reduce((sum, p) => sum + p[6] - p[8], 0) / list.length;
+  assert.ok(warmth(side) > warmth(middle) + 0.08, `${warmth(side)} ${warmth(middle)}`);
 });
 
-test('every bridge is sown, or no deck would ever show, and a long one is shaped from farther off', () => {
-  assert.ok(crossings.every(({ sown }) => sown === true));
-  const long = crossings.filter((one) => one.long > LONG_BRIDGE);
-  assert.ok(long.length > 0 && long.length < crossings.length / 8, `only the few: ${long.length}`);
-  crossings.forEach((one) => assert.equal(one.within > BRIDGE_WITHIN, one.long > LONG_BRIDGE));
+test('where the map’s road ends at its bridge a track goes on and the grass takes it', () => {
+  const one = nearest([-45.273809, -23.573688]);
+  assert.deepEqual(one.dead, [false, true]);
+  assert.ok(one.ramps[1] > 2 * one.ramps[0]);
+  const far = corners(bridge(one).body).filter(([x]) => x > one.long / 2 + one.ramps[1] - 2);
+  assert.ok(far.length && far.every((p) => p[9] !== ASPHALT));
+  assert.ok(far.filter(([, , , , , , r, g]) => g > r).length > far.length / 2, 'green');
+});
+
+test('the planks of a footbridge differ, gap and carry their nails', () => {
+  const planks = near(foot).filter(({ name, row }) => name === 'box-concrete' && row[6] > 0.2 && row[4] > 0.08 && row[4] < 0.3);
+  assert.ok(new Set(planks.map(({ row }) => row[4].toFixed(3))).size > 8, 'widths');
+  assert.ok(new Set(planks.map(({ row }) => row.slice(8, 11).map((v) => v.toFixed(2)).join())).size > 8, 'tones');
+  assert.ok(near(foot).filter(({ row }) => row[4] < 0.02 && row[6] < 0.02).length > 4 * foot.long, 'nails');
+});
+
+test('the footbridge of the creek street comes with its street, and the long bridges wait for their road', () => {
+  const landmarks = JSON.parse(readFileSync(at('landmarks.json')));
+  const street = landmarks.find(({ id }) => id === 'tabatingaPonteStreetA');
+  assert.equal(nearest([-45.275303, -23.575376]).from, street.from);
+  const long = longDecks(data, city);
+  assert.ok(long.length / 6 > 0 && long.length / 6 < city.bridges / 8);
+  const opening = Array.from({ length: long.length / 6 }, (_, i) => long[i * 6 + 5]);
+  assert.ok(opening.includes(2023));
+  const [, hidden] = /\|\| (moment\.x < .*?)\) gl_Position/.exec(BRIDGE_VERTEX);
+  const hides = new Function('moment', 'wide', `return ${hidden};`);
+  assert.deepEqual([1975, 2022, 2026].map((x) => hides({ x }, { y: 2023 / 65535 })), [true, true, false]);
+});
+
+test('every bridge is sown, or no deck would ever show', () => {
+  assert.ok(crossings.every(({ sown, within, long }) => sown === true && within === BRIDGE_WITHIN && long <= LONG_BRIDGE));
 });

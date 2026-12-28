@@ -1622,6 +1622,7 @@ void main() {
   color = vec4(rgb, a);
 }`;
 
+// The bridges too long for bridges.js: a bare deck and its curbs, set on the card from the two ends.
 export const BRIDGE_VERTEX = `${CORNERS}
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec4 ends;
@@ -2853,6 +2854,17 @@ vec3 streaked(vec3 c, vec2 q, float below) {
   float blot = 0.75 + 0.5 * noise(q * 5.0 + 11.0);
   return c * mix(vec3(1.0), vec3(0.36, 0.37, 0.32), clamp((0.75 * band + 0.95 * run) * blot, 0.0, 0.88));
 }
+// As the roads of the ground are drawn (ROAD_FRAGMENT), so that one runs on into the other.
+vec3 asphalted(vec3 base, vec3 p) {
+  float close = 1.0 - smoothstep(120.0, 420.0, distance(p, eye));
+  vec3 c = base * (0.94 + 0.12 * noise(p.xz * 1.4)), relief = vec3(0.0, 1.0, 0.0);
+#ifdef PLAIN
+  return c * (1.0 + close * 0.16 * (noise(p.xz * 14.0) - 0.5));
+#else
+  c *= 1.0 - close * 0.12 * smoothstep(0.62, 0.8, noise(p.xz * 0.35));
+  return c * matter(${KINDS.asphalt}, p.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb;
+#endif
+}
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (kind < 15.7) return ribbed(base, p, n);
   // Plaster with runs under its top, told by the fraction of its role.
@@ -2861,6 +2873,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
     under = (kind - ${DETAIL_ROLE.eaved.toFixed(2)}) * 32.0 - (p.y - heightAt(p.xz));
     kind = ${DETAIL_ROLE.plaster.toFixed(1)};
   }
+  if (abs(kind - ${DETAIL_ROLE.asphalt.toFixed(5)}) < 0.02) return asphalted(base, p);
   bool flat_ = abs(n.y) > 0.7;
   vec3 along = flat_ ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.z, 0.0, n.x)), across = normalize(cross(n, along));
   vec2 q = flat_ ? mod(p.xz, 512.0) : vec2(mod(dot(p.xz, along.xz), 512.0), p.y - heightAt(p.xz));
@@ -2900,6 +2913,14 @@ float emerged(vec3 p) {
   level = max(level, moment.z - 0.6) + 0.2;
   // Noise wants small numbers: at city coordinates its finest octaves turn to speckle.
   return p.y - level + 0.05 * (noise(mod(p.xz, 512.0) * 0.9 + time * 0.3) - 0.5);
+}
+// One look into the sun map leaves the shadow of a thin rail toothed on the deck it falls on: near by, the asphalt takes
+// four more about the spot.
+float sunOnRoad(vec3 p, vec3 n, float role) {
+  float sunlit = sunAt(p, n);
+  if (abs(role - ${DETAIL_ROLE.asphalt.toFixed(5)}) > 0.02 || distance(p, eye) > 40.0) return sunlit;
+  for (int k = 0; k < 4; k++) sunlit += sunAt(p + 0.035 * vec3(k < 2 ? 1.0 : -1.0, 0.0, k == 1 || k == 2 ? 1.0 : -1.0), n);
+  return sunlit * 0.2;
 }
 in float shining;
 void main() {
@@ -3022,7 +3043,7 @@ void main() {
     vec3 smooth_ = n;
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
     // The maps are read with the face's own normal, so the grain does not speckle the shadow.
-    c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
+    c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunOnRoad(spot, smooth_, dye.a) : 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
