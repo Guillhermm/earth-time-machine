@@ -4,7 +4,7 @@ import { GREENS, card, coat, crownLeaves, front, luck, placesOf, shrub, standing
 import { meadowClump, meadowSpots, thicketLeaves } from './riverside.js';
 import { bridgePieces, plankShape, stoneShape } from './bridges.js';
 import { box } from './shapes.js';
-import { MEADOW, grassStrips, onPatch, yardBlades } from './street.js';
+import { MEADOW, grassStrips, inRing, yardBlades } from './street.js';
 
 // Floats of one plant: east, south, height, turn, its size along, up and across, whether the height is over the sea and not
 // over the ground, and the tint.
@@ -45,7 +45,7 @@ export const hasSward = ({ sown, items = [] }) => Boolean(sown) || items.some(tu
 const grows = (street) => street.items.filter((item) => turfed(item) || (street.sown && (sowable(item) || item.kind === 'crowns' || item.kind === 'thicket')));
 
 // Whether a wall or the skip stands on a spot.
-const within = ({ solid }, x, z) => Boolean(solid?.some((ring) => onPatch(x, z, ring)));
+const within = ({ solid }, x, z) => Boolean(solid?.some((ring) => inRing(x, z, ring)));
 
 const leafKey = (kind, leaf, v) => `shrub-${kind}-${leaf <= 0.32 ? 'fine' : 'broad'}-${v}`;
 

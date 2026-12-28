@@ -855,11 +855,13 @@ const blocks = (x, z, [a, b, c]) => {
   const within = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 1e-6 && (sides.every((v) => v >= 0) || sides.every((v) => v <= 0));
   return within || offSegment(x, z, a, b) < CLEAR || offSegment(x, z, b, c) < CLEAR || offSegment(x, z, c, a) < CLEAR;
 };
-// Whether a spot is on a patch laid on the ground, or so near it that a clump would reach over its edge.
-export const onPatch = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
+// Whether a spot lies within a ring, seen from above.
+export const inRing = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
   const [bx, bz] = ring[(i + 1) % ring.length];
   return (az > z) !== (bz > z) && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !odd : odd;
-}, false) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
+}, false);
+// Whether a spot is on a patch laid on the ground, or so near it that a clump would reach over its edge.
+export const onPatch = (x, z, ring) => inRing(x, z, ring) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
 // The blades of the lawns behind a turfed row, which sward.js draws near the eye: none to speak of where people walk, few
 // on the beaten strip by the wall, and everywhere else taller and shorter, darker and paler by patches whose edges they
 // cross. x and z are in the street's own meters.

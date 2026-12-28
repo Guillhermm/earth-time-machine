@@ -84,7 +84,7 @@ const under = (x, z, half, [[ax, az], [bx, bz]]) => {
   return along >= 0 && along <= long && Math.abs((x - ax) * dz - (z - az) * dx) / long < half;
 };
 
-test('no clump of a lawn or a strip of grass comes up through a wall or the skip, whichever entry it belongs to', () => {
+test('no clump of a lawn or a strip of grass comes up through a wall, the skip or a house, whichever entry it belongs to', () => {
   const placed = placeLandmarks(read('landmarks.json'), city);
   const solid = items.filter((i) => ['limewall', 'rendered', 'blockwork', 'dumpster'].includes(i.kind) && i.path.length === 2)
     .map((i) => ({ name: i.name, half: i.kind === 'dumpster' ? 0.5 : (i.thick ?? 0.2) / 2, ends: i.path.map(world) }));
@@ -102,4 +102,6 @@ test('no clump of a lawn or a strip of grass comes up through a wall or the skip
   const caught = clumps.flatMap(({ row: [x, z] }) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((k) => [...(cells.get(`${Math.floor(x) + i} ${Math.floor(z) + k}`) ?? [])]))
     .filter(({ half, ends }) => under(x, z, half, ends)).slice(0, 1).map(({ name }) => name));
   assert.deepEqual([...new Set(caught)], []);
+  const indoors = clumps.filter(({ row: [x, z] }) => buildings.some(({ ring }) => within(x, z, ring)));
+  assert.equal(indoors.length, 0);
 });
