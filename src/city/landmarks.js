@@ -1256,11 +1256,9 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
   });
   return bared(placed);
 };
-// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's. Neither they
-// nor the tufts of a strip of grass come up through a wall, the skip or a building, whichever entry it belongs to.
 // How far past its own path an item may grow: the yards of a row go back much farther than a strip of grass is wide.
 const BESIDE = 30;
-const ALONGSIDE = 8;
+const ALONGSIDE = 10;
 // The side of the squares the rings are filed in, so that an item is weighed only against those around it.
 const SQUARE = 32;
 const filed = (boxes) => {
@@ -1293,6 +1291,8 @@ const extent = (points, k) => {
   for (const at of points) [low, high] = [Math.min(low, at[k]), Math.max(high, at[k])];
   return [low, high];
 };
+// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's. Neither they
+// nor the tufts of a strip of grass come up through a wall, the skip or a building, whichever entry it belongs to.
 const bared = (placed) => {
   const shifted = (keep) => placed.flatMap(({ x, z, items = [] }) => items.filter(keep).map((item) => ({ item, path: item.path.map(([a, b]) => [a + x, b + z]) })));
   // Each ring is boxed once: every strip of grass is weighed against every one of them as the city opens.

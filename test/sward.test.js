@@ -268,3 +268,13 @@ test('a sown crown has the very leaves of a card crown: flowers by the bough, de
   assert.deepEqual(crownLeaves(item).flatMap(({ at, size, kind, tone, n }) => card(at, size, kind, tone, n)), cards);
   assert.equal(crownLeaves(item).length, 120 + 24);
 });
+
+test('a strip of tufts at the foot of a house keeps them all, however near the wall they stand', () => {
+  const strip = { kind: 'foot', path: [[0, 0], [10, 0]], side: 1, seed: 2 };
+  const grown = (solid) => sow([{ x: 0, z: 0, from: 0, to: Infinity, sown: true, items: [{ ...strip, solid }] }]);
+  const free = grown([]);
+  const out = Math.sign(free[0].row[1]);
+  assert.ok(free.length > 20 && free.every(({ row: [, z] }) => z * out > 0));
+  assert.equal(grown([[[-1, 0], [11, 0], [11, -4 * out], [-1, -4 * out]]]).length, free.length);
+  assert.equal(grown([[[-1, -1], [11, -1], [11, 1], [-1, 1]]]).length, 0);
+});
