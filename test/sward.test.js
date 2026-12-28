@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, hasSward, gather, lawnsOf, shapeOf, sow, sowable, supply } from '../src/city/sward.js';
-import { LAWN_ROLE } from '../src/city/street.js';
+import { LAWN_ROLE, mownBlades } from '../src/city/street.js';
+import { toWorld } from '../src/city/camera.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { streetscape } from '../src/city/street.js';
@@ -294,4 +295,17 @@ test('the floor of a mown lawn breaks up at its rim and changes color from spot 
   const corners = Array.from({ length: floor.length / 10 }, (_, i) => floor.slice(i * 10, i * 10 + 10));
   assert.ok(corners.every((c) => c[9] !== LAWN_ROLE), 'not the flat lawn of the landmark shader');
   assert.equal(new Set(corners.map((c) => c.slice(6, 9).map((v) => v.toFixed(2)).join())).size, 3, 'dull, parched and worn');
+});
+
+test('the lawn by the boat trailers stops at the walls of the yard next to it', () => {
+  const city = read('city.json');
+  const entry = (id) => read('landmarks.json').find((o) => o.id === id).items;
+  const flat = (path) => path.map(([lon, lat]) => { const { x, z } = toWorld(city, { lon, lat }); return [x, z]; });
+  const lawn = entry('tabatingaPonteStreetB').find((i) => i.mown);
+  const clumps = mownBlades({ ...lawn, path: flat(lawn.path), bare: [] });
+  const walls = [6, 7].map((k) => flat(entry('tabatingaPonteBlocksB')[k].path));
+  // Both walls run north to south, the lawn east of them. Past the far end of the second the yard is open again.
+  const behind = clumps.filter(({ x, z }) => walls.some(([[ax, az], [bx, bz]]) => z > az && z < bz - 0.2 && x < ax + ((bx - ax) * (z - az)) / (bz - az) + 0.05));
+  assert.ok(clumps.length > 5000);
+  assert.equal(behind.length, 0, `${behind.length} clumps at or behind the walls`);
 });

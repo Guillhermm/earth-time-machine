@@ -445,3 +445,26 @@ test('where the creek covers the plain strip whole, the strip is not worked out'
   assert.match(STREAM_FRAGMENT, /vec3 c = close < 1\.0 \? brook\(/);
   assert.match(STREAM_FRAGMENT, /vec3 rgb = close < 1\.0 \? /);
 });
+
+test('the distance along reaches the shader in meters, canals and ditches marked apart', () => {
+  const [line] = STREAM_VERTEX.match(/sized = vec3\([^;]+;/);
+  const at = (s, dug) => compile(STREAM_VERTEX, [], { mod: (a, b) => a % b, float: Number }).run(line, { sized: null, wide: 2.6, s, dug }, ['sized']).sized;
+  assert.deepEqual(at(1234, false), [1.3, 123.4, 0]);
+  assert.ok(Math.abs(at(32768 + 70, true)[1] - 7) < 1e-9);
+  assert.equal(at(32768 + 70, true)[2], 1);
+});
+
+test('the rivers are chained with the size of the town, or their distances along are in no unit', () => {
+  const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+  assert.match(scene, /cellsOf\(chained\(streams, city\), STRIDE, city\)/);
+});
+
+test('the creek is drawn over the plain strip wherever the river is close enough for one', () => {
+  const block = between('if (close > 0.0) {\n    // Its banks', 'if (a < 0.003) discard;').replace('at.course', 'heading').replace('vec4 near_', 'float near_');
+  const drawn = (close) => compile(STREAM_FRAGMENT, [], { creek: () => [0.1, 0.2, 0.3, 0.8], hazed: (c) => c, shaded: (c) => c, float: Number })
+    .run(block, { close, rgb: [1, 1, 1], a: 0, heading: [1, 0], p: [0, 0, 0], dir: [0, -1, 0], across: 1, off: 1, along: 0, reach: 1.3, shift: 0, deep: 1, beyond: 0, fade: 1 }, ['rgb', 'a']);
+  const over = drawn(1);
+  [0.1, 0.2, 0.3].forEach((v, i) => assert.ok(Math.abs(over.rgb[i] - v) < 1e-9, `channel ${i}: ${over.rgb[i]}`));
+  assert.ok(Math.abs(over.a - 0.8) < 1e-9);
+  assert.deepEqual(drawn(0), { rgb: [1, 1, 1], a: 0 });
+});
