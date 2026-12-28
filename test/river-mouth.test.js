@@ -364,3 +364,21 @@ test('no sun shadows where none fall: ice, sand or lava over the land, high up, 
   assert.match(scene(), /const casts = sunny \? planLamps\(/);
   assert.match(scene(), /casts\.length > 0, \(region\) =>/);
 });
+
+test('a creek is read along a heading that turns evenly round each bend, not along the chords the curve is measured in', () => {
+  const [, turned] = STREAM_FRAGMENT.match(/u - 0\.25 \* \(1\.0 - q\)\),\s*(mix\(p1 - p0, p2 - p1, [^\n]*)\);\n/);
+  const { run } = glsl(0.5);
+  const points = [[0, 0], [6, 1], [10, 6], [11, 13], [16, 17]];
+  const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  // The heading at share q of chord j of the bend round point k.
+  const heading = (k, j, q) => {
+    const { way } = run(`vec2 way = ${turned};`, { p0: middle(points[k - 1], points[k]), p1: points[k], p2: middle(points[k], points[k + 1]), u: j * 0.25, q }, ['way']);
+    return Math.atan2(way[1], way[0]);
+  };
+  for (let k = 1; k < 4; k++) {
+    for (let j = 1; j < 4; j++) assert.ok(Math.abs(heading(k, j, 1) - heading(k, j + 1, 0)) < 1e-9, `chords ${j} and ${j + 1} of bend ${k}`);
+    if (k < 3) assert.ok(Math.abs(heading(k, 4, 1) - heading(k + 1, 1, 0)) < 1e-9, `bends ${k} and ${k + 1}`);
+  }
+  assert.ok(Math.abs(heading(2, 4, 1) - heading(2, 1, 0)) > 0.3, 'it does turn');
+  assert.match(STREAM_FRAGMENT, /vec2 course = normalize\(at\.course \+ 1e-6\);\s*vec4 near_ = creek\(p, dir, course, across < 0\.0 \? -off : off,/);
+});
