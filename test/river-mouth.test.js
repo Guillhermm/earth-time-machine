@@ -478,6 +478,9 @@ test('the bank fades only past the true end of a river, never round a bend', () 
   // A river east and then north, a right angle mapped at (10, 0).
   const bend = [[-10, 0], [0, 0], [10, 0], [10, 10], [10, 20], [10, 30]];
   assert.equal(beyond(bend, [11, -1], [9, 0.5], [0.7, 0.7]), 0, 'outside the corner');
+  // The same corner two points before the river ends, so a repeated point is already in sight.
+  const nearing = [...bend.slice(0, 5), [10, 20]];
+  assert.equal(beyond(nearing, [11, -1], [9, 0.5], [0.7, 0.7]), 0, 'outside a corner short of the end');
   // The same river ending at (10, 0): the points after it repeat the last.
   const ending = [[-30, 0], [-20, 0], [0, 0], [10, 0], [10, 0], [10, 0]];
   assert.ok(Math.abs(beyond(ending, [11.5, 1], [10, 0], [1, 0]) - 1.5) < 1e-9, 'past the end');
