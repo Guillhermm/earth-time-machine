@@ -2141,3 +2141,17 @@ test('the backs of a row are not drawn for an eye that the row stands before', (
     assert.ok(!screened(screen, eye(-30, 1.8), 0), `${id} from behind`);
   }
 });
+
+test('past the distance where their grain shows, tiles, concrete and beaten earth work none of it out', () => {
+  let asked = 0;
+  const full = expand(LANDMARK_FRAGMENT, false);
+  const shader = compile(full, ['weathered', 'trodden', 'dampEarth'], { noise: () => { asked += 1; return 0.7; }, heightAt: () => 0, lampOn: [0, 0, 0, 0] });
+  const run = (name, ...args) => { asked = 0; const out = shader[name](...args); return [out, asked]; };
+  const sheet = (kind, mid) => run('weathered', [0.5, 0.4, 0.3], [0.5, 0.4, 0.3], kind, [1, 1], [1, 3, 1], 0, mid, true);
+  for (const kind of [DETAIL_ROLE.tile, 19.1875, 19.375]) {
+    assert.ok(sheet(kind, 1)[1] > 0, `${kind} near`);
+    if (kind !== DETAIL_ROLE.tile) assert.deepEqual(sheet(kind, 0), [[0.5, 0.4, 0.3], 0]);
+  }
+  assert.equal(sheet(DETAIL_ROLE.tile, 0)[1], 0);
+  assert.equal(run('trodden', [0.4, 0.3, 0.2], [1, 1], 0)[1], run('trodden', [0.4, 0.3, 0.2], [1, 1], 1)[1] - 1);
+});

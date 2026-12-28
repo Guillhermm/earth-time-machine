@@ -2717,10 +2717,12 @@ vec3 paved(vec3 base, vec2 q, float pixel, float near, float mid, vec3 along, ve
   c = mix(c, fill, joint);
   c = mix(c, vec3(0.42, 0.36, 0.27), 0.55 * smoothstep(0.6, 0.82, noise(q * 0.35 + 51.0) + 0.25 * noise(q * 3.0) - 0.12));
   // Fallen leaves, brown and yellow, thick under some trees and none elsewhere.
-  vec2 spot = q * 11.0 + vec2(noise(q * 9.0), noise(q * 9.0 + 7.0)) * 2.0;
-  vec2 lies = floor(spot);
-  float leaf = step(0.9, hash(lies)) * step(0.52, noise(q * 0.28 + 77.0)) * smoothstep(0.5, 0.3, length((fract(spot) - 0.5) * vec2(1.0, 1.7))) * near;
-  c = mix(c, mix(vec3(0.26, 0.17, 0.08), vec3(0.55, 0.45, 0.14), hash(lies + 5.0)), 0.85 * leaf);
+  if (near > 0.0) {
+    vec2 spot = q * 11.0 + vec2(noise(q * 9.0), noise(q * 9.0 + 7.0)) * 2.0;
+    vec2 lies = floor(spot);
+    float leaf = step(0.9, hash(lies)) * step(0.52, noise(q * 0.28 + 77.0)) * smoothstep(0.5, 0.3, length((fract(spot) - 0.5) * vec2(1.0, 1.7))) * near;
+    c = mix(c, mix(vec3(0.26, 0.17, 0.08), vec3(0.55, 0.45, 0.14), hash(lies + 5.0)), 0.85 * leaf);
+  }
   c *= 1.0 - 0.16 * smoothstep(0.55, 0.8, noise(q * 0.45 + 2.0));
   return c;
 }
@@ -2794,7 +2796,7 @@ float dampEarth(vec2 q) {
 }
 // The color of loose earth or growth: mottled, grainy up close, and darker where damp.
 vec3 trodden(vec3 dye, vec2 q, float near) {
-  return dye * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5)) * dampEarth(q);
+  return dye * (0.9 + 0.2 * noise(q * 2.3) + (near > 0.0 ? near * 0.34 * (noise(q * 23.0) - 0.5) : 0.0)) * dampEarth(q);
 }
 // Damp, runs, chips and the shade of the corner with the ground on a wall; soot and lichen on clay.
 vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float mid, bool flat_) {
@@ -2805,6 +2807,7 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   if (kind > 17.5 && kind < 18.5) {
     // Fired clay: soot and lichen in blots over the tone of each tile.
     // Faded out with distance, or the soot of many tiles runs together into dark clouds.
+    if (mid <= 0.0) return c;
     c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 6.0 + p.y)) * noise(p.xz * 29.0));
     // Specks no wider than a tile: broader ones cross the courses as flat patches with a hard rim.
     return mix(c, vec3(0.52, 0.53, 0.42), 0.3 * smoothstep(0.62, 0.86, noise(p.xz * 24.0 + p.y * 7.0)) * smoothstep(0.45, 0.75, noise(p.xz * 5.0 + 4.0)) * mid);
@@ -2812,12 +2815,13 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   // Beaten sand (lane.js) has its damp and its tracks in its own colors.
   // Old concrete: the pebbles of its mix worn bare, pits, and hairline cracks that wander.
   if (flat_ && kind > 19.3) {
+    if (mid <= 0.0) return c;
     float stones = smoothstep(0.6, 0.72, noise(q * 55.0)), pits = smoothstep(0.7, 0.8, noise(q * 31.0 + 9.0));
     float line = abs(noise(q * 1.6 + 0.5 * noise(q * 7.0) + 5.0) - 0.5);
     c *= 1.0 + mid * (0.16 * stones - 0.22 * pits + 0.14 * (noise(q * 9.0) - 0.5));
     return c * (1.0 - 0.35 * mid * smoothstep(0.012, 0.003, line) * smoothstep(0.4, 0.6, noise(q * 0.7)));
   }
-  if (flat_ && kind > 19.1) return c * (1.0 + 0.2 * (noise(q * 47.0) - 0.5) * mid);
+  if (flat_ && kind > 19.1) return mid > 0.0 ? c * (1.0 + 0.2 * (noise(q * 47.0) - 0.5) * mid) : c;
   // Yards of earth, told from concrete by their role.
   if (flat_ && kind > ${(DETAIL_ROLE.soil - 0.03).toFixed(3)}) return c * dampEarth(q);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
