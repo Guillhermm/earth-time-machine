@@ -312,7 +312,8 @@ test('the lawn by the boat trailers stops at the walls of the yard next to it', 
 
 test('grass and the earth of a yard run into each other over half a meter, and ruts keep their own edge', () => {
   const yard = [[10, -2], [30, -2], [30, 14], [10, 14]];
-  const rut = [[2, 2], [8, 2], [8, 2.2], [2, 2.2]];
+  // A wheel track a hand or two from the yard's edge, within what the grass runs over.
+  const rut = [[9.6, 2], [9.8, 2], [9.8, 8], [9.6, 8]];
   const lawn = { kind: 'ground', surface: 'lawn', mown: true, color: [0.3, 0.4, 0.16], path: [[0, 0], [20, 0], [20, 12], [0, 12]], y: 0.11, seed: 3, bare: [yard, rut] };
   const seam = seamOf(lawn);
   assert.ok(seam.length > 30);
@@ -320,4 +321,5 @@ test('grass and the earth of a yard run into each other over half a meter, and r
   const past = mownBlades(lawn).filter(({ x, z }) => x > 10.1 && x < 20 && z > 0 && z < 12);
   assert.ok(past.length > 30, `${past.length} clumps run onto the earth`);
   assert.ok(past.every(({ x }) => x < 10 + 0.55), 'and no farther than half a meter');
+  assert.deepEqual(mownBlades(lawn).filter(({ x, z }) => x > 9.6 && x < 9.8 && z > 2 && z < 8), [], 'none on the track');
 });

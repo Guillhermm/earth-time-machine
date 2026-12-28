@@ -468,3 +468,20 @@ test('the creek is drawn over the plain strip wherever the river is close enough
   assert.ok(Math.abs(over.a - 0.8) < 1e-9);
   assert.deepEqual(drawn(0), { rgb: [1, 1, 1], a: 0 });
 });
+
+test('the bank fades only past the true end of a river, never round a bend', () => {
+  const { tip } = compile(STREAM_FRAGMENT, ['tip'], { float: Number });
+  const [line] = STREAM_FRAGMENT.match(/float ends = [^;]+;\s*float beyond = [^;]+;/);
+  const run = line.replace(/pts\[(\d)\]/g, 'pt$1');
+  const beyond = (pts, p, axis, flow) => compile(STREAM_FRAGMENT, [], { tip, float: Number })
+    .run(run, { p: [p[0], 0, p[1]], axis, flow, ...Object.fromEntries(pts.map((v, i) => [`pt${i}`, v])) }, ['beyond']).beyond;
+  // A river east and then north, a right angle mapped at (10, 0).
+  const bend = [[-10, 0], [0, 0], [10, 0], [10, 10], [10, 20], [10, 30]];
+  assert.equal(beyond(bend, [11, -1], [9, 0.5], [0.7, 0.7]), 0, 'outside the corner');
+  // The same river ending at (10, 0): the points after it repeat the last.
+  const ending = [[-30, 0], [-20, 0], [0, 0], [10, 0], [10, 0], [10, 0]];
+  assert.ok(Math.abs(beyond(ending, [11.5, 1], [10, 0], [1, 0]) - 1.5) < 1e-9, 'past the end');
+  assert.equal(beyond(ending, [5, 1], [5, 0], [1, 0]), 0, 'along its side');
+  const head = [[0, 0], [0, 0], [0, 0], [10, 0], [20, 0], [30, 0]];
+  assert.ok(beyond(head, [-0.8, 0], [0, 0], [1, 0]) > 0.7, 'before the head');
+});

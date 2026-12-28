@@ -967,7 +967,8 @@ export const mownBlades = (item) => {
   const [xs, zs] = [0, 1].map((k) => edge.map((p) => p[k]));
   const [x0, z0] = [Math.min(...xs), Math.min(...zs)];
   const [across, down] = [Math.ceil((Math.max(...xs) - x0) / MOWN), Math.ceil((Math.max(...zs) - z0) / MOWN)];
-  const bare = bySquare(item.bare ?? [], CLEAR);
+  // Grass runs onto a yard's earth, never onto a rut or a wheel patch beside it.
+  const [yards, patches] = [true, false].map((big) => bySquare((item.bare ?? []).filter((ring) => area(ring) > YARD_SIZED === big), CLEAR));
   const spots = bySquare(spotsOf(item).map(({ ring, thin }) => Object.assign(ring, { thin })), CLEAR);
   const seam = bySquare(seamOf(item).map(({ x, z }) => [[x, z]]), RUN);
   // How far a spot is from where the lawn meets a yard of earth.
@@ -983,7 +984,8 @@ export const mownBlades = (item) => {
     const thick = 0.5 + 0.3 * Math.sin(x * 2.1 + Math.sin(z * 1.3) * 2) + 0.2 * Math.sin(z * 2.7 - x * 0.9);
     if (luck(n, 118) > (spot?.thin ? 0.12 : 0.4 + 0.7 * thick)) return null;
     // Grass runs on into the earth, ever thinner.
-    if (bare(x, z).some((ring) => onPatch(x, z, ring)) && luck(n, 121) > 0.8 * (1 - off(x, z) / RUN)) return null;
+    if (patches(x, z).some((ring) => onPatch(x, z, ring))) return null;
+    if (yards(x, z).some((ring) => onPatch(x, z, ring)) && luck(n, 121) > 0.8 * (1 - off(x, z) / RUN)) return null;
     const tall = (0.45 + 0.6 * luck(n, 117)) * (0.6 + 0.8 * thick) * (spot ? 0.6 : 1);
     const shade = 0.85 + 0.3 * luck(n, 114);
     return { x, z, y: item.y - 0.008, tall, tint: (spot ? PARCHED : DULL).map((c, k) => (c * shade) / MEADOW[k]), n };

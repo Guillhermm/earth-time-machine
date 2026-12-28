@@ -1527,6 +1527,10 @@ vec4 strewnAt(vec2 q, float often) {
 float lipSeen(float e, vec2 at, float near) {
   return 1.0 - smoothstep(SLOPE * 0.8, SLOPE + 0.45, e + 0.8 * (noise(at * 2.2) - 0.5) + 0.3 * (some(at * 9.0, near) - 0.5));
 }
+// Whether the nearest point is the very end of a river: there chained() repeats the last point it knows.
+float tip(vec2 a, vec2 b, vec2 axis) {
+  return length(a - b) < 0.01 && length(axis - a) < 0.05 ? 1.0 : 0.0;
+}
 // Where two streams meet neither knows the other, so each pixel goes to whichever stretch has its water nearest, the sooner
 // the smaller this is: water before any bank, a side bank before the round end of another. A creek's water stops some 0.3 m
 // inside the mapped width, deep meters past it.
@@ -1663,8 +1667,9 @@ void main() {
   }
   // The ground is drawn in triangles 28 m wide, which bridge a narrow bed. The water is pulled halfway to the eye to stand above them,
   // and ground that truly rises between it and the eye hides it all the same.
-  // How far past the round end of a river this is: along it, where elsewhere the nearest point lies square across.
-  float beyond = abs(dot(p.xz - axis, flow));
+  // How far past the round end of a river this is. Only at a true end: round a bend too the nearest point can lie at a slant.
+  float ends = max(max(tip(pts[0], pts[1], axis), tip(pts[1], pts[2], axis)), max(tip(pts[2], pts[3], axis), max(tip(pts[3], pts[4], axis), tip(pts[4], pts[5], axis))));
+  float beyond = ends * abs(dot(p.xz - axis, flow));
   float near = t * (close > 0.0 ? claimed(deep, beyond) : 0.5);
   vec4 q = camera * vec4(eye + dir * max(near, 0.2), 1.0);
   gl_FragDepth = clamp(q.z / q.w * 0.5 + 0.5 - (step > 0.5 ? 2e-7 : 0.0), 0.0, 1.0);
