@@ -17,8 +17,7 @@ import { blocksOf, groundTiles, lens, shareCorners, weaver, cardsLast } from './
 import { AFLOAT, KINDS, PEOPLE_SINCE, readBeach, thingMeshes } from './beach.js';
 import { isLeafCard } from './detail.js';
 import { coverage, walkShelf } from './walks.js';
-import { PIECE } from './street.js';
-import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, groundNames, patchesOf, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, screened, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
+import { AT_SEA, LAID, goneTable, keptClear, boxOf, drawOrder, lodKeeper, palmFree, palmsOf, placeLandmarks, reachOf, shadowOf, screened, shrubsOf, streetBlocks, streetSwap, swapped, tooFar, treesOf } from './landmarks.js';
 import { createLamps, lampStamp, MOVERS, planLamps, SUN } from './light.js';
 import { createGroundMask } from './groundmask.js';
 import { palmMesh, plantPalms, standing } from './palms.js';
@@ -643,15 +642,15 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const sorted = mesh.cards === undefined ? cardsLast(mesh.order ? mesh : shareCorners(mesh, 10), 10, isLeafCard) : mesh;
     return { ...woven(sorted, [3, 3, 4]), cards: sorted.cards };
   };
-  const assemble = (one, parts, grounds, shapes) => {
+  const assemble = (one, parts, grounds) => {
     const floors = one.model !== 'street' ? [] : grounds.map((triangles) => ({ from: one.from, to: one.to, triangles }));
     const leafy = Object.values(parts).some((list) => list.some(({ cards }) => cards));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
-    return { floors, monument: { ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), patches: patchesOf(one, shapes, parts), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0, names: Object.keys(parts) } };
+    return { floors, monument: { ...one, ...parts, place: one, swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0, names: Object.keys(parts) } };
   };
-  const groundsOf = (one, shapes) => groundNames(shapes).flatMap((name) => shapes[name]).map((mesh) => Float64Array.from(coverage(mesh, one)));
-  const hang = (one, shapes) => assemble(one, Object.fromEntries(Object.entries(shapes).map(([name, list]) => [name, list.map(weave)])), groundsOf(one, shapes), shapes);
+  const groundsOf = (one, shapes) => (shapes.floor ?? []).map((mesh) => Float64Array.from(coverage(mesh, one)));
+  const hang = (one, shapes) => assemble(one, Object.fromEntries(Object.entries(shapes).map(([name, list]) => [name, list.map(weave)])), groundsOf(one, shapes));
   const join = ({ floors, monument }) => {
     if (floors.length && !grounded.has(monument.place)) {
       grounded.add(monument.place);
@@ -702,7 +701,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
       if (lawns) supply(one, lawns);
       if (hasSward(one) && !sward.raise(one)) return false;
       rising.delete(one);
-      join(assemble(one, job.parts, grounds ?? groundsOf(one, shapes), shapes));
+      join(assemble(one, job.parts, grounds ?? groundsOf(one, shapes)));
       if (open) born.set(one, performance.now() / 1000);
       return true;
     },
@@ -956,47 +955,35 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
         // Half faded in it casts nothing yet: its estimated houses still do.
         if (cast && model === 'street' && !landed.has(one.place)) return;
         const coming = arrived(one.place);
-        // The pieces, each with its box, then those squares of a street's ground that are seen, each in the form its distance asks.
-        const turning = [[lod, shape, lod.shape === 'far' ? one[part] : one.far]];
-        if (part === 'floor') {
-          one.patches.forEach((patch) => {
-            const [west, east, north, south] = patch.box;
-            const [cx, cz] = [(west + east) / 2, (north + south) / 2];
-            if (!sees(cx, heightAt(cx, cz), cz, PIECE)) return;
-            const own = lodAt(patch, eye, clearance, now);
-            turning.push([own, own.shape === 'far' ? patch.far : patch.near, own.shape === 'far' ? patch.near : patch.far]);
-          });
-        }
-        turning.forEach(([{ kept }, worn, other]) => {
-          const fading = kept < 1 || coming < 1;
-          const drawn = coming < 1 ? [[worn, takes(coming)]] : fading ? [[other, gives(kept)], [worn, takes(kept)]] : [[worn, stays]];
-          // Laid for depth a floor is whole, while painted it may still be coming in: the land and rivers it kept off would
-          // leave the sky in every spot it has yet to fill.
-          if (solidOnly && fading) return;
-          drawn.forEach(([chunks, band]) => {
-            // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
-            (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => {
-              const runs = chunks.map(({ array, count, cards }) => {
-                const solid = fading ? 0 : count - cards;
-                return discards ? [array, count - solid, solid] : [array, solid, 0];
-              }).filter(([, length]) => length);
-              if (!runs.length) return;
-              // The granite of a ledge reaches under the river and is cut off at the water, so it keeps the program that can.
-              const program = discards ? programs.cutout : cast || model === 'ledge' ? programs.landmark : programs.solid;
-              if (current !== program) {
-                current = program;
-                at = use(program, cast);
-                // Laid for its depth alone, a wall is shaded as for a sun map: not at all.
-                if (solidOnly) gl.uniform1f(at('thrown'), 1);
-              }
-              gl.uniform4f(at('band'), ...band);
-              gl.uniform3f(at('place'), x, z, turn);
-              gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
-              gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
-              runs.forEach(([array, length, first]) => {
-                gl.bindVertexArray(array);
-                gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, first * 2);
-              });
+        const fading = lod.kept < 1 || coming < 1;
+        const other = lod.shape === 'far' ? one[part] : one.far;
+        const drawn = coming < 1 ? [[shape, takes(coming)]] : fading ? [[other, gives(lod.kept)], [shape, takes(lod.kept)]] : [[shape, stays]];
+        // Laid for depth a floor is whole, while painted it may still be coming in: the land and rivers it kept off would
+        // leave the sky in every spot it has yet to fill.
+        if (solidOnly && fading) return;
+        drawn.forEach(([chunks, band]) => {
+          // What discards makes the GPU shade the ground under it as well, so only leaf cards and a fade are drawn that way.
+          (solidOnly && part !== 'floor' ? [false] : [false, true]).forEach((discards) => {
+            const runs = chunks.map(({ array, count, cards }) => {
+              const solid = fading ? 0 : count - cards;
+              return discards ? [array, count - solid, solid] : [array, solid, 0];
+            }).filter(([, length]) => length);
+            if (!runs.length) return;
+            // The granite of a ledge reaches under the river and is cut off at the water, so it keeps the program that can.
+            const program = discards ? programs.cutout : cast || model === 'ledge' ? programs.landmark : programs.solid;
+            if (current !== program) {
+              current = program;
+              at = use(program, cast);
+              // Laid for its depth alone, a wall is shaded as for a sun map: not at all.
+              if (solidOnly) gl.uniform1f(at('thrown'), 1);
+            }
+            gl.uniform4f(at('band'), ...band);
+            gl.uniform3f(at('place'), x, z, turn);
+            gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
+            gl.uniform1f(at('floored'), part === 'floor' ? 1 : 0);
+            runs.forEach(([array, length, first]) => {
+              gl.bindVertexArray(array);
+              gl.drawElements(gl.TRIANGLES, length, gl.UNSIGNED_SHORT, first * 2);
             });
           });
         });

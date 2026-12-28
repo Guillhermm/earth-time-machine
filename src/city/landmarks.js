@@ -513,17 +513,6 @@ export const screened = ({ walls, around, high }, [x, y, z], ground) => walls.so
   const across = ((ax - x) * dz - (az - z) * dx) / cross;
   return along > 0 && along < 1 && across >= 0 && across <= 1 && y - ground + (high - (y - ground)) * along < tall;
 }));
-// The squares of scattered ground turn to their far form farther than pieces do, so that no edge changes near the eye.
-export const PATCH_BEYOND = 30;
-export const groundNames = (shapes) => Object.keys(shapes).filter((name) => name === 'floor' || /^patch\d+$/.test(name));
-// One square for each of a street's parts patch0, patch1 and on, with the box about its near corners, standing at (x, z).
-export const patchesOf = ({ x, z }, shapes, parts) => groundNames(shapes).filter((name) => name !== 'floor').map((name) => {
-  const box = [Infinity, -Infinity, Infinity, -Infinity];
-  shapes[name].forEach(({ points }) => {
-    for (let i = 0; i < points.length; i += 10) [points[i] + x, points[i + 2] + z].forEach((v, k) => box.splice(k * 2, 2, Math.min(box[k * 2], v), Math.max(box[k * 2 + 1], v)));
-  });
-  return { box, near: parts[name], far: parts[`${name}far`], beyond: PATCH_BEYOND, around: 0 };
-});
 // Past this distance in meters a street is drawn with its lighter shapes. Those that hold things large on the screen, as
 // the gate, the huts and the boats, keep the close ones farther. The slack on each side keeps a viewer who stands at the
 // limit from flipping between the two, and the change takes this many seconds, after which only one shape is drawn.
@@ -541,8 +530,8 @@ export const boxOf = ({ x, z, items = [] }) => {
   return [0, 1].flatMap((k) => [Math.min(...points.map((p) => p[k])), Math.max(...points.map((p) => p[k]))]).map((v, i) => v + (i < 2 ? x : z));
 };
 // Which of its shapes a street wears from the eye, given the one it wore.
-export const lodOf = ([west, east, north, south], [x, , z], clearance, was, beyond = LIGHT_BEYOND, around = AROUND) => {
-  const near = Math.hypot(Math.max(west - around - x, 0, x - east - around), Math.max(north - around - z, 0, z - south - around), Math.max(clearance - around, 0));
+export const lodOf = ([west, east, north, south], [x, , z], clearance, was, beyond = LIGHT_BEYOND) => {
+  const near = Math.hypot(Math.max(west - AROUND - x, 0, x - east - AROUND), Math.max(north - AROUND - z, 0, z - south - AROUND), Math.max(clearance - AROUND, 0));
   const slack = was === 'body' ? LIGHT_SLACK : was === 'far' ? -LIGHT_SLACK : 0;
   return near > beyond + slack ? 'far' : 'body';
 };
@@ -553,7 +542,7 @@ export const lodKeeper = () => {
   return (one, eye, clearance, now) => {
     const last = worn.get(one);
     const seen = last && now - last.seen < 0.25 ? last : undefined;
-    const shape = lodOf(one.box, eye, clearance, seen?.shape, one.beyond ?? beyondOf(one.place), one.around);
+    const shape = lodOf(one.box, eye, clearance, seen?.shape, beyondOf(one.place));
     const since = !seen ? -Infinity : shape === seen.shape ? seen.since : now;
     worn.set(one, { shape, since, seen: now });
     return { shape, kept: Math.min(1, (now - since) / LIGHT_FADE) };
@@ -1261,7 +1250,7 @@ const MODELS = {
   promenade: ({ path }) => promenade(path),
   waves, median, canalMedian, lawn, stageRoof,
   grove: () => ({}), palmRows: () => ({}), woods: () => ({}),
-  ledge, martimPlaza, jetty, lighthouse, street: (one) => streetscape({ ...one, apart: true }), bridge,
+  ledge, martimPlaza, jetty, lighthouse, street: streetscape, bridge,
 };
 export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'waves', 'median', 'canalMedian', 'lawn', 'ledge', 'martimPlaza', 'court', 'street']);
 // Those that stand on the sea take their heights from the water, not from the sea floor under them.
