@@ -3,13 +3,16 @@ import { MATERIALS } from '../src/city/materials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap } from '../src/city/landmarks.js';
-import { LAWN_ROLE, SURFACE, WIRE, streetscape, yardBlades, MEADOW } from '../src/city/street.js';
+import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap, floorRank } from '../src/city/landmarks.js';
+import { LAWN_ROLE, SURFACE, WIRE, streetscape, unburied, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
+import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe } from '../src/city/detail.js';
+import { quad } from '../src/city/shapes.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
+import { ALLEY } from '../src/city/lane.js';
 import { AFLOAT, PEOPLE_SINCE, readBeach } from '../src/city/beach.js';
 import { plantPalms, standing } from '../src/city/palms.js';
 import { cardsLast, blocksOf, shareCorners, weaver } from '../src/city/cull.js';
@@ -174,6 +177,55 @@ test('the open almonds stand taller than the tropical kind and show their old le
   assert.ok(Array.from({ length: 20 }, (_, i) => listedSpecies(i, 20, OPEN_ALMOND, 2026)).includes(speciesOf('openAlmond')));
   assert.ok(LEAFY_VERTEX.includes(`if (coded && place.w >= ${OPEN_ALMOND - 0.5}) tall *= 1.55;`));
   assert.doesNotMatch(LEAFY_FRAGMENT, /bare/, 'yellow and red leaves stay on the open ones too');
+});
+
+const boardHut = (look) => streetscape({ items: [{ kind: 'hut', path: [[0, 0], [7.2, 0]], deep: 3.8, tall: 2.6, color: [0.22, 0.16, 0.11], look }] }).body;
+// Whether anything has a corner between the two heights, along that span, from just behind the front to that depth.
+const stands = (mesh, [from, to], [low, high], depth) => corners(mesh).some(([x, y, z]) => x > from && x < to && y > low && y < high && z > 0.15 && z < depth);
+
+test('the three huts across from the school are each their own and weigh no more than three boxes of boards', () => {
+  const made = ['porch', 'whitewash', 'red'].map(boardHut);
+  assert.equal(new Set(made.map((mesh) => mesh.length)).size, 3);
+  assert.ok(made.reduce((sum, mesh) => sum + mesh.length, 0) <= 3 * boardHut('plank').length);
+});
+
+test('the dark hut has its porch open and the red one a deck the sea shows through', () => {
+  assert.ok(!stands(boardHut('porch'), [0.5, 2.4], [1.2, 1.9], 1.2), 'the wall stands back from the porch');
+  assert.ok(stands(boardHut('plank'), [0.5, 2.4], [1.2, 1.9], 4), 'a closed box has something there');
+  assert.ok(!stands(boardHut('red'), [0.5, 1.7], [1.2, 1.9], 3.8), 'nothing closes the open end');
+});
+
+// Through the gaps between boards the one would flicker over the other.
+test('the lining of the porch and the back of the side wall never lie in one plane', () => {
+  const sheets = triangles(boardHut('porch')).filter((t) => t.every(([x]) => Math.abs(x - t[0][0]) < 1e-6) && Math.max(...t.map((c) => c[1])) - Math.min(...t.map((c) => c[1])) > 2);
+  const planes = (red) => [...new Set(sheets.filter(([c]) => Math.abs(c[6] - red) < 1e-6).map(([c]) => c[0].toFixed(3)))];
+  const [black, brown] = [0.07, 0.3].map(planes);
+  assert.ok(black.length > 0 && brown.length > 0);
+  for (const x of black) for (const other of brown) assert.ok(Math.abs(x - other) > 0.005, `${x} and ${other}`);
+});
+
+test('no hole in the sand where two frayed pieces meet before the whitewashed hut', () => {
+  const list = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/landmarks.json', import.meta.url)));
+  const placed = placeLandmarks(list, JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/city.json', import.meta.url))));
+  const floor = ['tabatingaSulNorteRua', 'tabatingaSulMeioRua'].flatMap((id) => {
+    const street = placed[list.findIndex((entry) => entry.id === id)];
+    const { floor: mesh } = streetscape(street);
+    return Array.from({ length: mesh.length / 30 }, (_, i) => [0, 1, 2].map((k) => [mesh[i * 30 + k * 10] + street.x, mesh[i * 30 + k * 10 + 2] + street.z]));
+  });
+  // The front of the hut, from its end by the red one, and the way out to the street.
+  const huts = placed[list.findIndex((entry) => entry.id === 'tabatingaSulMeio')];
+  const [a, b] = huts.items.filter((item) => item.kind === 'hut')[1].path.map(([x, z]) => [x + huts.x, z + huts.z]);
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+  const covered = ([x, z]) => floor.some((t) => {
+    const turns = t.map((p, i) => { const q = t[(i + 1) % 3]; return (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]); });
+    return turns.every((c) => c >= -1e-6) || turns.every((c) => c <= 1e-6);
+  });
+  const holes = [];
+  for (let s = 0; s <= 3; s += 0.1) for (let out = -1; out <= 2.5; out += 0.1) {
+    if (!covered([a[0] + u * s + v * out, a[1] + v * s - u * out])) holes.push([s.toFixed(1), out.toFixed(1)]);
+  }
+  assert.deepEqual(holes, []);
 });
 
 test('the kiosk is an open frame: nothing fills it at chest height between its posts', () => {
@@ -463,7 +515,7 @@ const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'ut
 
 test('the scene reaches each model as far as its items go and skips it only past that', () => {
   assert.match(scene, /const reach = reachOf\(one\);/);
-  assert.match(scene, /monument: \{ \.\.\.one, \.\.\.parts, place: one, swaps: swapped\(one\), reach,/);
+  assert.match(scene, /monument: \{ \.\.\.one, \.\.\.parts, place: one, rank: floorRank\(placed\.indexOf\(one\)\), swaps: swapped\(one\), reach,/);
   assert.match(scene, /const off = one\.swaps \? !modeled\.has\(one\.place\) \|\| \(cast && tooFar\(one, eye, clearance, cast\)\) : tooFar\(one, eye, clearance, limit\);/);
   // A street behind the view is left out by a smaller margin than a monument, which keeps the far views within budget.
   assert.match(scene, /if \(off \|\| !sees\(x, heightAt\(x, z\), z, \(model === 'street' \? 30 : 130\) \+ reach\)\) return;/);
@@ -872,7 +924,9 @@ test('the lighter shapes are taken from past the ground the pieces cover, and th
   const at = (name, x, leafy = false) => ({ name, box: [x, x + 1, 0, 1], leafy });
   const order = drawOrder([{ name: 'church' }, at('leaves', 1, true), at('far', 40), at('close', 2), { name: 'pier' }], [0, 0, 0]).map((one) => one.name);
   assert.deepEqual(order, ['church', 'pier', 'close', 'far', 'leaves']);
-  assert.match(scene, /drawOrder\(monuments, eye\)\.forEach/);
+  const street = (name, x) => ({ model: 'street', x: 0, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, place: {}, box: [x, x + 1, 0, 1], body: [{ array: name, count: 3, cards: 0 }] });
+  const painted = honored([[0, 0, 0]], false, 0, "honor('body', 0);", { monuments: [street('far', 40), street('close', 2)] })[0];
+  assert.deepEqual(painted.map((d) => d.array), ['close', 'far']);
   assert.match(scene, /box: parts\.far && boxOf\(one\),/);
 });
 
@@ -894,7 +948,7 @@ test('the kinds the road tests set apart are kinds a street can draw', () => {
 });
 
 test('no leaf, blade of grass or stem reaches over the asphalt of a road of the map', () => {
-  const green = ['meadow', 'thicket', 'palms', 'grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
+  const green = ['creeper', 'meadow', 'thicket', 'palms', 'grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
     const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
@@ -948,8 +1002,8 @@ const honored = (eyes, leafy = false, cast = 0, then = `honor('body', ${cast});`
     draws = [];
     program = null;
     run(code, {
-      shadowOf, gl, eye, clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
-      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, stencil: true, ...more,
+      shadowOf, gl, eye, casting: Boolean(cast), clearance: 1.7, monuments: [one], drawOrder, lodAt, performance: { now: () => (clock += 100) }, moment: { year: 2026 }, tooFar: () => false, sees: () => true, heightAt: () => 0, modeled: new Set(), arrived: () => 1, landed: { has: () => true },
+      use: (p) => { program = p; return (name) => name; }, programs: { solid: 'solid', landmark: 'caster', cutout: 'cutout', stony: 'stony', stonyCutout: 'stonyCutout', floor: 'floor', floorCutout: 'floorCutout' }, PAVED: 1, GATES: 1, POOLS: 1, MONUMENTS: 1, UNDERLAID: 128, stencil: true, ...more,
     });
     return draws;
   });
@@ -980,7 +1034,7 @@ test('walls and floors are both laid for depth under the stencil mark that holds
 test('the ground of a sown street is laid for depth as well, its loose patches with it, so that each spot is shaded once', () => {
   const floor = [{ array: 'paving', count: 9, cards: 3 }];
   const laid = (sown, coming = 1) => honored([[0, 0, 0]], false, 0, `${part('// The walls lay their depth first', 'const clearing')}layWalls();`, { surveyed: true, arrived: () => coming, one: { floor, sown, body: [] } }).at(-1).map((d) => [d.array, d.program, d.count]);
-  assert.deepEqual(laid(true), [['paving', 'solid', 6], ['paving', 'cutout', 3]]);
+  assert.deepEqual(laid(true), [['paving', 'floor', 6], ['paving', 'floorCutout', 3]], 'a street floor has programs of its own');
   assert.deepEqual(laid(false), [], 'other floors are drawn once, as they were');
   // Painted, a street still coming in drops some of its spots, which nothing may have been kept off.
   assert.deepEqual(laid(true, 0.5), [], 'a floor still fading in is not laid for depth');
@@ -1173,7 +1227,7 @@ test('every card of a crown sits on one of its boughs, and a picket fence may st
 
 test('every boat, tractor and hut fills the same room far off as near', () => {
   const pieces = [{ kind: 'tractor' }, { kind: 'boat', make: 'motorboat' }, { kind: 'boat', make: 'inflatable' },
-    ...['white', 'plank', 'kiosk'].map((look) => ({ kind: 'hut', look, deep: 4, tall: 3, color: [0.3, 0.2, 0.1] }))];
+    ...['white', 'plank', 'kiosk', 'porch', 'whitewash', 'red'].map((look) => ({ kind: 'hut', look, deep: 4, tall: 3, color: [0.3, 0.2, 0.1] }))];
   pieces.forEach((piece) => {
     const { body, far } = streetscape({ items: [{ ...piece, path: piece.kind === 'hut' ? [[0, 0], [4, 0]] : [[0, 0]] }] });
     const [near, afar] = [body, far].map((mesh) => [0, 1, 2].map((axis) => corners(mesh).reduce(([low, high], c) => [Math.min(low, c[axis]), Math.max(high, c[axis])], [Infinity, -Infinity])));
@@ -1340,7 +1394,8 @@ test('no stem, fork or bough ends in the air with a sawn face: each runs out to 
 });
 
 test('the role a stem carries is painted as bark by the shader of the street, cracks and all', () => {
-  const main = LANDMARK_FRAGMENT.slice(LANDMARK_FRAGMENT.indexOf('vec3 n = normalize(facing);'));
+  const whole_ = expand(LANDMARK_FRAGMENT, false);
+  const main = whole_.slice(whole_.indexOf('vec3 n = normalize(facing);'));
   const plain = main.indexOf('if (dye.a > 15.5)');
   // The branches by role, down to the end of the one that paints every other worked surface.
   const branches = main.slice(main.indexOf('\n  if (dye.a'), main.indexOf('\n  }\n', plain) + 4).replaceAll('return;', '');
@@ -1768,7 +1823,7 @@ test('no trunk or stem of a street plant starts inside a building or a landmark 
     return { x: (x / 65535) * city.width, z: (z / 65535) * city.depth, wide: wide / 100, deep: deep / 100, c: Math.cos(angle), s: Math.sin(angle) };
   }).filter((b) => !yards.some((y) => Math.hypot(b.x - y.x, b.z - y.z) < y.r));
   // A house stands behind its front, and no farther than it is deep.
-  const houses = ['villa', 'villaShell', 'flats'].flatMap(items).filter((r) => r.path.length === 2).map(({ kind, path: [a, b], deep = kind === 'flats' ? 9 : 6 }) => {
+  const houses = ['villa', 'villaShell', 'flats', 'hut'].flatMap(items).filter((r) => r.path.length === 2).map(({ kind, path: [a, b], deep = kind === 'flats' ? 9 : 6 }) => {
     const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const [u, v] = [((a[1] - b[1]) / long) * deep, ((b[0] - a[0]) / long) * deep];
     return [a, b, [b[0] + u, b[1] + v], [a[0] + u, a[1] + v]];
@@ -1905,6 +1960,141 @@ test('what is solid is seen through the program without discards, and casts thro
   const programs = (cast) => honored([[0, 0, 0]], true, cast)[0].map(({ program }) => program);
   assert.deepEqual(programs(0), ['solid', 'solid', 'cutout']);
   assert.ok(programs(1).includes('caster') && !programs(1).includes('solid'));
+});
+
+// What each surface a floor may have comes to in the floor program has to be what it comes to in the whole one.
+test('the floor program paints every surface a floor may have as the whole shader does', () => {
+  const roles = [0, ...Object.values(SURFACE), ...Object.values(DETAIL_ROLE), LOOSE + 0.5, STREWN.soil + 0.5, STREWN.pavers + 0.5].filter(onFloor);
+  // Cast and beaten floors are only ever laid flat, which the test below holds the data to.
+  const cast = (role) => role > 15.5 && role < 20.5;
+  const reached = (names) => {
+    const text = expand(SHADERS.LANDMARK_FRAGMENT, false, names);
+    const chain = [...text.split('\nvoid main() {').at(-1).matchAll(/^  if \((dye\.a[^{]*)\) \{$/gm)].map(([, test]) => [test, new Function('dye', `return ${test};`)]);
+    let calls = [];
+    const stub = (name, value) => (...args) => { calls.push(`${name} ${JSON.stringify(args)}`); return value; };
+    const flat = (value) => stub(value, 0.3);
+    const stubs = {
+      ...Object.fromEntries(['ribbed', 'asphalted', 'paved', 'glazed', 'fieldstone', 'clouded', 'flaked', 'streaked', 'weather'].map((name) => [name, stub(name, [0.2, 0.4, 0.6])])),
+      ...Object.fromEntries(['noise', 'hash', 'trowelled', 'finished', 'finishedOnce', 'dampEarth', 'solid'].map((name) => [name, flat(name)])),
+      lampOn: [1, 1, 1, 0.5], matter: stub('matter', [0.9, 0.8, 0.7, 0.1]), heightAt: () => 0, fwidth: () => 0.004, mod: (a, b) => (Array.isArray(a) ? a.map((v, i) => v % (b[i] ?? b)) : a % b),
+      cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mat2: () => 1,
+    };
+    const made = compile(text, ['surface', 'relief', 'weathered', 'detailed'], stubs);
+    return (role) => {
+      const branch = chain.find(([, holds]) => holds({ a: role }))?.[0];
+      calls = [];
+      const painted = [role > 15.5 && role < LOOSE ? made.detailed : role > 8.5 && role < LOOSE ? made.surface : null].filter(Boolean)
+        .flatMap((paint) => (cast(role) ? [[0, 1, 0]] : [[0, 1, 0], [1, 0, 0]]).map((normal) => paint([0.5, 0.4, 0.3], role, [1.3, 0.2, 2.1], normal)));
+      return { role, branch, painted, calls };
+    };
+  };
+  const [whole, floor] = [reached([]), reached(['FLOOR'])];
+  assert.ok(roles.length > 6);
+  roles.forEach((role) => assert.deepEqual(floor(role), whole(role)));
+});
+
+// A GPU that works by tiles leaves out what is hidden only until a mesh that discards comes by, so one drawn among the opaque
+// ones costs every pixel behind it.
+test('no street draws anything opaque after the first thing it draws that discards', () => {
+  const chunk = () => ({ array: 'wall', count: 12, cards: 3, rare: 3 });
+  const street = { floor: [chunk()], body: [chunk()], far: undefined, sown: true };
+  const monuments = [0, 1, 2].map((k) => ({ model: 'street', x: k, z: 0, turn: 0, from: 0, to: 9999, lies: 0, reach: 10, box: [-15, 15, -1, 1], place: { k }, leafy: true, ...street }));
+  const discarding = new Set(['cutout', 'stonyCutout', 'floorCutout']);
+  for (const then of ["honor('body', 0);", "honor('floor', 0);", "honor('floor', 0, true);", "honor('body', 0, true);"]) {
+    for (const arrived of [() => 1, (place) => (place.k === 1 ? 0.5 : 1)]) {
+      const programs = honored([[0, 0, 0]], true, 0, then, { monuments, arrived })[0].map((d) => d.program);
+      const first = programs.findIndex((p) => discarding.has(p));
+      assert.ok(programs.length > 0 && programs.slice(first < 0 ? programs.length : first).every((p) => discarding.has(p)), `${then} ${programs}`);
+    }
+  }
+});
+
+test('a street that finishes arriving between the two rounds is drawn whole in that frame', () => {
+  const drawn = (arrived) => honored([[0, 0, 0]], true, 0, "honor('body', 0);", { arrived })[0].map((d) => [d.array, d.program, d.count]);
+  let asked = 0;
+  // A clock of its own says 0.9 the first time and 1 after; told the frame's time it says 0.9 both times.
+  const crossing = (place, at) => (at === undefined && asked++ ? 1 : 0.9);
+  assert.deepEqual(drawn(crossing), drawn(() => 0.9));
+  assert.match(scene, /const arrived = \(one, now = performance\.now\(\) \/ 1000\)/);
+});
+
+test('two streets whose floors lie in one plane are never drawn at the same depth there', () => {
+  const cells = new Map();
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const apart = ([A, B]) => [A, B].some((T) => T.some((from, i) => {
+    const to = T[(i + 1) % 3];
+    const axis = [from[1] - to[1], to[0] - from[0]];
+    const span = (P) => P.map((q) => q[0] * axis[0] + q[1] * axis[1]);
+    const [u, v] = [span(A), span(B)];
+    return Math.min(Math.max(...u), Math.max(...v)) - Math.max(Math.min(...u), Math.min(...v)) <= 0.01 * Math.hypot(...axis);
+  }));
+  const tied = new Map();
+  streets.forEach((s) => s.items.forEach((item) => {
+    for (let t = shaped(item).floor, i = 0; i < t.length; i += 30) {
+      const flat = [0, 10, 20].map((o) => [s.x + t[i + o], s.z + t[i + o + 2]]);
+      const y = t[i + 1];
+      if (Math.abs(t[i + 11] - y) > 0.001 || Math.abs(t[i + 21] - y) > 0.001) continue;
+      if (Math.abs(cross([flat[1][0] - flat[0][0], flat[1][1] - flat[0][1]], [flat[2][0] - flat[0][0], flat[2][1] - flat[0][1]])) < 0.002) continue;
+      const span = (k) => [Math.floor(Math.min(...flat.map((q) => q[k]))), Math.floor(Math.max(...flat.map((q) => q[k])))];
+      const [[x0, x1], [z0, z1]] = [span(0), span(1)];
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+        const key = `${x},${z}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).forEach((other) => {
+          if (other.s !== s && Math.abs(other.y - y) < 0.002 && !tied.has(`${other.s.id} ${s.id}`) && !apart([flat, other.flat])) tied.set(`${other.s.id} ${s.id}`, [other.s, s]);
+        });
+        cells.get(key).push({ s, y, flat });
+      }
+    }
+  }));
+  assert.ok(tied.size > 5, `${tied.size}`);
+  const rank = (s) => floorRank(placed.indexOf(s));
+  assert.deepEqual([...tied].filter(([, [a, b]]) => rank(a) === rank(b)).map(([ids]) => ids), []);
+  // Every entry the scene lists, the bridges after the modeled ones, lies over all those before it.
+  const listed = placed.length + json('city.json').bridges;
+  for (let i = 1; i < listed; i++) assert.ok(floorRank(i) > floorRank(i - 1), `${i}`);
+});
+
+// The statements of the street vertex shader that place a corner, run in the single precision the card works in.
+test('a pane eight millimeters before its wall stays before it, anywhere along the view, at the city\'s coordinates', () => {
+  const f = Math.fround;
+  const each = (op) => (a, b) => (Array.isArray(a) ? a.map((v, k) => f(op(v, Array.isArray(b) ? b[k] : b))) : Array.isArray(b) ? b.map((v) => f(op(a, v))) : f(op(a, b)));
+  const times = each((a, b) => a * b);
+  const mul = (a, b) => {
+    if (a?.turn) return [f(f(a.turn[0] * b[0]) + f(a.turn[2] * b[1])), f(f(a.turn[1] * b[0]) + f(a.turn[3] * b[1]))];
+    if (a?.length !== 16) return times(a, b);
+    return [0, 1, 2, 3].map((r) => f(f(f(f(a[r] * b[0]) + f(a[4 + r] * b[1])) + f(a[8 + r] * b[2])) + f(a[12 + r] * b[3])));
+  };
+  const { run } = compile('', [], { mul, add: each((a, b) => a + b), sub: each((a, b) => a - b), mat2: (...m) => ({ turn: m.map(f) }), heightAt: () => 0, surfaceOver: () => -1e4 });
+  const placing = SHADERS.LANDMARK_VERTEX.split('\n').filter((line) => /^\s*(mat2 spin|vec2 p |vec2 off |vec3 from |spot = |gl_Position = )/.test(line)).join('\n').replace('mat2 spin', 'vec4 spin');
+  const view = { x: 29041.9, z: 2983.4, distance: 12, yaw: 47.3, pitch: -6 };
+  const eye = eyeOf(view, () => 0);
+  const whole = { camera: viewMatrix(view, eye, 1.7, 1.8), nearby: viewMatrix(view, [0, 0, 0], 1.7, 1.8), eye: eye.map(f) };
+  const street = [29012.3, 2958.7, 0];
+  const depth = (x, y, z) => {
+    const { gl_Position: [, , deep, w] } = run(placing, { ...whole, place: street.map(f), shift: [street[0] - eye[0], -eye[1], street[1] - eye[2]].map(f), corner: [f(x - street[0]), y, f(z - street[1])], lies: 1, moment: [2026, 0, 0, 0] }, ['gl_Position']);
+    return deep / w;
+  };
+  const ahead = [Math.sin(view.yaw * Math.PI / 180), -Math.cos(view.yaw * Math.PI / 180)];
+  const lost = [];
+  for (let away = 4; away < 40; away += 0.37) {
+    const at = (back) => depth(eye[0] + ahead[0] * (away + back), 3, eye[2] + ahead[1] * (away + back));
+    if (!(at(0) < at(0.008))) lost.push(Math.round(away * 100) / 100);
+  }
+  assert.deepEqual(lost, []);
+  // The difference of two city coordinates is only exact if the processor takes it.
+  assert.match(scene, /gl\.uniformMatrix4fv\(at\('nearby'\), false, casting \? seeing : fromEye\);/);
+  assert.match(scene, /gl\.uniform3f\(at\('shift'\), \.\.\.\(casting \? \[x, 0, z\] : \[x - eye\[0\], -eye\[1\], z - eye\[2\]\]\)\);/);
+});
+
+test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
+  const chunk = [{ array: 'wall', count: 12, cards: 3, rare: 3 }];
+  const one = { body: chunk, far: undefined };
+  const drawn = (cast = 0, then, more) => honored([[0, 0, 0]], true, cast, then, { one, ...more })[0].map((d) => [d.program, d.count, d.offset]);
+  assert.deepEqual(drawn(), [['solid', 6, 0], ['stony', 3, 12], ['cutout', 3, 18]]);
+  assert.deepEqual(drawn(0, undefined, { arrived: () => 0.5 }), [['cutout', 6, 0], ['cutout', 3, 18], ['stonyCutout', 3, 12]]);
+  assert.deepEqual(honored([[0, 0, 0]], false, 1, "honor('body', 1);", { one: { body: chunk, caster: chunk } })[0].map((d) => [d.program, d.count]), [['caster', 9], ['cutout', 3]]);
+  assert.deepEqual(drawn(0, "honor('body', 0, true);"), [['solid', 9, 0]]);
 });
 
 test('granite, which is cut off at the water, is painted by the program that can cut it, and only ledges have it', () => {
@@ -2104,6 +2294,227 @@ test('the rubble at a wall foot is broken stone, none like the next', () => {
   assert.ok(made.some((v, i) => i % 10 === 9 && v === DETAIL_ROLE.concrete), 'with grain');
 });
 
+test('a narrow door in a wall keeps its leaf behind its jambs and fills the gap it was left', () => {
+  const made = corners(DETAIL.irondoor({ path: [[0, 0], [1.05, 0]] }));
+  const F = wallFront([0, 0], [1.05, 0]);
+  const front = Math.sign(F.at(0, 1, 0)[2]);
+  const iron = made.filter((c) => c[9] !== DETAIL_ROLE.timber && c[1] > 0.3 && c[1] < 1.8 && c[7] > c[6] * 2);
+  assert.ok(iron.length && iron.every((c) => c[2] * front < -0.015), 'the leaf stands back from the face');
+  const jambs = made.filter((c) => c[9] === DETAIL_ROLE.timber);
+  assert.ok(Math.min(...jambs.map((c) => c[0])) < 0.001 && Math.max(...jambs.map((c) => c[0])) > 1.049);
+  assert.ok(jambs.some((c) => c[2] * front > 0.08));
+});
+
+test('a cut sea almond keeps a pale trunk, pale cut ends and shoots of broad leaves leaning the way it is told', () => {
+  const made = corners(DETAIL.stump({ path: [[0, 0]], tall: 3.9, reach: [5, 0] }));
+  // Only the trunk reaches the ground: limbs and shoots leave it higher up.
+  assert.ok(made.filter((c) => c[1] < 0.5).every((c) => Math.hypot(c[0], c[2]) < 0.45));
+  assert.ok(made.some((c) => c[9] === DETAIL_ROLE.concrete && c[1] < 0.3));
+  assert.ok(made.filter((c) => c[9] === DETAIL_ROLE.timber && c[1] > 2.4).length >= 30, 'three cut ends');
+  const leaves = made.filter((c) => isLeafCard(c, 0));
+  assert.ok(leaves.length && leaves.every((c) => c[1] > 1.4), 'no leaf low on the trunk');
+  assert.ok(leaves.filter((c) => c[0] > 0.8).length > 3 * leaves.filter((c) => c[0] < -0.8).length);
+});
+
+test('a refuse skip stands on its casters, clear of the ground but for them', () => {
+  const made = corners(DETAIL.dumpster({ path: [[0, 0], [1.5, 0]] }));
+  const body = made.filter((c) => c[9] === DETAIL_ROLE.timber);
+  assert.ok(body.length && body.every((c) => c[1] >= 0.2 && c[1] <= 1.75 && Math.abs(c[2]) <= 0.95));
+  assert.ok(made.every((c) => c[1] > -0.01));
+});
+
+test('a shrub in flower takes one color or a list of them, and refuses anything else out loud', () => {
+  const made = (flower) => corners(shrub([0, 0], { cards: 200, flower, seed: 3 }));
+  assert.ok([[0.9, 0.1, 0.1], [[0.9, 0.1, 0.1]], [[0.9, 0.1, 0.1], [0.9, 0.8, 0.1]]].every((flower) => made(flower).every((c) => c.every(Number.isFinite))));
+  assert.throws(() => made([[0.9, 0.1]]), /flower/);
+  assert.throws(() => made('red'), /flower/);
+});
+
+test('the school corner has a mesh of its own, and neither it nor Benedito Serrado comes near 20 MB', () => {
+  const [corner, rest] = ['tabatingaEscolaCorner', 'tabatingaBenedito'].map((id) => streets.find((s) => s.id === id));
+  assert.ok(corner.items.some((i) => i.kind === 'porch') && corner.items.some((i) => i.kind === 'pylon'));
+  [corner, rest].forEach((one) => {
+    const bytes = Object.values(landmarkShapes(one)).flat().reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+    assert.ok(bytes < 20e6, `${one.id} ${bytes}`);
+  });
+});
+
+test('a moldy wall is thrown rough, on both faces', () => {
+  const wall = (moldy) => corners(ALLEY.limewall({ path: [[0, 0], [3, 0]], high: 2.2, color: [0.64, 0.5, 0.25], old: true, moldy }));
+  const rough = wall(true).filter((c) => c[9] === DETAIL_ROLE.roughcast);
+  assert.ok(rough.some((c) => c[2] > 0) && rough.some((c) => c[2] < 0));
+  assert.ok(!wall(false).some((c) => c[9] === DETAIL_ROLE.roughcast));
+});
+
+test('the school block has its ocher wall and pillared fence on the school side and houses only across the street', () => {
+  const school = streets.find((s) => s.id === 'tabatingaEscola');
+  const across = streets.find((s) => s.id === 'tabatingaPereira');
+  assert.ok(school.sown && across.sown && school.from === 2021.15 && across.from === 2021.15);
+  assert.ok(school.items.filter((i) => i.kind === 'limewall' && i.old).length >= 5);
+  assert.equal(school.items.filter((i) => i.kind === 'irondoor').length, 1);
+  assert.ok(school.items.filter((i) => i.kind === 'railing').length >= 8);
+  // The one building on the school side is its own low range, seen over the wall only and so drawn light.
+  assert.ok(school.items.filter((i) => i.kind === 'villa').every((i) => i.tall < 3.5 && i.light));
+  assert.ok(across.items.some((i) => i.kind === 'villa') && across.items.some((i) => i.kind === 'limewall' && i.stripe));
+});
+
+test('a coped yard wall carries jointed slabs and the runs the rain draws under them', () => {
+  const house = (coped) => corners(DETAIL.villa({ path: [[0, 0], [6, 0]], count: 1, part: 'back', style: { back: true, coped } }));
+  const wall = (made) => made.filter((c) => c[9] >= DETAIL_ROLE.eaved && c[9] < DETAIL_ROLE.plaster);
+  assert.ok(wall(house(true)).length > wall(house(false)).length);
+  assert.ok(house(true).length > house(false).length, 'more than the one slab');
+});
+
+test('each of the two streets of the school block weighs under 20 MB, meshes and shapes together', () => {
+  const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+  Object.entries({
+    'Manoel Pereira dos Santos': ['tabatingaEscola', 'tabatingaPereira', 'tabatingaEscolaBacks'],
+    'Antônio M. de Oliveira Filho': ['tabatingaEscolaCorner'],
+  }).forEach(([name, ids]) => {
+    const list = ids.map((id) => streets.find((s) => s.id === id));
+    const meshes = weigh(list.flatMap((one) => Object.values(landmarkShapes(one)).flat()));
+    const sown = list.filter((one) => one.sown);
+    const shapes = weigh([...new Set(sow(sown).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+    assert.ok(meshes + shapes < 20e6, `${name}: ${meshes} ${shapes}`);
+  });
+});
+
+test('a face shut against a larger one is left out, and the two faces of a sheet stay', () => {
+  const at = (mesh) => mesh.length / 30;
+  const wall = quad([0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [1, 1, 1, 0]);
+  const back = quad([0.5, 0.5, 0], [0.5, 0.8, 0], [0.8, 0.8, 0], [0.8, 0.5, 0], [1, 1, 1, 0]);
+  const sheet = [...quad([0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1], [1, 1, 1, 0]), ...quad([0, 0, 1], [0, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1, 1, 0])];
+  assert.equal(at(unburied([...wall, ...back])), at(wall));
+  assert.equal(at(unburied(sheet)), at(sheet));
+  // Beside the wall, in its plane but not on it, a face that looks the other way is seen.
+  assert.equal(at(unburied([...wall, ...back.map((v, i) => (i % 10 === 0 ? v + 5 : v))])), at(wall) + at(back));
+});
+
+test('the balusters of a street at its weight share their corners and keep their moldings', () => {
+  const made = (on) => leanly(on, () => lathe([0, 0, 0], BALUSTER, 8, [1, 1, 1, 0]));
+  const stored = (mesh) => shareCorners(new Float32Array(mesh), 10).points.length / 10;
+  assert.equal(made(true).length, made(false).length);
+  assert.ok(stored(made(true)) < stored(made(false)) * 0.65, `${stored(made(true))} of ${stored(made(false))}`);
+  assert.ok(stored(made(true)) >= 8 * 2 * (BALUSTER.length - 1), 'one ring at each side of each molding');
+});
+
+test('the house backs that look onto the school block lots have openings, a lawn and blades', () => {
+  // The houses with a range built against them have no yard.
+  const rows = streets.find((s) => s.id === 'tabatingaPereira').items.filter((i) => i.kind === 'villa' && i.style.back);
+  assert.ok(rows.length >= 3);
+  rows.forEach((row) => {
+    assert.ok(backsOf(row).every(({ list }) => list.some((o) => o.kind === 'door')));
+    assert.ok(streetscape({ items: [row] }).floor.length > 0 && yardBlades(row).length > 100);
+  });
+});
+
+test('the lumps of roughcast are drawn near the eye and left out of the plain build and of far walls', () => {
+  const relief = (plain) => expand(SHADERS.LANDMARK_FRAGMENT, plain);
+  const body = (source, name) => source.match(new RegExp(`\\nfloat ${name}\\([^)]*\\) \\{\\n([\\s\\S]*?)\\n\\}`))[1];
+  assert.match(body(relief(false), 'relief'), new RegExp(`${DETAIL_ROLE.roughcast.toFixed(5)}.*return roughcast\\(`));
+  assert.match(body(relief(false), 'roughcast'), /if \(big \+ fine <= 0\.0\) return broad;/);
+  assert.match(body(relief(false), 'roughcast'), /n = normalize\(n - along \* slope\.x - across \* slope\.y\);/);
+  ['roughcast', 'trowelled'].forEach((name) => assert.doesNotMatch(body(relief(true), name), /noise/));
+});
+
+test('a moldy wall is washed darker and greener along its top than a dry one', () => {
+  const top = (moldy) => {
+    const made = corners(ALLEY.limewall({ path: [[0, 0], [6, 0]], high: 2.2, color: [0.64, 0.5, 0.25], old: true, moldy, seed: 9 })).filter((c) => Math.abs(c[1] - 2.2) < 1e-6 && Math.abs(Math.abs(c[2]) - 0.11) < 1e-6);
+    return [6, 7, 8].map((k) => made.reduce((sum, c) => sum + c[k], 0) / made.length);
+  };
+  const [dry, damp] = [top(false), top(true)];
+  assert.ok(damp[0] < dry[0] * 0.85, `${damp[0]} of ${dry[0]}`);
+  assert.ok(damp[1] / damp[0] > (dry[1] / dry[0]) * 1.05);
+});
+
+test('a painted stripe runs under the top of a wall on both of its faces', () => {
+  const blue = [0.16, 0.33, 0.6];
+  const made = corners(ALLEY.limewall({ path: [[0, 0], [4, 0]], high: 2.05, color: [0.93, 0.93, 0.9], stripe: blue }))
+    .filter((c) => blue.every((v, i) => Math.abs(c[6 + i] - v) < 1e-6));
+  assert.ok(made.some((c) => c[2] > 0.11) && made.some((c) => c[2] < -0.11));
+  assert.deepEqual(extent(made, 1).map((y) => +y.toFixed(2)), [1.81, 1.95]);
+});
+
+test('a no parking sign is crossed from corner to corner in red, or by a level dark bar where it says so', () => {
+  const bar = (mark) => detail({ kind: 'noParking', path: [[0, 0]], post: false, mark }).filter((c) => c[2] < -0.2);
+  const height = (made) => extent(made, 1)[1] - extent(made, 1)[0];
+  assert.ok(height(bar(true)) < 0.1, `${height(bar(true))}`);
+  assert.ok(height(bar(false)) > 0.4, `${height(bar(false))}`);
+});
+
+test('the refuse skip is weathered: rust and mud at its foot, its paint uneven above', () => {
+  const sheet = corners(DETAIL.dumpster({ path: [[0, 0], [1.5, 0]] })).filter((c) => c[9] === DETAIL_ROLE.timber);
+  const brown = (c) => c[6] > c[8];
+  const low = sheet.filter((c) => c[1] < 0.3);
+  assert.ok(low.filter(brown).length > low.length * 0.3, `${low.filter(brown).length} of ${low.length}`);
+  assert.ok(sheet.filter((c) => c[1] > 0.6 && !brown(c)).length > sheet.length * 0.2);
+  assert.ok(new Set(sheet.map((c) => c.slice(6, 9).map((v) => v.toFixed(2)).join())).size > 300);
+});
+
+test('rust runs up the foot of the iron door', () => {
+  const rust = corners(DETAIL.irondoor({ path: [[0, 0], [1.05, 0]] })).filter((c) => Math.abs(c[6] - 0.34) < 1e-6 && Math.abs(c[7] - 0.17) < 1e-6);
+  assert.ok(rust.length >= 30);
+  assert.ok(rust.every((c) => c[1] < 0.4));
+});
+
+test('the bark left on the cut sea almond lies in patches and pores of their own shades', () => {
+  const skin = [0.5, 0.47, 0.41];
+  const made = corners(DETAIL.stump({ path: [[0, 0]], tall: 3.9, reach: [5, 0] })).filter((c) => c[9] === DETAIL_ROLE.concrete);
+  const shades = made.map((c) => c[6] / skin[0]).filter((k, i) => Math.abs(made[i][7] / skin[1] - k) < 1e-3);
+  assert.ok(shades.filter((k) => Math.abs(k - 0.62) < 1e-3).length > 100, 'pores');
+  assert.ok(new Set(shades.map((k) => k.toFixed(2))).size > 15, 'patches');
+});
+
+test('a list of flower colors gives one shrub one of them and another shrub another', () => {
+  const colors = [[0.9, 0.1, 0.1], [0.9, 0.8, 0.1]];
+  const worn = new Set(Array.from({ length: 12 }, (_, seed) => colors.findIndex((color) => corners(shrub([0, 0], { cards: 200, flower: colors, seed })).some((c) => Math.abs(c[7] - color[1]) < 1e-6 && Math.abs(c[6] - color[0]) < 1e-6))));
+  assert.deepEqual([...worn].sort(), [0, 1]);
+});
+
+test('a face is kept when a larger one shuts only its middle', () => {
+  const small = quad([0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0], [1, 1, 1, 0]);
+  const strip = quad([0.4, -1, 0], [0.9, -1, 0], [0.9, 2, 0], [0.4, 2, 0], [1, 1, 1, 0]);
+  assert.equal(unburied([...small, ...strip]).length, small.length + strip.length);
+});
+
+test('an old wall takes the color asked of its cast slabs, warm ones beside warm yard walls', () => {
+  const top = (slab) => corners(ALLEY.limewall({ path: [[0, 0], [3, 0]], high: 1.6, color: [0.7, 0.7, 0.7], old: true, slab })).filter((c) => c[1] > 1.63);
+  const warmth = (made) => made.reduce((sum, c) => sum + c[6] / c[8], 0) / made.length;
+  assert.ok(warmth(top([0.68, 0.6, 0.46])) > 1.3);
+  assert.ok(warmth(top()) < 1.05);
+});
+
+test('the far form of a house row and of the skip keeps its openings and drops what is a speck from afar', () => {
+  const row = { kind: 'villa', path: [[0, 0], [9, 0]], count: 1, light: true, style: { back: true, coped: true, dressed: true, balcony: false, planting: [], openings: [{ s: 1, wide: 1.3, low: 1, high: 2.2 }], roof: { color: [0.6, 0.3, 0.2], rise: 1.4 } } };
+  const skip = { kind: 'dumpster', path: [[0, 0], [2.4, 0]], light: true };
+  [row, skip].forEach((item) => assert.ok(DETAIL[item.kind]({ ...item, afar: true }).length < 0.7 * DETAIL[item.kind](item).length, item.kind));
+  // Glass still stands in the window from afar.
+  // Set back from the front only, which stands on z 0: the windows of the back are a house deep behind it.
+  const glass = corners(DETAIL.villa({ ...row, afar: true, part: 'walls' })).filter((c) => Math.abs(Math.abs(c[2]) - 0.12) < 0.001 && c[6] < 0.2 && c[8] > c[6]);
+  assert.equal(glass.length, 6);
+});
+
+test('the far shape of a sown street takes the farther forms, and that of a finished street does not', () => {
+  const row = { kind: 'villa', path: [[0, 0], [9, 0]], count: 1, style: { back: true, coped: true, dressed: true, balcony: false, planting: [], openings: [{ s: 1, wide: 1.3, low: 1, high: 2.2 }, { s: 4, wide: 1.3, low: 1, high: 2.2 }], roof: { color: [0.6, 0.3, 0.2], rise: 1.4 } } };
+  const far = (sown) => streetscape({ items: [row], sown }).far.length;
+  assert.ok(far(true) < 0.7 * far(false), `${far(true)} of ${far(false)}`);
+});
+
+test('the two streets north of the school hide only the eight footprints their models stand on', () => {
+  const north = ['tabatingaNorteTravessa', 'tabatingaNorteBeco'].map((id) => streets.find((s) => s.id === id));
+  assert.ok(north.every((s) => s.sown));
+  north.forEach((one) => {
+    const bytes = Object.values(landmarkShapes(one)).flat().reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+    assert.ok(bytes < 20e6, `${one.id} ${bytes}`);
+  });
+  const gone = hidden(north);
+  assert.equal(gone.length, 8);
+  const houses = north.flatMap((s) => [...of(s.id, 'villa'), ...of(s.id, 'flats')]);
+  // Within a house's depth of the middle of a model, so that nothing is cleared where no model stands.
+  const far = gone.map((i) => [i, Math.round(Math.min(...houses.map(({ path }) => distance(spots[i], path))))]).filter(([, d]) => d >= 15);
+  assert.deepEqual(far, []);
+});
+
 const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
 const covers = ([i, j, k], p) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); };
 const floorsOf = (s, kinds) => s.items.filter((i) => kinds.includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
@@ -2127,4 +2538,70 @@ test('a road of the map drawn narrower is covered from side to side and from end
     return open;
   });
   assert.deepEqual(bare, []);
+});
+
+test('no earth of one street lies over the paving of another, around the streets north of the school', () => {
+  const north = streets.filter((s) => /^tabatingaNorte/.test(s.id));
+  const close = streets.filter((s) => north.some((n) => Math.hypot(n.x - s.x, n.z - s.z) < 150));
+  const laid = close.map((s) => ({ s, paving: floorsOf(s, ['paving']), earth: floorsOf(s, ['ground']) }));
+  const over = north.flatMap((n) => laid.filter(({ s }) => s !== n).flatMap((other) => {
+    const own = laid.find(({ s }) => s === n);
+    return [[own, other], [other, own]].flatMap(([over_, under]) => {
+      const earth = over_.earth.filter((t) => t.some((c) => under.paving.length && Math.hypot(c[0] - n.x, c[2] - n.z) < 80));
+      return under.paving.flatMap((t) => {
+        const middle = [0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3);
+        return earth.some((e) => e[0][1] > middle[1] && covers(e, middle)) ? [`${over_.s.id} over ${under.s.id} ${(middle[0] - n.x).toFixed(1)},${(middle[2] - n.z).toFixed(1)}`] : [];
+      });
+    });
+  }));
+  assert.deepEqual(over.slice(0, 12), []);
+});
+
+test('a long lamp arm ends over the street, from a pole on either side of it', () => {
+  // The lamp is what stands highest and farthest from the foot of its pole.
+  const head = (item) => {
+    const [x, z] = item.path[0];
+    const far = corners(shaped(item).body).filter((c) => c[1] > item.tall - 0.6 && Math.hypot(c[0] - x, c[2] - z) > 2.4);
+    assert.ok(far.length);
+    return [0, 2].map((k) => far.reduce((sum, c) => sum + c[k], 0) / far.length);
+  };
+  // A street along x, with a pole four meters off on each side, turned toward it.
+  [[4, 270], [-4, 90]].forEach(([side, turn]) => {
+    const [x, z] = head({ kind: 'pylon', path: [[0, side]], turn, tall: 9, wood: true, lamp: true, arm: true, transformer: false });
+    assert.ok(Math.abs(z) < 1.5 && Math.abs(x) < 0.3, `${x} ${z}`);
+  });
+  const armed = streets.flatMap((s) => s.items.filter((i) => i.kind === 'pylon' && i.arm).map((i) => [s, i]));
+  assert.ok(armed.length);
+  armed.forEach(([s, item]) => {
+    const [foot, lamp] = [item.path[0], head(item)].map(([a, b]) => [s.x + a, s.z + b]);
+    const off = (p) => Math.min(...roads.map((r) => away(p, r.a, r.b)));
+    assert.ok(off(lamp) < off(foot) - 2, `${s.id} ${off(foot)} ${off(lamp)}`);
+  });
+});
+
+test('field stone goes just before the cards, to be drawn by the one program that knows it', () => {
+  const points = new Float32Array([1, DETAIL_ROLE.plaster, DETAIL_ROLE.stone, LEAF_CARD, DETAIL_ROLE.boulder].flatMap((role) => [0, 0, 0, 0, 1, 0, 0, 0, 0, role]));
+  const sorted = cardsLast({ points, order: Uint16Array.of(2, 2, 2, 3, 3, 3, 1, 1, 1, 4, 4, 4) }, 10, isLeafCard, isStone);
+  assert.deepEqual([...sorted.order], [1, 1, 1, 2, 2, 2, 4, 4, 4, 3, 3, 3]);
+  assert.deepEqual([sorted.cards, sorted.rare], [3, 6]);
+  assert.match(LANDMARK_FRAGMENT, /#ifdef STONE\n {2}if [^\n]*return fieldstone\([^\n]*\n#endif/);
+});
+
+// The floors of the streets are drawn by a program with what only walls and plants reach left out, so a surface laid on one
+// has to be one that program paints: plain, the lawn, pavers, concrete, sand, soil, slabs, beaten earth, cobbles, asphalt
+// and the loose and strewn grounds.
+const onFloor = (role) => role === 0 || (role >= LAWN_ROLE && role <= SURFACE.sand + 0.25) || (role >= DETAIL_ROLE.concrete && role < 19.7)
+  || (role >= DETAIL_ROLE.asphalt - 0.02 && role <= 21.1) || (role >= LOOSE && role <= STREWN.pavers + 1);
+
+test('no street lays on its floor a surface the floor program leaves out', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
+  const streets = placeLandmarks(read('landmarks.json'), read('city.json')).filter((one) => one.model === 'street');
+  assert.ok(streets.length > 0);
+  for (const one of streets) {
+    const laid = corners(streetscape(one).floor);
+    // What the floor program paints of a cast or beaten floor is what it looks like lying down.
+    assert.ok(laid.every((c) => !(c[9] > 15.5 && c[9] < 20.5) || Math.abs(c[4]) > 0.7), `${one.id} stands a cast floor up`);
+    const roles = new Set(laid.map((c) => c[9]));
+    assert.deepEqual([...roles].filter((role) => !onFloor(role)), [], one.id);
+  }
 });

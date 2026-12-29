@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LIFT, PLANT, RANGES, SOW_BATCH, arrange, createSward, hasSward, gather, lawnsOf, shapeOf, sow, sowable, supply } from '../src/city/sward.js';
-import { LAWN_ROLE, mownBlades, seamOf } from '../src/city/street.js';
+import { LAWN_ROLE, frayed, inRing, mownBlades, seamOf } from '../src/city/street.js';
 import { toWorld } from '../src/city/camera.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
@@ -99,11 +99,13 @@ test('plants are whole up close, simple and fewer farther off, and grass gives w
 });
 
 test('the sown streets of the creek weigh under 20 MB, meshes and shapes together', () => {
-  const bytes = sownStreets.reduce((sum, one) => sum + Object.values(landmarkShapes(one)).flat()
+  // The school block and the streets north of it are sown too and have budgets of their own (street.test.js).
+  const creek = sownStreets.filter(({ id }) => !/^tabatinga(Escola|Pereira|EscolaBacks|NorteTravessa|NorteBeco)$/.test(id));
+  const bytes = creek.reduce((sum, one) => sum + Object.values(landmarkShapes(one)).flat()
     .reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0), 0);
-  const shapes = [...new Set(plants.map(({ name }) => name))].flatMap(shapeOf)
+  const shapes = [...new Set(sow(creek).map(({ name }) => name))].flatMap(shapeOf)
     .map((points) => shareCorners(new Float32Array(points), 10)).reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0);
-  assert.ok(sownStreets.length === 4 && bytes + shapes < 20e6, `${bytes} ${shapes}`);
+  assert.ok(creek.length === 4 && bytes + shapes < 20e6, `${bytes} ${shapes}`);
 });
 
 test('blades thin as the eye climbs, shrinking before they go, and shrubs stay', () => {
@@ -269,6 +271,16 @@ test('a sown crown has the very leaves of a card crown: flowers by the bough, de
   assert.equal(crownLeaves(item).length, 120 + 24);
 });
 
+test('a strip of tufts at the foot of a house keeps them all, however near the wall they stand', () => {
+  const strip = { kind: 'foot', path: [[0, 0], [10, 0]], side: 1, seed: 2 };
+  const grown = (solid) => sow([{ x: 0, z: 0, from: 0, to: Infinity, sown: true, items: [{ ...strip, solid }] }]);
+  const free = grown([]);
+  const out = Math.sign(free[0].row[1]);
+  assert.ok(free.length > 20 && free.every(({ row: [, z] }) => z * out > 0));
+  assert.equal(grown([[[-1, 0], [11, 0], [11, -4 * out], [-1, -4 * out]]]).length, free.length);
+  assert.equal(grown([[[-1, -1], [11, -1], [11, 1], [-1, 1]]]).length, 0);
+});
+
 test('a mown lawn by a street wears a ragged floor under clumps that keep off bare earth, and none in the light modes', () => {
   const soil = { kind: 'ground', surface: 'soil', color: [0.4, 0.3, 0.2], path: [[4, 2], [8, 2], [8, 5], [4, 5]], y: 0.13, loose: true };
   const lawn = { kind: 'ground', surface: 'lawn', mown: true, color: [0.3, 0.4, 0.16], path: [[0, 0], [20, 0], [20, 12], [0, 12]], y: 0.11, ragged: 0.45, seed: 3, bare: [soil.path] };
@@ -308,6 +320,26 @@ test('the lawn by the boat trailers stops at the walls of the yard next to it', 
   const behind = clumps.filter(({ x, z }) => walls.some(([[ax, az], [bx, bz]]) => z > az && z < bz - 0.2 && x < ax + ((bx - ax) * (z - az)) / (bz - az) + 0.05));
   assert.ok(clumps.length > 5000);
   assert.equal(behind.length, 0, `${behind.length} clumps at or behind the walls`);
+});
+
+test('a mown lawn is told the floors by their drawn edge and the walls apart, and none of its clumps stands in a wall', () => {
+  const [all, city] = [read('landmarks.json'), read('city.json')];
+  const laid = (over) => placeLandmarks(all.map((one) => (one.id === 'tabatingaPonteStreetB' ? { ...one, items: [...one.items, ...over] } : one)), city).find(({ id }) => id === 'tabatingaPonteStreetB');
+  const own = all.find(({ id }) => id === 'tabatingaPonteStreetB').items;
+  const { path } = own.find(({ mown }) => mown);
+  // A shed over the first corners of the lawn, large enough to pass for a yard were it taken for a floor.
+  const lawnIn = (street) => street.items.find(({ mown }) => mown);
+  const [free, built] = [laid([]), laid([{ kind: 'shed', path: path.slice(0, 5) }])].map(lawnIn);
+  assert.equal(built.bare.length, free.bare.length);
+  assert.equal(built.solid.length, free.solid.length + 1);
+  assert.deepEqual(seamOf(built), seamOf(free));
+  const soil = laid([]).items.find(({ kind, surface, ragged }) => kind === 'ground' && surface === 'soil' && ragged);
+  const near = (ring, other) => ring.length === other.length && ring.every(([x, z], i) => Math.hypot(x - other[i][0], z - other[i][1]) < 1e-6);
+  assert.ok(free.bare.some((ring) => near(ring, frayed(soil.path, soil.ragged))), 'the soil as it is drawn');
+  const clumps = (lawn) => sow([{ x: 0, z: 0, from: 0, to: Infinity, sown: true, items: [lawn] }]).map(({ row: [x, z] }) => [x, z]);
+  const [before, after] = [free, built].map(clumps);
+  assert.ok(after.length > 5000 && after.length < before.length, `${after.length} of ${before.length}`);
+  assert.ok(after.every(([x, z]) => !built.solid.some((ring) => inRing(x, z, ring))));
 });
 
 test('grass and the earth of a yard run into each other over half a meter, and ruts keep their own edge', () => {

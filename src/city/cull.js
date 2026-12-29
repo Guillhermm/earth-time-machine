@@ -99,19 +99,21 @@ export const shareCorners = (points, each) => {
   return mesh;
 };
 
-// The same mesh with the triangles that have a corner isCard picks after all the others, and how many indices those are.
-export const cardsLast = ({ points, order }, each, isCard) => {
+// The same mesh with the triangles that have a corner isCard picks after all the others, and before those the ones with a
+// corner isRare picks, which need the larger program. cards and rare are how many indices each lot is.
+export const cardsLast = ({ points, order }, each, isCard, isRare = () => false) => {
   const sorted = new Uint16Array(order.length);
-  let cards = 0;
-  const picked = (t) => isCard(points, order[t] * each) || isCard(points, order[t + 1] * each) || isCard(points, order[t + 2] * each);
-  for (let t = 0; t < order.length; t += 3) if (picked(t)) cards += 3;
-  let [solid, card] = [0, order.length - cards];
-  for (let t = 0; t < order.length; t += 3) {
-    const triangle = order.subarray(t, t + 3);
-    if (picked(t)) [sorted[card], sorted[card + 1], sorted[card + 2], card] = [...triangle, card + 3];
-    else [sorted[solid], sorted[solid + 1], sorted[solid + 2], solid] = [...triangle, solid + 3];
-  }
-  return { points, order: sorted, cards };
+  const any = (test, t) => test(points, order[t] * each) || test(points, order[t + 1] * each) || test(points, order[t + 2] * each);
+  // 0 for the plain, 1 for the rare that are not cards, 2 for cards.
+  const kind = Uint8Array.from({ length: order.length / 3 }, (_, i) => (any(isCard, i * 3) ? 2 : any(isRare, i * 3) ? 1 : 0));
+  const count = [0, 0, 0];
+  kind.forEach((k) => { count[k] += 3; });
+  const next = [0, count[0], count[0] + count[1]];
+  kind.forEach((k, i) => {
+    sorted.set(order.subarray(i * 3, i * 3 + 3), next[k]);
+    next[k] += 3;
+  });
+  return { points, order: sorted, cards: count[2], rare: count[1] };
 };
 
 // Puts meshes on the card, their corners shared: parts are the sizes of the attributes of a corner.

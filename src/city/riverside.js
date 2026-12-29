@@ -146,9 +146,25 @@ const blankless = (G, floors, story, color, seed, light) => {
   ];
 };
 
+// One bay of a balcony in facets: a slab and a solid parapet with its coping, slanted back to the wall at both sides.
+const faceted = (F, s0, s1, out, y, high, color) => {
+  const chamfer = Math.min(0.8, (s1 - s0) / 4);
+  const ring = [[s0, 0], [s0 + chamfer, out], [s1 - chamfer, out], [s1, 0]];
+  const flat = (h, tone) => quad(F.at(...ring[0], h), F.at(...ring[3], h), F.at(...ring[2], h), F.at(...ring[1], h), coat(tone, 'concrete'));
+  return [
+    ...flat(y + 0.06, shade(color, 0.8)), ...flat(y - 0.2, shade(color, 0.6)),
+    ...ring.slice(1).flatMap((to, i) => {
+      const G = face(F, ring[i], to);
+      return [
+        ...G.block(0, G.long, -0.13, 0, y - 0.2, y + high, coat(color, 'plaster')),
+        ...G.block(-0.02, G.long + 0.02, -0.16, 0.03, y + high, y + high + 0.06, coat(shade(color, 1.04), 'concrete')),
+      ];
+    }),
+  ];
+};
 // A block of flats of several floors: deep balconies with dark openings and dark railings toward the street, windows on the
 // other sides, and a white parapet leaning out over the top.
-const flats = ({ path: [a, b], deep = 9, floors = 4, story = 2.9, color = [0.56, 0.48, 0.27], light = false }) => {
+const flats = ({ path: [a, b], deep = 9, floors = 4, story = 2.9, color = [0.56, 0.48, 0.27], facets = false, light = false }) => {
   const F = front(a, b);
   const top = floors * story;
   const paint = coat(color, 'plaster');
@@ -164,10 +180,15 @@ const flats = ({ path: [a, b], deep = 9, floors = 4, story = 2.9, color = [0.56,
     const rails = Math.round((s1 - s0) / (light ? 0.55 : 0.13));
     return [
       // The wall at the back of the balcony and what opens in it, with the sides of the recess.
-      ...pierced(F, s0, s1, -1.25, y, y + story, holes, coat(shade(color, 0.86), 'plaster')),
+      ...pierced(F, s0, s1, -1.25, y, y + story, holes, coat(shade(color, facets ? 0.68 : 0.86), 'plaster')),
       ...holes.flatMap((o) => windowIn(F, o, -1.25, { frame: [0.3, 0.3, 0.31], wear: 0 })),
       ...[s0, s1].flatMap((s) => quad(F.at(s, -1.25, y), F.at(s, 0, y), F.at(s, 0, y + story), F.at(s, -1.25, y + story), coat(shade(color, 0.93), 'plaster'))),
-      ...(f === 0 ? F.block(s0, s1, -1.25, 0, -0.4, 0.08, coat([0.6, 0.57, 0.52], 'concrete')) : [
+      ...(f === 0 ? F.block(s0, s1, -1.25, 0, -0.4, 0.08, coat([0.6, 0.57, 0.52], 'concrete')) : facets ? [
+        ...F.block(s0, s1, -1.25, 0, y - 0.2, y + 0.06, coat(shade(color, 0.85), 'concrete')),
+        // Every other bay stands farther out, so the face steps.
+        ...faceted(F, s0 - 0.3, s1 + 0.3, i % 2 ? 0.7 : 1.3, y, 1.05, color),
+        ...(!light && luck(seed, 96) < 0.4 ? conditioner(F, s1 - 1.1, -1.23, y + 0.2, shade(color, 0.86)) : []),
+      ] : [
         ...F.block(s0 - 0.12, s1 + 0.12, -1.25, 0.42, y - 0.2, y + 0.06, coat(SLAB, 'concrete')),
         ...F.block(s0 - 0.12, s1 + 0.12, 0.3, 0.44, y + 0.06, y + 0.34, coat(SLAB, 'plaster')),
         ...Array.from({ length: rails + 1 }, (_r, r) => {
@@ -194,8 +215,14 @@ const flats = ({ path: [a, b], deep = 9, floors = 4, story = 2.9, color = [0.56,
     ...piers,
     ...corners.slice(1).flatMap((to, i) => blankless(face(F, corners[i], to), floors, story, color, i + 2, light)),
     ...quad(F.at(0, -deep, top), F.at(F.long, -deep, top), F.at(F.long, 0.42, top), F.at(0, 0.42, top), coat([0.62, 0.6, 0.56], 'concrete')),
-    ...parapet,
-    ...F.block(-lean, F.long + lean, 0.36 + lean, 0.44 + lean, top + rim - 0.05, top + rim + 0.08, coat(WHITE, 'concrete')),
+    // The faceted block ends in slabs that follow its balconies, the other in a parapet leaning out.
+    ...(facets ? [
+      ...Array.from({ length: bays }, (_, i) => faceted(F, i * bay, (i + 1) * bay, i % 2 ? 0.9 : 1.5, top + 0.2, 0.3, color)).flat(),
+      ...[[0, 0], [0, -deep], [F.long, -deep], [F.long, 0]].slice(1).flatMap((to, i) => {
+        const G = face(F, [[0, 0], [0, -deep], [F.long, -deep]][i], to);
+        return G.block(0, G.long, -0.18, 0.04, top, top + 0.7, coat(color, 'plaster'));
+      }),
+    ] : [...parapet, ...F.block(-lean, F.long + lean, 0.36 + lean, 0.44 + lean, top + rim - 0.05, top + rim + 0.08, coat(WHITE, 'concrete'))]),
     ...F.block(F.long * 0.32, F.long * 0.32 + 2.2, -deep * 0.6, -deep * 0.6 + 2, top, top + 2, coat(WHITE, 'plaster')),
   ];
 };
