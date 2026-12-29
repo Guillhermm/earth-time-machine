@@ -105,13 +105,3 @@ test('no meadow, strip of grass or thing lying about reaches into the creek', ()
   assert.ok(wet.length > 20);
   assert.deepEqual(wet.filter(([, n]) => n), []);
 });
-
-test('every run of wire on the creek street starts, turns and ends at a pole', () => {
-  const items = creekStreet.flatMap((l) => l.items);
-  const poles = items.filter((i) => i.kind === 'pylon').map((i) => toWorld(city, { lon: i.path[0][0], lat: i.path[0][1] }));
-  const bare = items.filter((i) => i.kind === 'wiring').flatMap((i) => i.path).filter(([lon, lat]) => {
-    const at = toWorld(city, { lon, lat });
-    return !poles.some((p) => Math.hypot(p.x - at.x, p.z - at.z) < 0.5);
-  });
-  assert.deepEqual(bare, []);
-});

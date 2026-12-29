@@ -12,7 +12,7 @@ import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.j
 export { WIRE };
 
 export const LAWN_ROLE = 8;
-export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil };
+export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, slab: DETAIL_ROLE.slab };
 // flat is the plain color, with no surface.
 const paint = (color, surface = 'flat', top = 0) => {
   if (surface === 'flat') return [...color, 0];
@@ -369,7 +369,7 @@ const signpost = ({ path: [p], turn = 0 }) => facing([
   ...[[3.35, 0.14, 0.95, WHITE], [2.65, 0.14, 0.95, WHITE], [3.0, -1.35, -0.2, plain([0.10, 0.09, 0.09])]].flatMap(([y, z0, z1, coat]) => box([-0.03, y, z0], [0.04, y + (z1 < 0 ? 0.95 : 0.55), z1], coat)),
 ], turn, p);
 // On its own post, or without one, fixed to the face of the pole that stands at the same place.
-const noParking = ({ path: [p], turn = 0, radius = 0.36, post = true }) => {
+const noParking = ({ path: [p], turn = 0, radius = 0.36, post = true, mark }) => {
   const [k, out] = [radius / 0.36, post ? 0.05 : 0.19];
   return facing([
     ...(post ? rod([[0, -0.3, 0, 0.035], [0, 2.3, 0, 0.035]], 6, STEEL) : []),
@@ -377,7 +377,8 @@ const noParking = ({ path: [p], turn = 0, radius = 0.36, post = true }) => {
       const at = (j, r) => [out, 2.6 + r * k * Math.sin((j / 16) * Math.PI * 2), r * k * Math.cos((j / 16) * Math.PI * 2)];
       return [...quad(at(i, 0.36), at(i + 1, 0.36), at(i + 1, 0.28), at(i, 0.28), RED), ...tri([out - 0.005, 2.6, 0], at(i, 0.3), at(i + 1, 0.3), WHITE)];
     }).flat(),
-    ...rod([[out + 0.015, 2.6 + 0.23 * k, -0.23 * k, 0.035 * k], [out + 0.015, 2.6 - 0.23 * k, 0.23 * k, 0.035 * k]], 4, RED),
+    // The stroke across it: red from corner to corner, or a level dark bar, as some signs carry.
+    ...rod([[out + 0.015, 2.6 + (mark ? 0 : 0.23 * k), -0.23 * k, 0.035 * k], [out + 0.015, 2.6 - (mark ? 0 : 0.23 * k), 0.23 * k, 0.035 * k]], 4, mark ? DARK : RED),
   ], turn, p);
 };
 
@@ -854,12 +855,13 @@ const blocks = (x, z, [a, b, c]) => {
   const within = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 1e-6 && (sides.every((v) => v >= 0) || sides.every((v) => v <= 0));
   return within || offSegment(x, z, a, b) < CLEAR || offSegment(x, z, b, c) < CLEAR || offSegment(x, z, c, a) < CLEAR;
 };
-const insideRing = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
+// Whether a spot lies within a ring, seen from above.
+export const inRing = (x, z, ring) => ring.reduce((odd, [ax, az], i) => {
   const [bx, bz] = ring[(i + 1) % ring.length];
   return (az > z) !== (bz > z) && x < ax + ((z - az) * (bx - ax)) / (bz - az) ? !odd : odd;
 }, false);
 // Whether a spot is on a patch laid on the ground, or so near it that a clump would reach over its edge.
-const onPatch = (x, z, ring) => insideRing(x, z, ring) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
+export const onPatch = (x, z, ring) => inRing(x, z, ring) || ring.some((a, i) => offSegment(x, z, a, ring[(i + 1) % ring.length]) < CLEAR);
 // The blades of the lawns behind a turfed row, which sward.js draws near the eye: none to speak of where people walk, few
 // on the beaten strip by the wall, and everywhere else taller and shorter, darker and paler by patches whose edges they
 // cross. x and z are in the street's own meters.
@@ -919,7 +921,7 @@ const spotsOf = ({ path, seed = 1 }) => {
       return [x + r * Math.cos(a), z + 0.7 * r * Math.sin(a)];
     });
     return { ring, thin: roll(i, 5) < 0.4 };
-  }).filter(({ ring }) => ring.every(([x, z]) => insideRing(x, z, path)));
+  }).filter(({ ring }) => ring.every(([x, z]) => inRing(x, z, path)));
 };
 // Where a mown lawn meets a yard of bare earth: spots along the yard's edge, each with the way into the earth. Ruts and
 // wheel patches are too small to count, and between two yards there is no grass.
@@ -930,13 +932,13 @@ const area = (ring) => Math.abs(ring.reduce((sum, [ax, az], i) => {
 }, 0)) / 2;
 export const seamOf = ({ path, bare = [] }) => {
   const yards = bare.filter((ring) => area(ring) > YARD_SIZED);
-  const onEarth = (x, z) => yards.some((ring) => insideRing(x, z, ring));
+  const onEarth = (x, z) => yards.some((ring) => inRing(x, z, ring));
   return yards.flatMap((ring) => ring.flatMap((a, i) => {
     const { long, dir } = along(a, ring[(i + 1) % ring.length]);
     return Array.from({ length: Math.floor(long / 0.3) }, (_, k) => {
       const [x, z] = [a[0] + dir[0] * (k + 0.5) * 0.3, a[1] + dir[1] * (k + 0.5) * 0.3];
       const [left, right] = [onEarth(x - dir[1] * 0.3, z + dir[0] * 0.3), onEarth(x + dir[1] * 0.3, z - dir[0] * 0.3)];
-      if (!insideRing(x, z, path) || left === right) return null;
+      if (!inRing(x, z, path) || left === right) return null;
       return { x, z, into: left ? [-dir[1], dir[0]] : [dir[1], -dir[0]] };
     }).filter(Boolean);
   }));
@@ -953,7 +955,7 @@ const seamFloor = (item) => {
       const [a, r] = [(k / 7) * Math.PI * 2, out * (0.55 + 0.9 * roll(i * 7 + k, 3))];
       return [x + into[0] * far + r * Math.cos(a), z + into[1] * far + r * Math.sin(a)];
     });
-    if (!ring.every((p) => insideRing(p[0], p[1], item.path))) return [];
+    if (!ring.every((p) => inRing(p[0], p[1], item.path))) return [];
     return loose(ring, item.y + (grass ? 0.028 : 0.005) + 0.0002 * (i % 5), grass ? DULL : WORN);
   });
 };
@@ -979,8 +981,8 @@ export const mownBlades = (item) => {
     const x = x0 + ((i % across) + luck(n, 111)) * MOWN;
     const z = z0 + (Math.floor(i / across) + luck(n, 112)) * MOWN;
     // The edge of the growth wavers past that of the ground under it.
-    if (!insideRing(x + 0.2 * Math.sin(z * 4.1 + x * 1.7), z + 0.2 * Math.sin(x * 3.7 - z * 1.3), edge)) return null;
-    const spot = spots(x, z).find((ring) => insideRing(x, z, ring));
+    if (!inRing(x + 0.2 * Math.sin(z * 4.1 + x * 1.7), z + 0.2 * Math.sin(x * 3.7 - z * 1.3), edge)) return null;
+    const spot = spots(x, z).find((ring) => inRing(x, z, ring));
     const thick = 0.5 + 0.3 * Math.sin(x * 2.1 + Math.sin(z * 1.3) * 2) + 0.2 * Math.sin(z * 2.7 - x * 0.9);
     if (luck(n, 118) > (spot?.thin ? 0.12 : 0.4 + 0.7 * thick)) return null;
     // Grass runs on into the earth, ever thinner.
@@ -1030,15 +1032,85 @@ const seen = (mesh) => {
   }
   return kept;
 };
+// A face pressed against a larger one that looks the other way, as the back of a sill against its wall, is shut inside
+// that wall. Two faces of one size are kept: they are the two sides of a sheet.
+export const unburied = (mesh) => {
+  const count = mesh.length / 30;
+  // For each triangle: its normal, how far its plane is from the middle of the street, its area and its box.
+  const about = new Float64Array(count * 11);
+  const planes = new Map();
+  for (let n = 0, i = 0; n < count; n++, i += 30) {
+    const [ux, uy, uz] = [mesh[i + 10] - mesh[i], mesh[i + 11] - mesh[i + 1], mesh[i + 12] - mesh[i + 2]];
+    const [vx, vy, vz] = [mesh[i + 20] - mesh[i], mesh[i + 21] - mesh[i + 1], mesh[i + 22] - mesh[i + 2]];
+    let [x, y, z] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const length = Math.sqrt(x * x + y * y + z * z) || 1;
+    [x, y, z] = [x / length, y / length, z / length];
+    // Both ways of facing in one plane are filed together.
+    const way = (Math.abs(x) > 0.05 ? x : Math.abs(y) > 0.05 ? y : z) < 0 ? -1 : 1;
+    const far = way * (x * mesh[i] + y * mesh[i + 1] + z * mesh[i + 2]);
+    about.set([x, y, z, far, length / 2, way], n * 11);
+    for (let k = 0; k < 3; k++) about[n * 11 + 6 + k] = Math.min(mesh[i + k], mesh[i + 10 + k], mesh[i + 20 + k]) - 0.002;
+    const key = (Math.round(way * x * 50) + 60) * 1e10 + (Math.round(way * y * 50) + 60) * 1e8 + (Math.round(way * z * 50) + 60) * 1e6 + Math.round(far * 100);
+    const plane = planes.get(key);
+    if (plane) plane.push(n);
+    else planes.set(key, [n]);
+  }
+  const holds = (n, px, py, pz) => {
+    const i = n * 30;
+    for (let k = 0; k < 3; k++) {
+      const a = i + k * 10, b = i + ((k + 1) % 3) * 10;
+      const [ex, ey, ez, wx, wy, wz] = [mesh[b] - mesh[a], mesh[b + 1] - mesh[a + 1], mesh[b + 2] - mesh[a + 2], px - mesh[a], py - mesh[a + 1], pz - mesh[a + 2]];
+      const side = (ey * wz - ez * wy) * about[n * 11] + (ez * wx - ex * wz) * about[n * 11 + 1] + (ex * wy - ey * wx) * about[n * 11 + 2];
+      if (side < -0.001 * Math.sqrt(ex * ex + ey * ey + ez * ez)) return false;
+    }
+    return true;
+  };
+  const buried = new Uint8Array(count);
+  planes.forEach((plane) => {
+    // Most planes hold faces that all look one way, which nothing can shut.
+    if (plane.every((n) => about[n * 11 + 5] === about[plane[0] * 11 + 5])) return;
+    // The largest first: the search for covers stops at the first one too small to be one.
+    const ways = [1, -1].map((way) => plane.filter((n) => about[n * 11 + 5] === way).sort((a, b) => about[b * 11 + 4] - about[a * 11 + 4]));
+    ways.forEach((list, w) => list.forEach((n) => {
+      const i = n * 30, at = n * 11;
+      let covers, mx, my, mz;
+      for (const o of ways[1 - w]) {
+        if (about[o * 11 + 4] <= about[at + 4] * 1.3) break;
+        if (Math.abs(about[o * 11 + 3] - about[at + 3]) >= 0.001) continue;
+        if (covers === undefined) {
+          mx = (mesh[i] + mesh[i + 10] + mesh[i + 20]) / 3;
+          my = (mesh[i + 1] + mesh[i + 11] + mesh[i + 21]) / 3;
+          mz = (mesh[i + 2] + mesh[i + 12] + mesh[i + 22]) / 3;
+          covers = [];
+        }
+        if (about[o * 11 + 6] <= mx && about[o * 11 + 7] <= my && about[o * 11 + 8] <= mz) covers.push(o);
+      }
+      if (!covers?.length) return;
+      // Its middle and its corners, drawn in a little so that a shared edge does not decide.
+      for (let corner = 0; corner < 4; corner++) {
+        const k = i + corner * 10;
+        const px = corner < 3 ? mesh[k] * 0.98 + mx * 0.02 : mx;
+        const py = corner < 3 ? mesh[k + 1] * 0.98 + my * 0.02 : my;
+        const pz = corner < 3 ? mesh[k + 2] * 0.98 + mz * 0.02 : mz;
+        if (!covers.some((o) => holds(o, px, py, pz))) return;
+      }
+      buried[n] = 1;
+    }));
+  });
+  if (!buried.includes(1)) return mesh;
+  const kept = [];
+  for (let n = 0; n < count; n++) if (!buried[n]) for (let k = n * 30; k < n * 30 + 30; k++) kept.push(mesh[k]);
+  return kept;
+};
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
-  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true })))];
+  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
-  const thrift = sown ? seen : (mesh) => mesh;
+  const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
   return {
     floor,
     body: thrift(fine),
