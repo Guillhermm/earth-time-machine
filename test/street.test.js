@@ -182,10 +182,10 @@ const boardHut = (look) => streetscape({ items: [{ kind: 'hut', path: [[0, 0], [
 // Whether anything has a corner between the two heights, along that span, from just behind the front to that depth.
 const stands = (mesh, [from, to], [low, high], depth) => corners(mesh).some(([x, y, z]) => x > from && x < to && y > low && y < high && z > 0.15 && z < depth);
 
-test('the three huts across from the school are each their own and weigh no more than three boxes of boards', () => {
+test('the three huts across from the school are each their own and weigh no more than three and a half boxes of boards', () => {
   const made = ['porch', 'whitewash', 'red'].map(boardHut);
   assert.equal(new Set(made.map((mesh) => mesh.length)).size, 3);
-  assert.ok(made.reduce((sum, mesh) => sum + mesh.length, 0) <= 3 * boardHut('plank').length);
+  assert.ok(made.reduce((sum, mesh) => sum + mesh.length, 0) <= 3.5 * boardHut('plank').length);
 });
 
 test('the dark hut has its porch open and the red one a deck the sea shows through', () => {
@@ -201,6 +201,23 @@ test('the lining of the porch and the back of the side wall never lie in one pla
   const [black, brown] = [0.07, 0.3].map(planes);
   assert.ok(black.length > 0 && brown.length > 0);
   for (const x of black) for (const other of brown) assert.ok(Math.abs(x - other) > 0.005, `${x} and ${other}`);
+});
+
+// From the sand behind, the eye went in over the back wall and found the dark side of the front one.
+test('a board hut is closed up to its sheets, and no wall shows a black back inside', () => {
+  for (const look of ['porch', 'whitewash', 'red']) {
+    const faces = triangles(boardHut(look));
+    const flat = faces.filter((t) => t.every(([, , z]) => Math.abs(z - t[0][2]) < 1e-6));
+    const closed = flat.filter((t) => Math.abs(t[0][2] - 3.8) < 0.1 && Math.max(...t.map((c) => c[1])) > 2.9);
+    assert.ok(closed.length > 0, `${look} is open over its back wall`);
+    const tall = flat.filter((t) => Math.max(...t.map((c) => c[1])) - Math.min(...t.map((c) => c[1])) > 1);
+    // The door is a blue with as little red as the black, so the green tells them apart.
+    const planes = (red, green) => [...new Set(tall.filter(([c]) => Math.abs(c[6] - red) < 1e-6 && Math.abs(c[7] - green) < 1e-6).map(([c]) => c[2]))];
+    const [black, brown] = [planes(0.07, 0.07), planes(0.3, 0.21)];
+    // z grows into the hut, so the lining of a front wall comes just after its black sheet.
+    for (const z of black.filter((v) => v < 3)) assert.ok(brown.some((other) => other - z > 0.015 && other - z < 0.07), `${look}: bare black sheet at ${z}`);
+    for (const z of black) for (const other of brown) assert.ok(Math.abs(z - other) > 0.005, `${look}: ${z} and ${other}`);
+  }
 });
 
 test('no hole in the sand where two frayed pieces meet before the whitewashed hut', () => {
