@@ -553,7 +553,8 @@ test('at every true end of the data no water is drawn across the channel, and th
   assert.match(STREAM_FRAGMENT, /a \*= ebb\(left, /);
   assert.match(STREAM_FRAGMENT, /deep -= reach \* \(1\.0 - thread\);/);
   // Under trees the damp earth is in their shade.
-  assert.match(STREAM_FRAGMENT, /vec3 damp_ = [^;]*sunAt\(p, vec3\(0\.0, 1\.0, 0\.0\)\)\)/);
+  assert.match(STREAM_FRAGMENT, /vec3 damp_ = [^;]*\* lit, p, 0\.2\), p\);/);
+  assert.match(STREAM_FRAGMENT, /bool level = close < 1\.0 \|\| left < 6\.0;/, 'lit wherever the earth is drawn');
 });
 
 test('no creek that ends in the water of another is taken to die there, on the real data', () => {
