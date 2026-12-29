@@ -46,23 +46,36 @@ export const chained = (streams, { width, depth } = { width: 65535, depth: 65535
   // A tributary often ends partway along a stretch of the river it feeds, with no point in common: it has no end there
   // either. Its own creek, some way back from the end, does not count.
   const joined = new Map();
+  const sx = width / 65535, sz = depth / 65535;
+  // The stretches by the cells their bounds cover, widened by their reach: an end looks only at those of its own cell, or
+  // the whole town's would be measured for every end while it loads.
+  const cells = new Map(), CELL = 64;
+  for (let j = 0; j < count; j++) {
+    const [ax, az, bx, bz, wide] = streams.subarray(j * 6, j * 6 + 5), reach = wide / 200 + 1;
+    for (let cx = Math.floor((Math.min(ax, bx) * sx - reach) / CELL); cx <= Math.floor((Math.max(ax, bx) * sx + reach) / CELL); cx++) {
+      for (let cz = Math.floor((Math.min(az, bz) * sz - reach) / CELL); cz <= Math.floor((Math.max(az, bz) * sz + reach) / CELL); cz++) {
+        const key = `${cx} ${cz}`;
+        if (cells.has(key)) cells.get(key).push(j);
+        else cells.set(key, [j]);
+      }
+    }
+  }
   const feeds = (k, end) => {
     const key = 2 * k + end / 2;
     if (joined.has(key)) return joined.get(key);
-    const x = streams[k * 6 + end], z = streams[k * 6 + end + 1], sx = width / 65535, sz = depth / 65535;
+    const x = streams[k * 6 + end], z = streams[k * 6 + end + 1];
     const own = new Set();
     for (let j = k, run = 0; j >= 0 && !own.has(j) && run < 20; j = end ? previous(j) : following(j)) {
       own.add(j);
       run += long(j);
     }
-    let found = false;
-    for (let j = 0; j < count && !found; j++) {
+    const found = (cells.get(`${Math.floor((x * sx) / CELL)} ${Math.floor((z * sz) / CELL)}`) ?? []).some((j) => {
       const [ax, az, bx, bz, wide] = streams.subarray(j * 6, j * 6 + 5);
-      if (own.has(j) || (ax === x && az === z) || (bx === x && bz === z)) continue;
+      if (own.has(j) || (ax === x && az === z) || (bx === x && bz === z)) return false;
       const dx = (bx - ax) * sx, dz = (bz - az) * sz, px = (x - ax) * sx, pz = (z - az) * sz;
       const at = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
-      found = Math.hypot(px - dx * at, pz - dz * at) <= wide / 200 + 1;
-    }
+      return Math.hypot(px - dx * at, pz - dz * at) <= wide / 200 + 1;
+    });
     joined.set(key, found);
     return found;
   };

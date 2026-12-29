@@ -1849,7 +1849,7 @@ void main() {
   a *= ended * (1.0 - joining);
   if (left < 6.0) {
     // What is left of the water sinks into damp earth before the grass takes over.
-    vec3 damp_ = hazed(shaded(vec3(0.2, 0.15, 0.08) * (0.7 + 0.6 * noise(p.xz * 4.3)) * lightOn(p, vec3(0.0, 1.0, 0.0), 1.0), p, 0.2), p);
+    vec3 damp_ = hazed(shaded(vec3(0.2, 0.15, 0.08) * (0.7 + 0.6 * noise(p.xz * 4.3)) * lightOn(p, vec3(0.0, 1.0, 0.0), sunAt(p, vec3(0.0, 1.0, 0.0))), p, 0.2), p);
     rgb = mix(rgb, damp_, 0.85 * smoothstep(3.5, 0.5, left + 2.0 * (noise(p.xz * 1.9) - 0.5)));
     a *= ebb(left, 2.2 * (noise(p.xz * 0.9) - 0.5) + noise(p.xz * 3.1) - 0.5, noise(p.xz * 6.0));
   }
