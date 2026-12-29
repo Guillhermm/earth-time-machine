@@ -1800,8 +1800,9 @@ void main() {
   float water = smoothstep(edge - soft, edge + soft, deep) * mix(smoothstep(-11.0, 0.0, bank.x), 1.0, atMouth);
   // Out of the water the bar is sand like that of the banks, damp at its edges and a little drier along its back.
   // The flat is lit as level ground is, so sand laid over the river takes the same light and meets it without a seam.
-  float sunlit = close < 1.0 ? sunAt(p, vec3(0.0, 1.0, 0.0)) : 0.0;
-  vec3 lit = close < 1.0 ? lightOn(p, vec3(0.0, 1.0, 0.0), sunlit) : vec3(0.0);
+  bool level = close < 1.0 || left < 6.0;
+  float sunlit = level ? sunAt(p, vec3(0.0, 1.0, 0.0)) : 0.0;
+  vec3 lit = level ? lightOn(p, vec3(0.0, 1.0, 0.0), sunlit) : vec3(0.0);
   c *= mix(vec3(0.74, 0.80, 0.86), vec3(1.0), sunlit);
   if (bars[0] > 0.0) c = mix(c, mix(SAND_SOAKED, SAND_DAMP, smoothstep(0.6, 1.0, bars[0])) * lit * (0.95 + 0.1 * grit(p.xz * 3.0)), smoothstep(0.08, 0.75, bars[0]) * water);
   // The face of the step: wet sand standing up, lit or not by the sun.
@@ -1849,7 +1850,7 @@ void main() {
   a *= ended * (1.0 - joining);
   if (left < 6.0) {
     // What is left of the water sinks into damp earth before the grass takes over.
-    vec3 damp_ = hazed(shaded(vec3(0.2, 0.15, 0.08) * (0.7 + 0.6 * noise(p.xz * 4.3)) * lightOn(p, vec3(0.0, 1.0, 0.0), sunAt(p, vec3(0.0, 1.0, 0.0))), p, 0.2), p);
+    vec3 damp_ = hazed(shaded(vec3(0.2, 0.15, 0.08) * (0.7 + 0.6 * noise(p.xz * 4.3)) * lit, p, 0.2), p);
     rgb = mix(rgb, damp_, 0.85 * smoothstep(3.5, 0.5, left + 2.0 * (noise(p.xz * 1.9) - 0.5)));
     a *= ebb(left, 2.2 * (noise(p.xz * 0.9) - 0.5) + noise(p.xz * 3.1) - 0.5, noise(p.xz * 6.0));
   }
