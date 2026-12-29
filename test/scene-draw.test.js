@@ -13,7 +13,7 @@ const json = (name) => JSON.parse(readFileSync(new URL(name, folder)));
 
 const BYTES = { FLOAT: 4, UNSIGNED_SHORT: 2, SHORT: 2, UNSIGNED_BYTE: 1, BYTE: 1, UNSIGNED_INT: 4, INT: 4 };
 
-const stand = () => {
+const stand = ({ stencil = true } = {}) => {
   const numbers = new Map();
   const vertexArray = () => ({ on: [], at: [], every: [] });
   const none = vertexArray();
@@ -63,6 +63,7 @@ const stand = () => {
     vertexAttribDivisor: (i, every) => { array.every[i] = every; },
     drawElementsInstanced: (mode, count, type, offset, instances) => check(instances, count),
     drawArraysInstanced: (mode, first, count, instances) => check(instances),
+    getContextAttributes: () => ({ stencil }),
     getParameter: (name) => (name === gl.ARRAY_BUFFER_BINDING ? bound : 0),
     getUniformLocation: (program, name) => ({ name }),
     getShaderParameter: () => true, getProgramParameter: () => true, getExtension: () => null,
@@ -78,8 +79,8 @@ const stand = () => {
   return { gl, refused, astray, sent, faces, painted, count: () => drawn };
 };
 
-const openScene = async () => {
-  const made = stand();
+const openScene = async (card) => {
+  const made = stand(card);
   const { gl } = made;
   const pen = new Proxy({}, { get: () => () => ({}), set: () => true });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
@@ -171,4 +172,21 @@ test('the rivers pass over every spot where what was laid for depth lies on top 
   const before = painted.slice(0, painted.findIndex(([op]) => op === 'clear'));
   assert.deepEqual(painted.filter(([op]) => op === 'writes').at(-1), ['writes', 255], 'the next clear takes every bit');
   assert.ok(before.every(([op, mask]) => op !== 'writes' || mask === 255));
+});
+
+test('on a card that gives no stencil nothing is laid for depth, and the rivers are drawn as before', async () => {
+  const masked = async (card) => {
+    const { gl, painted, scene, city } = await openScene(card);
+    const view = settle({ ...toWorld(city, { lon: -45.2752, lat: -23.5754 }), distance: 14, yaw: 72, pitch: 20 }, city);
+    scene.draw(view, momentAt(STOPS.length - 1), 0);
+    painted.length = 0;
+    scene.draw(view, momentAt(STOPS.length - 1), 0);
+    const phases = stenciled(gl, painted);
+    return { gl, marks: phases.length, rivers: phases.slice(-3).map(({ func }) => func), draws: painted.filter(([op]) => op === 'draw').length };
+  };
+  const [with_, without] = [await masked(), await masked({ stencil: false })];
+  assert.equal(with_.marks, 5, 'what is laid, the land and the three passes of the rivers');
+  assert.equal(without.marks, 4);
+  assert.ok(without.draws < with_.draws, 'what would be laid is drawn once, in its turn');
+  assert.deepEqual(without.rivers, [without.gl.GEQUAL, without.gl.EQUAL, without.gl.NOTEQUAL]);
 });

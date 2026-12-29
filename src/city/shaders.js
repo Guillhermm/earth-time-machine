@@ -1368,14 +1368,23 @@ layout(location = 2) in vec2 wideAlong;
 layout(location = 3) in vec4 upstream;
 layout(location = 4) in vec4 downstream;
 layout(location = 5) in vec2 beside;
+// 1 where the head or the foot this stretch sees is a true end (streams.js).
+layout(location = 6) in vec2 dead;
 out vec3 spot;
 flat out vec2 halves;
+// The end of a river that goes on into wide water, and the way it goes on.
+flat out vec4 meets;
+// The meters along the way on over which the water thins out.
+flat out vec2 thins;
+// The places in pts of the true ends where the creek dies away on land, the head's and the foot's; 0 for none.
+flat out vec2 stops;
 // The strip as drawn, pulled toward the eye: unlike spot, what is interpolated of it lies on the pixel's own ray.
 out vec3 drawn;
 // The stretch and two more on each side of it, so that where stretches overlap each reads the same river.
 flat out vec4 back, middle, ahead;
 flat out vec3 lowBack, lowAhead, lopBack;
-flat out vec2 sized, lopAhead;
+flat out vec3 sized;
+flat out vec2 lopAhead;
 // The water at a point of the river: the lowest ground close around it, the same for every stretch that reads that point.
 float waterAt(vec2 p) {
   float h = min(heightAt(p), min(min(heightAt(p + vec2(4.0, 0.0)), heightAt(p - vec2(4.0, 0.0))), min(heightAt(p + vec2(0.0, 4.0)), heightAt(p - vec2(0.0, 4.0)))));
@@ -1386,6 +1395,13 @@ float woodedAt(vec2 w) {
   float mapped = float(abs(texelFetch(taken, ivec2(floor(w / 8.0)), 0).r * 255.0 - ${WOODS}.0) < 0.5);
   return mapped;
 }
+// A river narrower than NARROW whose true end has wide water within 10 m goes on into it, ONWARD meters if it is on its edge.
+const float NARROW = 8.0, ONWARD = 5.0;
+// Which way the wide water lies from a point, and straight on where it cannot be told.
+vec2 toWater(vec2 p, vec2 onward) {
+  vec2 down = vec2(bankAt((p - vec2(3.0, 0.0)) / span).y - bankAt((p + vec2(3.0, 0.0)) / span).y, bankAt((p - vec2(0.0, 3.0)) / span).y - bankAt((p + vec2(0.0, 3.0)) / span).y);
+  return normalize(length(down) > 1.0 && bankAt(p / span).y > 0.0 ? down : onward + vec2(1e-6));
+}
 // The bank on the north side of the current less that on the south, at the middle of a stretch.
 float unlike(vec2 from, vec2 to, float beyond) {
   vec2 way = to - from, mid = (from + to) * 0.5;
@@ -1395,14 +1411,15 @@ float unlike(vec2 from, vec2 to, float beyond) {
 }
 void main() {
   vec2 a = ends.xy * span, b = ends.zw * span;
+  float wide = wideAlong.x * 655.35;
   back = upstream * span.xyxy;
   middle = vec4(a, b);
   ahead = downstream * span.xyxy;
   lowBack = vec3(waterAt(back.xy), waterAt(back.zw), waterAt(a));
   lowAhead = vec3(waterAt(b), waterAt(ahead.xy), waterAt(ahead.zw));
-  float size = max(distance(a, b), 0.01), wide = wideAlong.x * 655.35, rim = wide * 0.5 + 5.0, s = wideAlong.y * 65535.0;
+  float size = max(distance(a, b), 0.01), rim = wide * 0.5 + 5.0, s = wideAlong.y * 65535.0;
   bool dug = s >= 32768.0;
-  sized = vec2(wide * 0.5, mod(s, 32768.0));
+  sized = vec3(wide * 0.5, mod(s, 32768.0) * 0.1, float(dug));
   halves = beside * 655.35 * 0.5;
   float beyond = wide * 0.5 + 9.0;
   // A stretch paints no wider than itself or the ones next to it, and a narrow river is left even: the rest skip the lookups.
@@ -1410,7 +1427,45 @@ void main() {
   lopBack = broad ? vec3(unlike(back.xy, back.zw, beyond), unlike(back.zw, a, beyond), unlike(a, b, beyond)) : vec3(0.0);
   lopAhead = broad ? vec2(unlike(b, ahead.xy, beyond), unlike(ahead.xy, ahead.zw, beyond)) : vec2(0.0);
   vec2 flow = (b - a) / size;
-  float along = mix(-rim, size + rim, corner.x), across = corner.z * 2.0 * rim;
+  // Where the river is chained to nothing more, chained() repeats its last point. A creek whose end is on or beside wide
+  // water (water.webp) goes on into it, or it would stop short in a round cap.
+  bool footHere = distance(ahead.xy, b) < 0.01, headHere = distance(back.zw, a) < 0.01;
+  bool footNext = !footHere && distance(ahead.zw, ahead.xy) < 0.01, headNext = !headHere && distance(back.xy, back.zw) < 0.01;
+  vec2 foot = footHere ? b : ahead.xy, head = headHere ? a : back.zw;
+  meets = vec4(-1e6);
+  thins = vec2(0.0, 1.0);
+  // A dug channel is lined and ends where it is cut, so it does not die away into the grass.
+  stops = wide < NARROW && !dug ? vec2((headHere || headNext) && dead.x > 0.5 ? (headHere ? 2.0 : 1.0) : 0.0, (footHere || footNext) && dead.y > 0.5 ? (footHere ? 3.0 : 4.0) : 0.0) : vec2(0.0);
+  // Nor does a creek that reaches the sea: it runs whole to its end.
+  if (surveyed > 0.0 && stops.x > 0.5 && bankAt(head / span).x < 2.0) stops.x = 0.0;
+  if (surveyed > 0.0 && stops.y > 0.5 && bankAt(foot / span).x < 2.0) stops.y = 0.0;
+  float further = 0.0;
+  if (surveyed > 0.0 && wide < NARROW) {
+    // The end seen, if it is one where nothing goes on, and the way the river was heading into it.
+    bool atFoot = (footHere || footNext) && dead.y > 0.5, atHead = !atFoot && (headHere || headNext) && dead.x > 0.5;
+    if (atFoot || atHead) {
+      vec2 end = atFoot ? foot : head;
+      vec2 way = toWater(end, atFoot ? (footHere ? b - a : ahead.xy - b) : (headHere ? a - b : back.zw - a));
+      // How far on the wide water begins, if it does within reach.
+      float gap = -1.0;
+      for (int i = 0; i <= 10; i++) if (gap < 0.0 && bankAt((end + way * float(i)) / span).y <= 0.5) gap = float(i);
+      if (gap >= 0.0) {
+        // A river on the water's edge opens out over its last meters; one short of it stays whole until it gets there.
+        bool touching = bankAt(end / span).y <= 1.5;
+        meets = vec4(end + way * (touching ? 0.0 : gap), way);
+        thins = touching ? vec2(-3.0, ONWARD) : vec2(0.0, 2.0);
+        further = (touching ? ONWARD : gap + 2.0);
+        if (atFoot) stops.y = 0.0;
+        else stops.x = 0.0;
+        vec2 on = end + way * further;
+        if (atFoot && footHere) ahead = vec4(on, on);
+        else if (atFoot) ahead.zw = on;
+        else if (headHere) back = vec4(on, on);
+        else back.xy = on;
+      }
+    }
+  }
+  float along = mix(-max(rim, further), size + max(rim, further), corner.x), across = corner.z * 2.0 * rim;
   vec2 p = a + flow * along + vec2(-flow.y, flow.x) * across;
   float h = mix(lowBack.z, lowAhead.x, clamp(along / size, 0.0, 1.0));
   spot = vec3(p.x, h, p.y);
@@ -1425,14 +1480,18 @@ export const STREAM_FRAGMENT = `${COMMON.replace(LIGHT, () => groundLight(LIGHT)
 in vec3 spot, drawn;
 flat in vec4 back, middle, ahead;
 flat in vec3 lowBack, lowAhead, lopBack;
-flat in vec2 sized, lopAhead, halves;
+flat in vec3 sized;
+flat in vec2 lopAhead, halves;
+flat in vec4 meets;
+flat in vec2 thins;
+flat in vec2 stops;
 // Stretches overlap where they meet. Step 0 marks the spots any of them covers, step 1 paints each spot once,
 // step 2 gives the ground back its own depth, so nothing standing by the river is cut by the water drawn in front of it.
 uniform float step;
 uniform vec4 mouth, shoals[2];
 out vec4 color;
-const float CUT = 0.3;
-struct Near { float off, along, level; vec2 axis, flow; float woods; };
+const float CUT = 0.3, ONWARD = 5.0;
+struct Near { float off, along, level; vec2 axis, flow; float woods; vec2 course; };
 vec2 pts[6];
 float low[6], s[6], lop[5];
 void chain() {
@@ -1460,7 +1519,7 @@ float levelAt(vec2 p) {
 // The river runs along a smooth curve through the middles of the stretches, bent at each mapped point: OpenStreetMap
 // draws rivers with corners that the water does not have. Four bends are known here, enough for every spot this stretch covers.
 Near nearest(vec2 p) {
-  Near best = Near(1e9, 0.0, low[2], pts[2], normalize(pts[3] - pts[2] + 1e-6), lop[2]);
+  Near best = Near(1e9, 0.0, low[2], pts[2], normalize(pts[3] - pts[2] + 1e-6), lop[2], pts[3] - pts[2]);
   for (int k = 1; k < 5; k++) {
     vec2 p0 = (pts[k - 1] + pts[k]) * 0.5, p1 = pts[k], p2 = (pts[k] + pts[k + 1]) * 0.5;
     vec3 l = vec3((low[k - 1] + low[k]) * 0.5, low[k], (low[k] + low[k + 1]) * 0.5);
@@ -1482,7 +1541,10 @@ Near nearest(vec2 p) {
         vec2 axis = from + d * q;
         float off = distance(p, axis);
         // Ties go upstream, which every stretch that sees both agrees on.
-        if (off < best.off) best = Near(off, mix(fromAlong, toAlong, q), mix(fromLevel, toLevel, q), axis, d / size, mix(lop[k - 1], lop[k], u - 0.25 * (1.0 - q)));
+        if (off < best.off) {
+          best = Near(off, mix(fromAlong, toAlong, q), mix(fromLevel, toLevel, q), axis, d / size, mix(lop[k - 1], lop[k], u - 0.25 * (1.0 - q)),
+            mix(p1 - p0, p2 - p1, u - 0.25 * (1.0 - q)));
+        }
       }
       from = to;
       fromLevel = toLevel;
@@ -1495,6 +1557,142 @@ Near nearest(vec2 p) {
 float grit(vec2 q) {
   if (lavish < 0.5) return 0.5;
   return noise(q);
+}
+// A shallow creek under trees, seen from near: it lies sunk between banks of mud, so the ray is followed down from the level
+// of the land until it meets them or the water. x is meters across from the middle of the channel, a meters along it.
+const float SUNK = 0.34, SLOPE = 0.95;
+// Its finer grain is read only from near: at 0 nothing is read, and the middle of the noise stands for it.
+float some(vec2 q, float near) {
+  return near > 0.0 ? 0.5 + near * (noise(q) - 0.5) : 0.5;
+}
+float shore(float x, float a, float half_, float near) {
+  float north = sign(x);
+  return abs(x) - half_ - 0.75 * (noise(vec2(a * 0.45, north * 3.0 + 9.0)) - 0.5) - 0.1 * (some(vec2(a * 1.7, north * 7.0), near) - 0.5);
+}
+float bedUnder(float x, float a, float half_, float near) {
+  float up = smoothstep(0.0, SLOPE, shore(x, a, half_, near));
+  return SUNK * (up - 1.0) + 0.11 * (some(vec2(a * 2.6, x * 2.6), near) - 0.5) * up * (1.0 - up) * 4.0;
+}
+// Round things lying about, one to a cell at most: how much of one is here, the way to its middle and its own number.
+vec4 strewnAt(vec2 q, float often) {
+  vec2 id = floor(q), from = fract(q) - 0.5;
+  float own = hash(id);
+  from -= 0.3 * (vec2(fract(own * 13.7), fract(own * 29.1)) - 0.5);
+  float turn = own * 40.0;
+  from = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * from;
+  float there = float(fract(own * 7.3) > 1.0 - often) * smoothstep(0.34, 0.27, length(from * vec2(1.0, 1.55)));
+  return vec4(there, from, own);
+}
+// Where the mud of the lip gives way to the land that was there, e meters past the water.
+float lipSeen(float e, vec2 at, float near) {
+  return 1.0 - smoothstep(SLOPE * 0.8, SLOPE + 0.45, e + 0.8 * (noise(at * 2.2) - 0.5) + 0.3 * (some(at * 9.0, near) - 0.5));
+}
+// Whether the nearest point is the very end of a river: there chained() repeats the last point it knows.
+float tip(vec2 a, vec2 b, vec2 axis) {
+  return length(a - b) < 0.01 && length(axis - a) < 0.05 ? 1.0 : 0.0;
+}
+// Which way the creek runs at its nearest point. At the very end of a river the curve has no heading left, and one made up
+// there drew water straight across the channel.
+vec2 heading(vec2 course, vec2 flow) {
+  return normalize(dot(course, course) > 1e-6 ? course : flow);
+}
+// How much is left of a creek that dies away on land, this many meters short of its mapped end, negative past it.
+// It goes in ragged patches, not as a film thinning over the lawn.
+float ebb(float left, float grain, float tuft) {
+  return smoothstep(0.35, 0.65, smoothstep(-0.8, 3.5, left + grain) + 0.6 * (tuft - 0.5));
+}
+// Where two streams meet neither knows the other, so each pixel goes to whichever stretch has its water nearest, the sooner
+// the smaller this is: water before any bank, a side bank before the round end of another. A creek's water stops some 0.3 m
+// inside the mapped width, deep meters past it.
+float claimed(float deep, float beyond) {
+  float past = 0.3 - deep;
+  return past > 0.0 ? 0.5 + 0.1 * min((past + beyond) / 2.5, 1.0) : 0.5;
+}
+vec4 creek(vec3 p, vec3 look, vec2 flow, float across, float along, float half_) {
+  vec2 side = vec2(-flow.y, flow.x), ground = look.xz / max(length(look.xz), 1e-4);
+  float sideways = dot(ground, side), onward = dot(ground, flow);
+  float detail = smoothstep(40.0, 28.0, distance(p, eye));
+  int steps = detail > 0.0 ? 8 : 3;
+  float run = min(SUNK * length(look.xz) / max(-look.y, 0.02), 3.0), far = 0.0, under = -bedUnder(across, along, half_, detail), before_ = under;
+  // Down the ray until it goes below the land's own shape.
+  for (int i = 1; i <= steps; i++) {
+    far = float(i) / float(steps);
+    under = -SUNK * far - bedUnder(across + sideways * run * far, along + onward * run * far, half_, detail);
+    if (under <= 0.0) break;
+    before_ = under;
+  }
+  if (under <= 0.0) far -= 1.0 / float(steps) * clamp(-under / max(before_ - under, 1e-4), 0.0, 1.0);
+  float x = across + sideways * run * far, a = along + onward * run * far, e = shore(x, a, half_, detail);
+  vec3 at = vec3(p.x + ground.x * run * far, p.y, p.z + ground.y * run * far);
+  float sunlit = sunAt(at, vec3(0.0, 1.0, 0.0));
+  vec2 q = vec2(a, x);
+  float fine = smoothstep(40.0, 12.0, distance(at, eye));
+  if (e <= 0.0) {
+    float deep = 0.015 + 0.26 * smoothstep(0.1, 1.2, -e);
+    vec3 bed = mix(vec3(0.26, 0.2, 0.1), vec3(0.55, 0.45, 0.25), noise(q * 2.3)) * (0.8 + 0.4 * some(q * 9.0, detail));
+    vec4 pebble = strewnAt(q * 5.5, 0.55);
+    bed = mix(bed, mix(vec3(0.2, 0.19, 0.14), vec3(0.45, 0.39, 0.27), fract(pebble.w * 3.1)) * (1.0 + 0.7 * pebble.y), pebble.x * fine);
+    vec4 leaf = strewnAt(q * 7.0 + 3.0, 0.2);
+    bed = mix(bed, vec3(0.3, 0.14, 0.04), leaf.x * fine * 0.8);
+    vec3 through = exp(-deep * vec3(2.4, 2.8, 5.5));
+    vec3 body = (bed * through + vec3(0.07, 0.085, 0.035) * (1.0 - through)) * lightOn(at, vec3(0.0, 1.0, 0.0), sunlit);
+    vec2 wave = vec2((a - time * 0.25) * 2.2, x * 3.4);
+    vec2 slope = vec2(0.0);
+    if (detail > 0.0) {
+      float h = noise(wave) + 0.4 * noise(wave * 2.7 + 5.0);
+      slope = vec2(noise(wave + vec2(0.1, 0.0)) + 0.4 * noise((wave + vec2(0.1, 0.0)) * 2.7 + 5.0), noise(wave + vec2(0.0, 0.1)) + 0.4 * noise((wave + vec2(0.0, 0.1)) * 2.7 + 5.0)) - h;
+      slope *= 0.55 * detail * smoothstep(60.0, 8.0, distance(at, eye));
+    }
+    vec3 n = normalize(vec3(-(flow.x * slope.x + side.x * slope.y), 1.0, -(flow.y * slope.x + side.y * slope.y)));
+    vec3 up = reflect(look, n);
+    // Above a creek stand its banks and the crowns, with the sky in the gaps between them.
+    vec2 over = at.xz + up.xz / max(up.y, 0.15) * 5.0;
+    float crowns = noise(over * 0.55) * 0.65 + some(over * 2.1, detail) * 0.35;
+    vec3 leaves = mix(vec3(0.035, 0.06, 0.015), vec3(0.2, 0.29, 0.08), smoothstep(0.25, 0.75, some(over * 3.3, detail))) * (0.6 + 0.6 * sunlit);
+    vec3 sky = mix(haze * 0.9, zenith, clamp(up.y * 1.6, 0.0, 1.0));
+    vec3 above = mix(leaves, sky, smoothstep(0.43, 0.6, crowns) * smoothstep(0.1, 0.45, up.y));
+    // Water takes more of what stands over it than a mirror law alone gives, or from above it reads as a hole. The shallows
+    // stay clear to the bed.
+    float mirror = min(0.04 + 0.96 * pow(1.0 - max(dot(-look, n), 0.0), 4.0) + 0.22 * smoothstep(0.1, 0.6, -e), 0.7);
+    vec3 c = mix(body, above, mirror);
+    c += vec3(1.0, 0.95, 0.8) * pow(max(dot(up, sun), 0.0), 300.0) * sunlit * 0.8;
+    // A broken thread of light where the surface climbs the mud, and stones that stand out of the shallows.
+    c += sky * 0.25 * smoothstep(-0.05, -0.01, e) * smoothstep(0.55, 0.8, some(q * 7.0, detail));
+    vec4 standing = strewnAt(q * vec2(3.0, 3.6) + 11.0, 0.3 * smoothstep(-0.4, -0.05, e));
+    vec3 top = mix(vec3(0.2, 0.19, 0.16), vec3(0.46, 0.41, 0.32), fract(standing.w * 5.7)) * (0.8 + 0.4 * some(q * 14.0, detail)) * (1.0 + 0.9 * standing.z);
+    c = mix(c, top * lightOn(at, vec3(0.0, 1.0, 0.0), sunlit), standing.x * fine);
+    return vec4(c, 1.0);
+  }
+  float up = smoothstep(0.0, SLOPE, e);
+  // Mud pales as it dries, up from a wet glossy foot whose height wanders.
+  float dried = up + 0.2 * (noise(q * 1.6) - 0.5);
+  vec3 soil = mix(mix(vec3(0.14, 0.1, 0.055), vec3(0.3, 0.22, 0.12), smoothstep(0.08, 0.3, dried)), vec3(0.48, 0.39, 0.25), smoothstep(0.3, 0.75, dried));
+  soil *= 0.65 + 0.45 * noise(q * 4.0) + 0.25 * fine * some(q * 23.0, detail);
+  // Roots that the current laid bare run down the slope, lit along one side.
+  if (detail > 0.0) {
+    float wind = a * 3.1 + 1.4 * noise(vec2(a * 0.8, e * 2.4));
+    float root = smoothstep(0.09, 0.03, abs(noise(vec2(wind, e * 0.7 + 4.0)) - 0.5)) * smoothstep(0.08, 0.25, up) * smoothstep(0.95, 0.7, up);
+    float lit = smoothstep(0.09, 0.03, abs(noise(vec2(wind - 0.09, e * 0.7 + 4.0)) - 0.5));
+    soil = mix(soil, mix(vec3(0.11, 0.08, 0.05), vec3(0.34, 0.25, 0.15), lit), root * detail);
+  }
+  vec4 stone = strewnAt(q * vec2(3.0, 3.6) + 11.0, 0.3 * smoothstep(0.75, 0.15, up) + 0.08);
+  vec3 rock = mix(vec3(0.19, 0.18, 0.15), vec3(0.42, 0.37, 0.29), fract(stone.w * 5.7)) * (0.8 + 0.4 * some(q * 14.0, detail));
+  rock = mix(rock * 0.45, rock, smoothstep(0.02, 0.2, up)) * (1.0 + 0.9 * stone.z);
+  soil = mix(soil, rock, stone.x);
+  vec4 leaf = strewnAt(q * 9.0, 0.3 * smoothstep(0.3, 0.8, up));
+  soil = mix(soil, mix(vec3(0.33, 0.17, 0.05), vec3(0.45, 0.34, 0.1), fract(leaf.w * 11.0)) * (0.8 + 0.8 * abs(leaf.z)), leaf.x * fine);
+  // Grass hangs over the lip in tufts, its blades down the slope.
+  float tuft = noise(vec2(a * 1.4, sign(x) * 5.0));
+  float blade = detail > 0.0 ? mix(0.5, noise(vec2(a * 34.0 + e * 11.0 * (noise(vec2(a * 3.0, 2.0)) - 0.5), e * 7.0)), detail) : 0.5;
+  float grown = smoothstep(-0.04, 0.04, up + 1.6 * (tuft - 0.5) + 0.5 * (blade - 0.5) + 0.5 * (some(q * 11.0, detail) - 0.5) - 0.6);
+  vec3 green = mix(vec3(0.07, 0.11, 0.025), vec3(0.27, 0.36, 0.09), 0.6 * blade + 0.4 * some(q * 17.0, detail)) * (0.8 + 0.4 * some(q * 6.0, detail));
+  soil = mix(soil, green, grown);
+  // The slope faces the water, so one bank takes the sun and the other stands in its own shade.
+  float steep = SUNK / SLOPE * 3.5 * up * (1.0 - up) + 0.1;
+  vec3 n = normalize(vec3(-sign(x) * side.x * steep, 1.0, -sign(x) * side.y * steep));
+  vec3 c = soil * lightOn(at, n, sunlit) * (0.85 + 0.15 * smoothstep(0.0, 0.35, up));
+  c += haze * 0.18 * smoothstep(0.14, 0.0, up) * smoothstep(0.4, 0.8, some(q * 11.0, detail));
+  return vec4(c, lipSeen(e, at.xz, detail));
 }
 void main() {
   vec3 dir = normalize(drawn - eye);
@@ -1521,20 +1719,37 @@ void main() {
   if (atMouth > 0.0) seaward += 9.0 * (noise(p.xz * 0.09) - 0.5) + 4.0 * (grit(p.xz * 0.35 + 7.0) - 0.5);
   float spread = atMouth * smoothstep(-32.0, 0.0, seaward);
   deep += 3.5 * spread;
+  // Over its last meters into wide water the banks open, and water and banks thin out over the other's.
+  float past_ = dot(p.xz - meets.xy, meets.zw), joining = distance(p.xz, meets.xy) < 2.0 * ONWARD ? smoothstep(thins.x, thins.y, past_ + 1.5 * (noise(p.xz * 0.9) - 0.5)) : 0.0;
   // It waves a little over some meters.
   if (sandy > 0.0) deep += sandy * 0.45 * (noise(vec2(along / 6.0, north * 5.0)) - 0.5);
   if (deep < -1.8 - 4.0 * spread - 2.4 * sandy) discard;
+  // Only narrow streams, away from sand and mouth, and only near enough to tell; the light modes keep the plain strip, and so
+  // do canals, drains and ditches, which are dug and lined more often than not.
+  float close = lavish * float(sandy + atMouth < 0.001) * (1.0 - smoothstep(2.6, 3.6, reach)) * (1.0 - smoothstep(120.0, 220.0, t)) * float(moment.z <= 0.0) * float(sized.z < 0.5);
   if (step > 1.5) {
     // The water stands in depth only where it is drawn: past its edge a rock lower than the water's level would be hidden behind
     // water nobody sees.
     vec4 ground = seen(vec3(p.x, deep > 0.0 ? min(heightAt(p.xz), p.y) : heightAt(p.xz), p.z));
+    // A creek lies below that ground: its depth goes down with it, along the ray, so what stands in it is seen to the water.
+    if (close > 0.0 && deep > 0.0 && dir.y < -0.05) ground = seen(eye + dir * ((min(heightAt(p.xz), p.y) - (SUNK - 0.2) - eye.y) / dir.y));
     gl_FragDepth = clamp(ground.z / ground.w * 0.5 + 0.5, 0.0, 1.0);
     color = vec4(0.0);
     return;
   }
   // The ground is drawn in triangles 28 m wide, which bridge a narrow bed. The water is pulled halfway to the eye to stand above them,
   // and ground that truly rises between it and the eye hides it all the same.
-  float near = t * 0.5;
+  // How far past the round end of a river this is. Only at a true end: round a bend too the nearest point can lie at a slant.
+  float ends = max(max(tip(pts[0], pts[1], axis), tip(pts[1], pts[2], axis)), max(tip(pts[2], pts[3], axis), max(tip(pts[3], pts[4], axis), tip(pts[4], pts[5], axis))));
+  float beyond = ends * abs(dot(p.xz - axis, flow));
+  // Toward a true end on land the channel narrows, and past what is left of it grass and earth break through.
+  float left = 1e3;
+  if (stops.x > 0.5) left = along - (stops.x > 1.5 ? s[2] : s[1]);
+  if (stops.y > 0.5) left = min(left, (stops.y > 3.5 ? s[4] : s[3]) - along);
+  left -= beyond;
+  float thread = left < 7.0 ? mix(0.15, 1.0, smoothstep(-0.5, 6.0, left + 1.6 * (noise(p.xz * 0.7) - 0.5))) : 1.0;
+  deep -= reach * (1.0 - thread);
+  float near = t * (close > 0.0 ? claimed(deep, beyond) : 0.5);
   vec4 q = seen(eye + dir * max(near, 0.2));
   gl_FragDepth = clamp(q.z / q.w * 0.5 + 0.5 - (step > 0.5 ? 2e-7 : 0.0), 0.0, 1.0);
   if (step < 0.5) {
@@ -1546,13 +1761,13 @@ void main() {
     return;
   }
   float low2 = 0.26 + 0.16 * (1.0 - north);
-  float scarp = sandy * smoothstep(low2, low2 + 0.22, noise(vec2(along / 42.0, 3.3 + north * 7.7)));
+  float scarp = sandy > 0.0 ? sandy * smoothstep(low2, low2 + 0.22, noise(vec2(along / 42.0, 3.3 + north * 7.7))) : 0.0;
   // The current ate a step a hand high into the bank. Its face shows on the far side; on the near side its top hides the water's edge.
   vec2 outward = (p.xz - axis) / max(off, 1e-3);
   vec2 toEye = normalize(eye.xz - p.xz + 1e-4);
   float facing = dot(-outward, toEye), lean = max(-dir.y, 0.03) / sqrt(max(1.0 - dir.y * dir.y, 1e-4));
   // Across a beach the step is the edge of the berm, which at low water stands twice as high over the bed.
-  float tall = mix(CUT * (1.0 + strand(bank, p.y)), mix(0.03, 0.2, scarp * (0.25 + 1.0 * noise(vec2(along / 7.0, north * 3.0 + 1.0)) + 0.5 * (grit(vec2(along / 1.1, 5.0)) - 0.5))), sandy) * (1.0 - atMouth * smoothstep(-24.0, -6.0, seaward));
+  float tall = mix(CUT * (1.0 + strand(bank, p.y)), sandy > 0.0 ? mix(0.03, 0.2, scarp * (0.25 + 1.0 * noise(vec2(along / 7.0, north * 3.0 + 1.0)) + 0.5 * (grit(vec2(along / 1.1, 5.0)) - 0.5))) : 0.0, sandy) * (1.0 - atMouth * smoothstep(-24.0, -6.0, seaward));
   // The sand thins to nothing where the scarp turns away from the eye, and from above it may slump some meters.
   float face = min(tall * mix(abs(facing), smoothstep(0.0, 0.5, facing), sandy) / lean, mix(1.5, 2.4, sandy));
   // Its top breaks every meter or two, while the foot stays with the water, so it is not drawn like a rail.
@@ -1582,18 +1797,19 @@ void main() {
   depthm *= (1.0 - smoothstep(0.0, 0.65, bars[0])) * (1.0 - 0.92 * bars[1]);
   still = atMouth;
   // Narrow streams run faster than broad rivers.
-  vec3 c = brook(p, flow, vec2(along, across), mix(0.9, 0.35, smoothstep(2.0, 12.0, reach)), depthm, woodsAt);
+  vec3 c = close < 1.0 ? brook(p, flow, vec2(along, across), mix(0.9, 0.35, smoothstep(2.0, 12.0, reach)), depthm, woodsAt) : vec3(0.0);
   // Behind a sandy bank the water thins out into the wet sand.
   float soft = pixel + 2.5 * spread + 0.8 * sandy * float(facing < 0.0);
   float water = smoothstep(edge - soft, edge + soft, deep) * mix(smoothstep(-11.0, 0.0, bank.x), 1.0, atMouth);
   // Out of the water the bar is sand like that of the banks, damp at its edges and a little drier along its back.
   // The flat is lit as level ground is, so sand laid over the river takes the same light and meets it without a seam.
-  float sunlit = sunAt(p, vec3(0.0, 1.0, 0.0));
-  vec3 lit = lightOn(p, vec3(0.0, 1.0, 0.0), sunlit);
+  bool level = close < 1.0 || left < 6.0;
+  float sunlit = level ? sunAt(p, vec3(0.0, 1.0, 0.0)) : 0.0;
+  vec3 lit = level ? lightOn(p, vec3(0.0, 1.0, 0.0), sunlit) : vec3(0.0);
   c *= mix(vec3(0.74, 0.80, 0.86), vec3(1.0), sunlit);
-  c = mix(c, mix(SAND_SOAKED, SAND_DAMP, smoothstep(0.6, 1.0, bars[0])) * lit * (0.95 + 0.1 * grit(p.xz * 3.0)), smoothstep(0.08, 0.75, bars[0]) * water);
+  if (bars[0] > 0.0) c = mix(c, mix(SAND_SOAKED, SAND_DAMP, smoothstep(0.6, 1.0, bars[0])) * lit * (0.95 + 0.1 * grit(p.xz * 3.0)), smoothstep(0.08, 0.75, bars[0]) * water);
   // The face of the step: wet sand standing up, lit or not by the sun.
-  vec3 wall = SAND_SOAKED * (0.85 + 0.3 * grit(p.xz * vec2(3.0, 0.7))) * lightOn(p, normalize(vec3(-outward.x, 0.25, -outward.y)), sunlit);
+  vec3 wall = close < 1.0 ? SAND_SOAKED * (0.85 + 0.3 * grit(p.xz * vec2(3.0, 0.7))) * lightOn(p, normalize(vec3(-outward.x, 0.25, -outward.y)), sunlit) : vec3(0.0);
   float cut = smoothstep(-seen - pixel, -seen + pixel, deep) * (1.0 - water) * float(seen > 0.01);
   if (sandy > 0.0) {
     // A scarp is a low wall of wet sand, dark in the shade of its own lip, crumbled in streaks. It sinks into the slope at both ends.
@@ -1605,7 +1821,7 @@ void main() {
     cut *= mix(1.0, smoothstep(0.02, 0.12, scarp) * (1.0 - smoothstep(edge - pixel, edge + pixel, deep)), sandy);
   }
   // Before any paving, a stream's bank is earth that grass comes down from the lip.
-  if (moment.x <= ${PAST}.0 && sandy < 1.0) {
+  if (moment.x <= ${PAST}.0 && sandy < 1.0 && close < 1.0) {
     float grown = smoothstep(0.4, 0.6, noise(p.xz * 1.7) + 0.3 * (grit(p.xz * 7.0) - 0.5));
     vec3 earthen = mix(vec3(0.36, 0.27, 0.17), vec3(0.31, 0.38, 0.17), grown) * (0.8 + 0.4 * grit(p.xz * 9.0));
     wall = mix(earthen * lit, wall, sandy);
@@ -1620,8 +1836,28 @@ void main() {
   if (moment.z > 0.0) a *= smoothstep(0.2, 0.7, p.y - moment.z);
   float kept = 1.0 - atMouth * smoothstep(-24.0, 6.0, seaward);
   a *= kept;
+  if (a < 0.003) { if (close <= 0.0) discard; }
+  vec3 rgb = close < 1.0 ? (hazed(shaded(c, p, 0.2), p) * water + hazed(shaded(wall, p, 0.2), p) * cut) / max(water + cut + damp, 1e-4) : vec3(0.0);
+  if (close > 0.0) {
+    // Its banks are read along the curve's own heading, or they step where one chord hands over to the next.
+    vec2 course = heading(at.course, flow);
+    // Past the end of a river the distance to it runs in circles, and rings with it: there the bank is read by the ground.
+    bool over = beyond > 0.0;
+    vec2 aside = p.xz - axis;
+    vec4 near_ = creek(p, dir, course, over ? dot(aside, vec2(-course.y, course.x)) : across < 0.0 ? -off : off, over ? along + dot(aside, course) : along, max(reach + shift - 0.3, 0.35) * thread + 1.8 * joining);
+    rgb = mix(rgb, hazed(shaded(near_.rgb, p, 0.2), p), close);
+    a = mix(a, near_.a * fade, close);
+  }
+  // Past a true end water and bank give way to the ground, along a ragged line.
+  float ended = 1.0 - smoothstep(0.35, 1.1, beyond * (1.0 + 0.6 * (noise(p.xz * 2.1) - 0.5)));
+  a *= ended * (1.0 - joining);
+  if (left < 6.0) {
+    // What is left of the water sinks into damp earth before the grass takes over.
+    vec3 damp_ = hazed(shaded(vec3(0.2, 0.15, 0.08) * (0.7 + 0.6 * noise(p.xz * 4.3)) * lit, p, 0.2), p);
+    rgb = mix(rgb, damp_, 0.85 * smoothstep(3.5, 0.5, left + 2.0 * (noise(p.xz * 1.9) - 0.5)));
+    a *= ebb(left, 2.2 * (noise(p.xz * 0.9) - 0.5) + noise(p.xz * 3.1) - 0.5, noise(p.xz * 6.0));
+  }
   if (a < 0.003) discard;
-  vec3 rgb = (hazed(shaded(c, p, 0.2), p) * water + hazed(shaded(wall, p, 0.2), p) * cut) / max(water + cut + damp, 1e-4);
   color = vec4(rgb, a);
 }`;
 
@@ -2751,10 +2987,13 @@ vec3 glazed(vec3 base, vec2 q, vec3 p, vec3 n) {
 }
 // Smooth painted plaster: only the broad waves the trowel leaves. Its cracks are pieces of the mesh (detail.js).
 float trowelled(vec2 q, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
-  if (mid <= 0.0) return 0.0;
-  vec2 r = q * vec2(3.0, 4.5);
-  float here = noise(r);
-  n = normalize(n - (along * (noise(r + vec2(0.3, 0.0)) - here) + across * (noise(r + vec2(0.0, 0.3)) - here)) * mid * 0.16);
+#ifndef PLAIN
+  if (mid > 0.0) {
+    vec2 r = q * vec2(3.0, 4.5);
+    float here = noise(r);
+    n = normalize(n - (along * (noise(r + vec2(0.3, 0.0)) - here) + across * (noise(r + vec2(0.0, 0.3)) - here)) * mid * 0.16);
+  }
+#endif
   return 0.0;
 }
 // Old paint by the sea: washed nearly white over large stretches, and come away in dark patches with a ragged rim.
@@ -2778,17 +3017,32 @@ vec3 clouded(vec3 c, vec2 q) {
   float splash = smoothstep(0.85, 0.05, q.y - 0.45 * noise(q * vec2(1.7, 3.0) + 13.0) - 0.16 * noise(q * 11.0));
   return mix(c, c * vec3(0.68, 0.56, 0.41), splash * 0.85);
 }
+// Lumps of mortar thrown on by the trowel, two sizes of them, each on its own slant so that no lattice shows, and each
+// fading out before a pixel grows as wide as it is.
+float roughcast(vec2 q, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
+#ifdef PLAIN
+  return 0.0;
+#else
+  float pixel = max(fwidth(q.x), fwidth(q.y));
+  float big = smoothstep(0.032, 0.012, pixel), fine = smoothstep(0.013, 0.005, pixel);
+  float broad = (noise(q * 4.3 + 2.0) - 0.5) * 0.8;
+  if (big + fine <= 0.0) return broad;
+  vec2 r = mat2(0.86, 0.5, -0.5, 0.86) * q * 24.0 + 0.6 * noise(q * 9.0), s = mat2(0.6, -0.8, 0.8, 0.6) * q * 57.0;
+  float lump = noise(r), grit = noise(s);
+  vec2 turned = (vec2(noise(r + vec2(0.3, 0.0)), noise(r + vec2(0.0, 0.3))) - lump) * 1.5 * big;
+  vec2 slope = mat2(0.86, -0.5, 0.5, 0.86) * turned + (vec2(noise(s + vec2(0.3, 0.0)), noise(s + vec2(0.0, 0.3))) - grit) * 0.9 * fine;
+  n = normalize(n - along * slope.x - across * slope.y);
+  return (lump - 0.5) * 1.1 * big + (grit - 0.5) * 0.8 * fine + broad;
+#endif
+}
 // Turns the normal by the lumps of wood, clay or concrete and returns their grain.
 float relief(vec2 q, float kind, float near, float mid, vec3 along, vec3 across, inout vec3 n) {
 #ifndef FLOOR
+  if (abs(kind - ${DETAIL_ROLE.roughcast.toFixed(5)}) < 0.02) return roughcast(q, near, mid, along, across, n);
   if (kind < 16.2) return trowelled(q, near, mid, along, across, n);
   if (kind < 16.5) {
     trowelled(q, near, mid, along, across, n);
-#ifdef PLAIN
     return finished(q, along, n, 2.2);
-#else
-    return finished(q, along, n, 2.2);
-#endif
   }
 #endif
   if (near <= 0.0) return 0.0;

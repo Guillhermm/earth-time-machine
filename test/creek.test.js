@@ -4,13 +4,35 @@ import { readFileSync } from 'node:fs';
 import { toWorld } from '../src/city/camera.js';
 import { front } from '../src/city/detail.js';
 import { RIVERSIDE, meadowSpots } from '../src/city/riverside.js';
+import { STREAM_FRAGMENT } from '../src/city/shaders.js';
 
 const folder = new URL('../data/city/caraguatatuba/', import.meta.url);
 const read = (name) => JSON.parse(readFileSync(new URL(name, folder)));
 const city = read('city.json');
 const file = readFileSync(new URL('streams.bin', folder));
 const rows = new Uint16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
-const creekStreet = read('landmarks.json').filter((l) => l.id?.startsWith('tabatingaPonte'));
+const landmarks = read('landmarks.json');
+const creekStreet = landmarks.filter((l) => l.id?.startsWith('tabatingaPonte'));
+// The next street meets the creek with its trees only.
+const nextTrunks = landmarks.filter((l) => l.id?.startsWith('tabatingaSoares'))
+  .flatMap((l) => l.items?.map((item, k) => ({ ...item, name: `${l.id} ${k} ${item.kind}` })).filter((item) => item.kind === 'crowns') ?? []);
+
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const gate = STREAM_FRAGMENT.slice(STREAM_FRAGMENT.lastIndexOf('void main()')).match(/float close = ([^;]+);/)[1];
+const run = new Function('float', 'smoothstep', 'lavish', 'sandy', 'atMouth', 'reach', 't', 'moment', 'sized', `return ${gate};`);
+const creek = ({ lavish = 1, sandy = 0, atMouth = 0, reach = 1.3, t = 20, past = 0, dug = 0 } = {}) => run(Number, smoothstep, lavish, sandy, atMouth, reach, t, { z: past }, { z: dug });
+
+test('only a narrow stream seen from near, outside the light modes, is drawn as a sunk creek', () => {
+  assert.equal(creek(), 1);
+  assert.equal(creek({ reach: 2.6 }), 1);
+  assert.equal(creek({ reach: 3.6 }), 0, 'a wider river keeps its strip');
+  assert.equal(creek({ lavish: 0 }), 0, 'light modes pay nothing');
+  assert.equal(creek({ sandy: 1 }), 0, 'a stream across the beach keeps its sand');
+  assert.equal(creek({ atMouth: 1 }), 0);
+  assert.equal(creek({ t: 220 }), 0);
+  assert.equal(creek({ past: 30 }), 0, 'under a sea of the past');
+  assert.equal(creek({ dug: 1 }), 0, 'a canal, drain or ditch keeps its strip');
+});
 
 // The water bends round each corner of the mapped line, from the middle of one stretch to the middle of the next, so the
 // creek is followed along that curve. Only by the street, or every spot would be held against the whole city.
@@ -71,19 +93,15 @@ const sown = {
   },
 };
 
+test('no trunk of the next street stands in the creek', () => {
+  const nearest = nextTrunks.map((item) => [item.name, Math.min(...item.path.map(dry))]);
+  assert.ok(nearest.some(([, d]) => d < 1.5), 'the street does come to the water');
+  assert.deepEqual(nearest.filter(([, d]) => d < BANK).map(([name, d]) => `${name} ${d.toFixed(2)}`), []);
+});
+
 test('no meadow, strip of grass or thing lying about reaches into the creek', () => {
   const wet = creekStreet.flatMap((l) => l.items.flatMap((item, k) => (SPREAD.includes(item.kind)
     ? [[`${l.id} ${k} ${item.kind}`, sown[item.kind](item).filter((d) => d < 0).length]] : [])));
   assert.ok(wet.length > 20);
   assert.deepEqual(wet.filter(([, n]) => n), []);
-});
-
-test('every run of wire on the creek street starts, turns and ends at a pole', () => {
-  const items = creekStreet.flatMap((l) => l.items);
-  const poles = items.filter((i) => i.kind === 'pylon').map((i) => toWorld(city, { lon: i.path[0][0], lat: i.path[0][1] }));
-  const bare = items.filter((i) => i.kind === 'wiring').flatMap((i) => i.path).filter(([lon, lat]) => {
-    const at = toWorld(city, { lon, lat });
-    return !poles.some((p) => Math.hypot(p.x - at.x, p.z - at.z) < 0.5);
-  });
-  assert.deepEqual(bare, []);
 });

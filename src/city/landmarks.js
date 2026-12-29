@@ -4,7 +4,7 @@ import { DETAIL_ROLE, capping, doorIn, front, pierced as walled, tiles, windowIn
 import { blob, box, ears, lathe, pierced, plain, quad, rod, skin, slab, tri, trim, turned } from './shapes.js';
 import { SHRUB } from './grove.js';
 import { bridge } from './bridges.js';
-import { shrubbery, streetscape } from './street.js';
+import { frayed, shrubbery, streetscape } from './street.js';
 
 // Places built one by one after photos. Each model looks along x and stands on y = 0.
 // floor is paving laid on the ground, body is what stands. In a model that lies along the ground every corner takes the height of its
@@ -1261,18 +1261,73 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
   });
   return bared(placed);
 };
-// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's.
+// How far past its own path an item may grow: the yards of a row go back much farther than a strip of grass is wide.
 const BESIDE = 30;
+const ALONGSIDE = 10;
+// The side of the squares the rings are filed in, so that an item is weighed only against those around it.
+const SQUARE = 32;
+const filed = (boxes) => {
+  const squares = new Map();
+  boxes.forEach((box) => {
+    for (let i = Math.floor(box.across[0] / SQUARE); i <= Math.floor(box.across[1] / SQUARE); i++) {
+      for (let j = Math.floor(box.along[0] / SQUARE); j <= Math.floor(box.along[1] / SQUARE); j++) {
+        const key = i * 65536 + j;
+        if (squares.has(key)) squares.get(key).push(box);
+        else squares.set(key, [box]);
+      }
+    }
+  });
+  return (west, east, north, south) => {
+    const found = new Set();
+    for (let i = Math.floor(west / SQUARE); i <= Math.floor(east / SQUARE); i++) {
+      for (let j = Math.floor(north / SQUARE); j <= Math.floor(south / SQUARE); j++) {
+        for (const box of squares.get(i * 65536 + j) ?? []) {
+          if (box.across[1] > west && box.across[0] < east && box.along[1] > north && box.along[0] < south) found.add(box);
+        }
+      }
+    }
+    return [...found];
+  };
+};
+const WALLS = { limewall: 0.22, rendered: 0.2, blockwork: 0.2, boards: 0.1, stones: 0.34, clipped: 0.6, dumpster: 1.1, louvers: 0.1, porch: 0.3 };
+const GROWN = new Set(['grass', 'verge', 'foot', 'meadow']);
+const extent = (points, k) => {
+  let [low, high] = [Infinity, -Infinity];
+  for (const at of points) [low, high] = [Math.min(low, at[k]), Math.max(high, at[k])];
+  return [low, high];
+};
+// The blades behind a turfed row keep off what any street paves or wears bare there, its own or a neighbor's. Neither they
+// nor the tufts of a strip of grass come up through a wall, the skip or a building, whichever entry it belongs to.
 const bared = (placed) => {
-  const patches = placed.flatMap(({ x, z, items = [] }) => items
-    .filter(({ kind, surface, color }) => kind === 'ground' && surface !== 'lawn' && (surface || color?.[0] >= color?.[1]))
-    .map(({ path }) => path.map(([a, b]) => [a + x, b + z])));
-  return placed.map((one) => (!one.items?.some(({ style }) => style?.turf) ? one : {
+  const shifted = (keep) => placed.flatMap(({ x, z, items = [] }) => items.filter(keep).map((item) => ({ item, path: item.path.map(([a, b]) => [a + x, b + z]) })));
+  // Each ring is boxed once: every strip of grass is weighed against every one of them as the city opens.
+  const boxed = (ring) => ({ ring, across: extent(ring, 0), along: extent(ring, 1) });
+  const patches = shifted(({ kind, surface, color }) => kind === 'ground' && surface !== 'lawn' && (surface || color?.[0] >= color?.[1]))
+    .map(({ item, path }) => ({ ...boxed(path), drawn: item.ragged ? frayed(path, item.ragged) : path }));
+  const walls = shifted(({ kind, path }) => kind in WALLS && path?.length === 2).map(({ item, path: [[ax, az], [bx, bz]] }) => {
+    const out = (item.thick ?? WALLS[item.kind]) / 2 / Math.hypot(bx - ax, bz - az);
+    const [dx, dz] = [(bz - az) * out, (ax - bx) * out];
+    return boxed([[ax + dx, az + dz], [bx + dx, bz + dz], [bx - dx, bz - dz], [ax - dx, az - dz]]);
+  });
+  const houses = shifted(({ kind, path }) => kind === 'shed' || ((kind === 'villa' || kind === 'flats') && path?.length === 2)).map(({ item: { kind, deep = kind === 'flats' ? 9 : 6 }, path }) => {
+    if (kind === 'shed') return boxed(path);
+    const F = front(...path);
+    return boxed([[0, 0], [F.long, 0], [F.long, -deep], [0, -deep]].map(([s, out]) => [F.at(s, out, 0)[0], F.at(s, out, 0)[2]]));
+  });
+  const [floors, standing, solid] = [filed(patches), filed(walls), filed([...walls, ...houses])];
+  const sown = (item) => item.style?.turf || item.mown || GROWN.has(item.kind);
+  return placed.map((one) => (!one.items?.some(sown) ? one : {
     ...one,
-    items: one.items.map((item) => (!item.style?.turf ? item : {
-      ...item,
-      bare: patches.filter(([[px, pz]]) => item.path.some(([a, b]) => Math.hypot(px - one.x - a, pz - one.z - b) < BESIDE)).map((ring) => ring.map(([px, pz]) => [px - one.x, pz - one.z])),
-    })),
+    items: one.items.map((item) => {
+      if (!sown(item)) return item;
+      const [[west, east], [north, south]] = [0, 1].map((k) => extent(item.path, k).map((v) => v + (k ? one.z : one.x)));
+      const grown = GROWN.has(item.kind);
+      const reach = grown ? ALONGSIDE : BESIDE;
+      const near = (of) => of(west - reach, east + reach, north - reach, south + reach).map(({ ring, drawn }) => (item.mown ? drawn ?? ring : ring).map(([px, pz]) => [px - one.x, pz - one.z]));
+      // A mown lawn runs into the earth of a yard, so it is told walls from floors, and takes the floors by their drawn edge.
+      if (item.mown) return { ...item, bare: near(floors), solid: near(solid) };
+      return grown ? { ...item, solid: near(solid) } : { ...item, bare: [...near(floors), ...near(standing)] };
+    }),
   }));
 };
 

@@ -301,7 +301,7 @@ test('a surface takes one comparison a map, and only the mask takes many', () =>
 test('water in a shadow is darker than water in the sun', () => {
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
   const { STREAM_FRAGMENT } = SHADERS;
-  assert.match(STREAM_FRAGMENT, /float sunlit = sunAt\(p, vec3\(0\.0, 1\.0, 0\.0\)\);/);
+  assert.match(STREAM_FRAGMENT, /float sunlit = level \? sunAt\(p, vec3\(0\.0, 1\.0, 0\.0\)\) : 0\.0;/);
   const shade = STREAM_FRAGMENT.match(/\n  (c \*= mix\(vec3\([^)]*\), vec3\(1\.0\), sunlit\);)/)[1];
   const water = (sunlit) => compile(STREAM_FRAGMENT, [], { mix }).run(shade, { c: [1, 1, 1], sunlit }, ['c']).c;
   water(0).forEach((v, i) => assert.ok(v < water(1)[i] - 0.1, `channel ${i}`));

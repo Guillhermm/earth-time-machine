@@ -226,6 +226,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   const breathe = breather(progress);
   const gl = canvas.getContext('webgl2', { antialias: !light, alpha: false, stencil: true, powerPreference: 'high-performance' });
   if (!gl) return null;
+  // A device may give no stencil even when asked. Nothing would then keep the rivers off what is laid for depth.
+  const { stencil } = gl.getContextAttributes();
   // The light modes compile the surfaces as they were before the tiles, so that they pay nothing for them.
   const inMode = (shader) => (light ? shader.replace('\n', '\n#define PLAIN 1\n') : shader);
   const defined = (shader, name) => shader.replace('\n', `\n#define ${name} 1\n`);
@@ -513,8 +515,8 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
   // The strips read the same joints: inRuns points them at its buffer, so they only need enabling.
   gl.bindVertexArray(strips.array);
   [4, 5].forEach((i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
-  const streamCells = cellsOf(chained(streams), STRIDE, city);
-  const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28]];
+  const streamCells = cellsOf(chained(streams, city), STRIDE, city);
+  const stretches = streamCells.sorted, reaches = [[4, 0], [2, 8], [4, 12], [4, 20], [2, 28], [2, 32]];
   const stream = mesh(flat, stretches, reaches, STRIDE * 2);
   const bridge = mesh(deckMesh(), long, [[4, 0], [2, 8]], 12);
   const [tree, roughTree] = [false, true].map((coarse) => mesh(treeMesh(coarse)));
@@ -1027,7 +1029,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     // The walls lay their depth first: ground, shadows and trees behind them are then never shaded, which on a street of
     // walls is most of the ground. They are painted later in their turn.
     const layWalls = () => {
-      if (!surveyed) return;
+      if (!surveyed || !stencil) return;
       gl.colorMask(false, false, false, false);
       // Whatever lays its depth marks the high bit of the stencil, which keeps the rivers off it: the depth they leave behind
       // is only near the ground's, and where it fell in front of a floor or the foot of a trunk neither that nor the land got
