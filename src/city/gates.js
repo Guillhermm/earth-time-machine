@@ -120,7 +120,9 @@ const steelgate = ({ path: [a, b], high = 2.9, color = [0.2, 0.34, 0.55], leaf =
       // One leaf laps the next a little, so each stands in its own plane.
       const out = i % 2 ? 0.032 : 0;
       return [
-        ...steelLeaf(F, s0 + 0.05, s1 - 0.05, out - 0.02, 0.15, high - 0.06, color, seed * 7 + i, light),
+        ...steelLeaf(F, s0 + 0.05, s1 - 0.05, out - 0.02, 0.15, high - 0.06, color, seed * 7 + i, light,
+        // Most leaves are sound; the others rust a little, each in its own places.
+        luck(seed * 7 + i, 211) < 0.45 ? 0 : 0.2 + 0.4 * luck(seed * 7 + i, 212)),
         ...[[s0, s0 + 0.06], [s1 - 0.06, s1]].flatMap(([p, q]) => F.block(p, q, out - 0.035, out + 0.045, 0.09, high, frame)),
         ...[0.09, high - 0.07, ...(light ? [] : [high * 0.52])].flatMap((y) => F.block(s0, s1, out - 0.03, out + 0.04, y, y + 0.07, frame)),
         ...(light ? [] : [s0 + 0.28, s1 - 0.28].flatMap((s) => [
@@ -138,8 +140,9 @@ const steelgate = ({ path: [a, b], high = 2.9, color = [0.2, 0.34, 0.55], leaf =
 const rollup = ({ path: [a, b], high = 4.6, color = [0.23, 0.24, 0.25], seed = 1, light = false }) => {
   const F = front(a, b);
   const L = F.long;
-  const slat = light ? (high - 0.16) / 6 : 0.095;
-  const n = Math.floor((high - 0.16) / slat);
+  // Whole slats from the foot bar to the box.
+  const n = light ? 6 : Math.round((high - 0.16) / 0.095);
+  const slat = (high - 0.16) / n;
   const tone = (k) => coat(shade(color, k), 'concrete');
   const face = (y0, y1, o0, o1, paint) => quad(F.at(0.05, o0, y0), F.at(L - 0.05, o0, y0), F.at(L - 0.05, o1, y1), F.at(0.05, o1, y1), paint);
   return [

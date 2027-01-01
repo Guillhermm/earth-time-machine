@@ -50,7 +50,7 @@ test('a pole can lean from its foot and carry a band of paint round it', () => {
   const pole = (more) => corners(built({ kind: 'pylon', path: [[0, 0]], tall: 8, wood: true, transformer: false, ...more }).body);
   const top = (mesh) => { const high = mesh.filter((c) => c[1] > 7.5); return high.reduce((sum, c) => sum + c[0], 0) / high.length; };
   assert.ok(top(pole({ tilt: [0.05, 0] })) - top(pole({})) > 0.3);
-  assert.ok(pole({ sleeve: [0.84, 0.66, 0.1] }).some((c) => c[1] < 2.2 && c[6] > 0.8 && c[8] < 0.2));
+  assert.ok(pole({ sleeve: [0.84, 0.66, 0.1] }).some((c) => c[1] < 2.2 && c[6] > 0.65 && c[8] < c[6] * 0.55), 'no faded yellow');
 });
 
 test('with a trim the block of flats has three stacks of balconies and a band of the trim at each floor', () => {
@@ -61,4 +61,38 @@ test('with a trim the block of flats has three stacks of balconies and a band of
   const out = mesh.filter((c) => -c[2] > 0.6 && c[1] > 3);
   const stacks = [0.08, 0.41, 0.74].filter((k) => out.some((c) => Math.abs(c[0] - (20 * k + 1.7)) < 2));
   assert.equal(stacks.length, 3);
+});
+
+const triangles = (mesh) => Array.from({ length: mesh.length / 3 }, (_, i) => mesh.slice(3 * i, 3 * i + 3));
+const covers = (three, s, y) => {
+  const xs = three.map((c) => c[0]), ys = three.map((c) => c[1]);
+  return Math.min(...xs) < s && Math.max(...xs) > s && Math.min(...ys) < y + 0.02 && Math.max(...ys) > y - 0.02;
+};
+
+test('the courses of brick and the cream bands stop at the windows and doors of the flats', () => {
+  const [color, trim, story, L] = [[0.44, 0.27, 0.2], [0.83, 0.75, 0.56], 2.85, 20];
+  const mesh = triangles(corners(ROADSIDE.tenement({ path: [[0, 0], [L, 0]], floors: 6, color, trim })));
+  const toned = (tone) => mesh.filter((t) => t.every((c) => tone.every((v, k) => Math.abs(c[6 + k] - v) < 1e-6)));
+  const courses = toned(color.map((v) => v * 1.45));
+  assert.ok(courses.length > 100);
+  for (let f = 0; f < 6; f++) {
+    for (const k of [0.035, 0.31, 0.37, 0.64, 0.7, 0.965]) {
+      for (let y = 1.04; y < 2.34; y += 0.02) assert.ok(!courses.some((t) => covers(t, L * k, f * story + y)), `course over window ${k} floor ${f}`);
+    }
+    for (const k of [0.08, 0.41, 0.74]) assert.ok(!toned(trim).some((t) => covers(t, L * k + 1.7, f * story + 0.2)), `band over door ${k} floor ${f}`);
+  }
+});
+
+test('the far shape of the flats is as tall as the near one', () => {
+  const top = (light) => Math.max(...corners(ROADSIDE.tenement({ path: [[0, 0], [20, 0]], floors: 6, trim: [0.83, 0.75, 0.56], light })).map((c) => c[1]));
+  assert.ok(top(false) - top(true) < 0.05);
+});
+
+test('the slats of a roll-up shutter reach its box at any height', () => {
+  for (const high of [3.9, 4.9, 4.6]) {
+    for (const light of [false, true]) {
+      const mesh = corners(GATES.rollup({ path: [[0, 0], [3, 0]], high, light }));
+      assert.ok(mesh.some((c) => Math.abs(c[0] - 0.05) < 1e-6 && Math.abs(c[1] - high) < 1e-6), `${high} ${light}`);
+    }
+  }
 });

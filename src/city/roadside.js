@@ -1,4 +1,4 @@
-import { STREWN, tufts, coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
+import { STREWN, tufts, coat, conditioner, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
 import { WIRE, blob, plain, quad, rod, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
@@ -122,12 +122,24 @@ const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [
     ? [0.035, 0.31, 0.37, 0.64, 0.7, 0.965].map((k) => [L * k - 0.45, 0.9]).concat(stacks.map(([s0, s1]) => [s0 + 0.5, s1 - s0 - 1, true]))
     : [0.05, 0.14, 0.4, 0.53, 0.84, 0.93].map((k) => [L * k - 0.45, 0.9]).concat(stacks.map(([s0, s1]) => [(s0 + s1) / 2 - 0.55, 1.1, true]));
   const cream = trim && coat(trim, 'plaster');
+  // What is left of s0 to s1, between two heights, once the openings of the front and their frames are taken out.
+  const clear = (s0, s1, low, high) => openings(face).filter((o) => o.low - 0.07 < high && o.high + 0.09 > low).sort((p, q) => p.s - q.s)
+    .reduce((spans, o) => spans.flatMap(([p, q]) => (o.s - 0.09 >= q || o.s + o.wide + 0.09 <= p ? [[p, q]]
+      : [[p, o.s - 0.09], [o.s + o.wide + 0.09, q]].filter(([u, v]) => v - u > 0.02))), [[s0, s1]]);
   const dressed = !trim ? [] : [
-    ...Array.from({ length: floors }, (_, f) => F.block(0, L, -0.01, 0.05, f * story + 0.02, f * story + 0.3, cream)).flat(),
+    // The band runs under each balcony door as its sill and on either side of it.
+    ...Array.from({ length: floors }, (_, f) => [
+      ...F.block(0, L, -0.01, 0.05, f * story + 0.02, f * story + 0.1, cream),
+      ...clear(0, L, f * story + 0.1, f * story + 0.3).flatMap(([s0, s1]) => F.block(s0, s1, -0.01, 0.05, f * story + 0.1, f * story + 0.3, cream)),
+    ]).flat(2),
     ...stacks.flatMap(([s0, s1]) => [s0 - 0.28, s1].flatMap((s) => F.block(s, s + 0.28, -0.01, 0.16, 0, top, cream))),
     // Courses of brick between the bands, on the bays that keep their color.
     ...(light ? [] : [[0, stacks[0][0] - 0.28], ...stacks.map(([, s1], i) => [s1 + 0.28, (stacks[i + 1]?.[0] ?? L + 0.28) - 0.28])].flatMap(([s0, s1]) =>
-      Array.from({ length: Math.floor(top / 0.24) }, (_, j) => (j * 0.24 % story < 1.05 && s1 - s0 > 0.3 ? F.face(s0, s1, 0.003, j * 0.24 + 0.32, j * 0.24 + 0.335, coat(shade(color, 1.45), 'plaster')) : [])).flat())),
+      Array.from({ length: Math.floor(top / 0.24) }, (_, j) => {
+        const y = j * 0.24 + 0.32;
+        return j * 0.24 % story < 1.05 && s1 - s0 > 0.3
+          ? clear(s0, s1, y, y + 0.015).flatMap(([p, q]) => F.face(p, q, 0.003, y, y + 0.015, coat(shade(color, 1.45), 'plaster'))) : [];
+      }).flat())),
   ];
   const corner = (s, out) => { const [x, , z] = F.at(s, out, 0); return [x, z]; };
   const around = [[corner(L, 0), corner(L, -deep)], [corner(L, -deep), corner(0, -deep)], [corner(0, -deep), corner(0, 0)]];
@@ -153,8 +165,9 @@ const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [
     ...F.block(-0.1, L + 0.1, -0.08, 0.14, top - 0.06, top + 0.14, coat(SLAB, 'concrete')),
     ...F.block(tank[0], tank[1], -deep * 0.55, -deep * 0.55 + 2.4, top, top + 2.3, paint),
     ...F.block(tank[0] - 0.12, tank[1] + 0.12, -deep * 0.55 - 0.12, -deep * 0.55 + 2.52, top + 2.3, top + 2.42, coat(SLAB, 'concrete')),
+    // The mast of the aerial is the top of the block, so the far shape keeps it.
+    ...F.bar([[tank[0] + 0.5, -deep * 0.5, top + 2.4, 0.02], [tank[0] + 0.5, -deep * 0.5, top + 4.1, 0.015]], light ? 3 : 4, plain([0.3, 0.3, 0.31])),
     ...(light ? [] : [
-      ...F.bar([[tank[0] + 0.5, -deep * 0.5, top + 2.4, 0.02], [tank[0] + 0.5, -deep * 0.5, top + 4.1, 0.015]], 4, plain([0.3, 0.3, 0.31])),
       ...[3.4, 3.7, 4].flatMap((y) => F.bar([[tank[0] + 0.1, -deep * 0.5, top + y, 0.008], [tank[0] + 0.9, -deep * 0.5, top + y, 0.008]], 3, plain([0.3, 0.3, 0.31]))),
       ...[[0.3, 1], [0.9, 2], [0.72, 3]].flatMap(([k, f]) => F.block(L * k, L * k + 0.7, 0, 0.28, f * story + 0.35, f * story + 0.85, coat([0.8, 0.8, 0.77], 'clean'))),
     ]),
@@ -445,5 +458,82 @@ const streaks = ({ path: [a, b], out = 0.12, top, color, every = 0.35, reach = 1
   return light ? [] : runs(F, F.long, top, out, color, every, seed, reach);
 };
 
-export const ROADSIDE = { mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered, mast, streaks };
+// One frond: the rib leaves its foot rising by lift and falls away, with leaflets hanging to both sides of it.
+const pinnate = ([px, py, pz], turn, long, lift, fall, reach, count, color, seed) => {
+  const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
+  const at = (t) => [px + dx * long * t, py + lift * t - fall * t * t, pz + dz * long * t];
+  const leaf = (k) => plain(shade(color, 0.8 + 0.4 * luck(seed + k, 301)));
+  return [
+    ...rod([0, 0.33, 0.66, 1].map((t) => [...at(t), 0.035 * (1 - 0.75 * t)]), 3, leaf(0)),
+    ...Array.from({ length: count }, (_, i) => {
+      const t = 0.14 + (0.84 * (i + 0.5)) / count;
+      const [a, b] = [at(t - 0.38 / count), at(t + 0.38 / count)];
+      const span = reach * (1 - 0.5 * t) * (0.75 + 0.5 * luck(seed + i, 302));
+      return [-1, 1].flatMap((side) => tri(a, b, [(a[0] + b[0]) / 2 - dz * side * span * 0.6 + dx * span * 0.5, (a[1] + b[1]) / 2 - span * 0.8, (a[2] + b[2]) / 2 + dx * side * span * 0.6 + dz * span * 0.5], leaf(i)));
+    }).flat(),
+  ];
+};
+
+// A tall old palm: a ringed gray trunk, a dark crown, under it the dead fronds it has not shed and its hanging bunches.
+const skirtpalm = ({ path: [[x, z]], tall = 10, light = false }) => {
+  const trunk = Array.from({ length: 9 }, (_, k) => rod([[x, (tall * k) / 9 - (k ? 0 : 0.2), z, 0.2 - 0.006 * k], [x, (tall * (k + 1)) / 9, z, 0.195 - 0.006 * k]], light ? 5 : 9, plain(shade([0.45, 0.41, 0.35], k % 2 ? 0.86 : 1.05))));
+  const ring = (count, make) => Array.from({ length: count }, (_, i) => make(i, i * 2.399, luck(i, 303))).flat();
+  return [
+    ...trunk.flat(),
+    ...ring(light ? 8 : 16, (i, turn, roll) => pinnate([x, tall, z], turn, 2.4 + 1.1 * roll, 2.4 - 1.6 * (i / 16), 3.0, 0.75, light ? 7 : 18, [0.19, 0.29, 0.11], 310 + i * 29)),
+    ...ring(light ? 7 : 17, (i, turn, roll) => pinnate([x, tall - 0.25 - 0.9 * (i / 17), z], turn + 1.1, 0.7 + 0.5 * roll, 0.35, 2.4 + 1.4 * luck(i, 304), 0.55, light ? 5 : 13, [0.43, 0.31, 0.17], 900 + i * 31)),
+    ...(light ? [] : ring(5, (k, turn) => ring(22, (i) => {
+      const [a, r] = [turn + 0.35 * (luck(k * 23 + i, 305) - 0.5), 0.28 + 0.35 * luck(k * 23 + i, 306)];
+      const end = [x + r * Math.cos(a) * 1.5, tall - 1.5 - 1.1 * luck(k * 23 + i, 307), z + r * Math.sin(a) * 1.5];
+      return rod([[x + 0.15 * Math.cos(turn), tall - 0.2, z + 0.15 * Math.sin(turn), 0.012], [x + r * Math.cos(a) * 1.2, tall - 0.55, z + r * Math.sin(a) * 1.2, 0.01], [...end, 0.016]], 3, plain(shade([0.62, 0.47, 0.22], 0.8 + 0.4 * luck(i, 308 + k))));
+    }))),
+  ];
+};
+
+// A weeping shrub: stems that rise and bend over, and from them long strands of narrow leaves nearly to the ground.
+const weeper = ({ path: [[x, z]], tall = 2.8, light = false }) => Array.from({ length: light ? 14 : 70 }, (_, i) => {
+  const [turn, out] = [i * 2.399, 0.2 + 0.75 * Math.sqrt(luck(i, 311))];
+  const top = tall * (0.72 + 0.28 * luck(i, 312));
+  const bend = [x + out * 0.6 * Math.cos(turn), top, z + out * 0.6 * Math.sin(turn)];
+  const end = [x + out * Math.cos(turn), 0.15 + 1.1 * luck(i, 313), z + out * Math.sin(turn)];
+  const leaves = light ? 3 : 12;
+  const across = [-Math.sin(turn) * 0.035, 0, Math.cos(turn) * 0.035];
+  const on = (t) => bend.map((v, k) => v + (end[k] - v) * (k === 1 ? t * t : t));
+  return [
+    ...(i % 7 ? [] : rod([[x, -0.1, z, 0.03], [(x + bend[0]) / 2, top * 0.6, (z + bend[2]) / 2, 0.022], [...bend, 0.012]], 4, plain([0.3, 0.25, 0.16]))),
+    ...Array.from({ length: leaves }, (__, j) => {
+      const [p, q] = [on(j / leaves), on((j + 0.9) / leaves)];
+      const color = plain(shade([0.4, 0.5, 0.2], 0.75 + 0.5 * luck(i * 17 + j, 314)));
+      const wide = across.map((v) => v * (light ? 3 : 1));
+      const mid = p.map((v, k) => (v + q[k]) / 2);
+      return [...tri(p, mid.map((v, k) => v + wide[k]), q, color), ...tri(p, q, mid.map((v, k) => v - wide[k]), color)];
+    }).flat(),
+  ];
+}).flat();
+
+// Outdoor units of air conditioners along a front, each at its own distance from the start and all a little apart in tone.
+const aircons = ({ path: [a, b], at, y, color, light }) => {
+  const F = front(a, b);
+  return light ? [] : at.flatMap((s, i) => conditioner(F, s, 0.12, y + 0.12 * (luck(i, 61) - 0.5), color));
+};
+
+// A board with nothing on it between two round timber posts, its planks sun-bleached each in its own way.
+const signframe = ({ path: [a, b], low, high, color, light }) => {
+  const F = front(a, b);
+  const wood = coat([0.33, 0.24, 0.17], 'timber');
+  const planks = light ? 1 : Math.round((high - low) / 0.22);
+  return [
+    ...[0, F.long].flatMap((s, i) => F.bar([[s, 0, -0.3, 0.09], [s + 0.05 * (i - 0.5), 0, high + 0.35, 0.07]], light ? 5 : 8, wood)),
+    ...Array.from({ length: planks }, (_, i) => F.block(0.07, F.long - 0.07, 0.03, 0.07, low + (i * (high - low)) / planks, low + ((i + 0.95) * (high - low)) / planks, coat(shade(color, 0.9 + 0.18 * luck(i, 62)), 'timber'))).flat(),
+    ...[low, high].flatMap((y) => F.block(-0.03, F.long + 0.03, -0.01, 0.1, y - 0.04, y + 0.04, wood)),
+  ];
+};
+
+// A plank leaned from the ground at a against something at b, to hold it up.
+const prop = ({ path: [a, b], high, color }) => {
+  const F = front(a, b);
+  return F.bar([[0, 0, -0.05, 0.055], [F.long, 0, high, 0.045]], 4, coat(color, 'timber'));
+};
+
+export const ROADSIDE = { prop, aircons, signframe, skirtpalm, weeper, mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered, mast, streaks };
 export const ROADSIDE_LIGHTENS = Object.keys(ROADSIDE);

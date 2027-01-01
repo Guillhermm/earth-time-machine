@@ -96,7 +96,7 @@ const SAND = [0.66, 0.58, 0.43];
 // A worn roadway for cars: a pair of wheel tracks each way, paler between them, and dust along both edges.
 const CAR_LANE = [[-1, 1.04, 0.6], [-0.86, 1.0, 0.25], [-0.68, 0.98, 0], [-0.56, 0.87, 0], [-0.44, 1.03, 0], [-0.24, 0.89, 0], [-0.1, 1.02, 0], [0, 1.1, 0.06], [0.1, 1.02, 0], [0.24, 0.89, 0], [0.44, 1.03, 0], [0.56, 0.87, 0], [0.68, 0.98, 0], [0.86, 1.0, 0.25], [1, 1.04, 0.6]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8, calm } = {}) => {
+const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8, calm, swept = 0 } = {}) => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
@@ -118,9 +118,10 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
   const across = lane.slice(1).flatMap((next, j) => [lane[j], lane[j].map((v, k) => (v + next[k]) / 2)]).concat([lane.at(-1)]);
   const row = (columns) => ({ l, r, i, on, past }) => columns.map(([at, stain, sand], j) => {
     const luck = roll(i, j);
-    const drift = sand * (0.3 + 1.4 * luck) * (1 - Math.min(1, 3 * (past ?? 0)));
     // A paving that runs into another takes its tone along the way.
     const turned = Math.max(0, Math.min(1, (on - (run.at(-1) + (fray.includes('end') ? reach : 0) - (ease ?? run.at(-1)))) / (ease ?? (run.at(-1) || 1))));
+    // Traffic turning there sweeps that share of the sand off the sides of the stretch it eases over.
+    const drift = sand * (0.3 + 1.4 * luck) * (1 - Math.min(1, 3 * (past ?? 0))) * (1 - swept * Math.min(1, 3 * turned));
     const own = color.map((c, k) => c + (to[k] - c) * turned);
     // A road for cars wears less evenly than a paved lane: its tracks come and go.
     // A calm one changes slowly along the way, so that no band of tone runs across it.

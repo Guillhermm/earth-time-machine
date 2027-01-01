@@ -1578,6 +1578,19 @@ const boards = ({ path: [a, b], high = 2.2, color, chevron = false, light = fals
 // A point of a pole's path may say how far its top has gone out of plumb, east and south, in meters.
 const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (dz * up) / tall];
 
+// A triangle or a quad whose corners each have their own color.
+export const tinted = (corners, colors, kind) => {
+  const role = DETAIL_ROLE[kind] ?? 0;
+  const order = corners.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]];
+  return order.flatMap((three) => {
+    const flat = tri(corners[three[0]], corners[three[1]], corners[three[2]], [...colors[three[0]], role]);
+    three.forEach((corner, k) => {
+      for (let c = 0; c < 3; c++) flat[k * 10 + 6 + c] = colors[corner][c];
+    });
+    return flat;
+  });
+};
+
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
 // tone stains the timber another color, pale up to the height of foot; arm carries the lamp high and far on a long curve toward
@@ -1621,10 +1634,33 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       ...Array.from({ length: 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
     ];
   };
+  // Old paint round the foot: faded by patches, scuffed down to the timber, its upper edge brushed on unevenly and the
+  // dirt of the ground on it.
+  const painted = () => {
+    const [sides, rows] = [14, 20];
+    const top = (i) => 1.85 + 0.32 * luck(i % sides, 61);
+    const point = (i, j) => {
+      const y = (top(i) * j) / rows;
+      const r = at(y / tall) * 1.15;
+      return [x + r * Math.cos((i / sides) * Math.PI * 2), y, z + r * Math.sin((i / sides) * Math.PI * 2)];
+    };
+    // Shared by the quads that meet at a corner, so the paint wears in blends and not in squares.
+    const worn = (i, j) => {
+      const [k, dirt] = [i % sides, Math.max(0, 1 - j / 5)];
+      const scuffed = luck(k * 31 + j, 62) < (j > rows - 4 ? 0.22 : 0.07);
+      const fade = 0.25 + 0.5 * luck(k * 17 + (j >> 2), 63);
+      const base = scuffed ? [0.47, 0.41, 0.3] : sleeve.map((c, n) => c + ([0.72, 0.67, 0.5][n] - c) * fade);
+      return base.map((c, n) => (c + ([0.34, 0.28, 0.2][n] - c) * dirt * (0.55 + 0.4 * luck(k * 7 + j, 64))) * (0.93 + 0.1 * luck(k * 5 + j * 3, 65)));
+    };
+    return Array.from({ length: sides }, (_, i) => Array.from({ length: rows }, (__, j) => {
+      const ring = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+      return tinted(ring.map(([p, q]) => point(p, q)), ring.map(([p, q]) => worn(p, q)), 'concrete');
+    })).flat(2);
+  };
   const corners = [
     ...shaft(),
     // A band of paint round the foot, where drivers must see it.
-    ...(sleeve ? lathe([x, 0, z], [[at(0) * 1.12, 0], [at(2.1 / tall) * 1.14, 2.1], [at(2.1 / tall), 2.12]], 12, coat(sleeve, 'concrete')) : []),
+    ...(sleeve ? painted() : []),
     ...[tall - 0.3, tall - 1.45].flatMap((y) => [
       ...F.block(-0.85, 0.85, 0.12, 0.21, y, y + 0.1, timber),
       ...[-0.76, -0.42, 0.42, 0.76].flatMap((s) => insulator(s, 0.165, y + 0.1)),

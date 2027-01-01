@@ -2879,7 +2879,7 @@ test('every warehouse and house of João Manoel is closed under its roof, ends a
     }
   }
   // The warehouse the marina's shed already stands for has no roof of its own.
-  assert.equal(sheds, 12);
+  assert.equal(sheds, 13);
   assert.ok(skewed >= 1, 'no skewed end was found under any roof');
 });
 

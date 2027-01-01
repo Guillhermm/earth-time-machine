@@ -1,6 +1,6 @@
 // The pieces of a back lane seen from arm's length: walls with their thickness, holes, cracks and dirt, ribbed sheet, a tin
 // shed with its sliding door, a low house under one slope of tiles, and what lies about. Set out along fronts as detail.js does.
-import { DETAIL_ROLE, STREWN, capping, coat, front, luck, pierced, shade, tiles } from './detail.js';
+import { STREWN, capping, coat, front, luck, pierced, shade, tiles, tinted } from './detail.js';
 import { plain, quad, rod, tri } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
@@ -32,18 +32,6 @@ export const drift = (x, y = 0) => {
     return (Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 8) / 16777216;
   };
   return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
-};
-// A triangle or a quad whose corners each have their own color.
-const tinted = (corners, colors, kind) => {
-  const role = DETAIL_ROLE[kind] ?? 0;
-  const order = corners.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]];
-  return order.flatMap((three) => {
-    const flat = tri(corners[three[0]], corners[three[1]], corners[three[2]], [...colors[three[0]], role]);
-    three.forEach((corner, k) => {
-      for (let c = 0; c < 3; c++) flat[k * 10 + 6 + c] = colors[corner][c];
-    });
-    return flat;
-  });
 };
 
 // Just over the roads of the map, which lie 25 cm above the ground and would show through anything lower.
@@ -305,7 +293,7 @@ const RUST = [0.4, 0.2, 0.09];
 
 // One leaf of a sliding door of ribbed steel on the front F, s0 to s1, its pans at out: ribs standing 5 cm proud, the
 // whole pushed in where things have struck it, rusting up from the foot and chalky where the sun reaches.
-export const steelLeaf = (F, s0, s1, out, low, high, color, seed, light = false) => {
+export const steelLeaf = (F, s0, s1, out, low, high, color, seed, light = false, rust = 1) => {
   const ribs = Math.max(1, Math.round((s1 - s0) / 0.22));
   const wide = (s1 - s0) / ribs;
   // Across one rib: the pan, the slope up, the flat crest and the slope down.
@@ -315,13 +303,18 @@ export const steelLeaf = (F, s0, s1, out, low, high, color, seed, light = false)
   const knocks = Array.from({ length: 5 }, (_, k) => [s0 + luck(seed + k, 101) * (s1 - s0), low + 0.3 + 1.3 * luck(seed + k, 102), 0.11 + 0.2 * luck(seed + k, 103), 0.02 + 0.03 * luck(seed + k, 104)]);
   const dent = (s, y) => (light ? 0 : knocks.reduce((sum, [ks, ky, r, deep]) => sum + deep * Math.max(0, 1 - Math.hypot(s - ks, (y - ky) * 1.4) / r) ** 2, 0));
   const tone = (s, y, proud) => {
-    const foot = low + 0.12 + 0.55 * drift(s * 2.1, seed) ** 2 + 0.2 * drift(s * 9, y * 6);
-    const rusted = ramp(foot + 0.08, foot - 0.14, y);
+    // A leaf kept painted, below full rust, takes it only along some stretches of its foot.
+    const kept = rust < 1;
+    const foot = kept ? low + 0.06 + 0.3 * ramp(0.45, 0.8, drift(s * 0.8 + seed, 3.1)) * rust + 0.1 * drift(s * 9, y * 6)
+      : low + 0.12 + 0.55 * drift(s * 2.1, seed) ** 2 + 0.2 * drift(s * 9, y * 6);
+    const rusted = (kept && light ? 0 : rust) * ramp(foot + 0.08, foot - 0.14, y);
     const run = ramp(0.68, 0.85, drift(s * 7, seed + 9)) * ramp(high - 0.1 - 1.8 * drift(s * 3, seed + 4), high, y);
     const chalk = drift(s * 0.9 + seed, y * 0.7);
     const lit = shade(color, (proud > 0.03 ? 1.18 : proud > 0.01 ? 0.82 : 1) * (0.92 + 0.16 * drift(s * 1.3, y * 1.1 + seed)));
-    const faded = mix(lit, [0.38, 0.43, 0.52], 0.35 * ramp(0.4, 0.85, chalk));
-    return mix(faded, shade(RUST, 0.7 + 0.6 * drift(s * 14, y * 14)), Math.max(rusted, 0.8 * run, ramp(0.012, 0.035, dent(s, y)) * ramp(0.55, 0.8, drift(s * 11, y * 11))));
+    const chalked = mix(lit, [0.38, 0.43, 0.52], 0.35 * ramp(0.4, 0.85, chalk));
+    // Where the paint holds, what shows at the foot is the dust splashed up from the walk.
+    const faded = kept ? mix(chalked, [0.52, 0.47, 0.38], 0.4 * ramp(low + 0.3, low, y)) : chalked;
+    return mix(faded, shade(RUST, 0.7 + 0.6 * drift(s * 14, y * 14)), Math.max(rusted, (kept ? 0.25 * rust : 0.8) * run, rust * ramp(0.012, 0.035, dent(s, y)) * ramp(0.55, 0.8, drift(s * 11, y * 11))));
   };
   return across.slice(1).flatMap(([q, upQ], i) => {
     const [p, upP] = across[i];
