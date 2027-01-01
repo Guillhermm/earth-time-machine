@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap, floorRank } from '../src/city/landmarks.js';
-import { LAWN_ROLE, SURFACE, WIRE, streetscape, unburied, yardBlades, MEADOW } from '../src/city/street.js';
+import { LAWN_ROLE, SURFACE, WIRE, heightOf, streetscape, unburied, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
@@ -1860,7 +1860,7 @@ test('a trunk widens into its roots below ground, with soil and grass against it
 });
 
 test('a modeled tile says at its lower edge how far down it a spot lies', () => {
-  const F = wallFront([[0, 0], [2, 0]], 0);
+  const F = wallFront([0, 0], [2, 0]);
   const roles = new Set(corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2])).map((c) => c[9]));
   assert.ok(roles.has(DETAIL_ROLE.tile) && roles.has(DETAIL_ROLE.tile + 0.25));
   assert.ok(!corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2], 1, true)).some((c) => c[9] === DETAIL_ROLE.tile + 0.25));
@@ -2773,5 +2773,42 @@ test('no street lays on its floor a surface the floor program leaves out', () =>
     assert.ok(laid.every((c) => !(c[9] > 15.5 && c[9] < 20.5) || Math.abs(c[4]) > 0.7), `${one.id} stands a cast floor up`);
     const roles = new Set(laid.map((c) => c[9]));
     assert.deepEqual([...roles].filter((role) => !onFloor(role)), [], one.id);
+  }
+});
+
+test('inside its foot a trunk runs straight to the ground, its top ring within it and no bend folding it back', () => {
+  for (let seed = 0; seed < 120; seed++) {
+    // A crown's trunk with its fork, and one of a thicket, leaning.
+    for (const path of [[[0, -0.2, 0, 0.12], [0.1, 3, -0.1, 0.08], [0, 5, 0, 0.03]], [[0, -0.2, 0, 0.1], [0.9, 2.8, 0.7, 0.055], [1.8, 5, 1.4, 0.012]]]) {
+      const [[x, y, z, r], knee] = path;
+      const at = (high) => [x + ((knee[0] - x) * (high - y)) / (knee[1] - y), z + ((knee[2] - z) * (high - y)) / (knee[1] - y)];
+      const ground = 0.13;
+      const made = corners(stem(path, seed, { sides: 5, ground })).filter((c) => c[9] === DETAIL_ROLE.bark);
+      const top = made.filter((c) => c[8] < 0 && Math.abs(c[1] - ground - 0.4) < 1e-9);
+      const [cx, cz] = at(ground + 0.4);
+      assert.ok(top.length && top.every((c) => Math.hypot(c[0] - cx, c[2] - cz) <= r * 0.81), `seed ${seed}: the foot comes out of the stem`);
+      const wood = made.filter((c) => c[8] > 0);
+      assert.ok(Math.min(...wood.map((c) => c[1])) < -0.15, 'the stem reaches into the ground');
+      // The first two segments, laid down by the mesher in order, both rise.
+      for (const segment of [0, 1]) {
+        const six = Array.from({ length: 5 }, (_, side) => wood.slice((segment * 5 + side) * 6, (segment * 5 + side) * 6 + 2));
+        assert.ok(six.every(([low, high]) => high[1] > low[1]), `seed ${seed}: segment ${segment} folds back`);
+      }
+    }
+  }
+});
+
+test('no root, soil, grass or dead leaf of a tree on a real street hangs over the edge of a raised floor', () => {
+  for (const s of streets) {
+    const trees = s.items.filter((i) => i.kind === 'crowns' || i.kind === 'thicket');
+    if (!trees.length) continue;
+    const { floor, body } = streetscape(s);
+    const made = corners(body);
+    for (const [px, pz] of trees.flatMap((i) => i.path)) {
+      if (heightOf(floor, px, pz) < 0.08) continue;
+      // What lies about the foot: soil, and the roots' lowest ring.
+      const about = made.filter((c) => Math.hypot(c[0] - px, c[2] - pz) < 0.5 && ((c[9] > STREWN.soil && c[9] < STREWN.soil + 1) || (c[9] === DETAIL_ROLE.bark && c[8] < 0 && c[7] < -0.36)));
+      for (const c of about) assert.ok(c[1] <= heightOf(floor, c[0], c[2]) + 0.09, `${s.id} ${px.toFixed(1)}, ${pz.toFixed(1)}: ${(c[1] - heightOf(floor, c[0], c[2])).toFixed(2)} m over the floor`);
+    }
   }
 });

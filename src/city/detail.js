@@ -419,8 +419,33 @@ export const FOOT_TOP = 0.3;
 const SOIL_DAMP = [0.25, 0.18, 0.12];
 const BLADES = [[0.27, 0.4, 0.14], [0.34, 0.47, 0.17], [0.45, 0.46, 0.22]];
 // Height over the floor, how wide the round is there between two roots, and how much farther it reaches along one.
-const FLARE = [[0.4, 0.88, 0], [0.29, 1.03, 0.02], [0.18, 1.08, 0.14], [0.09, 1.14, 0.45], [0.02, 1.22, 1.05], [-0.07, 1.3, 1.9]];
-const foot = (centre, r, seed, ground) => {
+// The top ring lies inside the five-sided stem of the thinnest trunk, whose flats are at 0.81 of its girth.
+const FLARE = [[0.4, 0.76, 0], [0.29, 1.03, 0.02], [0.18, 1.08, 0.14], [0.09, 1.14, 0.45], [0.02, 1.22, 1.05], [-0.07, 1.3, 1.9]];
+// Damp soil, beaten sand that thins out in grains over the floor: the share of it left is in the role. The profile gives,
+// from the middle out, how far in girths, how high and how much cover. It is banked unevenly, so that the line where it
+// meets the bark is not the mesh's.
+const BANKED = [[0.9, 0.047, 0.92], [1.5, 0.032, 0.54], [2.4, 0.006, 0.05]];
+// The same under many trunks at once, closed over the middle.
+const SHARED = [[0, 0.04, 0.9], [1.5, 0.03, 0.54], [2.4, 0.006, 0.05]];
+export const soilHeap = ([cx, cz], r, seed, ground = 0, profile = SHARED, lie = undefined) => {
+  const drop = dropOf(lie, ground);
+  const heap = skin((u, v) => {
+    const k = Math.min(1, Math.floor(v * 2)), t = v * 2 - k;
+    const [far, h] = [0, 1].map((q) => profile[k][q] + (profile[k + 1][q] - profile[k][q]) * t);
+    const [a, lift] = [u * Math.PI * 2, 0.5 + 0.8 * luck(seed, (Math.round(u * 18) % 18) + 190)];
+    const [x, z] = [cx + Math.cos(a) * r * far, cz + Math.sin(a) * r * far];
+    return [x, ground + h * (far ? lift : 1) + drop(x, z), z];
+  }, 18, 2, [...SOIL_DAMP, STREWN.soil], (u, v) => 0.75 + 0.5 * luck(seed + Math.round(v * 2), Math.round(u * 18) % 18));
+  for (let i = 0; i < heap.length; i += 10) {
+    const far = Math.hypot(heap[i] - cx, heap[i + 2] - cz) / r;
+    heap[i + 9] += profile.reduce((best, [at, , cover]) => (Math.abs(at - far) < Math.abs(best[0] - far) ? [at, cover] : best), [Infinity, 0])[1];
+  }
+  return heap;
+};
+// How far the floor has dropped below the one a tree stands on, where a foot reaches past the edge of it.
+const dropOf = (lie, ground) => (lie ? (x, z) => Math.min(0, lie(x, z) - ground) : () => 0);
+const foot = (centre, r, seed, ground, soil, lie) => {
+  const drop = dropOf(lie, ground);
   const many = 3 + (seed % 3);
   const around = 30;
   const wander = (i, v) => 0.25 * v * v * Math.sin(seed + i * 4 + v * 5);
@@ -437,7 +462,9 @@ const foot = (centre, r, seed, ground) => {
   };
   const spot = (a, far, h) => {
     const [cx, , cz] = centre(ground + Math.max(0, h));
-    return [cx + Math.cos(a) * far, ground + h, cz + Math.sin(a) * far];
+    const [x, z] = [cx + Math.cos(a) * far, cz + Math.sin(a) * far];
+    // The roots follow the floor down over its edge; the wood above them stays round the trunk.
+    return [x, ground + h + drop(x, z) * Math.min(1, Math.max(0, (0.09 - h) / 0.07)), z];
   };
   const wood = skin((u, v) => { const [h, far] = spread(u * Math.PI * 2, v); return spot(u * Math.PI * 2, far, h); }, around, FLARE.length - 1, [0, 0, 0, DETAIL_ROLE.bark]);
   // The turn runs against the angle, as it does on the stem above.
@@ -448,33 +475,23 @@ const foot = (centre, r, seed, ground) => {
     wood[i + 7] = wood[i + 1] - ground - FOOT_TOP;
     wood[i + 8] = -r;
   }
-  // Damp soil round the foot, beaten sand that thins out in grains over the floor: the share of it left is in the role. It
-  // is banked unevenly against the bark, so that the line where the two meet is not the mesh's.
-  const HEAP = [[0.9, 0.047, 0.92], [1.5, 0.032, 0.54], [2.4, 0.006, 0.05]];
-  const heap = skin((u, v) => {
-    const k = Math.min(1, Math.floor(v * 2)), t = v * 2 - k;
-    const [far, h] = [0, 1].map((q) => HEAP[k][q] + (HEAP[k + 1][q] - HEAP[k][q]) * t);
-    return spot(u * Math.PI * 2, r * far, h * (0.5 + 0.8 * luck(seed, (Math.round(u * 18) % 18) + 190)));
-  }, 18, 2, [...SOIL_DAMP, STREWN.soil], (u, v) => 0.75 + 0.5 * luck(seed + Math.round(v * 2), Math.round(u * 18) % 18));
-  for (let i = 0; i < heap.length; i += 10) {
-    const far = Math.hypot(heap[i] - centre(ground)[0], heap[i + 2] - centre(ground)[2]) / r;
-    heap[i + 9] += HEAP.reduce((best, [at, , cover]) => (Math.abs(at - far) < Math.abs(best[0] - far) ? [at, cover] : best), [Infinity, 0])[1];
-  }
   const grass = Array.from({ length: 36 }, (_, i) => {
     const tuft = Math.floor(i / 4);
     const a = (tuft / 9) * Math.PI * 2 + 0.5 * luck(seed, tuft + 130) + 0.12 * (i % 4);
     const [, near] = spread(a, 0.8);
-    const [x, y, z] = spot(a, near + 0.02 * luck(seed, i + 141), 0.025);
+    const [x, high_, z] = spot(a, near + 0.02 * luck(seed, i + 141), 0.025);
+    // spot has already taken a share of the drop at this height; a tuft takes all of it.
+    const y = high_ + drop(x, z) * (1 - (0.09 - 0.025) / 0.07);
     const [wide, high, lean_] = [0.006 + 0.004 * luck(seed, i + 152), 0.05 + 0.08 * luck(seed, i + 163), (luck(seed, i + 174) - 0.45) * 0.09];
     const [ax, az] = [-Math.sin(a) * wide, Math.cos(a) * wide];
     return tri([x - ax, y - 0.02, z - az], [x + Math.cos(a) * lean_, y + high, z + Math.sin(a) * lean_], [x + ax, y - 0.02, z + az], plain(BLADES[(seed + i) % BLADES.length]));
   }).flat();
   const [cx, , cz] = centre(ground);
-  return [...wood, ...heap, ...grass, ...litter([cx, cz], r * 3.2, 6, seed + 3, ground + 0.035, 0.6)];
+  return [...wood, ...(soil ? soilHeap([cx, cz], r, seed, ground, BANKED, lie) : []), ...grass, ...litter([cx, cz], r * 3.2, 6, seed + 3, ground + 0.035, 0.6, lie && ((x, z) => drop(x, z)))];
 };
 // A stem near the eye: it splays into the soil, wanders off the straight, swells at its knots and thins, may fork, and throws
 // out thin twigs, each with a leaf at its end.
-export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color, ground = 0, rooted = true } = {}) => {
+export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color, ground = 0, rooted = true, soil = true, lie } = {}) => {
   const [[x, y, z, r], next] = path;
   const off = (k) => luck(seed, k) - 0.5;
   const bent = path.slice(1).flatMap((b, i) => {
@@ -488,12 +505,19 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
   const trunk = y < 0 && r >= 0.04;
   // Near the eye a trunk begins above its foot, which is built apart.
   const flared = trunk && rooted;
-  const whole = flared ? [[...above(ground + FOOT_TOP), r], ...bent]
+  // Inside its foot the stem runs straight on down into the ground, and sways only above it: swaying lower it would let
+  // the foot's top show beside it, and a bend below the join would fold it back.
+  const join = ground + 0.4;
+  const whole = flared ? [[x, y, z, r], [...above(join), r], ...bent.filter((p, i) => p[1] > join + 0.15 || i === bent.length - 1)]
     : [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
   const out = wooden(pointed(whole), sides);
-  if (flared) out.push(...foot(above, r, seed, ground));
+  if (flared) {
+    // The bark is measured from the floor on the stem as on the foot, or its grain would jump where one takes over.
+    for (let i = 7; i < out.length; i += 10) out[i] -= ground + FOOT_TOP - y;
+    out.push(...foot(above, r, seed, ground, soil, lie));
+  }
   if (fork) {
-    const [px, py, pz, pr] = whole[flared ? 1 : 3];
+    const [px, py, pz, pr] = whole[flared ? 2 : 3];
     const turn = luck(seed, 64) * Math.PI * 2;
     const [cx, cz] = [Math.cos(turn), Math.sin(turn)];
     out.push(...wooden(pointed([[px, py, pz, pr * 0.65], [px + cx * 0.11, py + 0.17, pz + cz * 0.11, pr * 0.42], [px + cx * 0.17, py + 0.42, pz + cz * 0.17, pr * 0.15]]), 4));
@@ -515,15 +539,16 @@ const FALLEN = [[0.42, 0.29, 0.13], [0.33, 0.21, 0.11], [0.55, 0.42, 0.16], [0.2
 const BLADE = [[-0.95, 0], [-0.4, 0.48], [0.4, 0.38], [1, 0.02], [0, -0.46]];
 // y and lift lay them on a floor other than the soil, flatter than under a plant.
 // A blade takes five corners where a square took four: three leaves in four keep the streets at their weight.
-export const litter = ([x, z], reach, many, seed, y = 0, lift = 1) => Array.from({ length: Math.floor(many * 0.76) }, (_, i) => {
+export const litter = ([x, z], reach, many, seed, y = 0, lift = 1, drop = () => 0) => Array.from({ length: Math.floor(many * 0.76) }, (_, i) => {
   const n = seed * 131 + i;
   const [a, turn, far] = [luck(n, 65) * Math.PI * 2, luck(n, 66) * Math.PI * 2, reach * Math.sqrt(luck(n, 67))];
   const [long, high] = [0.04 + 0.045 * luck(n, 68), (0.012 + 0.014 * luck(n, 69)) * lift];
   const [cx, cz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
+  const on = y + drop(cx, cz);
   const [u, v] = [Math.cos(turn) * long, Math.sin(turn) * long];
   const paint = plain(FALLEN[n % FALLEN.length]);
   // Curled: one side of it, and its point, lie higher than the midrib.
-  const rim = BLADE.map(([along, side], k) => [cx + u * along - v * side, y + high * (side < 0 ? 1.1 : 0.7) + (k === 3 ? 0.025 * luck(n, 70) * lift : 0), cz + v * along + u * side]);
+  const rim = BLADE.map(([along, side], k) => [cx + u * along - v * side, on + high * (side < 0 ? 1.1 : 0.7) + (k === 3 ? 0.025 * luck(n, 70) * lift : 0), cz + v * along + u * side]);
   return rim.slice(2).flatMap((p, k) => tri(rim[0], rim[k + 1], p, paint));
 }).flat();
 
@@ -1795,7 +1820,7 @@ const crownCards = ({ k, x, z, up, round, cards, leaf, joins, boughs, color, flo
 });
 // A crown seen only from far has fewer cards, each larger.
 const crownMass = (light, many, size) => (light ? { cards: Math.ceil(many / 5), leaf: size * 2 } : { cards: many, leaf: size });
-const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, share = 0.75, deep: shaded = false, skip, behind, sown, under }) => path.flatMap(([x, z], k) => {
+const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, share = 0.75, deep: shaded = false, skip, behind, sown, under, lie }) => path.flatMap(([x, z], k) => {
   if (skip?.includes(k)) return [];
   const light = far || behind?.includes(k);
   const { cards, leaf } = crownMass(light, many, size);
@@ -1805,7 +1830,7 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
   const trunk = [[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]];
   const bough = (tip, j) => [[...joins[j], 0.05], [...tip.map((q, i) => (q + joins[j][i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
   return [
-  ...(light ? rod(trunk, lean ? 4 : 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7, ground: under?.[k] }), ...litter([x, z], 0.6, 16, k + 5, under?.[k])]),
+  ...(light ? rod(trunk, lean ? 4 : 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7, ground: under?.[k], lie: lie?.[k] }), ...litter([x, z], 0.6, 16, k + 5, under?.[k], 1, lie?.[k] && ((a, b) => Math.min(0, lie[k](a, b) - under[k])))]),
   ...boughs.flatMap((tip, j) => (light ? rod(lean ? [[...joins[j], 0.05], [...tip, 0.008]] : bough(tip, j), 3, wood) : wooden(pointed(bough(tip, j)), 4))),
   ...(sown ? [] : crownCards({ k, x, z, up, round, cards, leaf, joins, boughs, color, flower, share, shaded }).flatMap(({ at, size: wide, kind, tone, n }) => card(at, wide, kind, tone, n))),
   ];
