@@ -2007,7 +2007,7 @@ test('the floor program paints every surface a floor may have as the whole shade
     const stub = (name, value) => (...args) => { calls.push(`${name} ${JSON.stringify(args)}`); return value; };
     const flat = (value) => stub(value, 0.3);
     const stubs = {
-      ...Object.fromEntries(['ribbed', 'asphalted', 'paved', 'glazed', 'fieldstone', 'clouded', 'flaked', 'streaked', 'weather'].map((name) => [name, stub(name, [0.2, 0.4, 0.6])])),
+      ...Object.fromEntries(['ribbed', 'asphalted', 'paved', 'glazed', 'fieldstone', 'clouded', 'flaked', 'streaked', 'weather', 'trodden'].map((name) => [name, stub(name, [0.2, 0.4, 0.6])])),
       ...Object.fromEntries(['noise', 'hash', 'trowelled', 'finished', 'finishedOnce', 'dampEarth', 'solid'].map((name) => [name, flat(name)])),
       lampOn: [1, 1, 1, 0.5], matter: stub('matter', [0.9, 0.8, 0.7, 0.1]), heightAt: () => 0, fwidth: () => 0.004, mod: (a, b) => (Array.isArray(a) ? a.map((v, i) => v % (b[i] ?? b)) : a % b),
       cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mat2: () => 1,

@@ -14,7 +14,7 @@ import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.j
 export { WIRE };
 
 export const LAWN_ROLE = 8;
-export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, slab: DETAIL_ROLE.slab };
+export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, verge: DETAIL_ROLE.verge, slab: DETAIL_ROLE.slab };
 // flat is the plain color, with no surface.
 const paint = (color, surface = 'flat', top = 0) => {
   if (surface === 'flat') return [...color, 0];

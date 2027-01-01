@@ -149,7 +149,7 @@ const spill = ({ path, y = 0.274, color = [0.42, 0.34, 0.24], seed = 11, light =
   const n = seed * 613 + k * 97;
   const washes = many(Math.floor(F.long / 0.7), (i) => {
     const s = i * 0.7 + 0.35;
-    const [reach, deep] = [0.12 + 0.2 * luck(n + i, 1), 0.08 + 0.15 * luck(n + i, 2) ** 2];
+    const [reach, deep] = [0.14 + 0.12 * luck(n + i, 1), 0.1 + 0.13 * luck(n + i, 2)];
     const middle = F.at(s, 0.05 * (luck(n + i, 3) - 0.5), y + 0.028);
     const rim = (j) => {
       const a = (j / 9) * Math.PI * 2;
@@ -164,7 +164,7 @@ const spill = ({ path, y = 0.274, color = [0.42, 0.34, 0.24], seed = 11, light =
     const at = F.at(luck(m, 6) * F.long, 0.6 * (luck(m, 7) - 0.5), y + 0.002);
     return lump(at, 0.012 + 0.045 * luck(m, 8) ** 3, m, coat(shade([0.55, 0.5, 0.42], 0.65 + 0.6 * luck(m, 9)), 'concrete'));
   });
-  return [...washes, ...stones, ...tufts(F, -0.22, 0.22, 3, n, y - 0.004, 0.8, [0.95, 0.9, 0.8])];
+  return [...washes, ...stones, ...tufts(F, -0.25, 0.25, 7, n, y - 0.004, 1.2, [0.95, 0.9, 0.8])];
 }));
 
 export const LESTE = { watertank, ravenala, pickets, spill };

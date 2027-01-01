@@ -3091,6 +3091,14 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     return c * (1.0 - 0.35 * mid * smoothstep(0.012, 0.003, line) * smoothstep(0.4, 0.6, noise(q * 0.7)));
   }
   if (flat_ && kind > 19.1) return c * (1.0 + 0.2 * (noise(q * 47.0) - 0.5) * mid);
+  // The bare strip beside a lane: mottled earth with grit and small stones in it, dead leaves, and moss where it stays wet.
+  if (flat_ && abs(kind - ${DETAIL_ROLE.verge.toFixed(5)}) < 0.015) {
+    c = trodden(c, q, mid);
+    c = mix(c, vec3(0.2, 0.25, 0.09), 0.55 * smoothstep(0.58, 0.78, noise(q * 1.3 + 4.0)) * (0.5 + noise(q * 17.0)));
+    c = mix(c, vec3(0.55, 0.48, 0.37), 0.7 * mid * smoothstep(0.68, 0.78, noise(q * 26.0 + 2.0)));
+    c = mix(c, vec3(0.19, 0.13, 0.08), 0.6 * mid * smoothstep(0.68, 0.8, noise(q * 19.0 + 11.0)));
+    return mix(c, vec3(0.45, 0.31, 0.13), 0.55 * mid * smoothstep(0.74, 0.82, noise(q * 12.0 + 31.0)) * smoothstep(0.35, 0.65, noise(q * 0.9)));
+  }
   // Yards of earth, told from concrete by their role.
   if (flat_ && kind > ${(DETAIL_ROLE.soil - 0.03).toFixed(3)}) return c * dampEarth(q);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));
