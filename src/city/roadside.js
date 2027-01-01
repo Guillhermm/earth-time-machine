@@ -1,15 +1,17 @@
-import { coat, front, luck, pierced, shade, windowIn } from './detail.js';
+import { coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
 import { plain, quad, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
 const RAIL = [0.88, 0.88, 0.85];
 const SLAB = [0.63, 0.64, 0.54];
 
-// Long runs of dirt the rain draws down a painted face from its top, each its own width, length and depth of tone.
-const runs = (G, long, top, out, color, every, seed, reach, start = 0) => Array.from({ length: Math.floor(long / every) }, (_, i) => {
+// Long runs of dirt the rain draws down a painted face from its top, each its own width, length and depth of tone. One stops
+// over an opening it meets, since the pane lies set back and the run would hang in the air before it.
+const runs = (G, long, top, out, color, every, seed, reach, start = 0, holes = []) => Array.from({ length: Math.floor(long / every) }, (_, i) => {
   const s = start + (i + 0.8 * luck(seed + i, 311)) * every;
   const wide = 0.02 + 0.11 * luck(seed + i, 312) ** 2;
-  const low = top - 0.25 - reach * luck(seed + i, 313) ** 1.5;
+  const low = holes.filter((h) => s < h.s + h.wide + 0.1 && s + wide > h.s - 0.1 && h.high + 0.1 < top)
+    .reduce((y, h) => Math.max(y, h.high + 0.1), top - 0.25 - reach * luck(seed + i, 313) ** 1.5);
   const paint = coat(shade(color, 0.8 + 0.14 * luck(seed + i, 314)), 'plaster');
   const lift = out + 0.001 * (i % 4);
   return quad(G.at(s + wide * 0.35, lift, low), G.at(s + wide * 0.65, lift, low), G.at(s + wide, lift, top), G.at(s, lift, top), paint);
@@ -23,6 +25,17 @@ const blot = (G, s, up, wide, tall, out, seed, paint, sides = 11, rough = 0.6) =
     return [s + (wide / 2) * r * Math.cos(turn), up + (tall / 2) * r * Math.sin(turn)];
   });
   return ring.flatMap((p, i) => tri(G.at(s, out, up), G.at(p[0], out, p[1]), G.at(...[ring[(i + 1) % sides][0], out, ring[(i + 1) % sides][1]]), paint));
+};
+
+// A mend of newer render: a few broad lobes, never a circle nor a star.
+const mend = (G, s, up, wide, tall, out, seed, paint) => {
+  const sides = 24;
+  const point = (i) => {
+    const turn = ((i % sides) / sides) * Math.PI * 2;
+    const r = 0.9 + 0.22 * Math.sin(2 * turn + 7 * luck(seed, 382)) + 0.15 * Math.sin(3 * turn + 7 * luck(seed, 383)) + 0.07 * (luck(seed + (i % sides), 384) - 0.5);
+    return G.at(s + (wide / 2) * r * Math.cos(turn), out, up + (tall / 2) * r * Math.sin(turn));
+  };
+  return Array.from({ length: sides }, (_, i) => tri(G.at(s, out, up), point(i), point(i + 1), paint)).flat();
 };
 
 // The curve of a balcony: s runs along the wall and out is how far it stands from it.
@@ -62,8 +75,9 @@ const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [
   const top = floors * story + 0.3;
   const paint = coat(color, 'plaster');
   const stacks = [[L * 0.24, L * 0.24 + 2.6], [L * 0.68, L * 0.68 + 2.6]];
+  const openings = (spots) => Array.from({ length: floors }, (_, f) => spots.map(([s, wide, door]) => ({ s, wide, low: f * story + (door ? 0.1 : 1.1), high: f * story + 2.25 }))).flat();
   const windowsOn = (G, spots, seed) => {
-    const holes = Array.from({ length: floors }, (_, f) => spots.map(([s, wide, door]) => ({ s, wide, low: f * story + (door ? 0.1 : 1.1), high: f * story + 2.25 }))).flat();
+    const holes = openings(spots);
     return [
       ...pierced(G, 0, G.long, 0, -0.4, top, holes, paint),
       ...holes.flatMap((hole, i) => (light ? G.face(hole.s, hole.s + hole.wide, -0.05, hole.low, hole.high, coat([0.2, 0.25, 0.3], 'glass')) : [
@@ -85,7 +99,7 @@ const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [
   const tank = [L * 0.6, L * 0.6 + 2.6];
   const stair = [L * 0.4, L * 0.4 + 3.4];
   return [
-    ...(light ? [] : runs(F, L, top, 0.004, color, 0.45, 500, 3.6)),
+    ...(light ? [] : runs(F, L, top, 0.004, color, 0.45, 500, 3.6, 0, openings(face))),
     ...F.block(stair[0], stair[1], -3.2, -0.3, top, top + 2.7, paint),
     ...F.block(stair[0] - 0.14, stair[1] + 0.14, -3.34, -0.16, top + 2.7, top + 2.85, coat(SLAB, 'concrete')),
     ...F.face(stair[0] + 1.3, stair[0] + 2.1, -0.29, top + 0.9, top + 1.9, coat([0.2, 0.25, 0.3], 'glass')),
@@ -119,9 +133,10 @@ const shedfront = ({ path: [a, b], out = 0.11, high, color, roof = [0.3, 0.25, 0
   const step = F.long / bays;
   const pipe = plain([0.72, 0.72, 0.68]);
   const iron = plain([0.2, 0.2, 0.21]);
+  const windows = Array.from({ length: bays }, (_, i) => ({ s: i * step + step * 0.5 - 0.55, wide: 1.1, high: high - 0.79 })).filter((_, i) => luck(i, 301) >= 0.25);
   return [
     ...F.block(0, F.long, out - 0.02, out + 0.03, -0.3, 0.14, coat(shade(color, 0.55), 'concrete')),
-    ...(light ? [] : runs(F, F.long, high - 0.05, out + 0.008, color, 0.55, 600, high * 0.7)),
+    ...(light ? [] : runs(F, F.long, high - 0.05, out + 0.005, color, 0.55, 600, high * 0.7, 0, windows)),
     ...(light ? [] : Array.from({ length: Math.floor(F.long / 0.8) }, (_, i) => blot(F, i * 0.8 + 0.4, 0.18 + 0.45 * luck(i, 331) ** 2, 0.3 + 0.9 * luck(i, 332), 0.14 + 0.5 * luck(i, 333) ** 2, out + 0.013 + 0.001 * (i % 3), i * 17,
       coat(luck(i, 334) < 0.3 ? [0.46, 0.43, 0.38] : shade(color, 0.7 + 0.15 * luck(i, 335)), 'concrete'))).flat()),
     ...Array.from({ length: bays + 1 }, (_, i) => {
@@ -129,20 +144,23 @@ const shedfront = ({ path: [a, b], out = 0.11, high, color, roof = [0.3, 0.25, 0
       return [...F.block(s, s + 0.4, out - 0.02, out + 0.12, 0.55, high - 0.35, coat(shade(color, 0.93), 'plaster')),
         ...F.block(s - 0.05, s + 0.45, out - 0.02, out + 0.16, high - 0.35, high - 0.22, coat(shade(color, 0.8), 'concrete'))];
     }).flat(),
-    ...(light ? [] : Array.from({ length: bays }, (_, i) => {
-      const s = i * step + step * 0.5 - 0.55;
-      if (luck(i, 301) < 0.25) return [];
+    ...(light ? [] : windows.map(({ s }) => {
       return [
-        ...F.face(s, s + 1.1, out + 0.012, high - 1.5, high - 0.85, coat([0.12, 0.14, 0.16], 'glass')),
+        ...F.face(s, s + 1.1, out + 0.016, high - 1.5, high - 0.85, coat([0.12, 0.14, 0.16], 'glass')),
         ...F.block(s - 0.08, s + 1.18, out, out + 0.09, high - 1.58, high - 1.5, coat(shade(color, 0.75), 'concrete')),
         ...[0, 1, 2, 3, 4, 5].flatMap((k) => F.bar([[s + k * 0.22, out + 0.045, high - 1.5, 0.012], [s + k * 0.22, out + 0.045, high - 0.85, 0.012]], 3, iron)),
         ...F.block(s - 0.04, s + 1.14, out, out + 0.05, high - 0.85, high - 0.79, coat(shade(color, 0.75), 'concrete')),
       ];
     }).flat()),
-    ...(light ? [] : Array.from({ length: Math.floor(bays / 3) + 1 }, (_, i) => {
-      const s = Math.min(F.long - 0.6, (i * 3 + 1) * step + 0.35);
-      return [...F.bar([[s, out + 0.09, 0.15, 0.05], [s, out + 0.09, high - 0.1, 0.05]], 6, pipe),
-        ...[0.8, 2.6, high - 0.7].flatMap((y) => F.block(s - 0.08, s + 0.08, out, out + 0.15, y, y + 0.04, iron))];
+    ...(light ? [] : Array.from({ length: Math.floor(bays / 2) + 1 }, (_, i) => {
+      const s = Math.min(F.long - 0.6, (i * 2 + 1) * step + 0.35);
+      // Each clip is a plate screwed to the wall with a strap round the pipe, and the pipe turns out at its foot.
+      return [...F.bar([[s, out + 0.28, 0.07, 0.05], [s, out + 0.09, 0.3, 0.05], [s, out + 0.09, high - 0.35, 0.05], [s, out + 0.4, high - 0.08, 0.05]], 6, pipe),
+        ...[0.8, 2.6, high - 0.9].flatMap((y) => [
+          ...F.block(s - 0.12, s + 0.12, out, out + 0.035, y - 0.035, y + 0.075, iron),
+          ...F.block(s - 0.068, s + 0.068, out + 0.03, out + 0.155, y, y + 0.04, iron),
+          ...[-0.095, 0.095].flatMap((k) => F.block(s + k - 0.012, s + k + 0.012, out + 0.035, out + 0.05, y + 0.008, y + 0.032, plain([0.45, 0.4, 0.33]))),
+        ])];
     }).flat()),
     // The eave: a sheet slope with ribs past the wall, a board along its edge and the rafter ends under it.
     ...quad(F.at(0, out - 0.5, high + 0.5), F.at(F.long, out - 0.5, high + 0.5), F.at(F.long, out + 0.55, high + 0.02), F.at(0, out + 0.55, high + 0.02), coat(roof, 'clean')),
@@ -152,37 +170,98 @@ const shedfront = ({ path: [a, b], out = 0.11, high, color, roof = [0.3, 0.25, 0
   ];
 };
 
-// Tags sprayed over an old wall: looping strokes of a can that make no letters, over one another in a second color.
-const scrawl = ({ path: [a, b], out = 0.13, low = 0.45, high = 1.9, color = [0.08, 0.08, 0.1], seed = 1, light = false }) => {
-  const F = front(a, b);
-  const spray = (from, n, tall, base, wide, paint, lift, thick) => {
-    const points = Array.from({ length: 96 }, (_, i) => {
-      const t = i / 95;
-      const turn = t * Math.PI * 2 * (2.2 + 1.6 * luck(n, 3)) + 6 * luck(n, 4);
-      return [from + t * wide + 0.14 * (1 + luck(n + Math.floor(i / 12), 6)) * Math.cos(turn) * (0.4 + luck(n, 7)),
-        base + tall * (0.5 + 0.42 * Math.sin(turn * (1 + 0.5 * luck(n, 8))) + 0.16 * (luck(n + Math.floor(i / 6) * 3, 9) - 0.5))];
+// One made-up letter: a few strokes of a can between points of its box, slanted, that spell nothing.
+const glyph = (F, s, base, wide, tall, n, paint, out, thick) => {
+  const point = (k) => [Math.floor(3 * luck(n + k, 361)) / 2, Math.floor(4 * luck(n + k, 362)) / 3];
+  const strokes = 2 + Math.floor(3 * luck(n, 363));
+  return Array.from({ length: strokes }, (_, i) => {
+    const [x0, y0] = i ? point(i * 2) : [0.1 * luck(n, 364), 0];
+    let [x1, y1] = i ? point(i * 2 + 1) : [0.2 * luck(n, 365), 1];
+    if (x0 === x1 && y0 === y1) [x1, y1] = [1 - x0, 1 - y0];
+    const [cx, cy] = [(x0 + x1) / 2 + 2 * (luck(n + i, 366) - 0.5), (y0 + y1) / 2 + 1.3 * (luck(n + i, 367) - 0.5)];
+    const points = Array.from({ length: 8 }, (__, k) => {
+      const t = k / 7;
+      const mix = (from, by, to) => (1 - t) ** 2 * from + 2 * t * (1 - t) * by + t * t * to;
+      return [s + wide * (mix(x0, cx, x1) + 0.3 * mix(y0, cy, y1)), base + tall * Math.max(0, Math.min(1, mix(y0, cy, y1)))];
     });
-    return points.slice(1).flatMap(([s1, y1], i) => {
-      const [s0, y0] = points[i];
-      const long = Math.hypot(s1 - s0, y1 - y0) || 1;
-      // The line swells where the can lingered and thins where it was swung.
-      const half = thick * (0.8 + 0.4 * luck(n + Math.floor(i / 8), 10));
-      const [ws, wy] = [(-(y1 - y0) / long) * half, ((s1 - s0) / long) * half];
+    return points.slice(1).flatMap(([s1, h1], k) => {
+      const [s0, h0] = points[k];
+      const long = Math.hypot(s1 - s0, h1 - h0) || 1;
+      const [ws, wy] = [(-(h1 - h0) / long) * thick, ((s1 - s0) / long) * thick];
       // Each length runs a little past its ends, or a sharp turn would leave a notch.
       const [es, ey] = [wy * 0.8, -ws * 0.8];
-      const at = (s, y) => F.at(s, out + lift + 0.0002 * (i % 3), y);
-      return quad(at(s0 - ws - es, y0 - wy - ey), at(s1 - ws + es, y1 - wy + ey), at(s1 + ws + es, y1 + wy + ey), at(s0 + ws - es, y0 + wy - ey), coat(paint, 'clean'));
+      const at = (p, y) => F.at(p, out + 0.0002 * (i % 3), y);
+      return quad(at(s0 - ws - es, h0 - wy - ey), at(s1 - ws + es, h1 - wy + ey), at(s1 + ws + es, h1 + wy + ey), at(s0 + ws - es, h0 + wy - ey), coat(paint, 'clean'));
     });
-  };
+  }).flat();
+};
+
+// Tags sprayed over an old wall: rows of cramped lettering that reads as nothing, old ones faded under the newer.
+const scrawl = ({ path: [a, b], out = 0.13, low = 0.45, high = 1.9, color = [0.08, 0.08, 0.1], seed = 1, light = false }) => {
   if (light) return [];
-  // Old tags fade to gray under the newer ones.
-  return [[[0.46, 0.46, 0.47], 1.3, 0], [[0.27, 0.27, 0.3], 1.7, 1], [color, 2.3, 2]].flatMap(([paint, step, layer]) => Array.from({ length: Math.floor((F.long - 1.6) / step) }, (_, k) => {
-    const n = seed * 57 + layer * 211 + k * 13;
-    if (luck(n, 1) < 0.25) return [];
-    const tall = 0.3 + 0.75 * luck(n, 2);
-    const base = low + (high - low - tall) * luck(n, 5);
-    return spray(k * step + 0.2 + 0.3 * luck(n, 12), n, tall, base, 0.6 + 0.9 * luck(n, 11), paint, layer * 0.002, 0.014 + 0.018 * luck(n, 13));
-  }).flat());
+  const F = front(a, b);
+  return [[[0.4, 0.41, 0.42], 0.34, 0.012], [[0.26, 0.26, 0.29], 0.48, 0.017], [color, 0.62, 0.025]].flatMap(([paint, size, thick], layer) => {
+    const made = [];
+    let s = 0.15 + 0.4 * luck(seed + layer, 12);
+    for (let word = 0; s < F.long - 0.8; word++) {
+      const n = seed * 57 + layer * 211 + word * 13;
+      const tall = size * (0.7 + 0.6 * luck(n, 2));
+      const base = low + (high - low - tall) * luck(n, 5);
+      const from = s;
+      for (let k = 0; k < 3 + Math.floor(4 * luck(n, 3)) && s < F.long - 0.8; k++) {
+        const wide = tall * (0.45 + 0.35 * luck(n + k, 4));
+        made.push(...glyph(F, s, base, wide, tall, n * 7 + k, paint, out + layer * 0.002, thick));
+        s += wide * (0.72 + 0.35 * luck(n + k, 6));
+      }
+      // Now and then a long stroke swung under the word.
+      if (luck(n, 7) < 0.3) {
+        const at = (p, y) => F.at(p, out + layer * 0.002 + 0.0006, y);
+        const [y0, y1] = [base - 0.07, base - 0.07 + 0.12 * (luck(n, 8) - 0.5)];
+        made.push(...quad(at(from, y0 - thick), at(s, y1 - thick * 0.4), at(s, y1 + thick * 0.4), at(from, y0 + thick), coat(paint, 'clean')));
+      }
+      s += 0.08 + 0.35 * luck(n, 9);
+    }
+    return made;
+  });
+};
+
+// What a wall takes from years by a street: damp risen from the ground, mends of newer render standing a little proud,
+// cracks, and on a wall with no eave the runs of the rain. top bounds the mends, under any opening the wall has.
+const weathered = ({ path: [a, b], out = 0.118, top = 2.5, color = [0.8, 0.8, 0.77], streaked = false, seed = 1, light = false }) => {
+  if (light) return [];
+  const F = front(a, b);
+  const many = Math.max(1, Math.round(F.long / 0.16));
+  const step = F.long / many;
+  const level = (i) => 0.22 + 0.26 * Math.abs(Math.sin(i * 0.23 + seed) * Math.sin(i * 0.071 + seed * 3)) + 0.12 * luck(seed + i, 371);
+  const damp = coat([color[0] * 0.56, color[1] * 0.6, color[2] * 0.52], 'concrete');
+  const tide = coat(shade(color, 0.8), 'concrete');
+  return [
+    ...Array.from({ length: many }, (_, i) => {
+      const [s0, s1, h0, h1] = [i * step, (i + 1) * step, level(i), level(i + 1)];
+      const [t0, t1] = [h0 + 0.04 + 0.1 * luck(seed + i, 372), h1 + 0.04 + 0.1 * luck(seed + i + 1, 372)];
+      return [
+        ...quad(F.at(s0, out, -0.1), F.at(s1, out, -0.1), F.at(s1, out, h1), F.at(s0, out, h0), damp),
+        ...quad(F.at(s0, out, h0), F.at(s1, out, h1), F.at(s1, out, t1), F.at(s0, out, t0), tide),
+      ];
+    }).flat(),
+    ...Array.from({ length: Math.floor(F.long / 1.7) }, (_, i) => {
+      const n = seed * 13 + i * 19;
+      const [wide, tall] = [0.25 + 0.7 * luck(n, 373), 0.14 + 0.4 * luck(n, 374)];
+      const [s, up] = [i * 1.7 + 0.5 + 0.7 * luck(n, 375), 0.5 + Math.max(0, top - 0.95) * luck(n, 376)];
+      // The same shape a little lower and darker under each mend is the shadow of its edge.
+      return [
+        ...mend(F, s, up - 0.012, wide, tall, out + 0.003, n, coat(shade(color, 0.76), 'concrete')),
+        ...mend(F, s, up, wide, tall, out + 0.006, n, coat(shade(color, luck(n, 377) < 0.5 ? 1.045 : 0.93), 'concrete')),
+      ];
+    }).flat(),
+    ...Array.from({ length: Math.floor(F.long * 7) }, (_, i) => {
+      const n = seed * 29 + i * 5;
+      const size = 0.012 + 0.05 * luck(n, 378) ** 3;
+      return blot(F, F.long * luck(n, 379), 0.15 + Math.max(0, top - 0.3) * luck(n, 380) ** 2, size * 1.4, size, out + 0.005, n, coat(shade(color, 0.55 + 0.25 * luck(n, 381)), 'concrete'), 6, 0.7);
+    }).flat(),
+    ...Array.from({ length: Math.ceil(F.long / 2.5) }, (_, i) => cracks(F, out + 0.002, { from: i * 2.5, to: Math.min(F.long, (i + 1) * 2.5), top, tone: color })).flat(),
+    ...(streaked ? runs(F, F.long, top - 0.04, out + 0.001, color, 0.4, seed * 7, top * 0.75) : []),
+  ];
 };
 
 // Patches where the whitewash has fallen and the bricks show in their mortar.
@@ -206,23 +285,42 @@ const spalls = ({ path: [a, b], out = 0.126, seed = 1, light = false }) => {
   }).flat();
 };
 
-// A mark of nobody's on a painted front, where the frames show a sign: a ring of paint and three strokes of water under it.
-const emblem = ({ path: [a, b], out = 0.13, up = 1.9, radius = 0.62, light = false }) => {
+// A painted mark on the white wall, where the photos show a sign: three round-topped posts over a long diamond, a shape
+// and colors of nobody's.
+const emblem = ({ path: [a, b], out = 0.13, up = 1.6, light = false }) => {
   const F = front(a, b);
   const middle = F.long / 2;
-  const sides = light ? 10 : 28;
-  const paint = (color) => coat(color, 'clean');
-  const at = (turn, r) => F.at(middle + r * Math.cos(turn), out, up + r * Math.sin(turn));
+  const sides = light ? 4 : 12;
+  const green = coat([0.13, 0.32, 0.22], 'clean');
+  const maroon = coat([0.46, 0.11, 0.15], 'clean');
+  const at = (s, y) => F.at(middle + s, out, y);
   return [
-    ...Array.from({ length: sides }, (_, i) => {
-      const [t0, t1] = [(i / sides) * Math.PI * 2, ((i + 1) / sides) * Math.PI * 2];
-      return quad(at(t0, radius), at(t1, radius), at(t1, radius - 0.09), at(t0, radius - 0.09), paint([0.72, 0.5, 0.2]));
-    }).flat(),
-    ...[0.04, -0.14, -0.32].flatMap((drop, k) => Array.from({ length: 12 }, (_, i) => {
-      const point = (j, thick) => F.at(middle - radius * 0.8 + (radius * 1.6 * j) / 12, out + 0.002, up + drop * radius * 1.6 + 0.05 * Math.sin((j / 12) * Math.PI * 4 + k) + thick);
-      return quad(point(i, 0), point(i + 1, 0), point(i + 1, 0.055), point(i, 0.055), paint([0.14, 0.3, 0.55]));
-    }).flat()),
+    ...[[-0.42, 0.34], [-0.08, 0.68], [0.26, 0.48]].flatMap(([s, tall]) => [
+      ...quad(at(s, up), at(s + 0.18, up), at(s + 0.18, up + tall), at(s, up + tall), green),
+      ...Array.from({ length: sides }, (_, i) => {
+        const point = (k) => at(s + 0.09 + 0.09 * Math.cos((k / sides) * Math.PI), up + tall + 0.09 * Math.sin((k / sides) * Math.PI));
+        return tri(at(s + 0.09, up + tall), point(i), point(i + 1), green);
+      }).flat(),
+    ]),
+    ...quad(at(-0.72, up - 0.17), at(0, up - 0.29), at(0.72, up - 0.17), at(0, up - 0.06), maroon),
   ];
 };
 
-export const ROADSIDE = { tenement, shedfront, scrawl, spalls, emblem };
+const casement = ({ path: [a, b], out = 0.115, low = 1.05, high = 2.15, frame = [0.86, 0.84, 0.78], light = false }) => {
+  const F = front(a, b);
+  const L = F.long;
+  const paint = coat(frame, 'clean');
+  const bar = (s0, s1, y0, y1, proud) => F.block(s0, s1, out, out + proud, y0, y1, paint);
+  return [
+    ...F.face(0, L, out + 0.012, low, high, coat([0.13, 0.16, 0.19], 'glass')),
+    ...bar(-0.06, 0, low, high, 0.06), ...bar(L, L + 0.06, low, high, 0.06), ...bar(-0.06, L + 0.06, high, high + 0.08, 0.07),
+    ...F.block(-0.12, L + 0.12, out, out + 0.11, low - 0.07, low, coat(shade(frame, 0.8), 'concrete')),
+    ...(light ? [] : [
+      ...bar(L / 2 - 0.025, L / 2 + 0.025, low, high, 0.04), ...bar(0, L, low + (high - low) * 0.62, low + (high - low) * 0.62 + 0.035, 0.035),
+      ...[0.2, 0.35, 0.65, 0.8].flatMap((k) => F.bar([[L * k, out + 0.055, low, 0.007], [L * k, out + 0.055, high, 0.007]], 4, plain([0.16, 0.16, 0.17]))),
+    ]),
+  ];
+};
+
+export const ROADSIDE = { casement, tenement, shedfront, scrawl, spalls, emblem, weathered };
+export const ROADSIDE_LIGHTENS = Object.keys(ROADSIDE);

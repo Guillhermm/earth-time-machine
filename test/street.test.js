@@ -2707,3 +2707,61 @@ test('no street lays on its floor a surface the floor program leaves out', () =>
     assert.deepEqual([...roles].filter((role) => !onFloor(role)), [], one.id);
   }
 });
+
+// Whether the straight line from p to q goes through a triangle of the mesh.
+const pierces = (mesh, p, q) => {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const d = sub(q, p);
+  for (let i = 0; i < mesh.length; i += 30) {
+    const [a, b, c] = [0, 10, 20].map((k) => [mesh[i + k], mesh[i + k + 1], mesh[i + k + 2]]);
+    const [e, f] = [sub(b, a), sub(c, a)];
+    const h = cross(d, f);
+    const det = dot(e, h);
+    if (Math.abs(det) < 1e-9) continue;
+    const s = sub(p, a);
+    const u = dot(s, h) / det;
+    const g = cross(s, e);
+    const v = dot(d, g) / det;
+    const t = dot(f, g) / det;
+    if (u >= 0 && v >= 0 && u + v <= 1 && t >= 0 && t <= 1) return true;
+  }
+  return false;
+};
+
+test('every warehouse and house of João Manoel is closed under its roof, ends and back as the front', () => {
+  const list = json('landmarks.json');
+  const streets = placed.filter((_, i) => list[i].id.startsWith('tabatingaJoaoManoel'));
+  let sheds = 0;
+  for (const one of streets) {
+    const mesh = streetscape(one).body;
+    for (const { path: [a, b], half, tall } of one.items.filter((i) => i.kind === 'gable')) {
+      sheds += 1;
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [dx, dz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+      const at = (s, out, y) => [a[0] + dx * s - dz * out, y, a[1] + dz * s + dx * out];
+      // Just inside the ends, and on each side of the ridge.
+      const walls = [
+        ...[-1, 1].flatMap((side) => [0.15, 0.5, 0.85].map((k) => [[long * k, side * (half - 0.7)], [long * k, side * (half + 0.7)]])),
+        ...[[0, -1], [long, 1]].flatMap(([s, way]) => [-0.6, 0, 0.6].map((k) => [[s - way * 0.7, half * k], [s + way * 0.7, half * k]])),
+      ];
+      for (const y of [1, tall - 0.12]) {
+        for (const [from, to] of walls) assert.ok(pierces(mesh, at(...from, y), at(...to, y)), `open at ${y} from ${from} to ${to}`);
+      }
+    }
+  }
+  assert.ok(sheds >= 5);
+});
+
+test('an awning stands on posts only when asked, and a bollard takes its color and height', () => {
+  const awning = { path: [[0, 0], [8, 0]], out: 3, tall: 3, color: [0.3, 0.3, 0.3] };
+  const low = (mesh) => Array.from({ length: mesh.length / 10 }, (_, i) => mesh[i * 10 + 1]).filter((y) => y < 0).length;
+  assert.equal(low(ALLEY.awning(awning)), 0);
+  assert.ok(low(ALLEY.awning({ ...awning, posts: true })) >= 6 * 6);
+  const yellow = [0.85, 0.66, 0.08];
+  const mesh = streetscape({ items: [{ kind: 'bollards', path: [[0, 0], [10, 0]], every: 4, tall: 1.15, color: yellow }] });
+  const corners = Array.from({ length: mesh.body.length / 10 }, (_, i) => mesh.body.slice(i * 10, i * 10 + 10));
+  assert.ok(Math.abs(Math.max(...corners.map((v) => v[1])) - 1.15) < 1e-4);
+  assert.ok(corners.every((v) => yellow.every((c, k) => Math.abs(v[6 + k] - c) < 1e-4)));
+});

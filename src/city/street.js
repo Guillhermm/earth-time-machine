@@ -6,14 +6,14 @@ import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, lean
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
-import { ROADSIDE } from './roadside.js';
+import { ROADSIDE, ROADSIDE_LIGHTENS } from './roadside.js';
 import { sowable } from './sward.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
 export { WIRE };
 
 export const LAWN_ROLE = 8;
-export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, slab: DETAIL_ROLE.slab };
+export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, slab: DETAIL_ROLE.slab, asphalt: DETAIL_ROLE.asphalt };
 // flat is the plain color, with no surface.
 const paint = (color, surface = 'flat', top = 0) => {
   if (surface === 'flat') return [...color, 0];
@@ -92,20 +92,22 @@ const ribbon = (path, width, y, coat) => {
 // Sand gathers at the edges, the wheels darken two tracks and the crown between them stays paler.
 const LANE = [[-1, 1.1, 0.5], [-0.82, 1.02, 0.2], [-0.55, 0.84, 0], [-0.36, 0.8, 0], [-0.17, 1.0, 0], [0, 1.06, 0.12], [0.17, 1.0, 0], [0.36, 0.8, 0], [0.55, 0.84, 0], [0.82, 1.02, 0.2], [1, 1.1, 0.5]];
 const SAND = [0.66, 0.58, 0.43];
+// A worn roadway for cars: a pair of wheel tracks each way, paler between them, and dust along both edges.
+const CAR_LANE = [[-1, 1.04, 0.6], [-0.86, 1.0, 0.25], [-0.68, 0.98, 0], [-0.56, 0.87, 0], [-0.44, 1.03, 0], [-0.24, 0.89, 0], [-0.1, 1.02, 0], [0, 1.1, 0.06], [0.1, 1.02, 0], [0.24, 0.89, 0], [0.44, 1.03, 0], [0.56, 0.87, 0], [0.68, 0.98, 0], [0.86, 1.0, 0.25], [1, 1.04, 0.6]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color) => {
+const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles') => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
     return Array.from({ length: n + (i === points.length - 2 ? 1 : 0) }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   });
-  const rows = banks(stations, width / 2).map(([l, r], i) => LANE.map(([at, stain, sand], j) => {
+  const rows = banks(stations, width / 2).map(([l, r], i) => lane.map(([at, stain, sand], j) => {
     const luck = (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
     const drift = sand * (0.3 + 1.4 * luck);
     const fade = 1 + (stain - 1) * (0.5 + luck) + 0.06 * (luck - 0.5);
     const t = (at + 1) / 2;
-    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(color.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), 'cobbles')];
+    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(color.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), surface)];
   }));
   return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
     const [a, b, c] = [rows[i][j], rows[i][j + 1], row[j]];
@@ -1002,7 +1004,7 @@ const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? pa
 }) : []);
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...ROADSIDE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
 const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...ROADSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
@@ -1018,7 +1020,9 @@ const FLOOR = {
   },
   paving: (item) => {
     const { path, width, color, surface = 'pavers', y } = item;
-    return [...(surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))), ...ragged(item)];
+    const band = surface === 'cobbles' ? tracked(path, width, y, color)
+      : surface === 'asphalt' ? tracked(path, width, y, color, CAR_LANE, surface) : ribbon(path, width, y, paint(color, surface));
+    return [...band, ...ragged(item)];
   },
 };
 
