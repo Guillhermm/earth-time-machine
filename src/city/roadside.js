@@ -27,15 +27,39 @@ const blot = (G, s, up, wide, tall, out, seed, paint, sides = 11, rough = 0.6) =
   return ring.flatMap((p, i) => tri(G.at(s, out, up), G.at(p[0], out, p[1]), G.at(...[ring[(i + 1) % sides][0], out, ring[(i + 1) % sides][1]]), paint));
 };
 
-// A mend of newer render: a few broad lobes, never a circle nor a star.
-const mend = (G, s, up, wide, tall, out, seed, paint) => {
-  const sides = 24;
-  const point = (i) => {
-    const turn = ((i % sides) / sides) * Math.PI * 2;
-    const r = 0.9 + 0.22 * Math.sin(2 * turn + 7 * luck(seed, 382)) + 0.15 * Math.sin(3 * turn + 7 * luck(seed, 383)) + 0.07 * (luck(seed + (i % sides), 384) - 0.5);
-    return G.at(s + (wide / 2) * r * Math.cos(turn), out, up + (tall / 2) * r * Math.sin(turn));
+// A triangle whose corners take their own colors, so that one tone can run into another.
+const shaded = (points, colors, role) => {
+  const made = tri(...points, coat(colors[0], role));
+  colors.forEach((color, i) => color.forEach((v, k) => { made[i * 10 + 6 + k] = v; }));
+  return made;
+};
+
+// A mend laid with a trowel: squarish, its edge feathered into the wall, and a few strokes left across it.
+const mend = (G, s, up, wide, tall, out, seed, color, tone) => {
+  const sides = 20;
+  const own = shade(color, tone);
+  const point = (i, k, lift = 0) => {
+    const turn = (((i % sides) + 0.5) / sides) * Math.PI * 2;
+    const [c, n] = [Math.cos(turn), Math.sin(turn)];
+    const r = k * (1 + 0.16 * (luck(seed + (i % sides), 384) - 0.5));
+    return G.at(s + (wide / 2) * r * Math.sign(c) * Math.abs(c) ** 0.4, out + lift, up + (tall / 2) * r * Math.sign(n) * Math.abs(n) ** 0.4);
   };
-  return Array.from({ length: sides }, (_, i) => tri(G.at(s, out, up), point(i), point(i + 1), paint)).flat();
+  return [
+    ...Array.from({ length: sides }, (_, i) => [
+      ...shaded([G.at(s, out, up), point(i, 0.72), point(i + 1, 0.72)], [own, own, own], 'plaster'),
+      ...shaded([point(i, 0.72), point(i, 1.12), point(i + 1, 1.12)], [own, color, color], 'plaster'),
+      ...shaded([point(i, 0.72), point(i + 1, 1.12), point(i + 1, 0.72)], [own, color, own], 'plaster'),
+    ]).flat(),
+    ...[-0.26, 0.04, 0.3].flatMap((k, i) => {
+      const [y, long, rise] = [up + tall * k, wide * (0.28 + 0.14 * luck(seed + i, 385)), 0.06 * tall * (luck(seed + i, 386) - 0.5)];
+      const stroke = shade(own, i % 2 ? 1.04 : 0.95);
+      const [a, b] = [G.at(s - long, out + 0.0006, y - rise), G.at(s + long, out + 0.0006, y + rise)];
+      return [1, -1].flatMap((side) => {
+        const middle = G.at(s, out + 0.0006, y + side * 0.012);
+        return shaded([a, middle, b], [own, stroke, own], 'plaster');
+      });
+    }),
+  ];
 };
 
 // The curve of a balcony: s runs along the wall and out is how far it stands from it.
@@ -232,27 +256,29 @@ const weathered = ({ path: [a, b], out = 0.118, top = 2.5, color = [0.8, 0.8, 0.
   const F = front(a, b);
   const many = Math.max(1, Math.round(F.long / 0.16));
   const step = F.long / many;
-  const level = (i) => 0.22 + 0.26 * Math.abs(Math.sin(i * 0.23 + seed) * Math.sin(i * 0.071 + seed * 3)) + 0.12 * luck(seed + i, 371);
-  const damp = coat([color[0] * 0.56, color[1] * 0.6, color[2] * 0.52], 'concrete');
-  const tide = coat(shade(color, 0.8), 'concrete');
+  // How high the damp has come, rising and falling over a meter or more.
+  const level = (i) => 0.24 + 0.16 * Math.sin(i * 0.17 + seed) * Math.sin(i * 0.053 + seed * 3) + 0.07 * Math.sin(i * 0.41 + seed * 5) + 0.025 * luck(seed + i, 371);
+  const damp = [color[0] * 0.64, color[1] * 0.68, color[2] * 0.6];
+  const half = shade(color, 0.82);
   return [
+    // Dark at the ground, fading up into the wall with no line of its own.
     ...Array.from({ length: many }, (_, i) => {
       const [s0, s1, h0, h1] = [i * step, (i + 1) * step, level(i), level(i + 1)];
-      const [t0, t1] = [h0 + 0.04 + 0.1 * luck(seed + i, 372), h1 + 0.04 + 0.1 * luck(seed + i + 1, 372)];
+      const band = (low0, low1, high0, high1, under, over) => {
+        const [a, b, c, d] = [F.at(s0, out, low0), F.at(s1, out, low1), F.at(s1, out, high1), F.at(s0, out, high0)];
+        return [...shaded([a, b, c], [under, under, over], 'plaster'), ...shaded([a, c, d], [under, over, over], 'plaster')];
+      };
       return [
-        ...quad(F.at(s0, out, -0.1), F.at(s1, out, -0.1), F.at(s1, out, h1), F.at(s0, out, h0), damp),
-        ...quad(F.at(s0, out, h0), F.at(s1, out, h1), F.at(s1, out, t1), F.at(s0, out, t0), tide),
+        ...band(-0.1, -0.1, h0 * 0.5, h1 * 0.5, damp, damp),
+        ...band(h0 * 0.5, h1 * 0.5, h0, h1, damp, half),
+        ...band(h0, h1, h0 + 0.22, h1 + 0.22, half, color),
       ];
     }).flat(),
-    ...Array.from({ length: Math.floor(F.long / 1.7) }, (_, i) => {
+    ...Array.from({ length: Math.floor(F.long / 2.1) }, (_, i) => {
       const n = seed * 13 + i * 19;
-      const [wide, tall] = [0.25 + 0.7 * luck(n, 373), 0.14 + 0.4 * luck(n, 374)];
-      const [s, up] = [i * 1.7 + 0.5 + 0.7 * luck(n, 375), 0.5 + Math.max(0, top - 0.95) * luck(n, 376)];
-      // The same shape a little lower and darker under each mend is the shadow of its edge.
-      return [
-        ...mend(F, s, up - 0.012, wide, tall, out + 0.003, n, coat(shade(color, 0.76), 'concrete')),
-        ...mend(F, s, up, wide, tall, out + 0.006, n, coat(shade(color, luck(n, 377) < 0.5 ? 1.045 : 0.93), 'concrete')),
-      ];
+      const [wide, tall] = [0.3 + 0.6 * luck(n, 373), 0.22 + 0.3 * luck(n, 374)];
+      const [s, up] = [i * 2.1 + 0.6 + 0.9 * luck(n, 375), 0.6 + Math.max(0, top - 1.05) * luck(n, 376)];
+      return mend(F, s, up, wide, tall, out + 0.006, n, color, luck(n, 377) < 0.5 ? 1.035 : 0.955);
     }).flat(),
     ...Array.from({ length: Math.floor(F.long * 7) }, (_, i) => {
       const n = seed * 29 + i * 5;

@@ -105,7 +105,8 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles') => {
   const rows = banks(stations, width / 2).map(([l, r], i) => lane.map(([at, stain, sand], j) => {
     const luck = (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
     const drift = sand * (0.3 + 1.4 * luck);
-    const fade = 1 + (stain - 1) * (0.5 + luck) + 0.06 * (luck - 0.5);
+    // A road for cars wears less evenly than a paved lane: its tracks come and go.
+    const fade = 1 + (stain - 1) * (surface === 'asphalt' ? 0.1 + 1.8 * luck : 0.5 + luck) + 0.06 * (luck - 0.5);
     const t = (at + 1) / 2;
     return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(color.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), surface)];
   }));
