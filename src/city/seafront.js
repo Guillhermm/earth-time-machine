@@ -202,7 +202,7 @@ const rear = ({ path: [a, b], color = [0.3, 0.2, 0.18], seed = 1, light = false 
     ];
   }).flat();
   const plinth = F.block(0, F.long, 0, 0.035, -0.1, 0.45, coat(mix(color, [0.5, 0.46, 0.4], 0.5), 'concrete'));
-  const stains = ROADSIDE.weathered({ path: [a, b], out: 0.015, top: 3.1, color, streaked: true, seed, light });
+  const stains = ROADSIDE.weathered({ path: [a, b], out: 0.015, top: 3.1, color: shade(color, 0.82), streaked: true, seed, light });
   return [...plinth, ...windows, ...pipes, ...stains];
 };
 
