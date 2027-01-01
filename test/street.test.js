@@ -8,7 +8,7 @@ import { compile, expand } from './glsl.js';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, gasBottle, windowIn, doorIn } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, gasBottle, HEAP_SPAN, windowIn, doorIn } from '../src/city/detail.js';
 import { quad } from '../src/city/shapes.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { ALLEY } from '../src/city/lane.js';
@@ -1837,18 +1837,24 @@ test('a trunk widens into its roots below ground, with soil and grass against it
   const flare = made.filter((c) => c[9] === DETAIL_ROLE.bark && c[8] < 0);
   const reach = (list) => list.map((c) => Math.hypot(c[0], c[2]));
   const low = Math.min(...flare.map((c) => c[1]));
-  const bottom = flare.filter((c) => c[1] < low + 0.001);
+  const bottom = flare.filter((c) => c[1] < 0.13 - 0.069);
   assert.ok(low < 0.13 - 0.05, 'the lowest ring is under the floor');
   assert.ok(Math.max(...reach(bottom)) > 0.3 && Math.max(...reach(bottom)) - Math.min(...reach(bottom)) > 0.12, 'roots run out unevenly');
   const high = flare.filter((c) => c[1] > 0.13 + 0.35);
   assert.ok(high.length && Math.max(...reach(high)) < 0.12, 'and it ends inside the round above');
   assert.ok(flare.every((c) => Math.abs(c[7] - (c[1] - 0.43)) < 1e-9), 'its bark is measured from the floor');
-  const soil = made.filter((c) => c[9] === DETAIL_ROLE.soil);
+  const ring = (c) => c[9] >= DETAIL_ROLE.heap && c[9] <= DETAIL_ROLE.heap + HEAP_SPAN;
+  const soil = made.filter(ring);
   assert.ok(soil.length && soil.every((c) => c[1] > 0.1 && c[1] < 0.2), 'soil is heaped on the floor given');
+  // A surface that jumps between rings gets no normal and is drawn black.
+  assert.ok([...flare, ...soil].every((c) => Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6), 'every corner has a normal');
+  assert.ok(soil.every((c) => c[4] > 0), 'the heap faces the sky');
+  // Its role runs from the trunk to the rim, which is what the shader thins it by.
+  assert.ok(Math.min(...soil.map((c) => c[9])) < DETAIL_ROLE.heap + 0.2 * HEAP_SPAN && Math.max(...soil.map((c) => c[9])) > DETAIL_ROLE.heap + 0.8 * HEAP_SPAN);
   assert.ok(made.some((c) => c[9] === 0 && c[1] > 0.2 && Math.hypot(c[0], c[2]) < 0.3), 'grass stands against the bark');
   // A thicket seen from afar has none of it, and neither has a twig or a shoot of a shrub.
   for (const plain_ of [stem(trunk, 32, { sides: 3, rooted: false }), stem([[0, -0.1, 0, 0.02], [0, 1, 0, 0.01]], 3)]) {
-    assert.ok(!corners(plain_).some((c) => c[9] === DETAIL_ROLE.soil || c[8] < 0));
+    assert.ok(!corners(plain_).some((c) => c[9] >= DETAIL_ROLE.heap && c[9] < 19.5 || c[8] < 0));
   }
 });
 
@@ -1857,13 +1863,13 @@ test('a modeled tile says at its lower edge how far down it a spot lies', () => 
   const roles = new Set(corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2])).map((c) => c[9]));
   assert.ok(roles.has(DETAIL_ROLE.tile) && roles.has(DETAIL_ROLE.tile + 0.25));
   assert.ok(!corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2], 1, true)).some((c) => c[9] === DETAIL_ROLE.tile + 0.25));
-  assert.match(LANDMARK_FRAGMENT, /tileLip\(spot, n, dye\.a\)/);
+  assert.match(LANDMARK_FRAGMENT, /tileLip\(ray, n, dye\.a\)/);
 });
 
 test('the soil round a tree lies on the floor its street lays there', () => {
   const tree = { kind: 'crowns', path: [[2, 2]], up: 4 };
   const patch = { kind: 'ground', path: [[0, 0], [4, 0], [4, 4], [0, 4]], color: [0.5, 0.4, 0.3], y: 0.27 };
-  const soil = (items) => corners(streetscape({ items }).body).filter((c) => c[9] === DETAIL_ROLE.soil).map((c) => c[1]);
+  const soil = (items) => corners(streetscape({ items }).body).filter((c) => c[9] >= DETAIL_ROLE.heap && c[9] < 19.5).map((c) => c[1]);
   assert.ok(soil([tree, patch]).every((y) => y > 0.25 && y < 0.34));
   assert.ok(soil([tree]).every((y) => y > -0.02 && y < 0.07));
 });

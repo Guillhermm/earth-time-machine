@@ -7,7 +7,7 @@ import { limb } from './trees.js';
 // 15 is the bare blockwork the streets' surfaces draw, joints and all.
 export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
   // Walls of lane.js, which carry their own dirt, old and freshly painted; and beaten sand.
-  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625,
+  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625, heap: 19.40625,
   // Asphalt with the grain the roads of the ground have, where no surface of street.js reaches with its height added.
   asphalt: 20.75,
   // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
@@ -410,25 +410,28 @@ const pointed = (path) => {
 // and grass and dead leaves touch the bark. A negative girth tells the bark shader that the height it is given is measured
 // from the floor, less FOOT_TOP, which is also what the stem above counts from.
 export const FOOT_TOP = 0.3;
-const SOIL_CRUMB = [0.4, 0.31, 0.2];
+const SOIL_DAMP = [0.25, 0.18, 0.12];
+const HEAP_HIGH = [0.04, 0.006];
+export const HEAP_SPAN = 0.0625;
 const BLADES = [[0.27, 0.4, 0.14], [0.34, 0.47, 0.17], [0.45, 0.46, 0.22]];
 // Height over the floor, how wide the round is there between two roots, and how much farther it reaches along one.
-const FLARE = [[0.4, 0.88, 0], [0.29, 1.04, 0.03], [0.18, 1.1, 0.22], [0.09, 1.2, 0.75], [0.025, 1.4, 1.7], [-0.07, 1.55, 2.6]];
+const FLARE = [[0.4, 0.88, 0], [0.29, 1.03, 0.02], [0.18, 1.08, 0.14], [0.09, 1.14, 0.45], [0.02, 1.22, 1.05], [-0.07, 1.3, 1.9]];
 const foot = (centre, r, seed, ground) => {
   const many = 3 + (seed % 3);
   const roots = Array.from({ length: many }, (_, i) => [((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2, 0.6 + 0.6 * luck(seed, i + 115)]);
-  const lobe = (a) => Math.max(...roots.map(([to, long]) => long * Math.max(0, Math.cos(a - to)) ** 8));
+  // A root wanders as it leaves the trunk, so its ridge does not run out straight.
+  const lobe = (a, v = 0) => Math.max(...roots.map(([to, long], i) => long * Math.max(0, Math.cos(a - to - 0.25 * v * v * Math.sin(seed + i * 4 + v * 5))) ** (12 + 30 * v * v)));
   const spread = (a, v) => {
     const k = Math.min(FLARE.length - 2, Math.floor(v * (FLARE.length - 1)));
     const t = v * (FLARE.length - 1) - k;
     const [h, wide, out] = FLARE[k].map((q, j) => q + (FLARE[k + 1][j] - q) * t);
-    return [h, r * (wide + out * lobe(a) + 0.05 * Math.sin(a * 5 + seed) * (1 - wide / 1.6))];
+    return [h - 0.09 * lobe(a, v) * v ** 3, r * (wide + out * lobe(a, v) + 0.05 * Math.sin(a * 5 + seed) * (1 - wide / 1.6))];
   };
   const spot = (a, far, h) => {
     const [cx, , cz] = centre(ground + Math.max(0, h));
     return [cx + Math.cos(a) * far, ground + h, cz + Math.sin(a) * far];
   };
-  const around = 20;
+  const around = 30;
   const wood = skin((u, v) => { const [h, far] = spread(u * Math.PI * 2, v); return spot(u * Math.PI * 2, far, h); }, around, FLARE.length - 1, [0, 0, 0, DETAIL_ROLE.bark]);
   // The turn runs against the angle, as it does on the stem above.
   for (let i = 0; i < wood.length; i += 10) {
@@ -438,12 +441,10 @@ const foot = (centre, r, seed, ground) => {
     wood[i + 7] = wood[i + 1] - ground - FOOT_TOP;
     wood[i + 8] = -r;
   }
-  // Heaped highest against the bark, with a ragged rim that runs out into the floor.
-  const heap = skin((u, v) => {
-    const a = u * Math.PI * 2;
-    const ragged = 1 + 0.3 * Math.sin(a * 3 + seed) + 0.18 * Math.sin(a * 7 + seed * 2);
-    return spot(a, r * (1.2 + v * 1.7 * ragged), v < 1 ? 0.045 + 0.012 * Math.sin(a * 4 + seed) : -0.012);
-  }, 14, 1, coat(SOIL_CRUMB, 'soil'), (u, v) => 0.8 + 0.25 * luck(Math.round(u * 14) % 14, seed + v));
+  // Damp soil round the foot. How far out a corner lies is in the fraction of its role, from which the shader thins it into
+  // the floor grain by grain, so it has no edge of its own.
+  const heap = skin((u, v) => spot(u * Math.PI * 2, r * (0.9 + 1.5 * v), HEAP_HIGH[0] * (1 - v) ** 2 + HEAP_HIGH[1]), 18, 1, [...SOIL_DAMP, DETAIL_ROLE.heap]);
+  for (let i = 0; i < heap.length; i += 10) heap[i + 9] += HEAP_SPAN * Math.min(1, Math.max(0, (Math.hypot(heap[i] - centre(ground)[0], heap[i + 2] - centre(ground)[2]) / r - 0.9) / 1.5));
   const grass = Array.from({ length: 36 }, (_, i) => {
     const tuft = Math.floor(i / 4);
     const a = (tuft / 9) * Math.PI * 2 + 0.5 * luck(seed, tuft + 130) + 0.12 * (i % 4);
@@ -454,7 +455,7 @@ const foot = (centre, r, seed, ground) => {
     return tri([x - ax, y - 0.02, z - az], [x + Math.cos(a) * lean_, y + high, z + Math.sin(a) * lean_], [x + ax, y - 0.02, z + az], plain(BLADES[(seed + i) % BLADES.length]));
   }).flat();
   const [cx, , cz] = centre(ground);
-  return [...wood, ...heap, ...grass, ...litter([cx, cz], r * 3.2, 9, seed + 3, ground + 0.035, 0.6)];
+  return [...wood, ...heap, ...grass, ...litter([cx, cz], r * 3.2, 6, seed + 3, ground + 0.035, 0.6)];
 };
 // A stem near the eye: it splays into the soil, wanders off the straight, swells at its knots and thins, may fork, and throws
 // out thin twigs, each with a leaf at its end.

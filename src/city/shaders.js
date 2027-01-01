@@ -3,7 +3,7 @@ import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js'
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
-import { DETAIL_ROLE, FOOT_TOP, LOOSE, STREWN } from './detail.js';
+import { DETAIL_ROLE, FOOT_TOP, HEAP_SPAN, LOOSE, STREWN } from './detail.js';
 import { LIGHT } from './light.js';
 import { groundLight, maskLight } from './groundmask.js';
 import { KINDS, MATERIALS } from './materials.js';
@@ -3254,10 +3254,12 @@ vec3 fieldstone(vec3 base, vec3 p, inout vec3 n, bool jointed) {
 // The lower edge of a clay tile. The mesh says only how far down its tile a spot lies, in the fraction of its role: near the
 // eye the edge is cut to an arc there, gets a worn band a centimeter wide and throws shade on the tile it rides on. Returns
 // what to multiply the clay by and how much of the pale of a worn edge to add.
-vec2 tileLip(vec3 spot, vec3 n, float kind) {
+// It takes the ray from the eye, not the spot: the slopes of coordinates some kilometers from the origin are mostly
+// rounding, which speckles the whole roof.
+vec2 tileLip(vec3 ray, vec3 n, float kind) {
   if (abs(kind - ${(DETAIL_ROLE.tile + 0.125).toFixed(3)}) > 0.13) return vec2(1.0, 0.0);
-  float t = (kind - ${DETAIL_ROLE.tile.toFixed(1)}) * 4.0, close_ = 1.0 - smoothstep(8.0, 12.0, distance(eye, spot));
-  vec3 px = dFdx(spot), py = dFdy(spot), face = cross(px, py);
+  float t = (kind - ${DETAIL_ROLE.tile.toFixed(1)}) * 4.0, close_ = 1.0 - smoothstep(8.0, 12.0, length(ray));
+  vec3 px = dFdx(ray), py = dFdy(ray), face = cross(px, py);
   vec2 run = vec2(dFdx(kind), dFdy(kind)) * 4.0;
   // The channels and the sheet a slope becomes afar have no edge: the fraction does not change over them.
   if (close_ <= 0.0 || abs(run.x) + abs(run.y) < 1e-5) return vec2(1.0, 0.0);
@@ -3265,15 +3267,18 @@ vec2 tileLip(vec3 spot, vec3 n, float kind) {
   float per = max(length(g), 1e-4);
   // How far round the tile, from the normal it was given: nothing at the crown, one at either side.
   float u = clamp(dot(n, normalize(cross(face, g))) / 0.66, -1.0, 1.0);
-  float left = (1.0 - t) / per - 0.045 * u * u;
+  // The corners are barely taken off: any deeper and the ends of two tiles meet in a point.
+  float left = (1.0 - t) / per - 0.014 * u * u * u * u;
   if (left < 0.0) discard;
-  float worn = 1.0 - smoothstep(0.009, 0.014, left);
+  // A thin soft light just inside the edge, gone before the sides, where it would end in a spike.
+  float soft = max(fwidth(left), 0.003);
+  float worn = smoothstep(0.0, soft, left) * (1.0 - smoothstep(0.004, 0.006 + soft, left)) * (1.0 - smoothstep(0.35, 0.85, abs(u)));
   float under = 1.0 - smoothstep(0.035, 0.085, t / per);
   return vec2(1.0 - 0.55 * under * close_, worn * close_);
 }
 #else
 // The light form keeps the straight lip.
-vec2 tileLip(vec3 spot, vec3 n, float kind) {
+vec2 tileLip(vec3 ray, vec3 n, float kind) {
   return vec2(1.0, 0.0);
 }
 #endif
@@ -3466,11 +3471,22 @@ void main() {
     return;
   }
 #endif
+  if (abs(dye.a - ${(DETAIL_ROLE.heap + HEAP_SPAN / 2).toFixed(5)}) < ${(HEAP_SPAN / 2 + 0.001).toFixed(5)}) {
+    // Thinner the farther out, in clumps and grains, with the floor showing between them. From afar, where grains would
+    // shimmer, only its middle stays.
+    float out_ = (dye.a - ${DETAIL_ROLE.heap.toFixed(5)}) * ${(1 / HEAP_SPAN).toFixed(1)};
+    float grains = 0.6 * noise(local.xz * 26.0) + 0.4 * noise(local.xz * 95.0);
+    if (out_ > mix(1.35 * grains - 0.15, 0.3, smoothstep(9.0, 15.0, length(ray)))) discard;
+    vec3 c = dye.rgb * (0.7 + 0.6 * noise(local.xz * 60.0 + 7.0)) * (1.0 + 0.5 * out_);
+    c *= lightOn(spot, n, dot(n, sun) > 0.0 ? sunAt(spot, n) : 0.0);
+    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+    return;
+  }
   if (dye.a > 15.5) {
     vec3 smooth_ = n;
-    vec2 edge = tileLip(spot, n, dye.a);
+    vec2 edge = tileLip(ray, n, dye.a);
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
-    c = mix(c * edge.x, c * 1.45 + 0.07, edge.y);
+    c = mix(c * edge.x, c * 1.18 + 0.03, edge.y);
     // The maps are read with the face's own normal, so the grain does not speckle the shadow.
     c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
