@@ -1,5 +1,5 @@
 import { coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
-import { plain, quad, tri } from './shapes.js';
+import { blob, plain, quad, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
 const RAIL = [0.88, 0.88, 0.85];
@@ -206,7 +206,7 @@ const glyph = (F, s, base, wide, tall, n, paint, out, thick) => {
     const points = Array.from({ length: 8 }, (__, k) => {
       const t = k / 7;
       const mix = (from, by, to) => (1 - t) ** 2 * from + 2 * t * (1 - t) * by + t * t * to;
-      return [s + wide * (mix(x0, cx, x1) + 0.3 * mix(y0, cy, y1)), base + tall * Math.max(0, Math.min(1, mix(y0, cy, y1)))];
+      return [s + wide * (Math.max(0, Math.min(1, mix(x0, cx, x1))) + 0.3 * mix(y0, cy, y1)), base + tall * Math.max(0, Math.min(1, mix(y0, cy, y1)))];
     });
     return points.slice(1).flatMap(([s1, h1], k) => {
       const [s0, h0] = points[k];
@@ -234,6 +234,8 @@ const scrawl = ({ path: [a, b], out = 0.13, low = 0.45, high = 1.9, color = [0.0
       const from = s;
       for (let k = 0; k < 3 + Math.floor(4 * luck(n, 3)) && s < F.long - 0.8; k++) {
         const wide = tall * (0.45 + 0.35 * luck(n + k, 4));
+        // No letter runs past the end of its wall.
+        if (s + 1.3 * wide + thick > F.long) break;
         made.push(...glyph(F, s, base, wide, tall, n * 7 + k, paint, out + layer * 0.002, thick));
         s += wide * (0.72 + 0.35 * luck(n + k, 6));
       }
@@ -278,12 +280,12 @@ const weathered = ({ path: [a, b], out = 0.118, top = 2.5, color = [0.8, 0.8, 0.
       const n = seed * 13 + i * 19;
       const [wide, tall] = [0.3 + 0.6 * luck(n, 373), 0.22 + 0.3 * luck(n, 374)];
       const [s, up] = [i * 2.1 + 0.6 + 0.9 * luck(n, 375), 0.6 + Math.max(0, top - 1.05) * luck(n, 376)];
-      return mend(F, s, up, wide, tall, out + 0.006, n, color, luck(n, 377) < 0.5 ? 1.035 : 0.955);
+      return s - 0.65 * wide < 0 || s + 0.65 * wide > F.long ? [] : mend(F, s, up, wide, tall, out + 0.006, n, color, luck(n, 377) < 0.5 ? 1.035 : 0.955);
     }).flat(),
     ...Array.from({ length: Math.floor(F.long * 7) }, (_, i) => {
       const n = seed * 29 + i * 5;
       const size = 0.012 + 0.05 * luck(n, 378) ** 3;
-      return blot(F, F.long * luck(n, 379), 0.15 + Math.max(0, top - 0.3) * luck(n, 380) ** 2, size * 1.4, size, out + 0.005, n, coat(shade(color, 0.55 + 0.25 * luck(n, 381)), 'concrete'), 6, 0.7);
+      return blot(F, 0.05 + (F.long - 0.1) * luck(n, 379), 0.15 + Math.max(0, top - 0.3) * luck(n, 380) ** 2, size * 1.4, size, out + 0.005, n, coat(shade(color, 0.55 + 0.25 * luck(n, 381)), 'concrete'), 6, 0.7);
     }).flat(),
     ...Array.from({ length: Math.ceil(F.long / 2.5) }, (_, i) => cracks(F, out + 0.002, { from: i * 2.5, to: Math.min(F.long, (i + 1) * 2.5), top, tone: color })).flat(),
     ...(streaked ? runs(F, F.long, top - 0.04, out + 0.001, color, 0.4, seed * 7, top * 0.75) : []),
@@ -298,6 +300,8 @@ const spalls = ({ path: [a, b], out = 0.126, seed = 1, light = false }) => {
     const [wide, tall] = [0.5 + 1.1 * luck(n, 341), 0.3 + 0.7 * luck(n, 342)];
     const [s, up] = [k * 2.3 + 0.9, luck(n, 343) < 0.6 ? tall * 0.45 : 1 + 1.4 * luck(n, 344)];
     const rows = light ? 0 : Math.floor((tall * 0.8) / 0.075);
+    // A patch that would pass the end of the wall is left out.
+    if (s - 0.65 * wide < 0 || s + 0.65 * wide > F.long) return [];
     return [
       ...blot(F, s, up, wide * 1.12, tall * 1.12, out, n, coat([0.56, 0.52, 0.46], 'concrete'), light ? 8 : 24, 0.3),
       ...Array.from({ length: rows }, (_, r) => {
@@ -348,5 +352,20 @@ const casement = ({ path: [a, b], out = 0.115, low = 1.05, high = 2.15, frame = 
   ];
 };
 
-export const ROADSIDE = { casement, tenement, shedfront, scrawl, spalls, emblem, weathered };
+// Rubbish put out in bags: lumpy, slumped against one another, each tied at its neck.
+const bags = ({ path: [[x, z]], light = false }) => [[0, 0, 0.34, 0], [0.5, 0.18, 0.28, 1], [-0.38, 0.3, 0.26, 0], [0.16, -0.36, 0.24, 2], [0.12, 0.08, 0.22, 0]].flatMap(([dx, dz, r, tone], k) => {
+  const color = [[0.05, 0.05, 0.06], [0.08, 0.14, 0.3], [0.62, 0.62, 0.6]][tone];
+  const y = k === 4 ? 0.62 : r * 0.72;
+  const made = blob([x + dx, y, z + dz], [r, r * 0.8, r * 0.92], coat(color, 'clean'), light ? 5 : 11, light ? 3 : 7);
+  // Pushed in and out where it lies, by what is inside.
+  for (let i = 0; i < made.length; i += 10) {
+    const [u, v, w] = [made[i] - x - dx, made[i + 1] - y, made[i + 2] - z - dz];
+    const swell = 1 + 0.2 * Math.sin(17 * u + 5 * k) * Math.sin(13 * v + 2) + 0.14 * Math.sin(23 * w + k);
+    [made[i], made[i + 1], made[i + 2]] = [x + dx + u * swell, Math.max(0.02, y + v * swell), z + dz + w * swell];
+  }
+  const neck = [x + dx, y + r * 0.72, z + dz];
+  return [...made, ...[0, 1, 2].flatMap((i) => tri(neck, [neck[0] + 0.09 * Math.cos(i * 2.1), neck[1] + 0.13, neck[2] + 0.09 * Math.sin(i * 2.1)], [neck[0] + 0.09 * Math.cos(i * 2.1 + 1), neck[1] + 0.1, neck[2] + 0.09 * Math.sin(i * 2.1 + 1)], coat(color, 'clean')))];
+});
+
+export const ROADSIDE = { bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered };
 export const ROADSIDE_LIGHTENS = Object.keys(ROADSIDE);

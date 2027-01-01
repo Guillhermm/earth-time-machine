@@ -22,7 +22,8 @@ const paint = (color, surface = 'flat', top = 0) => {
   // Grass takes the lawn the landmark shader already draws, so that it matches the other lawns and ignores the color.
   if (surface === 'lawn') return [...color, LAWN_ROLE];
   if (!Object.hasOwn(SURFACE, surface)) throw new Error(`No surface called ${surface}`);
-  return [...color, SURFACE[surface] + Math.min(top, 16) / 64];
+  // Asphalt has no stain under eaves to tell of, and the addition would carry its role onto the cobbles'.
+  return [...color, SURFACE[surface] + (surface === 'asphalt' ? 0 : Math.min(top, 16) / 64)];
 };
 
 const WHITE = plain([0.88, 0.88, 0.85]);
@@ -95,7 +96,7 @@ const SAND = [0.66, 0.58, 0.43];
 // A worn roadway for cars: a pair of wheel tracks each way, paler between them, and dust along both edges.
 const CAR_LANE = [[-1, 1.04, 0.6], [-0.86, 1.0, 0.25], [-0.68, 0.98, 0], [-0.56, 0.87, 0], [-0.44, 1.03, 0], [-0.24, 0.89, 0], [-0.1, 1.02, 0], [0, 1.1, 0.06], [0.1, 1.02, 0], [0.24, 0.89, 0], [0.44, 1.03, 0], [0.56, 0.87, 0], [0.68, 0.98, 0], [0.86, 1.0, 0.25], [1, 1.04, 0.6]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles') => {
+const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', to = color) => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
@@ -105,10 +106,12 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles') => {
   const rows = banks(stations, width / 2).map(([l, r], i) => lane.map(([at, stain, sand], j) => {
     const luck = (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
     const drift = sand * (0.3 + 1.4 * luck);
+    // A paving that runs into another takes its tone along the way.
+    const own = color.map((c, k) => c + (to[k] - c) * (i / Math.max(1, stations.length - 1)));
     // A road for cars wears less evenly than a paved lane: its tracks come and go.
     const fade = 1 + (stain - 1) * (surface === 'asphalt' ? 0.1 + 1.8 * luck : 0.5 + luck) + 0.06 * (luck - 0.5);
     const t = (at + 1) / 2;
-    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(color.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), surface)];
+    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(own.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), surface)];
   }));
   return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
     const [a, b, c] = [rows[i][j], rows[i][j + 1], row[j]];
@@ -683,6 +686,23 @@ const ragged = ({ path, width, y, ragged: ends = [] }) => ends.flatMap((end) => 
 return heaps;
 });
 
+// The end of a worn paving that nobody cut: from a toward b it breaks into ever smaller and fewer crumbs, grain at their rims,
+// and a tongue of it holds on along the middle.
+const thinout = ({ path: [a, b], width, color, y }) => {
+  const { long, dir } = along(a, b);
+  const at = (s, out) => [a[0] + dir[0] * s - dir[1] * out, a[1] + dir[1] * s + dir[0] * out];
+  const across = Math.round(width / 0.6);
+  const crumbs = Array.from({ length: Math.ceil(long / 0.55) }, (_, i) => Array.from({ length: across }, (__, j) => {
+    const n = i * 31 + j;
+    const t = (i * 0.55) / long;
+    if (luck(n, 75) > 1.15 * (1 - t) ** 1.2) return [];
+    const middle = at(i * 0.55 + 0.6 * (luck(n, 76) - 0.5), width * ((j + 0.5) / across - 0.5) * (1 - 0.15 * t) + 0.5 * (luck(n, 77) - 0.5));
+    return loose(heap(middle, 0.2 + 0.55 * (1 - t) * luck(n, 78), 0.6 + 0.8 * luck(n, 79), dir, n), y + 0.0004 * (n % 5), shade(color, 0.94 + 0.12 * luck(n, 80)));
+  }).flat()).flat();
+  const edge = (side) => Array.from({ length: 9 }, (_, i) => at((i / 8) * long * 0.6, side * (1.7 * (1 - i / 9) + 0.3 * (luck(i + side * 7, 81) - 0.5))));
+  return [...patch([...edge(-1), ...edge(1).reverse()], y + 0.003, paint(color, 'asphalt')), ...crumbs];
+};
+
 // The ground of one side of a street: path is the edge toward the paving, side the hand the verge lies on, width how far it
 // reaches. gates and poles are distances along the path where the ground is worn bare.
 const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles = [] }) => {
@@ -1013,6 +1033,7 @@ const FLOOR = {
   verge: vergeFloor,
   foot: footFloor,
   lot: lotFloor,
+  thinout,
   ground: (item) => {
     const { path, color, surface, y, ragged, loose: broken, mown } = item;
     if (mown) return mownFloor(item);
@@ -1020,9 +1041,9 @@ const FLOOR = {
     return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
   },
   paving: (item) => {
-    const { path, width, color, surface = 'pavers', y } = item;
+    const { path, width, color, surface = 'pavers', y, to } = item;
     const band = surface === 'cobbles' ? tracked(path, width, y, color)
-      : surface === 'asphalt' ? tracked(path, width, y, color, CAR_LANE, surface) : ribbon(path, width, y, paint(color, surface));
+      : surface === 'asphalt' ? tracked(path, width, y, color, CAR_LANE, surface, to) : ribbon(path, width, y, paint(color, surface));
     return [...band, ...ragged(item)];
   },
 };

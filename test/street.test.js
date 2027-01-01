@@ -2481,6 +2481,16 @@ test('each of the two streets of the school block weighs under 20 MB, meshes and
   });
 });
 
+test('each stretch of João Manoel weighs under 20 MB, meshes and shapes together', () => {
+  const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+  for (const id of ['tabatingaJoaoManoelSul', 'tabatingaJoaoManoelNorte']) {
+    const one = streets.find((s) => s.id === id);
+    const meshes = weigh(Object.values(landmarkShapes(one)).flat());
+    const shapes = weigh([...new Set(sow([one]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+    assert.ok(one.sown && meshes + shapes < 20e6, `${id}: ${meshes} ${shapes}`);
+  }
+});
+
 test('a face shut against a larger one is left out, and the two faces of a sheet stay', () => {
   const at = (mesh) => mesh.length / 30;
   const wall = quad([0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [1, 1, 1, 0]);
@@ -2764,4 +2774,69 @@ test('an awning stands on posts only when asked, and a bollard takes its color a
   const corners = Array.from({ length: mesh.body.length / 10 }, (_, i) => mesh.body.slice(i * 10, i * 10 + 10));
   assert.ok(Math.abs(Math.max(...corners.map((v) => v[1])) - 1.15) < 1e-4);
   assert.ok(corners.every((v) => yellow.every((c, k) => Math.abs(v[6 + k] - c) < 1e-4)));
+});
+
+test('what is painted or worn on the walls of João Manoel lies 0 to 5 cm in front of the face of its wall', () => {
+  const list = json('landmarks.json');
+  for (const one of placed.filter((_, i) => list[i].id.startsWith('tabatingaJoaoManoel'))) {
+    const walls = one.items.filter((i) => i.kind === 'limewall' || i.kind === 'rendered').map(({ kind, path: [a, b] }) => {
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return { a, long, dir: [(b[0] - a[0]) / long, (b[1] - a[1]) / long], face: kind === 'limewall' ? 0.11 : 0.1 };
+    });
+    const worn = one.items.map((item, i) => [item, i]).filter(([item]) => ['weathered', 'spalls', 'scrawl', 'emblem'].includes(item.kind));
+    const seen = new Set();
+    for (const [item, i] of worn) {
+      const mesh = streetscape({ items: [item], x: one.x, z: one.z }).body;
+      // A patch that would pass the end of a short piece is left out, and the piece may then show nothing.
+      if (mesh.length) seen.add(item.kind);
+      for (let k = 0; k < mesh.length; k += 10) {
+        const [x, z] = [mesh[k], mesh[k + 2]];
+        const on = walls.some(({ a, long, dir: [dx, dz], face }) => {
+          const along = (x - a[0]) * dx + (z - a[1]) * dz;
+          const out = (x - a[0]) * dz - (z - a[1]) * dx;
+          return along > -0.06 && along < long + 0.06 && out > face - 1e-3 && out < face + 0.05;
+        });
+        assert.ok(on, `${i} ${item.kind} leaves its wall at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+      }
+    }
+    assert.ok(seen.has('weathered') && seen.size >= 2, `${[...seen]}`);
+  }
+});
+
+test('the end of a worn paving breaks into crumbs that grow fewer and smaller, and its tone runs toward the road it meets', () => {
+  const end = { kind: 'thinout', path: [[0, 0], [9, 0]], width: 8, color: [0.4, 0.4, 0.4], y: 0.11 };
+  const { floor } = streetscape({ items: [end] });
+  const count = (from, to) => Array.from({ length: floor.length / 10 }, (_, i) => floor[i * 10]).filter((x) => x >= from && x < to).length;
+  assert.ok(count(0, 3) > 2 * count(6, 9) && count(6, 11) > 0);
+  const paving = { kind: 'paving', path: [[0, 0], [10, 0], [20, 0]], width: 8, color: [0.5, 0.5, 0.5], to: [0.2, 0.2, 0.2], surface: 'asphalt', y: 0.11 };
+  const laid = streetscape({ items: [paving] }).floor;
+  const tone = (x) => { const own = Array.from({ length: laid.length / 10 }, (_, i) => i * 10).filter((i) => Math.abs(laid[i] - x) < 0.5 && Math.abs(laid[i + 2]) < 2); return own.reduce((sum, i) => sum + laid[i + 6], 0) / own.length; };
+  assert.ok(tone(0) > 0.42 && tone(20) < 0.25);
+});
+
+test('rubbish bags sit on the ground and no higher than a person’s knee and hip', () => {
+  const body = streetscape({ items: [{ kind: 'bags', path: [[0, 0]] }] }).body;
+  const heights = Array.from({ length: body.length / 10 }, (_, i) => body[i * 10 + 1]);
+  assert.ok(Math.min(...heights) >= 0 && Math.max(...heights) > 0.6 && Math.max(...heights) < 1.1);
+});
+
+test('no wall or roof of João Manoel stands inside a shed or under a roof of another street', () => {
+  const ours = streets.filter((s) => s.id.startsWith('tabatingaJoaoManoel'));
+  const solids = ours.flatMap((s) => s.items.flatMap((item) => {
+    const half = item.kind === 'gable' ? item.half : ['limewall', 'rendered'].includes(item.kind) ? 0.12 : 0;
+    if (!half) return [];
+    const [a, b] = item.path.map(([x, z]) => [s.x + x, s.z + z]);
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [{ a, dir: [(b[0] - a[0]) / long, (b[1] - a[1]) / long], long, half, top: item.kind === 'gable' ? item.tall + item.rise : item.high }];
+  }));
+  const near = ([x, z]) => solids.some(({ a }) => Math.hypot(x - a[0], z - a[1]) < 60);
+  const others = streets.filter((s) => !ours.includes(s)).flatMap((s) => s.items
+    .filter((item) => ['shed', 'gable'].includes(item.kind) && item.path.some(([x, z]) => near([s.x + x, s.z + z])))
+    .flatMap((item) => corners(shaped(item).body).map(([x, y, z]) => [s.x + x, y, s.z + z, `${s.id} ${item.kind}`])));
+  assert.ok(solids.length > 40 && others.length > 100);
+  const crossed = new Set(solids.flatMap(({ a, dir, long, half, top }) => others.filter(([x, y, z]) => {
+    const [u, v] = [(x - a[0]) * dir[0] + (z - a[1]) * dir[1], -(x - a[0]) * dir[1] + (z - a[1]) * dir[0]];
+    return y > 1.5 && y < top && u > 0.08 && u < long - 0.08 && Math.abs(v) < half - 0.08;
+  }).map((p) => p[3])));
+  assert.deepEqual([...crossed], []);
 });
