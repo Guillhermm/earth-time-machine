@@ -277,7 +277,7 @@ test('nothing is flattened onto the ground any more, and the maps are drawn befo
 });
 
 test('each surface is lit as many times as it has kinds of surface to light, and no more', () => {
-  const times = { BEAST: 1, BRIDGE: 1, BUILDING: 2, COLLAR: 0, LANDMARK: 9, LEAFY: 3, MASK: 0, PALM: 3, ROAD: 1, ROCK: 1, SEA: 2, SKY: 0, SPRAY: 0, STREAM: 2, TERRAIN: 2, THING: 1, TREE: 2, WAKE: 0, WALL: 1 };
+  const times = { BEAST: 1, BRIDGE: 1, BUILDING: 2, COLLAR: 0, LANDMARK: 10, LEAFY: 3, MASK: 0, PALM: 3, ROAD: 1, ROCK: 1, SEA: 2, SKY: 0, SPRAY: 0, STREAM: 2, TERRAIN: 2, THING: 1, TREE: 2, WAKE: 0, WALL: 1 };
   Object.entries(SHADERS).filter(([name]) => name.endsWith('_FRAGMENT')).forEach(([name, text]) => {
     // With and without the tiles, which the light modes leave out.
     [true, false].forEach((plain) => {

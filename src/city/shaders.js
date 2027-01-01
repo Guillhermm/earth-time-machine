@@ -1275,8 +1275,8 @@ void main() {
     c = vec3(0.67, 0.65, 0.61) * matter(${KINDS.concrete}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb * (1.0 - 0.18 * smoothstep(0.03 + pixel, 0.01, joint));
 #endif
     c = mix(c, vec3(0.80, 0.79, 0.76), step(abs(lane.y), lane.z * 0.5 + 0.18));
-    // Earth washed over the end that goes under.
-    c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)) * smoothstep(0.0, 0.1, low));
+    // Earth washed over the end that goes under, on the sidewalk alone: the asphalt laid over the rest lets a little through.
+    c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)) * smoothstep(0.0, 0.1, low) * step(lane.z * 0.5, abs(lane.y)));
   } else if (lane.z > 7.5) {
     float dash = smoothstep(0.08 + pixel, 0.08, abs(lane.y)) * step(fract(lane.x / 6.0), 0.5);
     // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.
@@ -3353,6 +3353,18 @@ in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
   if (dye.a > ${STREWN.soil - 0.5}) {
+    if (dye.a > ${STREWN.asphalt - 0.5}) {
+      // Worn asphalt that nobody cut: it breaks into patches, then crumbs, then grains, lit as the whole road is.
+      vec2 q = mod(spot.xz, 512.0);
+      float cover = dye.a - ${STREWN.asphalt.toFixed(1)}, crumb = noise(q * 1.7) * 0.45 + noise(q * 6.0) * 0.35 + noise(q * 23.0) * 0.2;
+      if (cover < 0.95 && cover * 1.25 - 0.12 < crumb + 0.16 * (hash(floor(q * 60.0)) - 0.5)) discard;
+      if (thrown > 0.0) { color = vec4(0.0); return; }
+      vec3 n = vec3(0.0, 1.0, 0.0), smooth_ = n;
+      vec3 c = detailed(dye.rgb, ${DETAIL_ROLE.asphalt.toFixed(5)}, spot, n);
+      c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
+      color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+      return;
+    }
     // Beaten sand thins out in grains over what lies under it.
     vec2 q = mod(spot.xz, 512.0);
     bool set = dye.a > ${STREWN.pavers - 0.5};

@@ -1,4 +1,4 @@
-import { coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
+import { LOOSE, coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
 import { blob, plain, quad, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
@@ -36,13 +36,13 @@ const shaded = (points, colors, role) => {
 
 // A mend laid with a trowel: squarish, its edge feathered into the wall, and a few strokes left across it.
 const mend = (G, s, up, wide, tall, out, seed, color, tone) => {
-  const sides = 20;
-  const own = shade(color, tone);
+  const sides = 28;
+  const own = shade(color, 1 + (tone - 1) * 0.6);
   const point = (i, k, lift = 0) => {
     const turn = (((i % sides) + 0.5) / sides) * Math.PI * 2;
     const [c, n] = [Math.cos(turn), Math.sin(turn)];
-    const r = k * (1 + 0.16 * (luck(seed + (i % sides), 384) - 0.5));
-    return G.at(s + (wide / 2) * r * Math.sign(c) * Math.abs(c) ** 0.4, out + lift, up + (tall / 2) * r * Math.sign(n) * Math.abs(n) ** 0.4);
+    const r = k * (1 + 0.5 * (luck(seed + (i % sides), 384) - 0.5) + 0.18 * Math.sin(turn * 3 + seed));
+    return G.at(s + (wide / 2) * r * Math.sign(c) * Math.abs(c) ** 0.7, out + lift, up + (tall / 2) * r * Math.sign(n) * Math.abs(n) ** 0.7);
   };
   return [
     ...Array.from({ length: sides }, (_, i) => [
@@ -354,18 +354,52 @@ const casement = ({ path: [a, b], out = 0.115, low = 1.05, high = 2.15, frame = 
 
 // Rubbish put out in bags: lumpy, slumped against one another, each tied at its neck.
 const bags = ({ path: [[x, z]], light = false }) => [[0, 0, 0.34, 0], [0.5, 0.18, 0.28, 1], [-0.38, 0.3, 0.26, 0], [0.16, -0.36, 0.24, 2], [0.12, 0.08, 0.22, 0]].flatMap(([dx, dz, r, tone], k) => {
-  const color = [[0.05, 0.05, 0.06], [0.08, 0.14, 0.3], [0.62, 0.62, 0.6]][tone];
+  const color = [[0.11, 0.115, 0.13], [0.14, 0.24, 0.47], [0.68, 0.68, 0.66]][tone];
   const y = k === 4 ? 0.62 : r * 0.72;
-  const made = blob([x + dx, y, z + dz], [r, r * 0.8, r * 0.92], coat(color, 'clean'), light ? 5 : 11, light ? 3 : 7);
+  const made = blob([x + dx, y, z + dz], [r, r * 0.8, r * 0.92], coat(color, 'clean'), light ? 7 : 22, light ? 5 : 16);
   // Pushed in and out where it lies, by what is inside.
   for (let i = 0; i < made.length; i += 10) {
     const [u, v, w] = [made[i] - x - dx, made[i + 1] - y, made[i + 2] - z - dz];
-    const swell = 1 + 0.2 * Math.sin(17 * u + 5 * k) * Math.sin(13 * v + 2) + 0.14 * Math.sin(23 * w + k);
+    const swell = 1 + 0.13 * Math.sin(13 * u + 5 * k) * Math.sin(11 * v + 2) + 0.09 * Math.sin(15 * w + k);
     [made[i], made[i + 1], made[i + 2]] = [x + dx + u * swell, Math.max(0.02, y + v * swell), z + dz + w * swell];
+    // Thin plastic catches the sky along its folds.
+    const sheen = Math.max(0, made[i + 4]) * (0.5 + 0.5 * Math.sin(31 * u + 19 * w + 7 * v)) ** 3;
+    for (let c = 0; c < 3; c++) made[i + 6 + c] = color[c] + 0.3 * sheen;
   }
-  const neck = [x + dx, y + r * 0.72, z + dz];
-  return [...made, ...[0, 1, 2].flatMap((i) => tri(neck, [neck[0] + 0.09 * Math.cos(i * 2.1), neck[1] + 0.13, neck[2] + 0.09 * Math.sin(i * 2.1)], [neck[0] + 0.09 * Math.cos(i * 2.1 + 1), neck[1] + 0.1, neck[2] + 0.09 * Math.sin(i * 2.1 + 1)], coat(color, 'clean')))];
+  // The mouth gathered, wound with its tie and left in two ears.
+  const top = y + r * 0.74;
+  const knot = blob([x + dx, top + 0.03, z + dz], [0.04, 0.035, 0.04], coat(shade(color, 1.4), 'clean'), 8, 6);
+  const ears = [-1, 1].flatMap((side) => {
+    const root = [x + dx, top + 0.05, z + dz];
+    const [p, q] = [[x + dx + side * 0.11, top + 0.14, z + dz + 0.03], [x + dx + side * 0.04, top + 0.15, z + dz - 0.04]];
+    return [...tri(root, p, q, coat(color, 'clean')), ...tri(root, q, p, coat(color, 'clean'))];
+  });
+  return [...made, ...knot, ...ears];
 });
 
-export const ROADSIDE = { bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered };
+// Earth banked over the broken end of a sidewalk: path runs from on the slab to past its end. It lies on the slab, heaps
+// over the ramp at its end and comes down to the ground, in a ragged oval that breaks into crumbs at its rim.
+const mound = ({ path: [a, b], wide = 3.2, color, light = false }) => {
+  const F = front(a, b);
+  const [nu, nv] = light ? [8, 6] : [22, 20];
+  const end = F.long * 0.55;
+  const point = (i, j) => {
+    const u = Math.max(0, Math.min(1, (i + (i % nu ? 0.7 * (luck(i + j * 31, 392) - 0.5) : 0)) / nu));
+    const v = ((j + (j % nv ? 0.7 * (luck(i * 31 + j, 393) - 0.5) : 0)) / nv) * 2 - 1;
+    const [s, out, turn] = [u * F.long, (v * wide) / 2, Math.atan2(v, 2 * u - 1)];
+    const reach = Math.hypot(2 * u - 1, v) * (1 + 0.14 * Math.sin(3 * turn + F.long * 7) + 0.1 * Math.sin(7 * turn + wide));
+    const cover = Math.max(0, Math.min(0.98, 2.4 * (1 - reach) + 0.5 * (luck(i * 7 + j, 394) - 0.5) * Math.min(1, 2 * reach)));
+    // The slab stands 25 cm up and goes down into the soil at its end: the heap stays level over both.
+    const over = s <= end ? 0.29 + 0.05 * (s / end) * Math.max(0, 1 - v * v * 3) : 0.29 * Math.max(0, 1 - (s - end) / (F.long - end)) ** 1.3;
+    // Past the sides of the slab it slopes down to the ground.
+    const y = Math.max(0.012, over * Math.max(0, Math.min(1, 1 - (Math.abs(out) - 1.05) / 0.4)) + 0.03 * (luck(i + j * 7, 391) - 0.5));
+    return [...F.at(s, out, y), 0, 1, 0, ...shade(color, 0.9 + 0.2 * luck(i * 11 + j * 5, 395)), LOOSE + cover];
+  };
+  return Array.from({ length: nu }, (_, i) => Array.from({ length: nv }, (__, j) => {
+    const [p, q, r, t] = [point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)];
+    return [...p, ...q, ...r, ...p, ...r, ...t];
+  }).flat()).flat();
+};
+
+export const ROADSIDE = { mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered };
 export const ROADSIDE_LIGHTENS = Object.keys(ROADSIDE);

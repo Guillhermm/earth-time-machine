@@ -2,7 +2,7 @@
 // under each corner. A role in the fourth number of a paint asks the landmark shader for a surface, and its fraction, in 64ths, is
 // how high the wall goes, so that the shader can stain it under its eaves.
 import { boat, cradle, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
-import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, luck, cracks, litter, pierced, tufts, windowIn, backsOf } from './detail.js';
+import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, STREWN, luck, cracks, litter, pierced, tufts, windowIn, backsOf } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS } from './galhetas.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
@@ -100,27 +100,46 @@ const SODDEN = [[-1, 0.9, 0.08], [-0.82, 1.04, 0.05], [-0.55, 1.14, 0], [-0.36, 
 // A worn roadway for cars: a pair of wheel tracks each way, paler between them, and dust along both edges.
 const CAR_LANE = [[-1, 1.04, 0.6], [-0.86, 1.0, 0.25], [-0.68, 0.98, 0], [-0.56, 0.87, 0], [-0.44, 1.03, 0], [-0.24, 0.89, 0], [-0.1, 1.02, 0], [0, 1.1, 0.06], [0.1, 1.02, 0], [0.24, 0.89, 0], [0.44, 1.03, 0], [0.56, 0.87, 0], [0.68, 0.98, 0], [0.86, 1.0, 0.25], [1, 1.04, 0.6]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', to = color) => {
+const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8 } = {}) => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
     return Array.from({ length: n + (i === points.length - 2 ? 1 : 0) }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   });
-  const rows = banks(stations, width / 2).map(([l, r], i) => lane.map(([at, stain, sand], j) => {
-    const luck = (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
-    const drift = sand * (0.3 + 1.4 * luck);
+  const roll = (i, j) => (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
+  const edge = banks(stations, width / 2);
+  const run = stations.reduce((sum, p, i) => [...sum, i ? sum[i - 1] + Math.hypot(p[0] - stations[i - 1][0], p[1] - stations[i - 1][1]) : 0], []);
+  // Where nobody cut its end the paving runs on, breaking up: past is how far beyond the end, as a share of reach.
+  const beyond = (end) => {
+    const [p, q] = end === 'start' ? [points[1], points[0]] : [points.at(-2), points.at(-1)];
+    const { dir } = along(p, q);
+    const [l, r] = edge.at(end === 'start' ? 0 : -1);
+    return Array.from({ length: Math.round(reach / 0.5) + 1 }, (_, k) => ({ l: [l[0] + dir[0] * k * 0.5, l[1] + dir[1] * k * 0.5], r: [r[0] + dir[0] * k * 0.5, r[1] + dir[1] * k * 0.5], i: (end === 'start' ? -100 : stations.length + 100) + k, past: (k * 0.5) / reach, on: end === 'start' ? -k * 0.5 : run.at(-1) + k * 0.5 }));
+  };
+  const made = edge.map(([l, r], i) => ({ l, r, i, on: run[i] }));
+  // Enough places across for the broken edge to be uneven.
+  const across = lane.slice(1).flatMap((next, j) => [lane[j], lane[j].map((v, k) => (v + next[k]) / 2)]).concat([lane.at(-1)]);
+  const row = (columns) => ({ l, r, i, on, past }) => columns.map(([at, stain, sand], j) => {
+    const luck = roll(i, j);
+    const drift = sand * (0.3 + 1.4 * luck) * (1 - Math.min(1, 3 * (past ?? 0)));
     // A paving that runs into another takes its tone along the way.
-    const own = color.map((c, k) => c + (to[k] - c) * (i / Math.max(1, stations.length - 1)));
+    const turned = Math.max(0, Math.min(1, (on - (run.at(-1) + (fray.includes('end') ? reach : 0) - (ease ?? run.at(-1)))) / (ease ?? (run.at(-1) || 1))));
+    const own = color.map((c, k) => c + (to[k] - c) * turned);
     // A road for cars wears less evenly than a paved lane: its tracks come and go.
     const fade = 1 + (stain - 1) * (surface === 'asphalt' ? 0.1 + 1.8 * luck : 0.5 + luck) + 0.06 * (luck - 0.5);
     const t = (at + 1) / 2;
-    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(own.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), surface)];
-  }));
-  return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
-    const [a, b, c] = [rows[i][j], rows[i][j + 1], row[j]];
+    const tone = own.map((c, k) => c * fade + (SAND[k] - c * fade) * drift);
+    // The first station stands where the paving ends, whole; the sides give way before the middle.
+    const cover = past === undefined ? undefined : past === 0 ? 0.98 : Math.max(0, Math.min(0.98, 1 - past - 0.25 * past * Math.abs(at) + 0.7 * (roll(i * 3, j * 5) - 0.5) * Math.min(1, 3 * past) * (1 - past)));
+    const lift = past === undefined ? 0 : 0.013 * Math.min(1, past * reach);
+    return [l[0] + (r[0] - l[0]) * t, y + lift, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...(cover === undefined ? paint(tone, surface) : [...tone, STREWN.asphalt + cover])];
+  });
+  const laid_ = (rows) => rows.slice(1).flatMap((next, i) => next.slice(1).flatMap((d, j) => {
+    const [a, b, c] = [rows[i][j], rows[i][j + 1], next[j]];
     return [...a, ...b, ...d, ...a, ...d, ...c];
   }));
+  return [...laid_(made.map(row(lane))), ...fray.flatMap((end) => laid_(beyond(end).map(row(across))))];
 };
 
 // A wall from a to b, facing either way.
@@ -709,23 +728,6 @@ const joint = ({ path: [from, cut], width, y, color, other, reach = 2.5, per = 2
   }).flat());
 };
 
-// The end of a worn paving that nobody cut: from a toward b it breaks into ever smaller and fewer crumbs, grain at their rims,
-// and a tongue of it holds on along the middle.
-const thinout = ({ path: [a, b], width, color, y }) => {
-  const { long, dir } = along(a, b);
-  const at = (s, out) => [a[0] + dir[0] * s - dir[1] * out, a[1] + dir[1] * s + dir[0] * out];
-  const across = Math.round(width / 0.6);
-  const crumbs = Array.from({ length: Math.ceil(long / 0.55) }, (_, i) => Array.from({ length: across }, (__, j) => {
-    const n = i * 31 + j;
-    const t = (i * 0.55) / long;
-    if (luck(n, 75) > 1.15 * (1 - t) ** 1.2) return [];
-    const middle = at(i * 0.55 + 0.6 * (luck(n, 76) - 0.5), width * ((j + 0.5) / across - 0.5) * (1 - 0.15 * t) + 0.5 * (luck(n, 77) - 0.5));
-    return loose(heap(middle, 0.2 + 0.55 * (1 - t) * luck(n, 78), 0.6 + 0.8 * luck(n, 79), dir, n), y + 0.0004 * (n % 5), shade(color, 0.94 + 0.12 * luck(n, 80)));
-  }).flat()).flat();
-  const edge = (side) => Array.from({ length: 9 }, (_, i) => at((i / 8) * long * 0.6, side * (1.7 * (1 - i / 9) + 0.3 * (luck(i + side * 7, 81) - 0.5))));
-  return [...patch([...edge(-1), ...edge(1).reverse()], y + 0.003, paint(color, 'asphalt')), ...crumbs];
-};
-
 // The ground of one side of a street: path is the edge toward the paving, side the hand the verge lies on, width how far it
 // reaches. gates and poles are distances along the path where the ground is worn bare.
 const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles = [] }) => {
@@ -1058,7 +1060,6 @@ const FLOOR = {
   verge: vergeFloor,
   foot: footFloor,
   lot: lotFloor,
-  thinout,
   ground: (item) => {
     const { path, color, surface, y, ragged, loose: broken, mown } = item;
     if (mown) return mownFloor(item);
@@ -1066,9 +1067,9 @@ const FLOOR = {
     return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
   },
   paving: (item) => {
-    const { path, width, color, surface = 'pavers', y, damp, to } = item;
+    const { path, width, color, surface = 'pavers', y, damp } = item;
     const band = surface === 'cobbles' || damp ? tracked(path, width, y, color, damp ? SODDEN : LANE, surface)
-      : surface === 'asphalt' ? tracked(path, width, y, color, CAR_LANE, surface, to) : ribbon(path, width, y, paint(color, surface));
+      : surface === 'asphalt' ? tracked(path, width, y, color, CAR_LANE, surface, item) : ribbon(path, width, y, paint(color, surface));
     return [...band, ...ragged(item)];
   },
 };
@@ -1182,10 +1183,25 @@ const edgeOf = (floor, px, pz, reach) => {
   const level = [reach / 4, reach / 2, reach].every((far) => RIM.every(([c, s]) => Math.abs(heightOf(near, px + c * far, pz + s * far) - top) < 0.05));
   return level ? undefined : (x, z) => heightOf(near, x, z);
 };
-// The crumbs of the joints, each at the height of the floor under it and left out where none is: at one height they hung
-// over the ground wherever a floor ended. The height a crumb was made at, over its item's, is kept above that floor.
+// A floor that stands above what lies past its end comes down to it over the last meters: a joint with a sink brings every
+// floor within span of its line from its own height to low.
+const sunk = (floor, joints) => {
+  const ramps = joints.filter(({ sink }) => sink).map(({ path: [from, cut], sink, span, low, reach = 2.5 }) => ({ cut, dir: along(from, cut).dir, sink, span, low, far: reach + 1 }));
+  if (!ramps.length) return floor;
+  const out = floor.slice();
+  for (let i = 0; i < out.length; i += 10) {
+    ramps.forEach(({ cut: [x, z], dir: [u, v], sink, span, low, far }) => {
+      const s = (out[i] - x) * u + (out[i + 2] - z) * v + sink;
+      if (s > 0 && s < sink + far && Math.abs((out[i + 2] - z) * u - (out[i] - x) * v) <= span) out[i + 1] += (low - out[i + 1]) * Math.min(1, s / sink);
+    });
+  }
+  return out;
+};
+// The crumbs of the joints, each at the height of the floor under it: at one height they hung over the ground wherever a
+// floor ended. Where no floor is, a crumb lies at low, the height of what is past the edge, and without one it is left out.
+// The height a crumb was made at, over its item's, is kept above that.
 const REACH = 2;
-const laidOn = (floor, crumbs, y) => {
+const filed = (floor) => {
   const cells = new Map();
   for (let i = 0; i < floor.length; i += 30) {
     const [xs, zs] = [0, 2].map((a) => [floor[i + a], floor[i + 10 + a], floor[i + 20 + a]]);
@@ -1193,17 +1209,34 @@ const laidOn = (floor, crumbs, y) => {
       for (let v = Math.floor(Math.min(...zs) / REACH); v <= Math.floor(Math.max(...zs) / REACH); v++) {
         const key = `${u} ${v}`;
         if (!cells.has(key)) cells.set(key, []);
-        for (let j = i; j < i + 30; j++) cells.get(key).push(floor[j]);
+        cells.get(key).push(i);
       }
     }
   }
-  const under = (px, pz) => heightOf(cells.get(`${Math.floor(px / REACH)} ${Math.floor(pz / REACH)}`) ?? [], px, pz);
+  // The height of the highest floor at a spot, following its slope; 0 where there is none.
+  // A plain loop: this runs for every corner of every crumb, and arrays made on the way took a tenth of the build.
+  return (x, z) => {
+    let top = 0;
+    for (const i of cells.get(`${Math.floor(x / REACH)} ${Math.floor(z / REACH)}`) ?? []) {
+      const dx = x - floor[i + 20], dz = z - floor[i + 22];
+      const ux = floor[i] - floor[i + 20], uz = floor[i + 2] - floor[i + 22];
+      const vx = floor[i + 10] - floor[i + 20], vz = floor[i + 12] - floor[i + 22];
+      const area = ux * vz - vx * uz;
+      const a = (dx * vz - vx * dz) / area;
+      const b = (ux * dz - dx * uz) / area;
+      if (a >= -1e-6 && b >= -1e-6 && a + b <= 1 + 1e-6) top = Math.max(top, a * floor[i + 1] + b * floor[i + 11] + (1 - a - b) * floor[i + 21]);
+    }
+    return top;
+  };
+};
+const laidOn = (under, crumbs, { y, low }) => {
   const kept = [];
   for (let i = 0; i < crumbs.length; i += 30) {
     const corners = [0, 10, 20].map((o) => [crumbs[i + o], crumbs[i + o + 2]]);
     const middle = [0, 1].map((k) => (corners[0][k] + corners[1][k] + corners[2][k]) / 3);
-    const heights = [...corners, middle].map(([px, pz]) => under(px, pz));
-    if (heights.includes(0) || Math.max(...heights) - Math.min(...heights) > 0.02) continue;
+    const heights = [...corners, middle].map(([px, pz]) => under(px, pz) || low || 0);
+    // A crumb across the edge of a step, or bridging a dip, would stand off what is below it.
+    if (heights.includes(0) || Math.max(...heights) - Math.min(...heights) > 0.03 || (heights[0] + heights[1] + heights[2]) / 3 - heights[3] > 0.012) continue;
     for (let o = 0; o < 30; o++) kept.push(o % 10 === 1 ? heights[o / 10 | 0] + crumbs[i + o] - y : crumbs[i + o]);
   }
   return kept;
@@ -1214,7 +1247,10 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // keep their wood here.
   const lay = (item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? [];
   const whole = items.flatMap((item) => (item.kind === 'joint' ? [] : lay(item)));
-  const floor = whole.concat(...items.filter((item) => item.kind === 'joint').map((item) => laidOn(whole, lay(item), item.y)));
+  const joints = items.filter((item) => item.kind === 'joint');
+  const ground = sunk(whole, joints);
+  const under = joints.length && filed(ground);
+  const floor = ground.concat(...joints.map((item) => laidOn(under, lay(item), item)));
   // What gathers round a trunk lies on whatever the street has laid there.
   const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)), lie: item.path.map(([px, pz]) => edgeOf(floor, px, pz, item.kind === 'thicket' ? 1.3 : 0.65)) } : item));
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
