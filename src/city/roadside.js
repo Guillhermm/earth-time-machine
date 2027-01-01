@@ -538,34 +538,52 @@ const signframe = ({ path: [a, b], low, high, color, post = [0.33, 0.24, 0.17], 
   ];
 };
 
+// Rain pipes down a face, each on its clips, turned out at the foot and into the eave at the head.
+const downpipe = ({ path: [a, b], at, high, color = [0.72, 0.72, 0.68], light }) => {
+  const F = front(a, b);
+  const iron = plain([0.2, 0.2, 0.21]);
+  return at.flatMap((s) => [
+    ...F.bar([[s, 0.38, 0.07, 0.05], [s, 0.17, 0.3, 0.05], [s, 0.17, high - 0.3, 0.05], [s, 0.3, high, 0.05]], light ? 5 : 10, coat(color, 'clean')),
+    ...(light ? [] : [0.8, high / 2, high - 0.6].flatMap((y) => F.block(s - 0.08, s + 0.08, 0.09, 0.23, y, y + 0.045, iron))),
+  ]);
+};
+
 // Loose sheets of corrugated iron stood on edge as a gate, each [start, end, height, lean, belly]: bent, ragged at the
 // top, and rusting from the ground up. Both faces are drawn, since one can stand beside it.
 const bentsheets = ({ path: [a, b], sheets, color, light }) => {
   const F = front(a, b);
   const rust = [0.4, 0.24, 0.14];
   return sheets.flatMap(([s0, s1, high, lean, belly], k) => {
-    const [across, up] = [Math.max(2, Math.round((s1 - s0) / (light ? 0.3 : 0.0225))), light ? 2 : 14];
+    const [across, up] = [Math.max(2, Math.round((s1 - s0) / (light ? 0.3 : 0.0225))), light ? 2 : 20];
     const wave = (s) => (light ? 0 : Math.sin((s - s0) * 70));
+    const where = (i) => s0 + ((s1 - s0) * i) / across;
+    // The rows crowd toward the ground, where the rust is.
+    const rise = (j) => (j / up) ** 1.5;
     const at = (i, j) => {
-      const [u, v] = [i / across, j / up];
-      const s = s0 + (s1 - s0) * u;
+      const [u, v, s] = [i / across, rise(j), where(i)];
       const top = high + 0.09 * Math.sin(u * 5 + k * 2) + 0.012 * luck(i + k * 97, 131);
       const out = 0.012 * k + 0.02 * wave(s) + lean * v + belly * Math.sin(Math.PI * v) * Math.sin(Math.PI * (u * 0.8 + 0.1)) + 0.05 * u * u * v;
       return [s + 0.05 * v * (luck(k, 132) - 0.5), out, top * v];
     };
-    // The ridges catch the light and the troughs hold the dirt; rust climbs from the ground in long tongues.
+    // The ridges catch the light and the troughs hold the dirt. Rust climbs higher in the troughs, in tongues of uneven
+    // height, and thins out upward corner by corner, so that it has no edge of its own.
     const paint = (i, j) => {
-      const reach = 0.16 + 0.2 * (0.5 + 0.5 * Math.sin(i * 0.11 + k * 3)) + 0.08 * luck(Math.floor(i / 4) + k * 31, 133);
-      const eaten = 0.85 * Math.max(0, Math.min(1, (reach - j / up) * 5));
-      const own = shade(color, (0.93 + 0.1 * luck(k, 135)) * (1 + 0.16 * wave(s0 + ((i + 0.5) * (s1 - s0)) / across)));
-      return coat(own.map((c, n) => c + (rust[n] - c) * eaten), 'clean');
+      const s = where(i);
+      const reach = 0.2 + 0.08 * Math.sin(s * 7.3 + k * 3) + 0.05 * Math.sin(s * 23 + k) - 0.07 * wave(s) + 0.05 * (luck(i + k * 313, 133) - 0.5);
+      const eaten = 0.85 * Math.max(0, Math.min(1, (reach - rise(j)) / 0.16 + 0.35 * (luck(i * 37 + j + k * 911, 134) - 0.5) + 0.3));
+      const own = shade(color, (0.93 + 0.1 * luck(k, 135)) * (1 + 0.16 * wave(s)));
+      return own.map((c, n) => c + (rust[n] - c) * eaten);
     };
-    return Array.from({ length: across }, (_, i) => Array.from({ length: up }, (__, j) => {
-      const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
-      const face = quad(...q.map(([s, o, y]) => F.at(s, o, y)), paint(i, j));
-      const back = quad(...[q[1], q[0], q[3], q[2]].map(([s, o, y]) => F.at(s, o - 0.003, y)), paint(i, j));
-      return [...face, ...back];
-    }).flat()).flat();
+    const sheet = (corners, off) => {
+      const made = quad(...corners.map(([i, j]) => { const [s, o, y] = at(i, j); return F.at(s, o + off, y); }), coat(color, 'clean'));
+      // quad lays its corners as two triangles, 0 1 2 and 0 2 3.
+      [0, 1, 2, 0, 2, 3].forEach((c, n) => paint(...corners[c]).forEach((v, m) => { made[n * 10 + 6 + m] = v; }));
+      return made;
+    };
+    return Array.from({ length: across }, (_, i) => Array.from({ length: up }, (__, j) => [
+      ...sheet([[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], 0),
+      ...sheet([[i + 1, j], [i, j], [i, j + 1], [i + 1, j + 1]], -0.003),
+    ]).flat()).flat();
   });
 };
 
@@ -609,5 +627,5 @@ const prop = ({ path: [a, b], high, color }) => {
   return F.bar([[0, 0, -0.05, 0.055], [F.long, 0, high, 0.045]], 4, coat(color, 'timber'));
 };
 
-export const ROADSIDE = { bentsheets, carport, prop, aircons, signframe, skirtpalm, weeper, mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered, mast, streaks };
+export const ROADSIDE = { downpipe, bentsheets, carport, prop, aircons, signframe, skirtpalm, weeper, mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered, mast, streaks };
 export const ROADSIDE_LIGHTENS = Object.keys(ROADSIDE);
