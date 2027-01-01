@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DETAIL, DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
+import { DETAIL, DETAIL_ROLE, LEAF_CARD, LOOSE } from '../src/city/detail.js';
 import { GATES } from '../src/city/gates.js';
 import { WIRE, streetscape } from '../src/city/street.js';
 import { ALLEY } from '../src/city/lane.js';
@@ -203,7 +203,7 @@ test('a house flush with the street has nothing of a front garden folded onto it
 
 test('a deep crown in flower shows several tones by clumps, lets leaves through and darkens inside', () => {
   const tones = [[0.66, 0.28, 0.36], [0.74, 0.41, 0.46]];
-  const grown = (more) => corners(DETAIL.crowns({ path: [[0, 0]], up: 3, round: 2, cards: 600, flower: tones, ...more })).filter((c) => c[9] >= LEAF_CARD);
+  const grown = (more) => corners(DETAIL.crowns({ path: [[0, 0]], up: 3, round: 2, cards: 600, flower: tones, ...more })).filter((c) => c[9] >= LEAF_CARD && c[9] < LOOSE);
   const red = (mesh) => mesh.filter((c) => c[6] > c[7] * 1.3);
   const half = grown({ share: 0.5 });
   assert.ok(red(half).length < red(grown({ share: 0.9 })).length * 0.75);
