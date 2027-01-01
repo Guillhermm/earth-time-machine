@@ -21,6 +21,12 @@ test('a shed front stays close to its wall and under its eave, and is far lighte
   assert.ok(corners(ROADSIDE.shedfront({ path, high: 5.4, color: [0.7, 0.55, 0.3], light: true })).length < near.length / 5);
 });
 
+test('the mark on the painted front lies flat on it, inside its own length', () => {
+  const mark = corners(ROADSIDE.emblem({ path: [[0, 0], [3, 0]] }));
+  assert.ok(mark.length > 100);
+  assert.ok(mark.every((c) => c.out > 0.129 && c.out < 0.133 && c.s > 0.5 && c.s < 2.5 && c.y > 0.5 && c.y < 2.7));
+});
+
 test('tags lie flat on the wall, within reach of a hand, and are left out from afar', () => {
   const tags = corners(ROADSIDE.scrawl({ path, out: 0.14, seed: 3 }));
   assert.ok(tags.length > 200);

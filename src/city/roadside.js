@@ -150,4 +150,23 @@ const scrawl = ({ path: [a, b], out = 0.13, low = 0.45, high = 1.9, color = [0.0
   }).flat();
 };
 
-export const ROADSIDE = { tenement, shedfront, scrawl };
+// A mark of nobody's on a painted front, where the frames show a sign: a ring of paint and three strokes of water under it.
+const emblem = ({ path: [a, b], out = 0.13, up = 1.9, radius = 0.62, light = false }) => {
+  const F = front(a, b);
+  const middle = F.long / 2;
+  const sides = light ? 10 : 28;
+  const paint = (color) => coat(color, 'painted');
+  const at = (turn, r) => F.at(middle + r * Math.cos(turn), out, up + r * Math.sin(turn));
+  return [
+    ...Array.from({ length: sides }, (_, i) => {
+      const [t0, t1] = [(i / sides) * Math.PI * 2, ((i + 1) / sides) * Math.PI * 2];
+      return quad(at(t0, radius), at(t1, radius), at(t1, radius - 0.09), at(t0, radius - 0.09), paint([0.72, 0.5, 0.2]));
+    }).flat(),
+    ...[0.04, -0.14, -0.32].flatMap((drop, k) => Array.from({ length: 12 }, (_, i) => {
+      const point = (j, thick) => F.at(middle - radius * 0.8 + (radius * 1.6 * j) / 12, out + 0.002, up + drop * radius * 1.6 + 0.05 * Math.sin((j / 12) * Math.PI * 4 + k) + thick);
+      return quad(point(i, 0), point(i + 1, 0), point(i + 1, 0.055), point(i, 0.055), paint([0.14, 0.3, 0.55]));
+    }).flat()),
+  ];
+};
+
+export const ROADSIDE = { tenement, shedfront, scrawl, emblem };
