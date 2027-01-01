@@ -3702,6 +3702,8 @@ void main() {
   vec2 along = (b - a) / size, across = vec2(-along.y, along.x);
   bool hedge = trait.x > 0.5 && trait.x < 1.5;
   float thick = hedge ? corner.w * 5.0 : corner.w, at = corner.x * size + corner.y;
+  // The posts of the painted wall hardly stand out of it.
+  if (trait.x > 1.5 && abs(corner.w) > 0.18) thick = sign(corner.w) * 0.1;
   // A hedge has no posts.
   bool razor = corner.z > 1.5;
   if (moment.x < trait.y || (hedge && abs(corner.w) > 0.18) || (razor && abs(trait.x - 2.0) > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -3730,17 +3732,21 @@ void main() {
     return;
   }
   if (above > 0.06) {
-    // Razor wire in coils some 50 cm across, a loop every 13 cm, as on the photos of the east side. Each wire is too thin
+    // Razor wire in coils some 50 cm across, a loop every 22 cm, as on the photos of the east side. Each wire is too thin
     // for a pixel past a few meters, so a pixel keeps it by chance, as often as the wire would cover it.
     float wire = 1.0, width = max(fwidth(face.x), fwidth(face.y));
     for (float k = -2.0; k <= 2.0; k += 1.0) {
-      float loop = floor(face.x / 0.13) + k;
-      vec2 d = vec2(face.x - loop * 0.13 - 0.065 + 0.03 * sin(loop * 7.1), above - 0.3);
+      float loop = floor(face.x / 0.22) + k;
+      vec2 d = vec2(face.x - loop * 0.22 - 0.11 + 0.05 * sin(loop * 7.1), above - 0.3);
       wire = min(wire, abs(length(d * vec2(1.0, 1.0 + 0.15 * sin(loop * 3.7))) - 0.25));
     }
-    float cover = clamp(0.014 / max(width, 0.014), 0.0, 1.0) * (1.0 - smoothstep(0.007, 0.007 + width, wire));
+    // Steel arms lean along the wall every 2.5 m and carry the coil.
+    float lean = clamp(dot(vec2(mod(face.x, 2.5) - 1.0, above), vec2(0.3, 0.55)) / 0.3925, 0.0, 1.0);
+    float arm = length(vec2(mod(face.x, 2.5) - 1.0, above) - lean * vec2(0.3, 0.55)) - 0.012;
+    float cover = clamp(0.009 / max(width, 0.009), 0.0, 1.0) * (1.0 - smoothstep(0.0045, 0.0045 + width, wire));
+    cover = max(cover, clamp(0.024 / max(width, 0.024), 0.0, 1.0) * (1.0 - smoothstep(0.0, width, arm)));
     if (hash(floor(gl_FragCoord.xy) + fract(face.x)) > cover) discard;
-    color = vec4(hazed(shaded(vec3(0.55, 0.56, 0.55), spot, 0.3), spot), 1.0);
+    color = vec4(hazed(shaded(vec3(0.34, 0.35, 0.35), spot, 0.3), spot), 1.0);
     return;
   }
   vec3 look = normalize(eye - spot), n = normalize(cross(dFdx(spot), dFdy(spot)));
@@ -3757,10 +3763,10 @@ void main() {
     if (kind.x > 1.5) {
       // Dark gray green over concrete blocks, 40 by 20 cm, the paint thinning in the joints. Sampled from the photos of the east
       // side in the shade and from the green of the beach gate in the sun.
-      c = vec3(0.17, 0.23, 0.19);
+      c = vec3(0.105, 0.145, 0.12);
 #ifdef PLAIN
       float course = floor(face.y / 0.2), joint = max(abs(fract(face.y / 0.2) - 0.5), abs(fract(face.x / 0.4 + 0.5 * course) - 0.5));
-      c *= 1.0 - 0.18 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
+      c *= 1.0 - 0.09 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
 #endif
     }
 #ifdef PLAIN
@@ -3771,7 +3777,7 @@ void main() {
 #else
     vec3 along = vec3(facing.z, 0.0, -facing.x);
     // Painted blocks show their courses; the plastered walls are smooth.
-    c *= kind.x > 1.5 ? matter(${KINDS.block}, face, along, vec3(0.0, 1.0, 0.0), n).rgb : vec3(1.0 + 0.025 * finishedOnce(face, along, n, 0.7));
+    c *= kind.x > 1.5 ? mix(vec3(1.0), matter(${KINDS.block}, face, along, vec3(0.0, 1.0, 0.0), n).rgb, 0.4) : vec3(1.0 + 0.025 * finishedOnce(face, along, n, 0.7));
     c = weather(c, face.x, face.y, kind.z, hash(vec2(kind.y, 7.0)));
 #endif
   }

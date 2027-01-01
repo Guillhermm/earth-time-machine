@@ -75,7 +75,7 @@ export const thicketLeaves = ({ path, up = 7, round = 4, trunks = 9, cards: many
 });
 
 // A clump of tall palms grown close: ringed trunks, dense dark crowns and the dead fronds still hanging under them.
-const palms = ({ path, tall = 8, seed = 1, light = false }) => path.flatMap(([x, z], k) => {
+const palms = ({ path, tall = 8, seed = 1, dead, light = false }) => path.flatMap(([x, z], k) => {
   const at = seed * 131 + k;
   const high = tall * (0.74 + 0.34 * luck(at, 121));
   const lean = [(luck(at, 122) - 0.5) * 0.9, (luck(at, 123) - 0.5) * 0.9];
@@ -85,7 +85,7 @@ const palms = ({ path, tall = 8, seed = 1, light = false }) => path.flatMap(([x,
   const leaflets = light ? 6 : 24;
   const fronds = Array.from({ length: many }, (_, i) => {
     const n = at * 29 + i;
-    const dry = i >= many - (light ? 2 : 5);
+    const dry = i >= many - (light ? Math.min(2, dead ?? 2) : dead ?? 5);
     const turn = i * 2.4 + luck(n, 124);
     const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
     const long = (dry ? 1.5 : 1.9) + 0.5 * luck(n, 125);
