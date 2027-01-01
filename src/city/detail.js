@@ -23,7 +23,7 @@ export const LEAF_CARD = 22;
 export const LOOSE = 40;
 // Beaten sand, which thins out in grains over what lies under it: the share of it left is added. Over pavers it lingers
 // in the joints.
-export const STREWN = { soil: 42, pavers: 44 };
+export const STREWN = { soil: 42, pavers: 44, asphalt: 46 };
 export const isLeafCard = (points, at) => {
   const role = points[at + 9];
   return role >= LEAF_CARD && !(role > LOOSE + 0.95 && role < LOOSE + 1);
