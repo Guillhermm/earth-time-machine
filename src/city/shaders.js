@@ -3763,10 +3763,10 @@ void main() {
     if (kind.x > 1.5) {
       // Dark gray green over concrete blocks, 40 by 20 cm, the paint thinning in the joints. Sampled from the photos of the east
       // side in the shade and from the green of the beach gate in the sun.
-      c = vec3(0.105, 0.145, 0.12);
+      c = vec3(0.23, 0.28, 0.245);
 #ifdef PLAIN
       float course = floor(face.y / 0.2), joint = max(abs(fract(face.y / 0.2) - 0.5), abs(fract(face.x / 0.4 + 0.5 * course) - 0.5));
-      c *= 1.0 - 0.09 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
+      c *= 1.0 - 0.2 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
 #endif
     }
 #ifdef PLAIN

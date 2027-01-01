@@ -113,6 +113,14 @@ const footprints = (sheds, rows) => [...sheds, ...rows.filter((r) => r.path.leng
   return [[a[0] + u * deep, a[1] + v * deep], [b[0] + u * deep, b[1] + v * deep], [b[0] - u * deep, b[1] - v * deep], [a[0] - u * deep, a[1] - v * deep]];
 })];
 
+// A block of flats and a porch roof stand on the line of their front, so their ground is that line carried back or out.
+const carried = (list, by) => list.map((i) => {
+  const [[x, z], [u, v]] = i.path;
+  const long = Math.hypot(u - x, v - z);
+  const [dx, dz] = [((v - z) / long) * by(i), (-(u - x) / long) * by(i)];
+  return [[x, z], [u, v], [u + dx, v + dz], [x + dx, z + dz]];
+});
+
 test('the estimated blocks give way to the modeled sheds, from 2021 on, and nothing else does', () => {
   const rows = numbers('buildings.bin');
   const spots = Array.from({ length: rows.length / 8 }, (_, i) => [(rows[i * 8] / 65535) * city.width, (rows[i * 8 + 1] / 65535) * city.depth]);
@@ -120,7 +128,8 @@ test('the estimated blocks give way to the modeled sheds, from 2021 on, and noth
   assert.ok(yards.length > 0);
   yards.forEach(({ from }) => assert.ok(from > 2000 && from <= 2026));
   const sheds = items('shed').map((s) => s.path);
-  const built = ['tinshed', 'skillion'].flatMap(items).map((s) => s.path);
+  const built = [...['tinshed', 'skillion'].flatMap(items).map((s) => s.path),
+    ...carried(items('tenement'), (i) => -i.deep), ...carried(items('awning'), (i) => i.out)];
   const years = goneYears(rows, city, yards);
   const gone = spots.filter((_, i) => years[i]);
   assert.ok(gone.length >= 4);
@@ -291,7 +300,8 @@ test('a street that stands where blocks were is swapped with them by distance, t
 test('each swapped street hides the blocks under its own sheds, so it never leaves them to another', () => {
   modeled.forEach((s) => {
     const sheds = of(s.id, 'shed').map((i) => i.path);
-    const built = ['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path);
+    const built = [...['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path),
+      ...carried(of(s.id, 'tenement'), (i) => -i.deep), ...carried(of(s.id, 'awning'), (i) => i.out)];
     const own = new Set(hidden([s]));
     own.forEach((i) => assert.ok([...footprints(sheds, [...of(s.id, 'villa'), ...of(s.id, 'flats')]), ...built].some((ring) => inside(spots[i], ring) || distance(spots[i], [...ring, ring[0]]) < 6), `${s.id} hides ${spots[i]}`));
     spots.forEach((p, i) => { if (sheds.some((ring) => inside(p, ring))) assert.ok(own.has(i), `${s.id} stands on ${p}`); });

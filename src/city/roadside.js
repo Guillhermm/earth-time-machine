@@ -16,13 +16,13 @@ const runs = (G, long, top, out, color, every, seed, reach, start = 0) => Array.
 }).flat();
 
 // A ragged patch on a face, such as paint flaked off down to the render.
-const blot = (G, s, up, wide, tall, out, seed, paint) => {
-  const ring = Array.from({ length: 11 }, (_, i) => {
-    const turn = (i / 11) * Math.PI * 2;
-    const r = 0.55 + 0.6 * luck(seed + i, 321);
+const blot = (G, s, up, wide, tall, out, seed, paint, sides = 11, rough = 0.6) => {
+  const ring = Array.from({ length: sides }, (_, i) => {
+    const turn = (i / sides) * Math.PI * 2;
+    const r = 1.15 - rough + rough * luck(seed + i, 321);
     return [s + (wide / 2) * r * Math.cos(turn), up + (tall / 2) * r * Math.sin(turn)];
   });
-  return ring.flatMap((p, i) => tri(G.at(s, out, up), G.at(p[0], out, p[1]), G.at(...[ring[(i + 1) % 11][0], out, ring[(i + 1) % 11][1]]), paint));
+  return ring.flatMap((p, i) => tri(G.at(s, out, up), G.at(p[0], out, p[1]), G.at(...[ring[(i + 1) % sides][0], out, ring[(i + 1) % sides][1]]), paint));
 };
 
 // The curve of a balcony: s runs along the wall and out is how far it stands from it.
@@ -156,19 +156,22 @@ const shedfront = ({ path: [a, b], out = 0.11, high, color, roof = [0.3, 0.25, 0
 const scrawl = ({ path: [a, b], out = 0.13, low = 0.45, high = 1.9, color = [0.08, 0.08, 0.1], seed = 1, light = false }) => {
   const F = front(a, b);
   const spray = (from, n, tall, base, wide, paint, lift, thick) => {
-    const points = Array.from({ length: 34 }, (_, i) => {
-      const t = i / 33;
+    const points = Array.from({ length: 96 }, (_, i) => {
+      const t = i / 95;
       const turn = t * Math.PI * 2 * (2.2 + 1.6 * luck(n, 3)) + 6 * luck(n, 4);
-      return [from + t * wide + 0.14 * (1 + luck(n + i, 6)) * Math.cos(turn) * (0.4 + luck(n, 7)),
-        base + tall * (0.5 + 0.42 * Math.sin(turn * (1 + 0.5 * luck(n, 8))) + 0.16 * (luck(n + i * 3, 9) - 0.5))];
+      return [from + t * wide + 0.14 * (1 + luck(n + Math.floor(i / 12), 6)) * Math.cos(turn) * (0.4 + luck(n, 7)),
+        base + tall * (0.5 + 0.42 * Math.sin(turn * (1 + 0.5 * luck(n, 8))) + 0.16 * (luck(n + Math.floor(i / 6) * 3, 9) - 0.5))];
     });
     return points.slice(1).flatMap(([s1, y1], i) => {
       const [s0, y0] = points[i];
       const long = Math.hypot(s1 - s0, y1 - y0) || 1;
       // The line swells where the can lingered and thins where it was swung.
-      const half = thick * (0.5 + luck(n + i, 10));
+      const half = thick * (0.8 + 0.4 * luck(n + Math.floor(i / 8), 10));
       const [ws, wy] = [(-(y1 - y0) / long) * half, ((s1 - s0) / long) * half];
-      return quad(F.at(s0 - ws, out + lift, y0 - wy), F.at(s1 - ws, out + lift, y1 - wy), F.at(s1 + ws, out + lift, y1 + wy), F.at(s0 + ws, out + lift, y0 + wy), coat(paint, 'clean'));
+      // Each length runs a little past its ends, or a sharp turn would leave a notch.
+      const [es, ey] = [wy * 0.8, -ws * 0.8];
+      const at = (s, y) => F.at(s, out + lift + 0.0002 * (i % 3), y);
+      return quad(at(s0 - ws - es, y0 - wy - ey), at(s1 - ws + es, y1 - wy + ey), at(s1 + ws + es, y1 + wy + ey), at(s0 + ws - es, y0 + wy - ey), coat(paint, 'clean'));
     });
   };
   if (light) return [];
@@ -178,7 +181,7 @@ const scrawl = ({ path: [a, b], out = 0.13, low = 0.45, high = 1.9, color = [0.0
     if (luck(n, 1) < 0.25) return [];
     const tall = 0.3 + 0.75 * luck(n, 2);
     const base = low + (high - low - tall) * luck(n, 5);
-    return spray(k * step + 0.2 + 0.3 * luck(n, 12), n, tall, base, 0.6 + 0.9 * luck(n, 11), paint, layer * 0.002, 0.004 + 0.02 * luck(n, 13) ** 2);
+    return spray(k * step + 0.2 + 0.3 * luck(n, 12), n, tall, base, 0.6 + 0.9 * luck(n, 11), paint, layer * 0.002, 0.014 + 0.018 * luck(n, 13));
   }).flat());
 };
 
@@ -191,7 +194,7 @@ const spalls = ({ path: [a, b], out = 0.126, seed = 1, light = false }) => {
     const [s, up] = [k * 2.3 + 0.9, luck(n, 343) < 0.6 ? tall * 0.45 : 1 + 1.4 * luck(n, 344)];
     const rows = light ? 0 : Math.floor((tall * 0.8) / 0.075);
     return [
-      ...blot(F, s, up, wide * 1.12, tall * 1.12, out, n, coat([0.56, 0.52, 0.46], 'concrete')),
+      ...blot(F, s, up, wide * 1.12, tall * 1.12, out, n, coat([0.56, 0.52, 0.46], 'concrete'), 24, 0.3),
       ...Array.from({ length: rows }, (_, r) => {
         const y = up - (rows * 0.075) / 2 + r * 0.075;
         const half = (wide / 2) * 0.85 * Math.sqrt(Math.max(0, 1 - (((y + 0.03 - up) / (tall / 2)) ** 2)));
