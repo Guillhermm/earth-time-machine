@@ -1582,7 +1582,7 @@ const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
 // tone stains the timber another color, pale up to the height of foot; arm carries the lamp high and far on a long curve toward
 // turn.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, arm }) => {
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, arm, tilt = [0, 0], sleeve }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
@@ -1623,6 +1623,8 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
   };
   const corners = [
     ...shaft(),
+    // A band of paint round the foot, where drivers must see it.
+    ...(sleeve ? lathe([x, 0, z], [[at(0) * 1.12, 0], [at(2.1 / tall) * 1.14, 2.1], [at(2.1 / tall), 2.12]], 12, coat(sleeve, 'concrete')) : []),
     ...[tall - 0.3, tall - 1.45].flatMap((y) => [
       ...F.block(-0.85, 0.85, 0.12, 0.21, y, y + 0.1, timber),
       ...[-0.76, -0.42, 0.42, 0.76].flatMap((s) => insulator(s, 0.165, y + 0.1)),
@@ -1658,7 +1660,8 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     ...F.bar([[0.05, at(0) + 0.02, -0.1, 0.028], [0.05, at(0.55) + 0.02, 5.2, 0.028], [0.12, at(0.6) + 0.05, 5.6, 0.028]], 6, coat([0.42, 0.42, 0.42], 'concrete')),
     ...meter(F, -0.12, at(0.15), 1.35),
   ];
-  return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z : v));
+  // A pole knocked out of true leans from its foot.
+  return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x + tilt[0] * Math.max(0, corners[i + 1]) : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z + tilt[1] * Math.max(0, corners[i - 1]) : v));
 };
 
 // The wires of a street from pole to pole: the bare conductors on the two crossarms and, below, the tangle of telephone and

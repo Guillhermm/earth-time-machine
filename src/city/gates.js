@@ -1,5 +1,7 @@
 // Steel gates and the pillars that hold them, set out along fronts as detail.js does: the street is to the left of the walk.
 import { capping, coat, front, luck, shade, tiles } from './detail.js';
+import { steelLeaf } from './lane.js';
+import { quad } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 
@@ -101,5 +103,64 @@ const porch = ({ path: [a, b], high = 2.25, color = [0.64, 0.31, 0.19], wall = [
   ];
 };
 
-export const GATES = { bars, sliding, pillar, porch, railing };
-export const GATES_LIGHTEN = ['bars', 'sliding', 'porch', 'railing'];
+const GRIME = [0.16, 0.15, 0.14];
+
+// A works gate of folded sheet in framed leaves that run on wheels along a rail in the ground and are held at the head.
+const steelgate = ({ path: [a, b], high = 2.9, color = [0.2, 0.34, 0.55], leaf = 2.4, seed = 1, light = false }) => {
+  const F = front(a, b);
+  const n = Math.max(1, Math.round(F.long / leaf));
+  const wide = F.long / n;
+  const frame = coat(shade(color, 0.72), 'concrete');
+  const iron = coat([0.24, 0.23, 0.22], 'concrete');
+  return [
+    ...F.block(-0.05, F.long + 0.05, -0.12, 0.16, -0.3, 0.035, coat([0.47, 0.46, 0.43], 'concrete')),
+    ...F.block(-0.05, F.long + 0.05, 0.015, 0.045, 0.035, 0.06, iron),
+    ...many(n, (i) => {
+      const [s0, s1] = [i * wide + 0.012, (i + 1) * wide - 0.012];
+      // One leaf laps the next a little, so each stands in its own plane.
+      const out = i % 2 ? 0.032 : 0;
+      return [
+        ...steelLeaf(F, s0 + 0.05, s1 - 0.05, out - 0.02, 0.15, high - 0.06, color, seed * 7 + i, light),
+        ...[[s0, s0 + 0.06], [s1 - 0.06, s1]].flatMap(([p, q]) => F.block(p, q, out - 0.035, out + 0.045, 0.09, high, frame)),
+        ...[0.09, high - 0.07, ...(light ? [] : [high * 0.52])].flatMap((y) => F.block(s0, s1, out - 0.03, out + 0.04, y, y + 0.07, frame)),
+        ...(light ? [] : [s0 + 0.28, s1 - 0.28].flatMap((s) => [
+          ...F.bar([[s, out + 0.012, 0.1, 0.05], [s, out + 0.048, 0.1, 0.05]], 10, iron),
+          ...F.block(s - 0.045, s + 0.045, out + 0.045, out + 0.058, 0.09, 0.2, frame),
+        ])),
+      ];
+    }),
+    ...F.block(-0.1, F.long + 0.1, -0.05, 0.09, high + 0.02, high + 0.09, iron),
+    ...(light ? [] : many(n + 1, (i) => F.block(Math.min(F.long, i * wide) - 0.02, Math.min(F.long, i * wide) + 0.02, -0.08, -0.03, 0, high + 0.06, iron))),
+  ];
+};
+
+// A tall roll-up shutter: narrow curved slats, the box they wind into, the rails they run in and a stiff foot bar.
+const rollup = ({ path: [a, b], high = 4.6, color = [0.23, 0.24, 0.25], seed = 1, light = false }) => {
+  const F = front(a, b);
+  const L = F.long;
+  const slat = light ? (high - 0.16) / 6 : 0.095;
+  const n = Math.floor((high - 0.16) / slat);
+  const tone = (k) => coat(shade(color, k), 'concrete');
+  const face = (y0, y1, o0, o1, paint) => quad(F.at(0.05, o0, y0), F.at(L - 0.05, o0, y0), F.at(L - 0.05, o1, y1), F.at(0.05, o1, y1), paint);
+  return [
+    ...many(n, (i) => {
+      const y = 0.16 + i * slat;
+      // Dust settles unevenly, and the lowest slats take the splashes.
+      const k = 0.9 + 0.16 * luck(seed + i, 201) - (y < 0.6 ? 0.18 * luck(seed + i, 202) : 0);
+      const mud = y < 0.45 ? coat(shade([0.4, 0.33, 0.25], 0.8 + 0.4 * luck(seed + i, 203)), 'concrete') : tone(k);
+      return light ? face(y, y + slat, 0.01, 0.01, tone(k)) : [
+        ...face(y, y + slat * 0.55, 0.004, 0.03, mud),
+        ...face(y + slat * 0.55, y + slat * 0.86, 0.03, 0.012, tone(k * 1.16)),
+        ...face(y + slat * 0.86, y + slat, 0.012, 0.004, coat(GRIME, 'concrete')),
+      ];
+    }),
+    ...F.block(0.03, L - 0.03, -0.01, 0.06, 0.05, 0.16, tone(0.7)),
+    ...[[-0.07, 0.05], [L - 0.05, L + 0.07]].flatMap(([p, q]) => F.block(p, q, -0.04, 0.075, -0.1, high, tone(1.35))),
+    ...F.block(-0.14, L + 0.14, -0.06, 0.27, high, high + 0.36, tone(1.25)),
+    ...F.block(-0.15, L + 0.15, 0.27, 0.285, high + 0.02, high + 0.05, tone(0.8)),
+    ...(light ? [] : [L * 0.5 - 0.09, L * 0.5 + 0.05].flatMap((s) => F.block(s, s + 0.04, 0.06, 0.085, 0.09, 0.13, coat([0.1, 0.1, 0.1], 'concrete')))),
+  ];
+};
+
+export const GATES = { bars, sliding, pillar, porch, railing, steelgate, rollup };
+export const GATES_LIGHTEN = ['bars', 'sliding', 'porch', 'railing', 'steelgate', 'rollup'];

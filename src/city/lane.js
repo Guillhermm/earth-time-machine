@@ -436,15 +436,21 @@ const awning = ({ path: [a, b], out, tall, rise = 0.35, color, posts = false, li
     // A roof too wide to hang from its wall stands on iron posts at both edges.
     ...(posts ? many(Math.round(F.long / 4) + 1, (i) => {
       const s = 0.1 + (i * (F.long - 0.2)) / Math.round(F.long / 4);
-      return [0.05, out].flatMap((o) => F.bar([[s, o, -0.3, 0.07], [s, o, under(o / out), 0.06]], 6, IRON));
+      return [0.05, out].flatMap((o) => {
+        const [top, toward] = [under(o / out), o < out / 2 ? 1 : -1];
+        return [...F.bar([[s, o, -0.3, 0.07], [s, o, top, 0.06]], 6, IRON),
+          // A short knee from the head of each post up to its rafter.
+          ...(light ? [] : F.bar([[s, o, top - 0.6, 0.028], [s, o + toward * 0.6, under((o + toward * 0.6) / out) - 0.06, 0.028]], 4, IRON))];
+      });
     }) : []),
     ...F.block(0, F.long, out - 0.04, out + 0.04, tall - 0.16, tall - 0.02, IRON),
     ...[0.08, 0.55].flatMap((k) => F.bar([[0, out * k, under(k), 0.035], [F.long, out * k, under(k), 0.035]], 4, IRON)),
     ...many(rafters, (i) => {
       const s = 0.04 + (i * (F.long - 0.08)) / (rafters - 1);
       return [...F.bar([[s, 0, under(0) - 0.05, 0.05], [s, out + 0.08, under(1) - 0.04, 0.05]], 5, IRON),
-        ...F.bar([[s, 0.02, tall - 1.05, 0.03], [s, out * 0.82, under(0.82) - 0.08, 0.03]], 5, IRON),
-        ...F.block(s - 0.06, s + 0.06, 0, 0.04, tall - 1.15, tall - 0.95, IRON)];
+        // Hung from its wall, a sheet is braced off it; on posts there may be no wall there to brace from.
+        ...(posts ? [] : [...F.bar([[s, 0.02, tall - 1.05, 0.03], [s, out * 0.82, under(0.82) - 0.08, 0.03]], 5, IRON),
+          ...F.block(s - 0.06, s + 0.06, 0, 0.04, tall - 1.15, tall - 0.95, IRON)])];
     }),
   ];
 };

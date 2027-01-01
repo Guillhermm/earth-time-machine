@@ -1,5 +1,5 @@
 import { STREWN, tufts, coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
-import { blob, plain, quad, tri } from './shapes.js';
+import { WIRE, blob, plain, quad, rod, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
 const RAIL = [0.88, 0.88, 0.85];
@@ -93,12 +93,13 @@ const balcony = (F, s0, s1, y, color, light) => {
 
 // A block of flats seen from the bend: windows let into a painted face, two stacks of curved balconies, rain streaks under
 // the sills, air units, a flat roof with its lip, the water tank above the stair and an aerial.
-const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [0.38, 0.41, 0.22], light = false }) => {
+const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [0.38, 0.41, 0.22], trim, light = false }) => {
   const F = front(a, b);
   const L = F.long;
   const top = floors * story + 0.3;
   const paint = coat(color, 'plaster');
-  const stacks = [[L * 0.24, L * 0.24 + 2.6], [L * 0.68, L * 0.68 + 2.6]];
+  // With a trim the front alternates bays of its color with stacks of balconies in the other, a band of it at every floor.
+  const stacks = trim ? [0.08, 0.41, 0.74].map((k) => [L * k, L * k + Math.min(3.4, L * 0.19)]) : [[L * 0.24, L * 0.24 + 2.6], [L * 0.68, L * 0.68 + 2.6]];
   const openings = (spots) => Array.from({ length: floors }, (_, f) => spots.map(([s, wide, door]) => ({ s, wide, low: f * story + (door ? 0.1 : 1.1), high: f * story + 2.25 }))).flat();
   const windowsOn = (G, spots, seed) => {
     const holes = openings(spots);
@@ -117,7 +118,17 @@ const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [
       ])),
     ];
   };
-  const face = [0.05, 0.14, 0.4, 0.53, 0.84, 0.93].map((k) => [L * k - 0.45, 0.9]).concat(stacks.map(([s0, s1]) => [(s0 + s1) / 2 - 0.55, 1.1, true]));
+  const face = trim
+    ? [0.035, 0.31, 0.37, 0.64, 0.7, 0.965].map((k) => [L * k - 0.45, 0.9]).concat(stacks.map(([s0, s1]) => [s0 + 0.5, s1 - s0 - 1, true]))
+    : [0.05, 0.14, 0.4, 0.53, 0.84, 0.93].map((k) => [L * k - 0.45, 0.9]).concat(stacks.map(([s0, s1]) => [(s0 + s1) / 2 - 0.55, 1.1, true]));
+  const cream = trim && coat(trim, 'plaster');
+  const dressed = !trim ? [] : [
+    ...Array.from({ length: floors }, (_, f) => F.block(0, L, -0.01, 0.05, f * story + 0.02, f * story + 0.3, cream)).flat(),
+    ...stacks.flatMap(([s0, s1]) => [s0 - 0.28, s1].flatMap((s) => F.block(s, s + 0.28, -0.01, 0.16, 0, top, cream))),
+    // Courses of brick between the bands, on the bays that keep their color.
+    ...(light ? [] : [[0, stacks[0][0] - 0.28], ...stacks.map(([, s1], i) => [s1 + 0.28, (stacks[i + 1]?.[0] ?? L + 0.28) - 0.28])].flatMap(([s0, s1]) =>
+      Array.from({ length: Math.floor(top / 0.24) }, (_, j) => (j * 0.24 % story < 1.05 && s1 - s0 > 0.3 ? F.face(s0, s1, 0.003, j * 0.24 + 0.32, j * 0.24 + 0.335, coat(shade(color, 1.45), 'plaster')) : [])).flat())),
+  ];
   const corner = (s, out) => { const [x, , z] = F.at(s, out, 0); return [x, z]; };
   const around = [[corner(L, 0), corner(L, -deep)], [corner(L, -deep), corner(0, -deep)], [corner(0, -deep), corner(0, 0)]];
   const tank = [L * 0.6, L * 0.6 + 2.6];
@@ -129,12 +140,13 @@ const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [
     ...F.face(stair[0] + 1.3, stair[0] + 2.1, -0.29, top + 0.9, top + 1.9, coat([0.2, 0.25, 0.3], 'glass')),
     ...F.block(stair[0] + 1.22, stair[0] + 2.18, -0.32, -0.24, top + 0.82, top + 0.9, coat(TRIM, 'concrete')),
     ...(light ? [] : runs(F, 3.2, top + 2.7, -0.292, color, 0.4, 540, 1.6, stair[0])),
+    ...dressed,
     ...windowsOn(F, face, 11),
     ...around.flatMap(([p, q], i) => {
       const G = front(p, q);
       return windowsOn(G, [0.2, 0.5, 0.8].map((k) => [G.long * k - 0.45, 0.9]), 40 + i * 30);
     }),
-    ...stacks.flatMap(([s0, s1]) => Array.from({ length: floors - 1 }, (_, f) => balcony(F, s0 - 0.2, s1 + 0.2, (f + 1) * story, color, light)).flat()),
+    ...stacks.flatMap(([s0, s1]) => Array.from({ length: floors - 1 }, (_, f) => balcony(F, s0 - 0.2, s1 + 0.2, (f + 1) * story, trim ? shade(trim, 0.86) : color, light)).flat()),
     // The stair cases of the two stacks rise a little past the roof.
     ...stacks.flatMap(([s0, s1]) => F.block(s0 - 0.2, s1 + 0.2, -0.6, 0.12, top - 0.05, top + 0.55, coat(shade(color, 1.06), 'plaster'))),
     ...quad(F.at(0, -deep, top), F.at(L, -deep, top), F.at(L, 0, top), F.at(0, 0, top), coat([0.45, 0.44, 0.4], 'concrete')),
@@ -410,5 +422,28 @@ const mound = ({ path: [a, b], wide = 3.2, color, light = false }) => {
   return earth.concat(grass);
 };
 
-export const ROADSIDE = { mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered };
+// A guyed radio mast of three legs laced together, painted in turns of red and white, each rod as thin as the real one.
+const mast = ({ path: [[x, z]], tall = 22, wide = 0.42, light = false }) => {
+  const legs = [0, 1, 2].map((i) => [Math.cos((i * 2 * Math.PI) / 3 + 0.5) * wide / 2, Math.sin((i * 2 * Math.PI) / 3 + 0.5) * wide / 2]);
+  const band = tall / 7;
+  const paint = (y) => coat(Math.floor(y / band) % 2 ? [0.82, 0.82, 0.8] : [0.62, 0.2, 0.14], 'concrete');
+  const at = (i, y, r) => [x + legs[i][0], y, z + legs[i][1], r];
+  const step = light ? 1.6 : 0.42;
+  return [
+    ...legs.flatMap((_, i) => Array.from({ length: 7 }, (__, k) => rod([at(i, k * band, 0.022), at(i, (k + 1) * band, 0.022)], 4, paint((k + 0.5) * band))).flat()),
+    ...Array.from({ length: Math.floor(tall / step) }, (_, k) => [0, 1, 2].flatMap((i) => [
+      ...rod([at(i, k * step, 0.008), at((i + 1) % 3, (k + 0.5) * step, 0.008), at(i, (k + 1) * step, 0.008)], 3, paint((k + 0.5) * step)),
+    ])).flat(),
+    ...rod([[x, tall, z, 0.016], [x, tall + 2.4, z, 0.01]], 4, coat([0.3, 0.3, 0.31], 'concrete')),
+    ...[0.55, 0.93].flatMap((k) => [0, 1, 2].flatMap((i) => rod([at(i, tall * k, 0.006), [x + legs[i][0] * 18, 0, z + legs[i][1] * 18, 0.006]], 3, WIRE))),
+  ];
+};
+
+// Dark runs of rain under the top of a painted front.
+const streaks = ({ path: [a, b], out = 0.12, top, color, every = 0.35, reach = 1.6, seed = 1, light = false }) => {
+  const F = front(a, b);
+  return light ? [] : runs(F, F.long, top, out, color, every, seed, reach);
+};
+
+export const ROADSIDE = { mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered, mast, streaks };
 export const ROADSIDE_LIGHTENS = Object.keys(ROADSIDE);

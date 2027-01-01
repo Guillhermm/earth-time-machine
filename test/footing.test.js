@@ -19,8 +19,14 @@ const poles = items.flatMap((i) => (i.kind === 'pylon' || i.kind === 'poles' ? i
 const atPole = ([x, z]) => poles.some(([px, pz]) => Math.hypot(px - x, pz - z) < 0.5);
 
 // What a line may be tied to besides a pole: the walls of a building, no higher than they stand.
-const buildings = items.flatMap(({ name, kind, path, deep = kind === 'flats' ? 9 : 6, tall, floors = 4 }) => {
+const buildings = items.flatMap(({ name, kind, path, half, deep = kind === 'flats' ? 9 : 6, tall, floors = 4 }) => {
   if (kind === 'shed') return [{ name, ring: path.map(world), tall }];
+  // A roof of its own has a building under it: its ridge path, half the span to either side.
+  if (kind === 'gable') {
+    const F = front(...path.map(world));
+    const ring = [[0, half], [F.long, half], [F.long, -half], [0, -half]].map(([s, out]) => [F.at(s, out, 0)[0], F.at(s, out, 0)[2]]);
+    return [{ name, ring, tall }];
+  }
   if ((kind !== 'villa' && kind !== 'flats') || path.length !== 2) return [];
   const F = front(...path.map(world));
   const ring = [[0, 0], [F.long, 0], [F.long, -deep], [0, -deep]].map(([s, out]) => [F.at(s, out, 0)[0], F.at(s, out, 0)[2]]);

@@ -96,7 +96,7 @@ const SAND = [0.66, 0.58, 0.43];
 // A worn roadway for cars: a pair of wheel tracks each way, paler between them, and dust along both edges.
 const CAR_LANE = [[-1, 1.04, 0.6], [-0.86, 1.0, 0.25], [-0.68, 0.98, 0], [-0.56, 0.87, 0], [-0.44, 1.03, 0], [-0.24, 0.89, 0], [-0.1, 1.02, 0], [0, 1.1, 0.06], [0.1, 1.02, 0], [0.24, 0.89, 0], [0.44, 1.03, 0], [0.56, 0.87, 0], [0.68, 0.98, 0], [0.86, 1.0, 0.25], [1, 1.04, 0.6]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8 } = {}) => {
+const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8, calm } = {}) => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
@@ -123,7 +123,9 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
     const turned = Math.max(0, Math.min(1, (on - (run.at(-1) + (fray.includes('end') ? reach : 0) - (ease ?? run.at(-1)))) / (ease ?? (run.at(-1) || 1))));
     const own = color.map((c, k) => c + (to[k] - c) * turned);
     // A road for cars wears less evenly than a paved lane: its tracks come and go.
-    const fade = 1 + (stain - 1) * (surface === 'asphalt' ? 0.1 + 1.8 * luck : 0.5 + luck) + 0.06 * (luck - 0.5);
+    // A calm one changes slowly along the way, so that no band of tone runs across it.
+    const fade = calm ? 1 + (stain - 1) * (0.55 + 0.25 * Math.sin((on ?? 0) * 0.13 + j * 1.7)) + 0.012 * (luck - 0.5)
+      : 1 + (stain - 1) * (surface === 'asphalt' ? 0.1 + 1.8 * luck : 0.5 + luck) + 0.06 * (luck - 0.5);
     const t = (at + 1) / 2;
     const tone = own.map((c, k) => c * fade + (SAND[k] - c * fade) * drift);
     // The first station stands where the paving ends, whole; the sides give way before the middle.
@@ -1028,9 +1030,57 @@ const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? pa
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
 const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...ROADSIDE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
-const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...ROADSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
+// A walk poured in bays: each slab a little off in tone and level, dark earth in the joints, the edge by the road knocked
+// about, and cracks across some. path runs along the side away from the road, which lies to its left.
+const poured = ({ path: [a, b], wide = 2, color = [0.55, 0.54, 0.5], bay = 2.3, y = 0.138, seed = 1, worn = 0.07 }) => {
+  const F = front(a, b);
+  const roll = (n, k) => (Math.abs(Math.sin(n * 12.9898 + k * 78.233 + seed * 3.7)) * 43758.5453) % 1;
+  const face = (points, up, tone, surface = 'concrete') => {
+    const at = points.map(([s, out]) => [...F.at(Math.max(0, Math.min(F.long, s)), out, up), 0, 1, 0, ...paint(tone, surface)]);
+    return at.slice(2).flatMap((c, i) => [...at[0], ...at[i + 1], ...c]);
+  };
+  // A thin jagged line from one place to another.
+  const line = (n, [s0, o0], [s1, o1], thick, up) => {
+    const at = (t) => [s0 + (s1 - s0) * t + (t % 1 ? 0.16 * (roll(n, 40 + t * 7) - 0.5) : 0), o0 + (o1 - o0) * t];
+    return Array.from({ length: 6 }, (_, i) => {
+      const [p, q] = [at(i / 6), at((i + 1) / 6)];
+      return face([[p[0] - thick, p[1]], [p[0] + thick, p[1]], [q[0] + thick, q[1]], [q[0] - thick, q[1]]], up, shade(color, 0.42));
+    }).flat();
+  };
+  const bays = Math.max(1, Math.round(F.long / bay));
+  const step = F.long / bays;
+  const rows = wide > 1.6 ? Math.round(wide / 1.25) : 1;
+  return [
+    ...face([[0, 0], [F.long, 0], [F.long, wide - 0.06], [0, wide - 0.06]], y - 0.012, shade(color, 0.48)),
+    ...Array.from({ length: bays }, (_, i) => Array.from({ length: rows }, (__, r) => {
+      const n = i * 7 + r;
+      const [s0, s1] = [i * step + 0.009, (i + 1) * step - 0.009];
+      const [o0, o1] = [(r * wide) / rows + 0.008, ((r + 1) * wide) / rows - 0.008];
+      const edge = r === rows - 1;
+      const ragged = (k) => o1 - (edge ? worn * roll(n, k) ** 2 * 2 : 0);
+      const broken = edge && roll(n, 8) < 0.3 ? 0.18 + 0.4 * roll(n, 9) : 0;
+      const tone = shade(color, 0.9 + 0.16 * roll(n, 1));
+      const up = y + 0.004 * (roll(n, 2) - 0.5);
+      const ring = [[s0, o0], [s1, o0], ...(broken ? [[s1, ragged(3) - broken], [s1 - broken, ragged(4)]] : [[s1, ragged(3)]]),
+        [s0 + (s1 - s0) * 0.66, ragged(5)], [s0 + (s1 - s0) * 0.33, ragged(6)], [s0, ragged(7)]];
+      const stain = roll(n, 20) < 0.35;
+      const [cs, co, cr] = [s0 + (s1 - s0) * roll(n, 21), o0 + (o1 - o0) * roll(n, 22), 0.15 + 0.4 * roll(n, 23)];
+      return [
+        ...face(ring, up, tone),
+        ...(roll(n, 10) < 0.4 ? line(n, [s0 + (s1 - s0) * (0.15 + 0.7 * roll(n, 11)), o0], [s0 + (s1 - s0) * (0.15 + 0.7 * roll(n, 12)), o1 - 0.1], 0.005, up + 0.002) : []),
+        ...(stain ? face(Array.from({ length: 9 }, (_, k) => {
+          const [turn, r_] = [(k / 9) * Math.PI * 2, cr * (0.6 + 0.6 * roll(n * 9 + k, 24))];
+          return [Math.max(s0, Math.min(s1, cs + Math.cos(turn) * r_)), Math.max(o0, Math.min(o1 - 0.12, co + Math.sin(turn) * r_ * 0.6))];
+        }), up + 0.001, shade(tone, 0.86)) : []),
+      ];
+    }).flat()).flat(),
+  ];
+};
+
+const BODY = { poured: () => [], ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...ROADSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
+  poured,
   villa: yardFloor,
   verge: vergeFloor,
   foot: footFloor,
