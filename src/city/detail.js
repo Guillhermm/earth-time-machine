@@ -128,19 +128,24 @@ const shutter = (F, s, wide, out, low, high, color) => {
   ];
 };
 
+// How far a frame runs into its wall.
+const INTO = 0.002;
+
 export const windowIn = (F, hole, out, { frame, shutters, leaves }) => {
   const { s, wide, low, high } = hole;
   const back = out - 0.2;
   const paint = coat(frame, 'timber');
   const panes = Math.max(2, Math.round(wide / 0.55));
   return [
+    // The frame, the sill and the glass stand a little off the reveals and off each other: faces of two materials in one
+    // plane flicker, most of all seen by a camera behind the wall.
     ...reveals(F, hole, out, 0.2, coat([0.86, 0.85, 0.8], 'plaster')),
-    ...F.face(s, s + wide, back, low, high, coat([0.16, 0.22, 0.26], 'glass')),
-    ...[s, s + wide - 0.06].flatMap((x) => F.block(x, x + 0.06, back, back + 0.06, low, high, paint)),
-    ...[low, high - 0.06].flatMap((y) => F.block(s, s + wide, back, back + 0.065, y, y + 0.06, paint)),
-    ...Array.from({ length: panes - 1 }, (_, i) => F.block(s + ((i + 1) * wide) / panes - 0.022, s + ((i + 1) * wide) / panes + 0.022, back, back + 0.045, low, high, paint)).flat(),
-    ...F.block(s - 0.07, s + wide + 0.07, out - 0.02, out + 0.13, low - 0.075, low, coat([0.82, 0.8, 0.74], 'concrete')),
-    ...F.block(s - 0.05, s + wide + 0.05, out, out + 0.035, high, high + 0.06, coat([0.96, 0.95, 0.9], 'plaster')),
+    ...F.face(s, s + wide, back + 0.02, low, high, coat([0.16, 0.22, 0.26], 'glass')),
+    ...[s - INTO, s + wide - 0.06].flatMap((x) => F.block(x, x + 0.06 + INTO, back, back + 0.06, low - INTO, high + INTO, paint)),
+    ...[low - INTO, high - 0.06].flatMap((y) => F.block(s - INTO, s + wide + INTO, back, back + 0.065, y, y + 0.06 + INTO, paint)),
+    ...Array.from({ length: panes - 1 }, (_, i) => F.block(s + ((i + 1) * wide) / panes - 0.022, s + ((i + 1) * wide) / panes + 0.022, back, back + 0.045, low - INTO, high + INTO, paint)).flat(),
+    ...F.block(s - 0.07, s + wide + 0.07, out - 0.02, out + 0.13, low - 0.075, low + INTO, coat([0.82, 0.8, 0.74], 'concrete')),
+    ...F.block(s - 0.05, s + wide + 0.05, out + INTO, out + 0.035, high, high + 0.06, coat([0.96, 0.95, 0.9], 'plaster')),
     ...(shutters ? [...shutter(F, s - leaves - 0.015, leaves, out + 0.012, low, high, shutters), ...shutter(F, s + wide + 0.015, leaves, out + 0.012, low, high, shutters)] : []),
   ];
 };
@@ -152,11 +157,11 @@ export const doorIn = (F, hole, out, { color, step = 0.34 }) => {
   const raised = coat(shade(color, 1.12), 'timber');
   return [
     ...reveals(F, hole, out, 0.16, coat([0.9, 0.89, 0.84], 'plaster')),
-    ...F.face(s, s + wide, back, low, high, paint),
-    ...[s, s + wide - 0.05].flatMap((x) => F.block(x, x + 0.05, back, back + 0.07, low, high, coat(shade(color, 0.7), 'timber'))),
+    ...F.face(s, s + wide, back + 0.01, low, high, paint),
+    ...[s - INTO, s + wide - 0.05].flatMap((x) => F.block(x, x + 0.05 + INTO, back, back + 0.07, low - INTO, high + INTO, coat(shade(color, 0.7), 'timber'))),
     ...[0.2, 0.95, 1.55].flatMap((y, row) => [0.13, wide / 2 + 0.05].flatMap((x) => F.block(s + x, s + x + wide / 2 - 0.18, back, back + 0.025, low + y, low + y + (row === 0 ? 0.6 : 0.45), raised))),
     ...F.bar([[s + wide - 0.14, back + 0.02, low + 1.02, 0.018], [s + wide - 0.14, back + 0.07, low + 1.02, 0.018], [s + wide - 0.24, back + 0.07, low + 1.0, 0.012]], 6, plain([0.62, 0.55, 0.32])),
-    ...F.block(s - 0.12, s + wide + 0.12, out - 0.16, out + step, -0.1, low, coat([0.6, 0.58, 0.54], 'concrete')),
+    ...F.block(s - 0.12, s + wide + 0.12, out - 0.16, out + step, -0.1, low + INTO, coat([0.6, 0.58, 0.54], 'concrete')),
   ];
 };
 

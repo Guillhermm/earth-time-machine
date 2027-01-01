@@ -746,17 +746,56 @@ const crate = (F, s, out, y, color) => [
 // The unpainted inside of a hut, dim but never black.
 const INSIDE = coat([0.3, 0.21, 0.13], 'timber');
 
+// A wall seen from inside: boards on end with the joints between them, posts, and a rail above door height.
+const lining = (G, s0, s1, out, high, holes, seed) => {
+  const n = Math.max(1, Math.round((s1 - s0) / 0.21));
+  const wide = (s1 - s0) / n;
+  const posts = Math.max(1, Math.round((s1 - s0) / 1.2));
+  const frame = coat(shade(WEATHERED, 0.6), 'timber');
+  return [
+    ...pierced(G, s0, s1, out, -0.1, high, holes, INSIDE),
+    ...list(n, (i) => pierced(G, s0 + i * wide + 0.008, s0 + (i + 1) * wide - 0.008, out - 0.01, -0.1, high, holes, coat(shade(INSIDE.slice(0, 3), 0.8 + 0.45 * luck(seed + i, 86)), 'timber'))),
+    ...list(posts + 1, (i) => {
+      const s = s0 + (i * (s1 - s0 - 0.08)) / posts;
+      return holes.some((h) => s + 0.08 > h.s && s < h.s + h.wide) ? [] : G.block(s, s + 0.08, out - 0.06, out - 0.01, -0.1, high, frame);
+    }),
+    ...(high > 2.3 ? G.block(s0, s1, out - 0.045, out - 0.01, 2.18, 2.27, frame) : []),
+    // A window's own frame and upright, which the front of it does not give to who looks from inside.
+    ...holes.filter((h) => h.low > 0).flatMap((h) => [
+      ...[h.low - 0.05, h.high].flatMap((y) => G.block(h.s - 0.05, h.s + h.wide + 0.05, out - 0.05, out - 0.012, y, y + 0.05, frame)),
+      ...[h.s - 0.05, h.s + h.wide / 2 - 0.02, h.s + h.wide].flatMap((s, i) => G.block(s, s + (i === 1 ? 0.04 : 0.05), out - 0.045, out - 0.015, h.low, h.high, frame)),
+    ]),
+  ];
+};
+
+// Boards from the top of a wall up to the sheets, with a beam over the joint.
+const gable = (G, s0, s1, tall, [h0, h1], color, seed, light) => {
+  const top = (s) => mix(h0, h1, (s - s0) / (s1 - s0));
+  const panel = (a, b, out, low, paint) => quad(G.at(a, out, low), G.at(b, out, low), G.at(b, out, top(b)), G.at(a, out, top(a)), paint);
+  if (light) return panel(s0, s1, 0, tall - 0.1, coat(color, 'timber'));
+  const n = Math.max(1, Math.round((s1 - s0) / 0.21));
+  const wide = (s1 - s0) / n;
+  return [
+    ...panel(s0, s1, -0.012, tall - 0.09, INSIDE),
+    ...list(n, (i) => panel(s0 + i * wide + 0.008, s0 + (i + 1) * wide - 0.008, 0.018, tall - 0.1, coat(shade(color, 0.72 + 0.5 * luck(seed + i, 88)), 'timber'))),
+    ...G.block(s0 - 0.02, s1 + 0.02, -0.07, 0.032, tall - 0.11, tall - 0.035, coat(shade(color, 0.72), 'timber')),
+  ];
+};
+
 // The sides and the back, seen from the sand.
-const shell = (F, s0, s1, deep, tall, color, seed, light) => {
+const shell = (F, s0, s1, deep, tall, eave, color, seed, light) => {
   const corner = (s, out) => { const [x, , z] = F.at(s, out, 0); return [x, z]; };
   return [[corner(s1, 0), corner(s1, -deep)], [corner(s1, -deep), corner(s0, -deep)], [corner(s0, -deep), corner(s0, 0)]]
     .flatMap(([a, b], i) => {
       const G = front(a, b);
-      if (light) return boarded(G, 0, G.long, -0.2, tall, color, seed, light);
+      const up = gable(G, 0, G.long, tall, [[eave(0), eave(-deep)], [eave(-deep), eave(-deep)], [eave(-deep), eave(0)]][i], color, seed + i * 60, light);
+      if (light) return [...boarded(G, 0, G.long, -0.2, tall, color, seed, light), ...up];
       // Flat boards: nobody stands close enough back here to see their edges.
       const n = Math.max(1, Math.round(G.long / 0.21));
       return [
-        ...G.face(0, G.long, -0.03, -0.2, tall - 0.08, INSIDE),
+        ...up,
+        // Short of the corners, or the posts' ends would lie in the plane of the next wall's boards.
+        ...lining(G, 0.015, G.long - 0.015, -0.03, tall - 0.08, [], seed + i * 60),
         ...list(n, (k) => G.face((k * G.long) / n + 0.008, ((k + 1) * G.long) / n - 0.008, 0, -0.2 + 0.2 * luck(seed + i * 60 + k, 8), tall - 0.06 * luck(seed + i * 60 + k, 4), coat(shade(color, 0.72 + 0.5 * luck(seed + i * 60 + k, 2)), 'timber'))),
       ];
     });
@@ -772,7 +811,15 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
   const pane = { s: L * 0.2, wide: 0.95 };
   const [c, d] = [F.at(0, back, 0), F.at(L, back, 0)].map(([x, , z]) => [x, z]);
   const G = front(c, d);
+  const [eaves, ridge] = [[0.5, tall + 0.04], [-deep - 0.3, tall + 0.95]];
+  const eave = (out) => under(eaves, ridge, out) + 0.03;
+  const way = { s: door.s, wide: door.wide, low: -0.1, high: 2.1 };
+  const glass = { s: pane.s, wide: pane.wide, low: 1.15, high: 1.95 };
   const wall = light ? G.face(0, L, 0, -0.1, tall, coat(color, 'timber')) : [
+    ...lining(G, 0.015, L - 0.015, -0.05, tall - 0.08, [way, glass], seed + 140),
+    ...lining(G, door.s, door.s + door.wide, -0.5, 2.1, [], seed + 160),
+    ...[door.s - 0.03, door.s + door.wide].flatMap((s) => G.block(s, s + 0.03, -0.51, -0.05, -0.1, 2.12, INSIDE)),
+    ...G.block(door.s, door.s + door.wide, -0.51, -0.05, 2.1, 2.12, INSIDE),
     ...planks(G, 0, pane.s, 0, -0.1, tall, color, seed),
     ...planks(G, pane.s, pane.s + pane.wide, 0, -0.1, 1.15, color, seed + 20),
     ...planks(G, pane.s, pane.s + pane.wide, 0, 1.95, tall, color, seed + 30),
@@ -798,15 +845,16 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
   ];
   return [
     ...wall,
-    ...shell(F, 0, L, deep, tall, color, seed, light),
-    // The side walls of the porch, lined with the same boards.
+    ...gable(G, 0, L, tall, [eave(back), eave(back)], color, seed + 180, light),
+    ...shell(F, 0, L, deep, tall, eave, color, seed, light),
+    // The side walls of the porch, lined with the same boards, in front of the posts of the wall behind.
     ...(light ? [] : [[[0, 0], [0, back]], [[L, back], [L, 0]]].flatMap((ends, i) => {
       const [u, v] = ends.map(([s, out]) => F.at(s, out, 0)).map(([x, , z]) => [x, z]);
       const H = front(u, v);
-      return planks(H, 0.02, H.long - 0.02, 0.07, -0.1, tall - 0.04, color, seed + 110 + i * 20);
+      return planks(H, 0.02, H.long - 0.02, 0.115, -0.1, tall - 0.04, color, seed + 110 + i * 20);
     })),
     ...[0.09, L * 0.36, L * 0.68, L - 0.09].flatMap((s, i) => pole(F, s, -0.08, tall + 0.06, shade(WEATHERED, 0.9), seed + i, light)),
-    ...roof(F, -0.25, L + 0.3, [0.5, tall + 0.04], [-deep - 0.3, tall + 0.95], [0.4, 0.37, 0.34], seed, light),
+    ...roof(F, -0.25, L + 0.3, eaves, ridge, [0.4, 0.37, 0.34], seed, light),
     ...(light ? [] : [
       // The boarded floor of the porch.
       ...list(Math.floor(L / 0.19), (i) => F.block(i * 0.19 + 0.008, i * 0.19 + 0.182, back, 0.02 * luck(seed + i, 64), -0.05, 0.15 + 0.012 * luck(seed + i, 65), coat(shade(WEATHERED, 0.55 + 0.3 * luck(seed + i, 66)), 'timber'))),
@@ -829,8 +877,11 @@ const whitewash = ({ a, b, deep, tall, seed, light }) => {
   const L = F.long;
   const join = L * 0.52;
   const door = { s: join * 0.56, wide: 0.82 };
+  const [eaves, ridge] = [[0.44, tall + 0.06], [-deep - 0.25, tall + 0.75]];
+  const eave = (out) => under(eaves, ridge, out) + 0.03;
   return [
     ...(light ? [...F.face(0, join, 0, -0.1, tall, coat(WHITEWASH, 'timber')), ...F.face(join, L, -0.12, -0.1, 2.0, coat(WHITEWASH, 'timber'))] : [
+      ...lining(F, 0.015, join - 0.015, -0.085, tall - 0.08, [], seed + 140),
       ...planks(F, 0, door.s, 0, -0.1, tall, WHITEWASH, seed, LIMED),
       ...planks(F, door.s + door.wide, join, 0, -0.1, tall, WHITEWASH, seed + 30, LIMED),
       ...planks(F, door.s, door.s + door.wide, -0.035, 0.02, 2.05, shade(WHITEWASH, 0.9), seed + 50),
@@ -848,8 +899,10 @@ const whitewash = ({ a, b, deep, tall, seed, light }) => {
     ]),
     ...F.block(-0.02, 0.07, -0.05, 0.035, -0.2, tall, coat(shade(WHITEWASH, 0.85), 'timber')),
     ...F.block(join - 0.05, join + 0.04, -0.05, 0.035, -0.2, tall, coat(shade(WHITEWASH, 0.85), 'timber')),
-    ...shell(F, 0, join, deep, tall, WHITEWASH, seed, light),
-    ...roof(F, -0.2, join + 0.2, [0.44, tall + 0.06], [-deep - 0.25, tall + 0.75], [0.16, 0.19, 0.27], seed + 9, light),
+    ...shell(F, 0, join, deep, tall, eave, WHITEWASH, seed, light),
+    // From lower down than the others: these boards end far more ragged, and the lining showed in the notches.
+    ...gable(F, 0, join, tall - 0.16, [eave(0), eave(0)], WHITEWASH, seed + 180, light),
+    ...roof(F, -0.2, join + 0.2, eaves, ridge, [0.16, 0.19, 0.27], seed + 9, light),
     ...(light ? [] : [
       ...drum(F, join + (L - join) * 0.13, 0.22, [0.1, 0.25, 0.55]),
       ...drum(F, join + (L - join) * 0.44, 0.26, [0.12, 0.11, 0.1], 0.5),
@@ -874,8 +927,11 @@ const redHut = ({ a, b, deep, tall, seed, light }) => {
   const join = L * 0.54;
   const pane = { s: join + (L - join) * 0.36, wide: 0.66, low: 1.25, high: 1.95 };
   const white = coat([0.9, 0.89, 0.84], 'timber');
+  const [eaves, ridge] = [[0.44, tall + 0.04], [-deep - 0.25, tall + 0.7]];
+  const eave = (out) => under(eaves, ridge, out) + 0.03;
   return [
     ...(light ? F.face(join, L, 0, -0.1, tall, coat(BARN, 'timber')) : [
+      ...lining(F, join + 0.015, L - 0.015, -0.09, tall - 0.08, [pane], seed + 140),
       ...planks(F, join, pane.s, 0, -0.1, tall, BARN, seed, WORN),
       ...planks(F, pane.s, pane.s + pane.wide, 0, -0.1, pane.low, BARN, seed + 25, WORN),
       ...planks(F, pane.s, pane.s + pane.wide, 0, pane.high, tall, BARN, seed + 35, WORN),
@@ -885,8 +941,9 @@ const redHut = ({ a, b, deep, tall, seed, light }) => {
       ...[0, 0.5, 1].flatMap((t) => F.block(pane.s - 0.04, pane.s + pane.wide + 0.04, -0.06, t === 0.5 ? 0.035 : 0.065, pane.low + t * (pane.high - pane.low - 0.06), pane.low + t * (pane.high - pane.low - 0.06) + 0.06, white)),
     ]),
     ...[join - 0.02, L - 0.07].flatMap((s) => F.block(s, s + 0.09, -0.05, 0.035, -0.2, tall, coat(shade(BARN, 0.8), 'timber'))),
-    ...shell(F, join, L, deep, tall, BARN, seed, light),
-    ...roof(F, join - 0.15, L + 0.15, [0.44, tall + 0.04], [-deep - 0.25, tall + 0.7], [0.36, 0.2, 0.15], seed + 3, light),
+    ...shell(F, join, L, deep, tall, eave, BARN, seed, light),
+    ...gable(F, join, L, tall, [eave(0), eave(0)], BARN, seed + 180, light),
+    ...roof(F, join - 0.15, L + 0.15, eaves, ridge, [0.36, 0.2, 0.15], seed + 3, light),
     ...[0.25, join * 0.5, join - 0.3].flatMap((s, i) => [-0.12, -deep * 0.5, -deep + 0.12].flatMap((out, k) => [
       ...pole(F, s, out, tall - 0.42 + 0.1 * k, BARN, seed + i * 3 + k, light),
       // Splashed at the foot.

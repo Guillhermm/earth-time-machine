@@ -11,8 +11,10 @@ import { KINDS, MATERIALS } from './materials.js';
 const COMMON = `#version 300 es
 precision highp float;
 precision highp sampler2D;
-uniform mat4 camera;
-uniform vec3 eye, sun;
+// The camera measured from origin: the eye, or the city's own corner for a lamp. City coordinates are millimeters apart in
+// single precision, and put through a camera that carries them their depth comes out wrong by decimeters.
+uniform mat4 nearby;
+uniform vec3 origin, eye, sun;
 uniform vec2 span, cells;
 uniform vec4 moment, cover;
 uniform vec3 haze, zenith;
@@ -22,6 +24,7 @@ uniform float time, swell, thrown, surveyed;
 uniform vec4 bar;
 uniform vec2 barSize;
 uniform sampler2D ground, today, before, growth, y1975, y2000, arrival, stony, banks, taken, echo, grass, caps;
+vec4 seen(vec3 p) { return nearby * vec4(p - origin, 1.0); }
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -354,7 +357,7 @@ void main() {
   coarse = max(max(min(raw, cap), raw - 10.0), min(raw, 0.0));
   vec2 p = (cell + 0.5) / cells * span;
   spot = vec3(p.x, y - corner.z * 60.0, p.y);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 
 // The sea around the viewer, in rings that open up with the distance, lifted by the swell. It is painted like the rest of the sea.
@@ -370,7 +373,7 @@ void main() {
   vec2 p = clamp(eye.xz + r * vec2(cos(a), sin(a)), vec2(1.0), span - 1.0);
   coarse = heightAt(p);
   spot = vec3(p.x, surfaceAt(p) + 0.02 + seaLift(p), p.y);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 
 // A program that may drop a pixel keeps the graphics card from skipping what is hidden, so only the sea does it.
@@ -892,7 +895,7 @@ void main() {
   vec2 aside = spot.xz + normalize(spot.xz - center + 0.001) * 6.0;
   woods = house && level > 1.5 && rise > 0.0 ? wooded(groundAt(aside / span, vec2(0.0), vec2(0.0))) : 0.0;
 #endif
-  gl_Position = rise <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : camera * vec4(spot, 1.0);
+  gl_Position = rise <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : seen(spot);
 }`;
 
 export const BUILDING_FRAGMENT = `${COMMON}${MATERIALS}
@@ -1222,7 +1225,7 @@ void main() {
   sparse = 1.0 - smoothstep(0.2, 0.8, share);
   // A road appears at its year, and its deck with it (BRIDGE_VERTEX): a fade would leave a deck solid over a half-seen road.
   alpha = solid * step(moment.z - 0.2, h) * step(wideOpen.y * 65535.0, moment.x);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
   gl_Position.z -= 0.0006 * gl_Position.w;
 }`;
 
@@ -1470,7 +1473,7 @@ void main() {
   spot = vec3(p.x, h, p.y);
   // Drawn as if closer, at the same place on screen: the river cuts into sloping ground instead of vanishing under it.
   drawn = mix(spot, eye, min(0.3, 2.2 / distance(spot, eye)));
-  gl_Position = camera * vec4(drawn, 1.0);
+  gl_Position = seen(drawn);
   gl_Position.z -= 0.0005 * gl_Position.w;
   if ((dug && moment.x < 1900.0) || (wide < 4.0 && distance(spot, eye) > 2500.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -1729,9 +1732,9 @@ void main() {
   if (step > 1.5) {
     // The water stands in depth only where it is drawn: past its edge a rock lower than the water's level would be hidden behind
     // water nobody sees.
-    vec4 ground = camera * vec4(p.x, deep > 0.0 ? min(heightAt(p.xz), p.y) : heightAt(p.xz), p.z, 1.0);
+    vec4 ground = seen(vec3(p.x, deep > 0.0 ? min(heightAt(p.xz), p.y) : heightAt(p.xz), p.z));
     // A creek lies below that ground: its depth goes down with it, along the ray, so what stands in it is seen to the water.
-    if (close > 0.0 && deep > 0.0 && dir.y < -0.05) ground = camera * vec4(eye + dir * ((min(heightAt(p.xz), p.y) - (SUNK - 0.2) - eye.y) / dir.y), 1.0);
+    if (close > 0.0 && deep > 0.0 && dir.y < -0.05) ground = seen(eye + dir * ((min(heightAt(p.xz), p.y) - (SUNK - 0.2) - eye.y) / dir.y));
     gl_FragDepth = clamp(ground.z / ground.w * 0.5 + 0.5, 0.0, 1.0);
     color = vec4(0.0);
     return;
@@ -1749,7 +1752,7 @@ void main() {
   float thread = left < 7.0 ? mix(0.15, 1.0, smoothstep(-0.5, 6.0, left + 1.6 * (noise(p.xz * 0.7) - 0.5))) : 1.0;
   deep -= reach * (1.0 - thread);
   float near = t * (close > 0.0 ? claimed(deep, beyond) : 0.5);
-  vec4 q = camera * vec4(eye + dir * max(near, 0.2), 1.0);
+  vec4 q = seen(eye + dir * max(near, 0.2));
   gl_FragDepth = clamp(q.z / q.w * 0.5 + 0.5 - (step > 0.5 ? 2e-7 : 0.0), 0.0, 1.0);
   if (step < 0.5) {
     for (int i = 1; i <= 6; i++) {
@@ -1875,7 +1878,7 @@ void main() {
   vec2 p = mix(a, b, corner.x) + vec2(-along.y, along.x) * corner.z * wide.x * 655.35;
   part = vec3(corner.xy, corner.z * wide.x * 655.35);
   spot = vec3(p.x, deck + corner.y, p.y);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
   // A deck waits for its road (the year in bridges.bin).
   if (distance(spot, eye) > 4000.0 || moment.x < wide.y * 65535.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -2006,7 +2009,7 @@ void main() {
   spot.xz += WIND * give * (1.5 * blow * blow + 0.22 * sin(time * 1.9 + t.luck.x * 40.0) * (0.3 + blow));
   tint = mix(t.c, vec3(0.20, 0.34, 0.15), 0.45) * (0.8 + 0.5 * t.luck.y) * (0.84 + 0.32 * smoothstep(0.25, 0.8, blow)) * mix(vec3(1.0), vec3(0.62, 0.78, 0.86), pine);
   shining = thrown > 0.0 ? 1.0 : sunAt(spot, vec3(0.0, 1.0, 0.0));
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 
 export const TREE_FRAGMENT = `${COMMON}
@@ -2150,7 +2153,7 @@ void main() {
   // From the eye, in numbers small enough that the difference between two pixels is not lost, as it is city-wide.
   ray = spot - eye;
   shining = thrown > 0.0 || isCard < 0.5 ? 1.0 : sunAt(spot, vec3(0.0, 1.0, 0.0));
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
   // The bed of earth casts nothing: the map looking down would read it as a thing standing on the ground.
   if (isCard < 0.5 && card.y < 0.0 && (!coded || thrown > 0.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -2298,7 +2301,7 @@ void main() {
   facing = n;
   spot = place.xyz + q;
   wait = arrivalAt(place.xz / span);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 
 export const ROCK_FRAGMENT = `${COMMON}${SWELL}
@@ -2402,7 +2405,7 @@ void main() {
     spot = vec3(axis.x, h - 0.35 + tall, axis.y) + c;
   }
   shining = thrown > 0.0 || part < 0.5 || part > 2.5 ? 1.0 : sunAt(spot, vec3(0.0, 1.0, 0.0));
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 
 export const PALM_FRAGMENT = `${COMMON}
@@ -2500,7 +2503,7 @@ void main() {
   facing = vec3(m.x, normal.y, m.y);
   spot = vec3(p.x + q.x, h - 0.15 + c.y * size, p.y + q.y);
   skin = mix(vec3(0.42, 0.36, 0.28), vec3(0.50, 0.46, 0.36), luck.y) * (0.8 + 0.2 * smoothstep(1.0, 5.0, corner.y));
-  gl_Position = here < 0.2 ? vec4(2.0, 2.0, 2.0, 1.0) : camera * vec4(spot, 1.0);
+  gl_Position = here < 0.2 ? vec4(2.0, 2.0, 2.0, 1.0) : seen(spot);
 }`;
 
 export const BEAST_FRAGMENT = `${COMMON}
@@ -2657,7 +2660,7 @@ void main() {
   vec3 hair = lucky.x < 0.75 ? vec3(0.07, 0.05, 0.04) : lucky.x < 0.9 ? vec3(0.24, 0.15, 0.08) : vec3(0.52, 0.50, 0.47);
   vec3 canvas = lucky.z < 0.3 ? vec3(0.12, 0.27, 0.52) : lucky.z < 0.55 ? vec3(0.66, 0.16, 0.13) : lucky.z < 0.75 ? vec3(0.13, 0.45, 0.44) : lucky.z < 0.9 ? vec3(0.86, 0.62, 0.16) : vec3(0.16, 0.36, 0.22);
   dye = part < 0.5 ? paint.rgb : part < 1.5 ? one : part < 2.5 ? skin : part < 3.5 ? two * 0.8 : part < 4.5 ? hair : part < 5.5 ? two : mix(vec3(0.86, 0.85, 0.80), canvas, step(0.8, paint.r));
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
   if (distance(vec3(p.x, h, p.y), eye) > within || distance(vec3(p.x, h, p.y), eye) <= from) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
@@ -2706,9 +2709,8 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 paint;
 uniform vec3 place;
 uniform float lies, floored;
-// The camera measured from a point, and the street's place measured from it: the eye, or the city's own corner for a lamp.
-// The difference is taken on the processor in double precision, so a street does not step as the eye walks.
-uniform mat4 nearby;
+// The street's place measured from the camera's origin. The difference is taken on the processor in double precision, so a
+// street does not step as the eye walks.
 uniform vec3 shift;
 out vec3 spot;
 out vec3 ray;
@@ -2727,8 +2729,7 @@ void main() {
   bool bank = paint.a > 5.5 && paint.a < 7.5;
   // Two meters under the ground, deeper than the nudge toward the eye below.
   if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
-  // The corner is added to the place as measured from the eye. At city coordinates single precision is millimeters, and
-  // the depth of a corner put through the whole camera comes out wrong by decimeters: a pane lost to the wall behind it.
+  // The corner is added to the place as already measured from the eye, so it is never rounded at city coordinates.
   vec2 off = shift.xz + spin * corner.xz;
   vec3 from = vec3(off.x, spot.y + shift.y, off.y);
   // From the eye, as for the leaves of the trees: card normals taken from city-wide places are noise up close.
@@ -2772,7 +2773,7 @@ void main() {
   if (paint.a < 0.5 || paint.a > 21.5 || grown.w > 0.5) dye.rgb *= tint;
   // As for the leaves of a street: read at the corners, where a card is small and overdrawn many times.
   shining = thrown <= 0.0 && dye.a > 21.5 ? sunAt(spot, vec3(0.0, 1.0, 0.0)) : 1.0;
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 export const LANDMARK_FRAGMENT = `${COMMON}${MATERIALS}
 in vec3 spot;
@@ -3561,7 +3562,7 @@ void main() {
   vec2 lies = place.xz + turned;
   spot = vec3(lies.x, moment.z + 0.04 + seaLift(lies), lies.y);
   wait = arrivalAt(place.xz / span);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
   gl_Position.z -= 0.0004 * gl_Position.w;
 }`;
 
@@ -3614,7 +3615,7 @@ void main() {
   spot = at + right * corner.x * size + up * corner.y * size * (mist ? 1.0 : 1.9);
   card = corner.xy;
   fade = (mist ? 0.36 : 0.9) * smoothstep(last, last * 0.45, s) * smoothstep(450.0, 300.0, far);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 
 export const SPRAY_FRAGMENT = `${COMMON}
@@ -3649,7 +3650,7 @@ void main() {
   comes = -(runAt(thing.xy / span) * spin);
   vec2 p = thing.xy + spin * local;
   spot = vec3(p.x, moment.z + 0.03 + seaLift(p), p.y);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
   gl_Position.z -= 0.0003 * gl_Position.w;
   if (distance(spot, eye) > 420.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -3713,7 +3714,7 @@ void main() {
   facing = vec3(across.x, 0.0, across.y);
   face = vec2(at, up);
   kind = vec3(trait.x, trait.w, tall);
-  gl_Position = camera * vec4(spot, 1.0);
+  gl_Position = seen(spot);
 }`;
 
 export const WALL_FRAGMENT = `${COMMON}${MATERIALS}

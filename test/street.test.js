@@ -9,7 +9,7 @@ import { compile, expand } from './glsl.js';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, windowIn, doorIn } from '../src/city/detail.js';
 import { quad } from '../src/city/shapes.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { ALLEY } from '../src/city/lane.js';
@@ -183,10 +183,10 @@ const boardHut = (look) => streetscape({ items: [{ kind: 'hut', path: [[0, 0], [
 // Whether anything has a corner between the two heights, along that span, from just behind the front to that depth.
 const stands = (mesh, [from, to], [low, high], depth) => corners(mesh).some(([x, y, z]) => x > from && x < to && y > low && y < high && z > 0.15 && z < depth);
 
-test('the three huts across from the school are each their own and weigh no more than three boxes of boards', () => {
+test('the three huts across from the school are each their own and weigh no more than three and a half boxes of boards', () => {
   const made = ['porch', 'whitewash', 'red'].map(boardHut);
   assert.equal(new Set(made.map((mesh) => mesh.length)).size, 3);
-  assert.ok(made.reduce((sum, mesh) => sum + mesh.length, 0) <= 3 * boardHut('plank').length);
+  assert.ok(made.reduce((sum, mesh) => sum + mesh.length, 0) <= 3.5 * boardHut('plank').length);
 });
 
 test('the dark hut has its porch open and the red one a deck the sea shows through', () => {
@@ -202,6 +202,38 @@ test('the lining of the porch and the back of the side wall never lie in one pla
   const [black, brown] = [0.07, 0.3].map(planes);
   assert.ok(black.length > 0 && brown.length > 0);
   for (const x of black) for (const other of brown) assert.ok(Math.abs(x - other) > 0.005, `${x} and ${other}`);
+});
+
+// From the sand behind, the eye went in over the back wall and found the dark side of the front one.
+test('a board hut is closed up to its sheets, and no wall shows a black back inside', () => {
+  for (const look of ['porch', 'whitewash', 'red']) {
+    const faces = triangles(boardHut(look));
+    const flat = faces.filter((t) => t.every(([, , z]) => Math.abs(z - t[0][2]) < 1e-6));
+    const closed = flat.filter((t) => Math.abs(t[0][2] - 3.8) < 0.1 && Math.max(...t.map((c) => c[1])) > 2.9);
+    assert.ok(closed.length > 0, `${look} is open over its back wall`);
+    const tall = flat.filter((t) => Math.max(...t.map((c) => c[1])) - Math.min(...t.map((c) => c[1])) > 1);
+    // The door is a blue with as little red as the black, so the green tells them apart.
+    const planes = (red, green) => [...new Set(tall.filter(([c]) => Math.abs(c[6] - red) < 1e-6 && Math.abs(c[7] - green) < 1e-6).map(([c]) => c[2]))];
+    const [black, brown] = [planes(0.07, 0.07), planes(0.3, 0.21)];
+    // z grows into the hut, so the lining of a front wall comes just after its black sheet.
+    for (const z of black.filter((v) => v < 3)) assert.ok(brown.some((other) => other - z > 0.015 && other - z < 0.07), `${look}: bare black sheet at ${z}`);
+    for (const z of black) for (const other of brown) assert.ok(Math.abs(z - other) > 0.005, `${look}: ${z} and ${other}`);
+  }
+});
+
+test('no post of a lining ends in the plane of a side wall, and no board lies on a black sheet', () => {
+  const walls = { porch: [0.22, 0.16, 0.11], whitewash: [0.86, 0.85, 0.8], red: [0.27, 0.07, 0.08] };
+  for (const [look, wall] of Object.entries(walls)) {
+    const upright = triangles(boardHut(look)).filter((t) => t.every(([x]) => Math.abs(x - t[0][0]) < 1e-6) && Math.max(...t.map((c) => c[1])) - Math.min(...t.map((c) => c[1])) > 2);
+    // Every tint of a paint keeps the proportions of its red, green and blue.
+    const painted = ([r, g, b]) => upright.filter(([c]) => Math.abs(c[6] * g - c[7] * r) < 1e-6 && Math.abs(c[7] * b - c[8] * g) < 1e-6)
+      .map((t) => ({ x: t[0][0], from: Math.min(...t.map((c) => c[2])), to: Math.max(...t.map((c) => c[2])) }));
+    const fight = (one, other, apart) => Math.abs(one.x - other.x) < apart && Math.min(one.to, other.to) - Math.max(one.from, other.from) > 0.02;
+    const [sides, posts, boards, sheets] = [wall, [0.45, 0.31, 0.18], [0.3, 0.21, 0.13], [0.07, 0.07, 0.07]].map(painted);
+    assert.ok(sides.length > 0 && posts.length > 0 && boards.length > 0, look);
+    for (const post of posts) assert.ok(!sides.some((side) => fight(post, side, 0.0025)), `${look}: post at ${post.x}`);
+    for (const sheet of sheets) assert.ok(!boards.some((board) => fight(sheet, board, 0.004)), `${look}: sheet at ${sheet.x}`);
+  }
 });
 
 test('no hole in the sand where two frayed pieces meet before the whitewashed hut', () => {
@@ -2086,6 +2118,69 @@ test('a pane eight millimeters before its wall stays before it, anywhere along t
   // The difference of two city coordinates is only exact if the processor takes it.
   assert.match(scene, /gl\.uniformMatrix4fv\(at\('nearby'\), false, casting \? seeing : fromEye\);/);
   assert.match(scene, /gl\.uniform3f\(at\('shift'\), \.\.\.\(casting \? \[x, 0, z\] : \[x - eye\[0\], -eye\[1\], z - eye\[2\]\]\)\);/);
+});
+
+// Each other vertex shader hands its corner to `seen`; its own statements are run, at a wall far from the city's corner.
+test('every vertex shader puts its corner through a camera measured from the eye', () => {
+  const f = Math.fround;
+  const each = (op) => (a, b) => (Array.isArray(a) ? a.map((v, k) => f(op(v, Array.isArray(b) ? b[k] : b))) : Array.isArray(b) ? b.map((v) => f(op(a, v))) : f(op(a, b)));
+  const times = each((a, b) => a * b);
+  const mul = (a, b) => (a?.length === 16 ? [0, 1, 2, 3].map((r) => f(f(f(f(a[r] * b[0]) + f(a[4 + r] * b[1])) + f(a[8 + r] * b[2])) + f(a[12 + r] * b[3]))) : times(a, b));
+  const ops = { mul, add: each((a, b) => a + b), sub: each((a, b) => a - b) };
+  const names = ['TERRAIN', 'SEA', 'BUILDING', 'ROAD', 'STREAM', 'BRIDGE', 'TREE', 'LEAFY', 'ROCK', 'PALM', 'BEAST', 'THING', 'SOWN', 'COLLAR', 'WAKE', 'WALL', 'SPRAY'];
+  // A vertex shader added later has to join the list.
+  assert.deepEqual(Object.keys(SHADERS).filter((key) => key.endsWith('_VERTEX')).map((key) => key.slice(0, -7)).sort(), [...names, 'LANDMARK', 'MASK', 'SKY'].sort());
+  const view = { x: 29041.9, z: 2983.4, distance: 12, yaw: 47.3, pitch: -6 };
+  const eye = eyeOf(view, () => 0);
+  const whole = { camera: viewMatrix(view, eye, 1.7, 1.8), nearby: viewMatrix(view, [0, 0, 0], 1.7, 1.8), eye: eye.map(f), origin: eye.map(f) };
+  const ahead = [Math.sin(view.yaw * Math.PI / 180), -Math.cos(view.yaw * Math.PI / 180)];
+  const body = /vec4 seen\(vec3 p\) \{ return ([^;]+); \}/.exec(SHADERS.TERRAIN_VERTEX)[1];
+  const seen = compile('', [], ops).run;
+  const through = (p) => seen(`gl_Position = ${body};`, { ...whole, p: p.map(f) }, ['gl_Position']).gl_Position;
+  const { run } = compile('', [], { ...ops, seen: through });
+  for (const name of names) {
+    const placing = SHADERS[`${name}_VERTEX`].split('\n').filter((line) => /^\s*gl_Position = /.test(line) && /seen\(|camera/.test(line)).join('\n');
+    assert.ok(placing, name);
+    const lost = [];
+    for (let away = 4; away < 40; away += 0.37) {
+      const at = (back) => {
+        const spot = [eye[0] + ahead[0] * (away + back), 3, eye[2] + ahead[1] * (away + back)].map(f);
+        const { gl_Position: [, , deep, w] } = run(placing, { ...whole, spot, drawn: spot, rise: 1, here: 1 }, ['gl_Position']);
+        return deep / w;
+      };
+      if (!(at(0) < at(0.008))) lost.push(Math.round(away * 100) / 100);
+    }
+    assert.deepEqual(lost, [], name);
+  }
+  assert.match(scene, /gl\.uniform3fv\(at\('origin'\), casting \? \[0, 0, 0\] : eye\);/);
+});
+
+// A camera can stand inside a modeled house and see its windows from behind, where hidden faces of one plane would flicker.
+test('neither the glass, the leaf nor the reveals of an opening share a plane with its frame', () => {
+  const F = wallFront([0, 0], [6, 0]);
+  const hole = { s: 1, wide: 1.6, low: 0.9, high: 2.1 };
+  const meshes = [windowIn(F, hole, 0, { frame: [0.6, 0.6, 0.6] }), doorIn(F, hole, 0, { color: [0.4, 0.2, 0.1] })];
+  for (const mesh of meshes) {
+    const tris = [];
+    for (let i = 0; i < mesh.length; i += 30) {
+      const spans = [0, 1, 2].map((a) => [0, 10, 20].map((o) => mesh[i + o + a])).map((v) => [Math.min(...v), Math.max(...v)]);
+      tris.push({ spans, role: Math.floor(mesh[i + 9]) });
+    }
+    // The wall itself lies at no distance out.
+    assert.deepEqual(tris.filter(({ spans: [, , [near, far]] }) => Math.abs(near) < 1e-4 && Math.abs(far) < 1e-4).map(({ role }) => role), []);
+    // Only what stands in the opening itself: the sill and the head are on the wall.
+    const inside = tris.filter(({ spans: [, [low, high]] }) => low >= hole.low && high <= hole.high);
+    const shared = inside.flatMap((p, i) => inside.slice(i + 1).filter((q) => p.role !== q.role && [0, 1, 2].some((a) => p.spans[a][1] - p.spans[a][0] < 1e-6
+      && q.spans[a][1] - q.spans[a][0] < 1e-6 && Math.abs(p.spans[a][0] - q.spans[a][0]) < 0.001
+      && [0, 1, 2].filter((b) => b !== a).every((b) => Math.min(p.spans[b][1], q.spans[b][1]) - Math.max(p.spans[b][0], q.spans[b][0]) > 0.001))).map((q) => `${p.role} and ${q.role}`));
+    assert.deepEqual([...new Set(shared)], []);
+  }
+});
+
+// A branch written before the camera was measured from the eye would still name the old one, which no program has now.
+test('no shader of the city but the sky\'s asks for a camera that carries city coordinates', () => {
+  const asking = Object.entries(SHADERS).filter(([name, text]) => !name.startsWith('SKY_') && typeof text === 'string' && /\bcamera \*/.test(text)).map(([name]) => name);
+  assert.deepEqual(asking, []);
 });
 
 test('field stone has programs of its own, through a fade as well, and goes with the rest where no surface is asked for', () => {
