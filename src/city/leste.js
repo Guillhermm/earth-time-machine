@@ -1,8 +1,8 @@
 // The pieces of the road past the last bend that no other street has: the water tank on its column and the traveler's palm.
-import { coat, front, lathe, luck, shade } from './detail.js';
+import { coat, front, lathe, luck, shade, tufts } from './detail.js';
 import { blade } from './galhetas.js';
 import { toneOf, washed } from './lane.js';
-import { rod } from './shapes.js';
+import { rod, tri } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 
@@ -108,5 +108,64 @@ const ravenala = ({ path, tall = 2.6, turn = 0, seed = 7, light = false }) => pa
   })];
 });
 
-export const LESTE = { watertank, ravenala };
-export const LESTE_LIGHTENS = ['watertank', 'ravenala'];
+// Flat slats with gaps between them under a top line that may slope, high giving the height at a and at b: two rails and
+// a post at each end behind them.
+const pickets = ({ path: [a, b], high = [1.9, 1.9], wide = 0.1, gap = 0.07, color, low = 0.08, seed = 3, light = false }) => {
+  const F = front(a, b);
+  const top = (s) => high[0] + ((high[1] - high[0]) * s) / F.long;
+  const n = Math.max(2, Math.round((F.long + gap) / (wide + gap)));
+  const each = (F.long - wide) / (n - 1);
+  const paint = (k) => coat(shade(color, k), 'timber');
+  const slats = many(n, (i) => {
+    const s = i * each + 0.008 * (luck(seed + i, 1) - 0.5);
+    const tall = top(s + wide / 2) + 0.025 * (luck(seed + i, 2) - 0.5);
+    // Weathered paint: some slats have faded more than others.
+    const tone = paint(0.86 + 0.2 * luck(seed + i, 3) - (luck(seed + i, 4) > 0.9 ? 0.12 : 0));
+    return light ? F.face(s, s + wide, 0.012, low, tall, tone) : [...F.block(s, s + wide, -0.012, 0.012, low, tall - 0.03, tone), ...F.block(s + 0.012, s + wide - 0.012, -0.01, 0.01, tall - 0.03, tall, tone)];
+  });
+  const rails = [0.3, 1].flatMap((part) => many(light ? 1 : 6, (i) => {
+    const [s0, s1] = [(i * F.long) / (light ? 1 : 6), ((i + 1) * F.long) / (light ? 1 : 6)];
+    const y = part === 1 ? top((s0 + s1) / 2) - 0.32 : low + 0.25;
+    return F.block(s0, s1, -0.05, -0.012, y, y + 0.07, paint(0.8));
+  }));
+  const posts = [[0, high[0]], [F.long - 0.09, high[1]]].flatMap(([s, tall]) => F.block(s, s + 0.09, -0.08, -0.012, -0.2, tall + 0.05, paint(0.75)));
+  return [...slats, ...rails, ...posts];
+};
+
+const lump = ([x, y, z], r, seed, paint) => {
+  const at = (i) => {
+    const a = (i / 5) * Math.PI * 2 + 0.6 * (luck(seed, i) - 0.5);
+    const k = r * (0.7 + 0.6 * luck(seed + 1, i));
+    return [x + Math.cos(a) * k, y, z + Math.sin(a) * k];
+  };
+  const crown = [x + 0.3 * r * (luck(seed, 8) - 0.5), y + r * (0.5 + 0.4 * luck(seed, 9)), z];
+  return many(5, (i) => tri(at(i), crown, at((i + 1) % 5), paint));
+};
+
+// Where soil meets paving the edge is never a ruled line: washes of earth lie over it, with loose stones and tufts. The
+// path is that edge, and y the height of the paving.
+const spill = ({ path, y = 0.274, color = [0.42, 0.34, 0.24], seed = 11, light = false }) => (light ? [] : path.slice(1).flatMap((b, k) => {
+  const F = front(path[k], b);
+  const n = seed * 613 + k * 97;
+  const washes = many(Math.floor(F.long / 0.7), (i) => {
+    const s = i * 0.7 + 0.35;
+    const [reach, deep] = [0.12 + 0.2 * luck(n + i, 1), 0.08 + 0.15 * luck(n + i, 2) ** 2];
+    const middle = F.at(s, 0.05 * (luck(n + i, 3) - 0.5), y + 0.028);
+    const rim = (j) => {
+      const a = (j / 9) * Math.PI * 2;
+      const r = 0.6 + 0.8 * luck(n + i * 9 + j, 4);
+      return F.at(s + Math.cos(a) * reach * r, Math.sin(a) * deep * r, y - 0.004);
+    };
+    const paint = coat(shade(color, 0.85 + 0.35 * luck(n + i, 5)), 'earth');
+    return many(9, (j) => tri(rim(j), middle, rim((j + 1) % 9), paint));
+  });
+  const stones = many(Math.round(F.long * 7), (i) => {
+    const m = n + i * 3;
+    const at = F.at(luck(m, 6) * F.long, 0.6 * (luck(m, 7) - 0.5), y + 0.002);
+    return lump(at, 0.012 + 0.045 * luck(m, 8) ** 3, m, coat(shade([0.55, 0.5, 0.42], 0.65 + 0.6 * luck(m, 9)), 'concrete'));
+  });
+  return [...washes, ...stones, ...tufts(F, -0.22, 0.22, 3, n, y - 0.004, 0.8, [0.95, 0.9, 0.8])];
+}));
+
+export const LESTE = { watertank, ravenala, pickets, spill };
+export const LESTE_LIGHTENS = ['watertank', 'ravenala', 'pickets', 'spill'];

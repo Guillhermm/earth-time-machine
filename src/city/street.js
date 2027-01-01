@@ -93,20 +93,22 @@ const ribbon = (path, width, y, coat) => {
 // Sand gathers at the edges, the wheels darken two tracks and the crown between them stays paler.
 const LANE = [[-1, 1.1, 0.5], [-0.82, 1.02, 0.2], [-0.55, 0.84, 0], [-0.36, 0.8, 0], [-0.17, 1.0, 0], [0, 1.06, 0.12], [0.17, 1.0, 0], [0.36, 0.8, 0], [0.55, 0.84, 0], [0.82, 1.02, 0.2], [1, 1.1, 0.5]];
 const SAND = [0.66, 0.58, 0.43];
+// A lane of earth or old concrete under trees: the damp stays along its middle and the wheels have bleached two tracks.
+const SODDEN = [[-1, 0.9, 0.4], [-0.82, 1.04, 0.25], [-0.55, 1.14, 0], [-0.36, 1.04, 0], [-0.17, 0.8, 0], [0, 0.7, 0], [0.17, 0.78, 0], [0.36, 1.0, 0], [0.55, 1.12, 0], [0.82, 1.02, 0.25], [1, 0.9, 0.4]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color) => {
+const tracked = (path, width, y, color, surface, lane = LANE) => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
     return Array.from({ length: n + (i === points.length - 2 ? 1 : 0) }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   });
-  const rows = banks(stations, width / 2).map(([l, r], i) => LANE.map(([at, stain, sand], j) => {
+  const rows = banks(stations, width / 2).map(([l, r], i) => lane.map(([at, stain, sand], j) => {
     const luck = (Math.abs(Math.sin((i + 1) * 12.9898 + j * 78.233)) * 43758.5453) % 1;
     const drift = sand * (0.3 + 1.4 * luck);
     const fade = 1 + (stain - 1) * (0.5 + luck) + 0.06 * (luck - 0.5);
     const t = (at + 1) / 2;
-    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(color.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), 'cobbles')];
+    return [l[0] + (r[0] - l[0]) * t, y, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...paint(color.map((c, k) => c * fade + (SAND[k] - c * fade) * drift), surface)];
   }));
   return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
     const [a, b, c] = [rows[i][j], rows[i][j + 1], row[j]];
@@ -1019,8 +1021,8 @@ const FLOOR = {
     return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
   },
   paving: (item) => {
-    const { path, width, color, surface = 'pavers', y } = item;
-    return [...(surface === 'cobbles' ? tracked(path, width, y, color) : ribbon(path, width, y, paint(color, surface))), ...ragged(item)];
+    const { path, width, color, surface = 'pavers', y, damp } = item;
+    return [...(surface === 'cobbles' || damp ? tracked(path, width, y, color, surface, damp ? SODDEN : LANE) : ribbon(path, width, y, paint(color, surface))), ...ragged(item)];
   },
 };
 

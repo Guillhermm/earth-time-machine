@@ -393,7 +393,7 @@ roads.forEach((r) => {
 const narrows = streets.flatMap((s) => s.items.filter((i) => i.narrow).map((i) => [s, i]));
 const halfFor = (r) => {
   const mid = [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2];
-  const own = narrows.find(([s, i]) => away([mid[0] - s.x, mid[1] - s.z], ...i.path) < 1);
+  const own = narrows.find(([s, i]) => i.path.slice(1).some((b, k) => away([mid[0] - s.x, mid[1] - s.z], i.path[k], b) < 1));
   return own ? own[1].width / 2 : r.half;
 };
 const onto = ([x, , z], margin) => near.get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)?.find((r) => away([x, z], r.a, r.b) < halfFor(r) + margin);
@@ -408,8 +408,9 @@ test('no building of any street stands on a road of the map or on its sidewalk',
 test('no furniture of any street stands on the asphalt, and no sidewalk of its own covers it', () => {
   streets.forEach((s) => s.items.forEach((item) => {
     // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
-    // A paving laid on a road of the map is the carriageway itself, laid again.
-    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving') return;
+    // A paving laid on a road of the map is the carriageway itself, laid again, and so is ground marked as such, which
+    // fills the odd shape where two pavings meet.
+    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway) return;
     const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
@@ -2518,6 +2519,36 @@ test('the two streets north of the school hide only the eight footprints their m
 const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0]);
 const covers = ([i, j, k], p) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); };
 const floorsOf = (s, kinds) => s.items.filter((i) => kinds.includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
+
+// Floors millimeters apart break into shards on screen. A point 3 cm inside a triangle of one floor, so that joins and
+// the rounding of places do not count, must not lie on another within 2 cm of its height.
+test('the road past the last bend has one floor to a place', () => {
+  const own = streets.filter((s) => s.id.startsWith('tabatingaLeste'));
+  const floors = own.flatMap((s) => s.items.flatMap((item, n) => triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` }))));
+  assert.ok(floors.length > 100);
+  const deep = ([x, z], t) => {
+    const turn = Math.sign((t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[1][2] - t[0][2]) * (t[2][0] - t[0][0]));
+    return turn !== 0 && t.every((a, i) => {
+      const b = t[(i + 1) % 3];
+      return turn * ((b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0])) > 0.03 * Math.hypot(b[0] - a[0], b[2] - a[2]);
+    });
+  };
+  const STEP = 0.31;
+  const seen = new Map();
+  const shared = new Set();
+  floors.forEach(({ t, name }, k) => {
+    const [xs, zs] = [t.map((c) => c[0]), t.map((c) => c[2])];
+    for (let i = Math.ceil(Math.min(...xs) / STEP); i * STEP <= Math.max(...xs); i++) for (let j = Math.ceil(Math.min(...zs) / STEP); j * STEP <= Math.max(...zs); j++) {
+      const p = [i * STEP, j * STEP];
+      if (!deep(p, t)) continue;
+      const key = `${i} ${j}`;
+      const under = seen.get(key) ?? seen.set(key, []).get(key);
+      under.filter((o) => o.k !== k && Math.abs(o.y - t[0][1]) < 0.02).forEach((o) => shared.add(`${o.name} and ${name} at ${p[0].toFixed(1)},${p[1].toFixed(1)}`));
+      under.push({ k, y: t[0][1], name });
+    }
+  });
+  assert.equal(shared.size, 0, [...shared].slice(0, 12).join('; '));
+});
 
 test('a road of the map drawn narrower is covered from side to side and from end to end', () => {
   const floors = streets.flatMap((s) => floorsOf(s, ['paving', 'ground']));
