@@ -210,8 +210,8 @@ const lying = (three) => {
 // The earth of a track one car wide: gray beige where it is packed, two paler ruts, broken old concrete showing in
 // places and dead leaves lying on it, reddish only toward the sides. Its edges, and the ends asked to fade, thin out in
 // grains instead of stopping at a line. on is what a fading end lies on: the bare ground, or a floor or asphalt that runs
-// on past it.
-const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], on = LAID_ON, light = false }) => {
+// on past it, no wider to each side than past at the far end: what stands out of that comes down to the ground.
+const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], on = LAID_ON, past = Infinity, light = false }) => {
   const across = 12;
   const along = stations(path, 0.5);
   const RUN = 7;
@@ -234,9 +234,11 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
     const banked = (v, part, to = LAID_ON) => ({ ...v, at: [v.at[0], to + (v.at[1] - to) * part, v.at[2]] });
     // A fading end gives out in tongues, some corners sooner than others: by the row alone it stopped on a straight line.
     const frayed = (v, base) => ({ ...v, share: base <= 0 || base >= 1 ? base : Math.min(1, Math.max(0, base + 1.8 * (drift(v.at[0] * 0.9, v.at[2] * 0.9) - 0.5))) });
-    const inner = Array.from({ length: across + 1 }, (_, j) => at(((j / across) * 2 - 1) * (j === 0 || j === across ? edge(j) : half * 0.94)))
-      .map((v) => frayed(v, share))
-      .map((v) => banked(v, Math.min(1, v.share * 2), on));
+    const inner = Array.from({ length: across + 1 }, (_, j) => {
+      const out = ((j / across) * 2 - 1) * (j === 0 || j === across ? edge(j) : half * 0.94);
+      const v = frayed(at(out), share);
+      return banked(v, Math.min(1, v.share * 2), i * 2 > along.length && Math.abs(out) > past ? LAID_ON : on);
+    });
     const fringe = [-1, 1].map((way) => {
       const from = edge(way < 0 ? 0 : across);
       const reach = 0.45 + 0.5 * drift(x * 1.7 + way, z * 1.7);

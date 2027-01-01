@@ -5,7 +5,8 @@ import { GALHETAS, GALHETAS_FLOOR, profile } from '../src/city/galhetas.js';
 import { landmarkMesh, landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
-import { STREWN } from '../src/city/detail.js';
+import { STREWN, front, tufts } from '../src/city/detail.js';
+import { streetscape } from '../src/city/street.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 const corners = (list) => Array.from({ length: list.length / 10 }, (_, i) => list.slice(i * 10, i * 10 + 10));
@@ -78,6 +79,9 @@ test('the thinned edges and the faded ends of the track come down to the ground'
   // In the middle it stands at the height of a floor, and at both ends it is down.
   assert.ok(made.filter((c) => Math.abs(c[0] - 10) < 0.6 && Math.abs(c[2]) < 2).every((c) => c[1] > 0.25));
   assert.ok(made.filter((c) => c[0] < 0.01 || c[0] > 19.99).every((c) => c[1] < 0.02));
+  // An end that lies on a road narrower than the track comes down to the ground beside it.
+  const over = corners(GALHETAS_FLOOR.track({ path: [[0, 0], [20, 0]], half: 3.5, fade: [false, true], on: 0.266, past: 2.9, light: true })).filter((c) => c[0] > 19.99);
+  assert.ok(over.some((c) => Math.abs(c[2]) < 2.5 && c[1] > 0.25) && over.filter((c) => Math.abs(c[2]) > 3).every((c) => c[1] < 0.02));
 });
 
 test('the floor of the track covers the map road where it turns the corner toward the bridge road', () => {
@@ -118,5 +122,26 @@ test('no banana leaf of the two roads past the last bend comes through a wall', 
       const face = made.slice(i, i + 3);
       assert.ok(!near.some((w) => face.some((p, k) => through(p, face[(k + 1) % 3], w))), `${e.id} ${(face[0][0] - e.x).toFixed(1)},${(face[0][2] - e.z).toFixed(1)}`);
     }
+  }));
+});
+
+test('grass raised to the foot of a wall has a floor under each of its blades', () => {
+  const both = placeLandmarks(data('landmarks.json'), data('city.json')).filter((one) => /^tabatinga(Leste|Galhetas)/.test(one.id));
+  // Every floor of the two roads in one frame, that of the city.
+  const floor = both.flatMap((e) => {
+    const made = streetscape({ items: e.items, x: e.x, z: e.z }).floor ?? [];
+    return Array.from({ length: made.length / 30 }, (_, t) => [0, 10, 20].map((k) => [made[t * 30 + k] + e.x, made[t * 30 + k + 1], made[t * 30 + k + 2] + e.z]));
+  });
+  const height = (x, z, near) => near.reduce((top, [a, b, c]) => {
+    const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+    const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+    return u >= 0 && v >= 0 && u + v <= 1 ? Math.max(top, u * a[1] + v * b[1] + (1 - u - v) * c[1]) : top;
+  }, 0);
+  both.filter((e) => e.id.startsWith('tabatingaGalhetas')).forEach((e) => e.items.filter((i) => i.kind === 'grass' && i.y > 0.15).forEach(({ path: [a, b], from = 0, to = 0.6, per = 9, seed, y, tall }) => {
+    const made = corners(tufts(front(a, b), from, to, per, seed, y, tall)).map(([x, up, z]) => [x + e.x, up, z + e.z]);
+    const roots = made.filter((c) => c[1] < y + 0.001);
+    const near = floor.filter((t) => t.some((p) => Math.hypot(p[0] - a[0] - e.x, p[2] - a[1] - e.z) < 12));
+    roots.forEach(([x, , z]) => assert.ok(height(x, z, near) > y - 0.06, `${e.id} ${(x - e.x).toFixed(1)},${(z - e.z).toFixed(1)}`));
   }));
 });
