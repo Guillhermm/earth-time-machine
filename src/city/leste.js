@@ -1,5 +1,5 @@
 // The pieces of the road past the last bend that no other street has: the water tank on its column and the traveler's palm.
-import { DETAIL_ROLE, STREWN, coat, front, lathe, luck, shade, tufts, whereabouts } from './detail.js';
+import { BANK, DETAIL_ROLE, STREWN, coat, front, lathe, luck, shade, tufts, whereabouts } from './detail.js';
 import { blade } from './galhetas.js';
 import { toneOf, washed } from './lane.js';
 import { rod, tri } from './shapes.js';
@@ -178,7 +178,7 @@ const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 
     const wave = 0.55 * Math.sin(s * 1.7 + seed) + 0.3 * Math.sin(s * 4.3 + seed * 2.3) + 0.3 * (luck(seed + i, 41) - 0.5);
     const across = low === undefined
       ? [[-0.46 + 0.26 * wave, 0, y], [-0.16 + 0.26 * wave, 0.98, y], [0.1 + 0.2 * wave, 0.98, y], [0.36 + 0.2 * wave, 0, y]]
-      : [[-0.35 + 0.12 * wave, 0, y], [-0.04 + 0.12 * wave, 0.98, y], [0.28 + 0.16 * wave, 0.75, (y + low) / 2], [0.55 + 0.28 * wave, 0.05, low]];
+      : [[-0.35 + 0.12 * wave, 0, y], ...[-0.04 + 0.12 * wave, 0.28 + 0.16 * wave, 0.55 + 0.28 * wave].map((out, k) => [out, BANK[k].cover, low + (y - low) * BANK[k].up])];
     const tone = shade(color, 0.9 + 0.2 * luck(seed + i, 42));
     return across.map(([out, cover, up]) => [...F.at(s, out * wide, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover]);
   });

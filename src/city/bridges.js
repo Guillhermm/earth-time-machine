@@ -11,8 +11,12 @@ const SINCE = 1901;
 // The footbridge of the creek street is first seen with that street, in frames of 23 February 2021.
 const SEEN = [{ lon: -45.275303, lat: -23.575376, from: 2021.15 }];
 // Bridges whose own form is known from street photos, found by their middle. The one past the last bend, seen on 23 February
-// 2021, is one car wide, hardly higher than the road, with rails of round tube that were once painted turquoise.
-const LOOKS = [{ lon: -45.273548, lat: -23.577244, wide: 4.8, lift: 0.3, rails: 'tubes', paved: [0.56, 0.54, 0.49], strewn: [0.36, 0.29, 0.18] }];
+// 2021, is one car wide, hardly higher than the road, with rails of round tube that were once painted turquoise. Nothing
+// says how it looked before that, and the earth road led to it: until then it is a plain narrow deck of earth. bare is
+// where the paving that leaves it turns across the line of its approach, and no weed or stone stands there.
+const LOOKS = [{ lon: -45.273548, lat: -23.577244, wide: 4.8, lift: 0.3, since: 2021.15, rails: 'tubes', paved: [0.56, 0.54, 0.49], strewn: [0.36, 0.29, 0.18],
+  bare: { width: 4.4, path: [[-45.2737648, -23.5772589], [-45.2737454, -23.5772409], [-45.2737209, -23.5772273], [-45.2736963, -23.5772246], [-45.2736723, -23.5772254]] } }];
+const PLAIN = { earth: true, rails: undefined, paved: [0.46, 0.36, 0.24], strewn: [0.34, 0.31, 0.18] };
 const TURQUOISE = [0.13, 0.47, 0.47];
 const FADED = [0.4, 0.58, 0.55];
 const RUST = [0.4, 0.23, 0.13];
@@ -116,11 +120,11 @@ export const noSidewalkRows = (table, city) => Float32Array.from({ length: table
 export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) => {
   const built = rowsOf(data).map((row) => ({ row, at: endsOf(row, city) }));
   const around = roadsBy(roads, city, built.filter(({ row, at }) => row[4] > FOOT_WIDE * 100 && longOf(at) <= LONG_BRIDGE).flatMap(({ at: [ax, az, bx, bz] }) => [[ax, az], [bx, bz]]));
-  return built.map(({ row, at: [ax, az, bx, bz] }, i) => {
+  return built.flatMap(({ row, at: [ax, az, bx, bz] }, i) => {
   const [x, z, long] = [(ax + bx) / 2, (az + bz) / 2, longOf([ax, az, bx, bz])];
   const look = LOOKS.find(by(city, x, z));
   const wide = look?.wide ?? row[4] / 100;
-  if (long < 1 || long > LONG_BRIDGE) return null;
+  if (long < 1 || long > LONG_BRIDGE) return [];
   const turn = Math.atan2(bz - az, bx - ax);
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
   const foot = wide <= FOOT_WIDE;
@@ -138,15 +142,21 @@ export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) =>
     && !near[e].some((road) => off(tips[e][0] + cos * 7 * side, tips[e][1] + sin * 7 * side, road) < wide / 2));
   const items = [{ kind: 'span', path: [[-cos * (half + ramps[0]), -sin * (half + ramps[0])], [cos * (half + ramps[1]), sin * (half + ramps[1])]] }];
   const seen = SEEN.find(by(city, x, z));
-  return {
-    model: 'bridge', ...(look && { look }), sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead, turned,
+  const bare = look?.bare.path.map(([lon, lat]) => {
+    const [dx, dz] = [((lon - city.west) / (city.east - city.west)) * city.width - x, ((city.north - lat) / (city.north - city.south)) * city.depth - z];
+    return [dx * cos + dz * sin, dx * sin - dz * cos];
+  });
+  const made = {
+    model: 'bridge', ...(look && { look, bare: { path: bare, half: look.bare.width / 2 } }), sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead, turned,
     // The year the road along it opens (mark_highway.py), or the one it is first seen in.
     from: seen?.from ?? (row[5] || SINCE), to: Infinity, items,
     under: Array.from({ length: steps + 1 }, (_, k) => at((k / steps) * long - half)),
     approach: [-1, 1].map((side, e) => [0, 0.5, 1].map((f) => at(side * (half + f * ramps[e])))),
     beyond: [at(-half - 12), at(half + 12)],
   };
-  }).filter(Boolean);
+  // The look as seen comes first: whoever asks for the bridge at a place means that one.
+  return look ? [{ ...made, from: look.since }, { ...made, from: made.from, to: look.since, look: { ...look, ...PLAIN } }] : [made];
+  });
 };
 
 // The deck rests on the higher bank, and higher still when the road beyond it climbs.
@@ -218,6 +228,7 @@ const worn = (one, s, o) => {
 
 const vertex = (place, color, role) => [...place, 0, 1, 0, ...color, role];
 const ASPHALT_ROLE = coat(ASPHALT, 'asphalt')[3];
+const EARTH_ROLE = coat(EARTH, 'earth')[3];
 // Two rows of corners, each a list of place and color, sewn into faces of one role.
 const sewn = (near, far, role, turned) => near.slice(1).flatMap((_, i) => {
   const [a, b, c, d] = [near[i], near[i + 1], far[i], far[i + 1]];
@@ -236,8 +247,9 @@ const course = (one, F, deck, light) => {
     const s = (r / count) * one.long - long;
     return across.map((f) => [F.at(s, f * half, y), worn(one, s, f * half)]);
   });
-  const parts = rows.slice(1).flatMap((next, r) => sewn(rows[r], next, ASPHALT_ROLE, false));
-  if (light) return parts;
+  const earth = one.look?.earth;
+  const parts = rows.slice(1).flatMap((next, r) => sewn(rows[r], next, earth ? EARTH_ROLE : ASPHALT_ROLE, false));
+  if (light || earth) return parts;
   // A road of two ways has its middle parted by a broken line, rubbed thin here and there.
   if (one.wide > 7.5) {
     for (let s = -long + 1; s < long - 0.5; s += 6) {
@@ -315,7 +327,7 @@ const ramp = (one, F, side, deck, light) => {
     const [a, b] = [grid[r], next];
     const f = (r + 0.5) / rows;
     // Over a track the faces are loose, and less of them hold the farther it goes.
-    const paved = !foot && f <= end;
+    const paved = !foot && !one.look?.earth && f <= end;
     const middle = paved ? ASPHALT_ROLE : foot ? coat(WORN, 'concrete')[3] : loose(0.98 * (1 - smooth(turned ? 0.7 : 0.55, 1.02, f)));
     const last = a.length - 1;
     const shoulder = dead ? loose(0.9 * (1 - smooth(0.5, 1, f))) : loose(0);
@@ -326,7 +338,7 @@ const ramp = (one, F, side, deck, light) => {
     // Where the road turns away the asphalt gives out column by column, so that no line across it ends it.
     const broken = () => Array.from({ length: last - 2 }, (_, k) => {
       const reach = f - 0.3 * (luck(seed + k * 7, 3) - 0.5);
-      const role = reach <= end ? ASPHALT_ROLE : loose(0.98 * (1 - smooth(0.68, 1.02, reach)));
+      const role = reach <= end && !one.look?.earth ? ASPHALT_ROLE : loose(0.98 * (1 - smooth(0.68, 1.02, reach)));
       return sewn(a.slice(k + 1, k + 3), b.slice(k + 1, k + 3), role, side < 0);
     }).flat();
     const walked = foot ? sewn(a.slice(2, last - 1), b.slice(2, last - 1), middle, side < 0) : turned ? broken() : sewn(a.slice(1, last), b.slice(1, last), middle, side < 0);
@@ -341,18 +353,21 @@ const overgrown = (one, put, side, deck) => {
   const half = one.wide / 2;
   const seed = one.seed * 13 + side * 5 + 9;
   const along = slope(one, side, deck);
+  const clear = (s, o) => !one.bare || !one.bare.path.slice(1).some((b, i) => off(s, o, [...one.bare.path[i], ...b]) < one.bare.half);
   [-1, 1].forEach((edge) => Array.from({ length: Math.round(form.ramp * (foot ? 22 : 14)) }, (_, i) => {
     const n = seed * 101 + i + edge * 37;
     const [u, v] = [luck(n, 61), luck(n, 62)];
     const p = along(u);
     const spread = 0.35 + 0.8 * Math.max(0, p.top - p.ground);
-    put.weed(p.s, edge * (half - 0.04 + v * spread), p.top + (p.ground - p.top) * v - 0.05, (foot ? 1.2 : 1.6) * (0.7 + 0.8 * luck(n, 63)), n);
+    const o = edge * (half - 0.04 + v * spread);
+    if (clear(p.s, o)) put.weed(p.s, o, p.top + (p.ground - p.top) * v - 0.05, (foot ? 1.2 : 1.6) * (0.7 + 0.8 * luck(n, 63)), n);
   }));
   Array.from({ length: Math.round(form.ramp * Math.min(one.wide, 5)) }, (_, i) => {
     const p = along(luck(seed, i + 300));
     // Pebbles lie at the sides: the wheels throw them off the middle.
     const off = (luck(seed, i + 302) - 0.5) * 2;
-    put.stone(p.s, Math.sign(off) * half * (0.88 + 0.2 * Math.abs(off)), p.top - 0.01, 0.04 + 0.07 * luck(seed, i + 301) ** 2, seed * 71 + i);
+    const o = Math.sign(off) * half * (0.88 + 0.2 * Math.abs(off));
+    if (clear(p.s, o)) put.stone(p.s, o, p.top - 0.01, 0.04 + 0.07 * luck(seed, i + 301) ** 2, seed * 71 + i);
   });
 };
 

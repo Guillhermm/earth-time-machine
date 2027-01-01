@@ -6,7 +6,7 @@ import { withSidewalks } from '../src/city/joints.js';
 import { cutWalks } from '../src/city/walks.js';
 import { shareChunks } from '../src/city/cull.js';
 import { PLANT, arrange, gather, shapeOf } from '../src/city/sward.js';
-import { DETAIL_ROLE } from '../src/city/detail.js';
+import { DETAIL_ROLE, coat } from '../src/city/detail.js';
 import { BRIDGE_VERTEX, LANDMARK_FRAGMENT, ROAD_VERTEX } from '../src/city/shaders.js';
 import { SURFACE, streetscape } from '../src/city/street.js';
 import { expand } from './glsl.js';
@@ -29,7 +29,8 @@ const foot = crossings.find(({ wide, long }) => wide <= FOOT_WIDE && long > 8);
 const road = crossings.find(({ wide, long }) => wide > FOOT_WIDE && long > 20);
 
 test('every bridge of the map becomes a landmark', () => {
-  assert.equal(crossings.length + longDecks(data, city).length / 6, city.bridges);
+  // A bridge whose form is known from a year on stands twice, once for each form.
+  assert.equal(new Set(crossings.map(({ x, z }) => `${x} ${z}`)).size + longDecks(data, city).length / 6, city.bridges);
   crossings.forEach(({ model, long, wide, from, items }) => {
     assert.equal(model, 'bridge');
     assert.ok(long >= 1 && wide >= 2 && (from === 1901 || from >= 2010));
@@ -230,7 +231,7 @@ test('the landmark shader paints the asphalt’s role as asphalt, not as the cob
 });
 
 test('the bridge past the last bend is one car wide, with round rails in turquoise and plates on the south side', () => {
-  const [one, ...others] = crossings.filter((c) => c.look);
+  const [one, ...others] = crossings.filter((c) => c.look?.rails);
   assert.equal(others.length, 0);
   assert.ok(one.wide > FOOT_WIDE && one.wide < 5);
   const deck = deckOf(one);
@@ -244,8 +245,34 @@ test('the bridge past the last bend is one car wide, with round rails in turquoi
   assert.ok(low.some((p) => p[2] > 0) && low.every((p) => p[2] > 0), 'the plates');
 });
 
+test('before it was seen, that bridge is a plain deck of earth as narrow, with no tubes', () => {
+  const [seen, before] = crossings.filter((c) => c.look);
+  assert.equal(before.to, seen.from);
+  assert.ok(before.from < 1975 && seen.from > 2021 && before.wide === seen.wide);
+  const turquoise = (one) => corners(bridge(one).body).filter((p) => p[8] > 2 * p[6] && p[7] > 2 * p[6]);
+  assert.ok(turquoise(seen).length > 0);
+  assert.equal(turquoise(before).length, 0);
+  const asphalt = coat([0.43, 0.42, 0.41], 'asphalt')[3];
+  assert.equal(corners(bridge(before).body).filter((p) => p[9] === asphalt).length, 0);
+});
+
+test('no weed or stone of its approach stands on the paving that turns away from that bridge', () => {
+  const [one] = crossings.filter((c) => c.look?.rails);
+  const marks = JSON.parse(readFileSync(at('landmarks.json')));
+  const paved = marks.find(({ id }) => id === 'tabatingaLesteRua').items.filter((i) => i.kind === 'paving' && i.path && i.width);
+  const pieces = bridgePieces(one).filter(({ name }) => /^(tuft|leaves|stone)/.test(name));
+  // Past the deck, where the paving leaves the line of the bridge.
+  const past = pieces.filter(({ row: [x, z] }) => Math.hypot(x - one.x, z - one.z) > one.long / 2 + 1);
+  assert.ok(past.length > 20);
+  past.forEach(({ row: [x, z] }) => paved.forEach(({ path, width }) => path.slice(1).forEach((b, i) => {
+    const [[ax, az], [bx, bz]] = [metres(path[i]), metres(b)];
+    const f = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 || 1)));
+    assert.ok(Math.hypot(x - ax - (bx - ax) * f, z - az - (bz - az) * f) > width / 2 - 0.15, `${x.toFixed(1)},${z.toFixed(1)}`);
+  })));
+});
+
 test('no painted road or sidewalk shows over the water beside that deck, and every other road keeps its own', () => {
-  const [one] = crossings.filter((c) => c.look);
+  const [one] = crossings.filter((c) => c.look?.rails);
   const out = deckedRoads(roads, city);
   const changed = Array.from({ length: roads.length / 6 }, (_, row) => row).filter((row) => out[row * 6 + 4] !== roads[row * 6 + 4]);
   assert.equal(changed.length, 1);

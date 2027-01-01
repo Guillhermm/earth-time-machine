@@ -72,8 +72,9 @@ test('the stone base stands proud of the painted wall on the side of the street'
 
 test('the thinned edges and the faded ends of the track come down to the ground', () => {
   const made = corners(GALHETAS_FLOOR.track({ path: [[0, 0], [20, 0]], half: 3, fade: [true, true], light: true }));
-  const thinned = made.filter((c) => c[9] === STREWN.soil);
-  assert.ok(thinned.length > 100 && thinned.every((c) => c[1] < 0.02), `${Math.max(...thinned.map((c) => c[1]))}`);
+  // Where earth hardly covers the ground it lies on it.
+  const thinned = made.filter((c) => c[9] >= STREWN.soil && c[9] < STREWN.soil + 0.06);
+  assert.ok(thinned.length > 100 && thinned.every((c) => c[1] < 0.05), `${Math.max(...thinned.map((c) => c[1]))}`);
   // In the middle it stands at the height of a floor, and at both ends it is down.
   assert.ok(made.filter((c) => Math.abs(c[0] - 10) < 0.6 && Math.abs(c[2]) < 2).every((c) => c[1] > 0.25));
   assert.ok(made.filter((c) => c[0] < 0.01 || c[0] > 19.99).every((c) => c[1] < 0.02));
@@ -95,4 +96,27 @@ test('the floor of the track covers the map road where it turns the corner towar
   }).filter((p) => !covered(p));
   assert.ok(corner.path.length > 8);
   assert.deepEqual(bare, []);
+});
+
+test('no banana leaf of the two roads past the last bend comes through a wall', () => {
+  const both = placeLandmarks(data('landmarks.json'), data('city.json')).filter((one) => /^tabatinga(Leste|Galhetas)/.test(one.id));
+  const walls = both.flatMap((e) => e.items.filter((i) => /wall$/.test(i.kind) && i.high).flatMap((i) => i.path.slice(1).map((b, k) => ({ a: [i.path[k][0] + e.x, i.path[k][1] + e.z], b: [b[0] + e.x, b[1] + e.z], high: i.high }))));
+  // Whether the edge from p to q passes through the upright face of a wall, under its top.
+  const through = (p, q, { a, b, high }) => {
+    const r = [q[0] - p[0], q[2] - p[2]];
+    const s = [b[0] - a[0], b[1] - a[1]];
+    const d = r[0] * s[1] - r[1] * s[0];
+    if (Math.abs(d) < 1e-9) return false;
+    const t = ((a[0] - p[0]) * s[1] - (a[1] - p[2]) * s[0]) / d;
+    const u = ((a[0] - p[0]) * r[1] - (a[1] - p[2]) * r[0]) / d;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 && p[1] + (q[1] - p[1]) * t < high;
+  };
+  both.forEach((e) => e.items.filter((i) => i.kind === 'bananas').forEach((item) => {
+    const made = corners(GALHETAS.bananas(item)).map(([x, y, z]) => [x + e.x, y, z + e.z]);
+    const near = walls.filter((w) => made.some(([x, , z]) => Math.hypot(x - w.a[0], z - w.a[1]) < 15));
+    for (let i = 0; i < made.length; i += 3) {
+      const face = made.slice(i, i + 3);
+      assert.ok(!near.some((w) => face.some((p, k) => through(p, face[(k + 1) % 3], w))), `${e.id} ${(face[0][0] - e.x).toFixed(1)},${(face[0][2] - e.z).toFixed(1)}`);
+    }
+  }));
 });

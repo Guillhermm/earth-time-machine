@@ -1,6 +1,6 @@
 // The pieces of the Estrada das Galhetas that no other street has: the painted wall that steps down in curves with its gate,
 // the concrete box with slots and a railing, banana plants, boulders, the earth track and its puddles.
-import { STREWN, coat, front, litter, luck, shade, tufts } from './detail.js';
+import { BANK, STREWN, coat, front, litter, luck, shade, tufts } from './detail.js';
 import { drift, through, toneOf, washed } from './lane.js';
 import { quad, rod, tri } from './shapes.js';
 
@@ -209,8 +209,9 @@ const lying = (three) => {
 
 // The earth of a track one car wide: gray beige where it is packed, two paler ruts, broken old concrete showing in
 // places and dead leaves lying on it, reddish only toward the sides. Its edges, and the ends asked to fade, thin out in
-// grains instead of stopping at a line.
-const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], light = false }) => {
+// grains instead of stopping at a line. on is what a fading end lies on: the bare ground, or a floor or asphalt that runs
+// on past it.
+const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], on = LAID_ON, light = false }) => {
   const across = 12;
   const along = stations(path, 0.5);
   const RUN = 7;
@@ -230,13 +231,16 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
     };
     const share = shareAt(i);
     // The floor stands a step over the bare ground, so where it thins out it is banked down to it, or it would hang there.
-    const banked = (v, part) => ({ ...v, at: [v.at[0], LAID_ON + (v.at[1] - LAID_ON) * part, v.at[2]] });
+    const banked = (v, part, to = LAID_ON) => ({ ...v, at: [v.at[0], to + (v.at[1] - to) * part, v.at[2]] });
+    // A fading end gives out in tongues, some corners sooner than others: by the row alone it stopped on a straight line.
+    const frayed = (v, base) => ({ ...v, share: base <= 0 || base >= 1 ? base : Math.min(1, Math.max(0, base + 1.8 * (drift(v.at[0] * 0.9, v.at[2] * 0.9) - 0.5))) });
     const inner = Array.from({ length: across + 1 }, (_, j) => at(((j / across) * 2 - 1) * (j === 0 || j === across ? edge(j) : half * 0.94)))
-      .map((v) => banked(v, Math.min(1, share * 2)));
+      .map((v) => frayed(v, share))
+      .map((v) => banked(v, Math.min(1, v.share * 2), on));
     const fringe = [-1, 1].map((way) => {
       const from = edge(way < 0 ? 0 : across);
       const reach = 0.45 + 0.5 * drift(x * 1.7 + way, z * 1.7);
-      return [banked(at(way * (from + reach * 0.5)), Math.min(0.7, share)), banked(at(way * (from + reach)), 0)];
+      return [0.5, 1].map((part, k) => banked(at(way * (from + reach * part)), Math.min(BANK[k + 1].up, share)));
     });
     return { inner, fringe, share };
   });
@@ -244,11 +248,12 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
   return rows.slice(1).flatMap((row, i) => {
     const was = rows[i];
     const thin = was.share < 1 || row.share < 1;
-    const held = (v, share) => (thin ? { ...v, share } : v);
+    // Where the whole width is full cover the corners carry no share: the floor there is plain ground.
+    const held = ({ share, ...v }) => (thin ? { ...v, share } : v);
     return [
-      ...many(across, (j) => quadOf(held(was.inner[j], was.share), held(was.inner[j + 1], was.share), held(row.inner[j + 1], row.share), held(row.inner[j], row.share))),
+      ...many(across, (j) => quadOf(held(was.inner[j]), held(was.inner[j + 1]), held(row.inner[j + 1]), held(row.inner[j]))),
       ...[0, 1].flatMap((k) => {
-        const [a, b] = [was, row].map((r) => [{ ...r.inner[k * across], share: r.share }, { ...r.fringe[k][0], share: r.share * 0.7 }, { ...r.fringe[k][1], share: 0 }]);
+        const [a, b] = [was, row].map((r) => [r.inner[k * across], ...r.fringe[k]].map((v, j) => ({ ...v, share: r.inner[k * across].share * BANK[j].cover })));
         return [0, 1].flatMap((j) => quadOf(a[j], a[j + 1], b[j + 1], b[j]));
       }),
       // Dead leaves, seen as lying flat as the ground.
