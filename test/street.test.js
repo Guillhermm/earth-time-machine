@@ -8,7 +8,7 @@ import { compile, expand } from './glsl.js';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, gasBottle, HEAP_SPAN, windowIn, doorIn } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, gasBottle, windowIn, doorIn } from '../src/city/detail.js';
 import { quad } from '../src/city/shapes.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { ALLEY } from '../src/city/lane.js';
@@ -1843,18 +1843,19 @@ test('a trunk widens into its roots below ground, with soil and grass against it
   const high = flare.filter((c) => c[1] > 0.13 + 0.35);
   assert.ok(high.length && Math.max(...reach(high)) < 0.12, 'and it ends inside the round above');
   assert.ok(flare.every((c) => Math.abs(c[7] - (c[1] - 0.43)) < 1e-9), 'its bark is measured from the floor');
-  const ring = (c) => c[9] >= DETAIL_ROLE.heap && c[9] <= DETAIL_ROLE.heap + HEAP_SPAN;
+  const ring = (c) => c[9] > STREWN.soil && c[9] < STREWN.soil + 1;
   const soil = made.filter(ring);
   assert.ok(soil.length && soil.every((c) => c[1] > 0.1 && c[1] < 0.2), 'soil is heaped on the floor given');
   // A surface that jumps between rings gets no normal and is drawn black.
   assert.ok([...flare, ...soil].every((c) => Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6), 'every corner has a normal');
   assert.ok(soil.every((c) => c[4] > 0), 'the heap faces the sky');
-  // Its role runs from the trunk to the rim, which is what the shader thins it by.
-  assert.ok(Math.min(...soil.map((c) => c[9])) < DETAIL_ROLE.heap + 0.2 * HEAP_SPAN && Math.max(...soil.map((c) => c[9])) > DETAIL_ROLE.heap + 0.8 * HEAP_SPAN);
+  // Thick at the trunk and nearly gone at the rim, and drawn by a program that may discard, or it ends in a hard disc.
+  assert.ok(Math.min(...soil.map((c) => c[9])) < STREWN.soil + 0.1 && Math.max(...soil.map((c) => c[9])) > STREWN.soil + 0.7);
+  assert.ok(isLeafCard(soil[0], 0));
   assert.ok(made.some((c) => c[9] === 0 && c[1] > 0.2 && Math.hypot(c[0], c[2]) < 0.3), 'grass stands against the bark');
   // A thicket seen from afar has none of it, and neither has a twig or a shoot of a shrub.
   for (const plain_ of [stem(trunk, 32, { sides: 3, rooted: false }), stem([[0, -0.1, 0, 0.02], [0, 1, 0, 0.01]], 3)]) {
-    assert.ok(!corners(plain_).some((c) => c[9] >= DETAIL_ROLE.heap && c[9] < 19.5 || c[8] < 0));
+    assert.ok(!corners(plain_).some((c) => ring(c) || c[8] < 0));
   }
 });
 
@@ -1869,7 +1870,8 @@ test('a modeled tile says at its lower edge how far down it a spot lies', () => 
 test('the soil round a tree lies on the floor its street lays there', () => {
   const tree = { kind: 'crowns', path: [[2, 2]], up: 4 };
   const patch = { kind: 'ground', path: [[0, 0], [4, 0], [4, 4], [0, 4]], color: [0.5, 0.4, 0.3], y: 0.27 };
-  const soil = (items) => corners(streetscape({ items }).body).filter((c) => c[9] >= DETAIL_ROLE.heap && c[9] < 19.5).map((c) => c[1]);
+  const soil = (items) => corners(streetscape({ items }).body).filter((c) => c[9] > STREWN.soil && c[9] < STREWN.soil + 1).map((c) => c[1]);
+  assert.ok(soil([tree]).length && soil([tree, patch]).length);
   assert.ok(soil([tree, patch]).every((y) => y > 0.25 && y < 0.34));
   assert.ok(soil([tree]).every((y) => y > -0.02 && y < 0.07));
 });
@@ -1879,15 +1881,16 @@ test('lichen takes a roof tile from its lower edge, more toward the eave', () =>
   const green = (list) => list.reduce((sum, c) => sum + c[7] / c[6], 0) / list.length;
   // Cover tiles only: the channels under them are clay in shadow.
   const covers = made.slice(10 * 6);
-  const rows = [0, 1, 2].map((j) => covers.slice(j * 10 * 18, (j + 1) * 10 * 18));
+  const rows = [[0, 18], [180, 18], [360, 36]].map(([from, each]) => covers.slice(from, from + 10 * each));
   assert.ok(green(rows[2]) > green(rows[0]) * 1.05, `${green(rows[0])} ${green(rows[2])}`);
 });
 
 test('the strips of a roof tile share the corners between them', () => {
   const slope = (seed) => tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], seed);
   const made = corners(slope(1)).filter((c) => Math.floor(c[9]) === DETAIL_ROLE.tile);
-  // Ten tiles across and three down, four points across each and two ends, and four corners to each channel under them.
-  assert.equal(new Set(made.map(String)).size, 30 * 8 + 10 * 4);
+  // Ten tiles across and three down, two ends each, four points across and seven on the eave row, whose edge is what is
+  // seen from the street; and four corners to each channel under them.
+  assert.equal(new Set(made.map(String)).size, 20 * 8 + 10 * 14 + 10 * 4);
   made.forEach((c) => assert.ok(Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6 && c[4] > 0, 'unit normals, facing the sky'));
   // Round: the two flanks of a tile face apart.
   const across = made.map((c) => c[3]);

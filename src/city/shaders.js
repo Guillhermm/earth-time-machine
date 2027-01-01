@@ -3,7 +3,7 @@ import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js'
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
-import { DETAIL_ROLE, FOOT_TOP, HEAP_SPAN, LOOSE, STREWN } from './detail.js';
+import { DETAIL_ROLE, FOOT_TOP, LOOSE, STREWN } from './detail.js';
 import { LIGHT } from './light.js';
 import { groundLight, maskLight } from './groundmask.js';
 import { KINDS, MATERIALS } from './materials.js';
@@ -3267,9 +3267,8 @@ vec2 tileLip(vec3 ray, vec3 n, float kind) {
   float per = max(length(g), 1e-4);
   // How far round the tile, from the normal it was given: nothing at the crown, one at either side.
   float u = clamp(dot(n, normalize(cross(face, g))) / 0.66, -1.0, 1.0);
-  // The corners are barely taken off: any deeper and the ends of two tiles meet in a point.
-  float left = (1.0 - t) / per - 0.014 * u * u * u * u;
-  if (left < 0.0) discard;
+  // What is solid is drawn by programs that discard nothing, so the outline is the mesh's and only the light is shaped here.
+  float left = (1.0 - t) / per;
   // A thin soft light just inside the edge, gone before the sides, where it would end in a spike.
   float soft = max(fwidth(left), 0.003);
   float worn = smoothstep(0.0, soft, left) * (1.0 - smoothstep(0.004, 0.006 + soft, left)) * (1.0 - smoothstep(0.35, 0.85, abs(u)));
@@ -3471,17 +3470,6 @@ void main() {
     return;
   }
 #endif
-  if (abs(dye.a - ${(DETAIL_ROLE.heap + HEAP_SPAN / 2).toFixed(5)}) < ${(HEAP_SPAN / 2 + 0.001).toFixed(5)}) {
-    // Thinner the farther out, in clumps and grains, with the floor showing between them. From afar, where grains would
-    // shimmer, only its middle stays.
-    float out_ = (dye.a - ${DETAIL_ROLE.heap.toFixed(5)}) * ${(1 / HEAP_SPAN).toFixed(1)};
-    float grains = 0.6 * noise(local.xz * 26.0) + 0.4 * noise(local.xz * 95.0);
-    if (out_ > mix(1.35 * grains - 0.15, 0.3, smoothstep(9.0, 15.0, length(ray)))) discard;
-    vec3 c = dye.rgb * (0.7 + 0.6 * noise(local.xz * 60.0 + 7.0)) * (1.0 + 0.5 * out_);
-    c *= lightOn(spot, n, dot(n, sun) > 0.0 ? sunAt(spot, n) : 0.0);
-    color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
-    return;
-  }
   if (dye.a > 15.5) {
     vec3 smooth_ = n;
     vec2 edge = tileLip(ray, n, dye.a);

@@ -7,7 +7,7 @@ import { limb } from './trees.js';
 // 15 is the bare blockwork the streets' surfaces draw, joints and all.
 export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
   // Walls of lane.js, which carry their own dirt, old and freshly painted; and beaten sand.
-  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625, heap: 19.40625,
+  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625,
   // Asphalt with the grain the roads of the ground have, where no surface of street.js reaches with its height added.
   asphalt: 20.75,
   // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
@@ -194,14 +194,19 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
     }).flat(),
   ];
   // Lit round, so that the strips of a tile share their corners, which is what keeps a street of tiled roofs in weight.
-  const faces = cross_.slice(1).map(([u, h], k) => {
-    const [pu, ph] = cross_[k];
-    return tri(at(s0 + pu * wide, 0, ph * 0.7), at(s0 + u * wide, 0, h * 0.7), at(s0 + u * wide, 1 / down, h + 0.035), [0, 0, 0, 0]).slice(3, 6);
-  });
-  const round = cross_.map((_, k) => {
-    const sum = [faces[k - 1], faces[k]].filter(Boolean).reduce((a, b) => a.map((v, i) => v + b[i]));
-    return sum.map((v) => v / Math.hypot(...sum));
-  });
+  const rounded = (section) => {
+    const faces = section.slice(1).map(([u, h], k) => {
+      const [pu, ph] = section[k];
+      return tri(at(s0 + pu * wide, 0, ph * 0.7), at(s0 + u * wide, 0, h * 0.7), at(s0 + u * wide, 1 / down, h + 0.035), [0, 0, 0, 0]).slice(3, 6);
+    });
+    return section.map((_, k) => {
+      const sum = [faces[k - 1], faces[k]].filter(Boolean).reduce((a, b) => a.map((v, i) => v + b[i]));
+      return sum.map((v) => v / Math.hypot(...sum));
+    });
+  };
+  // The eave row is the edge seen from the street, so its arch has more segments.
+  const arched = Array.from({ length: 6 + 1 }, (_, k) => [0.02 + (0.96 * k) / 6, (lean ? 0.065 : 0.058) * Math.sin((k / 6) * Math.PI) ** 0.75]);
+  const [plain_, lip] = [[cross_, rounded(cross_)], [arched, rounded(arched)]];
   return under.concat(Array.from({ length: across * down }, (_, n) => {
     const [i, j] = [n % across, Math.floor(n / across)];
     const slip = j === down - 1 ? 0.35 * luck(n, seed) : 0.08 * luck(n, seed);
@@ -212,8 +217,9 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
     // The role of a corner at the lower edge is a quarter more than that of one at the upper: the shader reads from it how
     // far down the tile it is, and shapes the lip there.
     const [high, low] = [0.05, 0.32].map((much, k) => [...own.map((v, c) => v + (LICHEN[c] - v) * much * grown), DETAIL_ROLE.tile + 0.25 * k]);
-    return cross_.slice(1).flatMap(([u, h], k) => {
-      const [pu, ph] = cross_[k];
+    const [section, round] = j === down - 1 ? lip : plain_;
+    return section.slice(1).flatMap(([u, h], k) => {
+      const [pu, ph] = section[k];
       const [a, b] = [s0 + (i + pu) * wide, s0 + (i + u) * wide];
       const [p, q, r, v] = [[at(a, t0, ph * 0.7), k, high], [at(b, t0, h * 0.7), k + 1, high], [at(b, t1, h + 0.035), k + 1, low], [at(a, t1, ph + 0.035), k, low]]
         .map(([spot, side, paint]) => [...spot, ...round[side], ...paint]);
@@ -411,16 +417,18 @@ const pointed = (path) => {
 // from the floor, less FOOT_TOP, which is also what the stem above counts from.
 export const FOOT_TOP = 0.3;
 const SOIL_DAMP = [0.25, 0.18, 0.12];
-const HEAP_HIGH = [0.04, 0.006];
-export const HEAP_SPAN = 0.0625;
 const BLADES = [[0.27, 0.4, 0.14], [0.34, 0.47, 0.17], [0.45, 0.46, 0.22]];
 // Height over the floor, how wide the round is there between two roots, and how much farther it reaches along one.
 const FLARE = [[0.4, 0.88, 0], [0.29, 1.03, 0.02], [0.18, 1.08, 0.14], [0.09, 1.14, 0.45], [0.02, 1.22, 1.05], [-0.07, 1.3, 1.9]];
 const foot = (centre, r, seed, ground) => {
   const many = 3 + (seed % 3);
-  const roots = Array.from({ length: many }, (_, i) => [((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2, 0.6 + 0.6 * luck(seed, i + 115)]);
+  const around = 30;
+  const wander = (i, v) => 0.25 * v * v * Math.sin(seed + i * 4 + v * 5);
+  // Each ridge leaves the floor on a column of the mesh, so it ends in a point: between two columns it ends square.
+  const onColumn = (a, i) => Math.round((a + wander(i, 0.8)) / (Math.PI * 2 / around)) * (Math.PI * 2 / around) - wander(i, 0.8);
+  const roots = Array.from({ length: many }, (_, i) => [onColumn(((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2, i), 0.6 + 0.6 * luck(seed, i + 115)]);
   // A root wanders as it leaves the trunk, so its ridge does not run out straight.
-  const lobe = (a, v = 0) => Math.max(...roots.map(([to, long], i) => long * Math.max(0, Math.cos(a - to - 0.25 * v * v * Math.sin(seed + i * 4 + v * 5))) ** (12 + 30 * v * v)));
+  const lobe = (a, v = 0) => Math.max(...roots.map(([to, long], i) => long * Math.max(0, Math.cos(a - to - wander(i, v))) ** (12 + 30 * v * v)));
   const spread = (a, v) => {
     const k = Math.min(FLARE.length - 2, Math.floor(v * (FLARE.length - 1)));
     const t = v * (FLARE.length - 1) - k;
@@ -431,7 +439,6 @@ const foot = (centre, r, seed, ground) => {
     const [cx, , cz] = centre(ground + Math.max(0, h));
     return [cx + Math.cos(a) * far, ground + h, cz + Math.sin(a) * far];
   };
-  const around = 30;
   const wood = skin((u, v) => { const [h, far] = spread(u * Math.PI * 2, v); return spot(u * Math.PI * 2, far, h); }, around, FLARE.length - 1, [0, 0, 0, DETAIL_ROLE.bark]);
   // The turn runs against the angle, as it does on the stem above.
   for (let i = 0; i < wood.length; i += 10) {
@@ -441,10 +448,18 @@ const foot = (centre, r, seed, ground) => {
     wood[i + 7] = wood[i + 1] - ground - FOOT_TOP;
     wood[i + 8] = -r;
   }
-  // Damp soil round the foot. How far out a corner lies is in the fraction of its role, from which the shader thins it into
-  // the floor grain by grain, so it has no edge of its own.
-  const heap = skin((u, v) => spot(u * Math.PI * 2, r * (0.9 + 1.5 * v), HEAP_HIGH[0] * (1 - v) ** 2 + HEAP_HIGH[1]), 18, 1, [...SOIL_DAMP, DETAIL_ROLE.heap]);
-  for (let i = 0; i < heap.length; i += 10) heap[i + 9] += HEAP_SPAN * Math.min(1, Math.max(0, (Math.hypot(heap[i] - centre(ground)[0], heap[i + 2] - centre(ground)[2]) / r - 0.9) / 1.5));
+  // Damp soil round the foot, beaten sand that thins out in grains over the floor: the share of it left is in the role. It
+  // is banked unevenly against the bark, so that the line where the two meet is not the mesh's.
+  const HEAP = [[0.9, 0.047, 0.92], [1.5, 0.032, 0.54], [2.4, 0.006, 0.05]];
+  const heap = skin((u, v) => {
+    const k = Math.min(1, Math.floor(v * 2)), t = v * 2 - k;
+    const [far, h] = [0, 1].map((q) => HEAP[k][q] + (HEAP[k + 1][q] - HEAP[k][q]) * t);
+    return spot(u * Math.PI * 2, r * far, h * (0.5 + 0.8 * luck(seed, (Math.round(u * 18) % 18) + 190)));
+  }, 18, 2, [...SOIL_DAMP, STREWN.soil], (u, v) => 0.75 + 0.5 * luck(seed + Math.round(v * 2), Math.round(u * 18) % 18));
+  for (let i = 0; i < heap.length; i += 10) {
+    const far = Math.hypot(heap[i] - centre(ground)[0], heap[i + 2] - centre(ground)[2]) / r;
+    heap[i + 9] += HEAP.reduce((best, [at, , cover]) => (Math.abs(at - far) < Math.abs(best[0] - far) ? [at, cover] : best), [Infinity, 0])[1];
+  }
   const grass = Array.from({ length: 36 }, (_, i) => {
     const tuft = Math.floor(i / 4);
     const a = (tuft / 9) * Math.PI * 2 + 0.5 * luck(seed, tuft + 130) + 0.12 * (i % 4);
