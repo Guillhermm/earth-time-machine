@@ -1,5 +1,5 @@
 import { LOOSE, coat, front, luck, shade } from './detail.js';
-import { box, tri } from './shapes.js';
+import { box, rod, tri } from './shapes.js';
 
 // The bridges of the map up to LONG_BRIDGE, all built the same way. Only the small one over the creek on the riverside street appears in street
 // photos; the form of the others is illustration. Their many pieces are one box, one stone and one weed drawn over and over
@@ -10,6 +10,12 @@ export const FOOT_WIDE = 4;
 const SINCE = 1901;
 // The footbridge of the creek street is first seen with that street, in frames of 23 February 2021.
 const SEEN = [{ lon: -45.275303, lat: -23.575376, from: 2021.15 }];
+// Bridges whose own form is known from street photos, found by their middle. The one past the last bend, seen on 23 February
+// 2021, is one car wide, hardly higher than the road, with rails of round tube that were once painted turquoise.
+const LOOKS = [{ lon: -45.273548, lat: -23.577244, wide: 4.8, lift: 0.3, rails: 'tubes', paved: [0.56, 0.54, 0.49], strewn: [0.36, 0.29, 0.18] }];
+const TURQUOISE = [0.13, 0.47, 0.47];
+const FADED = [0.4, 0.58, 0.55];
+const RUST = [0.4, 0.23, 0.13];
 const CONCRETE = [0.62, 0.6, 0.55];
 const WORN = [0.45, 0.44, 0.41];
 const TIMBER = [0.4, 0.36, 0.29];
@@ -86,14 +92,34 @@ const carriedOn = (near, [x, z], [dx, dz]) => near.some((road) => {
   return reach > 1 || aside > 3;
 });
 
+const by = (city, x, z) => ({ lon, lat }) => Math.hypot(((lon - city.west) / (city.east - city.west)) * city.width - x, ((city.north - lat) / (city.north - city.south)) * city.depth - z) < 3;
+
+const lookUnder = (table, i, city) => LOOKS.find(by(city, (table[i] + table[i + 2]) / 2 / 65535 * city.width, (table[i + 1] + table[i + 3]) / 2 / 65535 * city.depth));
+
+// The rows of roads.bin as they are painted: under a deck narrower than the map has its road, the road is painted narrower
+// than the deck, so that none of it shows over the water beside the bridge. The width is in centimeters over the marks of
+// one way and highway, which stay.
+export const deckedRoads = (roads, city) => {
+  const out = roads.slice();
+  for (let i = 0; i < out.length; i += 6) {
+    const look = lookUnder(out, i, city);
+    if (look) out[i + 4] = Math.round(look.wide - 0.8) * 100 + (out[i + 4] % 100);
+  }
+  return out;
+};
+
+// One number to a row of the table, 1 where the deck over it has no room for the map's sidewalk.
+export const noSidewalkRows = (table, city) => Float32Array.from({ length: table.length / 6 }, (_, row) => (lookUnder(table, row * 6, city) ? 1 : 0));
+
 // Each bridge of bridges.bin as a landmark: its middle, its heading and the ground under the places that shape it, all
 // heights from the ground at the middle, which is where the shader stands it.
 export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) => {
   const built = rowsOf(data).map((row) => ({ row, at: endsOf(row, city) }));
   const around = roadsBy(roads, city, built.filter(({ row, at }) => row[4] > FOOT_WIDE * 100 && longOf(at) <= LONG_BRIDGE).flatMap(({ at: [ax, az, bx, bz] }) => [[ax, az], [bx, bz]]));
   return built.map(({ row, at: [ax, az, bx, bz] }, i) => {
-  const wide = row[4] / 100;
   const [x, z, long] = [(ax + bx) / 2, (az + bz) / 2, longOf([ax, az, bx, bz])];
+  const look = LOOKS.find(by(city, x, z));
+  const wide = look?.wide ?? row[4] / 100;
   if (long < 1 || long > LONG_BRIDGE) return null;
   const turn = Math.atan2(bz - az, bx - ax);
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
@@ -111,9 +137,9 @@ export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) =>
   const turned = [-1, 1].map((side, e) => Boolean(near) && !dead[e]
     && !near[e].some((road) => off(tips[e][0] + cos * 7 * side, tips[e][1] + sin * 7 * side, road) < wide / 2));
   const items = [{ kind: 'span', path: [[-cos * (half + ramps[0]), -sin * (half + ramps[0])], [cos * (half + ramps[1]), sin * (half + ramps[1])]] }];
-  const seen = SEEN.find(({ lon, lat }) => Math.hypot(((lon - city.west) / (city.east - city.west)) * city.width - x, ((city.north - lat) / (city.north - city.south)) * city.depth - z) < 3);
+  const seen = SEEN.find(by(city, x, z));
   return {
-    model: 'bridge', sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead, turned,
+    model: 'bridge', ...(look && { look }), sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead, turned,
     // The year the road along it opens (mark_highway.py), or the one it is first seen in.
     from: seen?.from ?? (row[5] || SINCE), to: Infinity, items,
     under: Array.from({ length: steps + 1 }, (_, k) => at((k / steps) * long - half)),
@@ -124,8 +150,8 @@ export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) =>
 };
 
 // The deck rests on the higher bank, and higher still when the road beyond it climbs.
-export const deckOf = ({ wide, approach, beyond }) =>
-  Math.max(approach[0][0], approach[1][0], Math.max(...beyond) - 0.4) + FORM[wide <= FOOT_WIDE ? 'foot' : 'road'].lift;
+export const deckOf = ({ wide, approach, beyond, look }) =>
+  Math.max(approach[0][0], approach[1][0], Math.max(...beyond) - 0.4) + (look?.lift ?? FORM[wide <= FOOT_WIDE ? 'foot' : 'road'].lift);
 
 const groundAt = ({ under, long }, s) => {
   const f = Math.min(1, Math.max(0, s / long + 0.5)) * (under.length - 1);
@@ -184,10 +210,10 @@ const worn = (one, s, o) => {
   const track = Math.max(0, 1 - Math.abs(at - 0.29) / 0.13, 1 - Math.abs(at - 0.66) / 0.13);
   const drip = Math.max(0, 1 - Math.abs(at - 0.475) / 0.14);
   const age = 0.93 + 0.14 * drift(s / 2.3, one.seed + Math.round((o / half) * 3)) + 0.05 * (luck(one.seed + Math.round(s * 9), Math.round(o * 9)) - 0.5);
-  const tone = shade(ASPHALT, age * (1 + 0.1 * track - 0.09 * drip * drift(s / 1.1, one.seed + 5)));
+  const tone = shade(one.look?.paved ?? ASPHALT, age * (1 + 0.1 * track - 0.09 * drip * drift(s / 1.1, one.seed + 5)));
   const side = o < 0 ? 0 : 7;
   const bank = half - 0.32 - 0.75 * drift(s / 1.7, one.seed + side + 11) ** 2 - 0.2 * drift(s / 0.4, one.seed + side + 12);
-  return mix(tone, shade(SAND, 0.92 + 0.16 * drift(s / 0.6, one.seed + side + 13)), 0.9 * smooth(bank - 0.25, bank + 0.3, Math.abs(o)));
+  return mix(tone, shade(one.look?.strewn ?? SAND, 0.92 + 0.16 * drift(s / 0.6, one.seed + side + 13)), 0.9 * smooth(bank - 0.25, bank + 0.3, Math.abs(o)));
 };
 
 const vertex = (place, color, role) => [...place, 0, 1, 0, ...color, role];
@@ -458,7 +484,8 @@ const roadbridge = (one, put, deck, light) => {
     put.box(a, b, -half, half, deck - thick, deck - 0.08, shade(WORN, 0.98 + 0.04 * luck(one.seed, i)));
   });
   [-1, 0, 1].forEach((k) => put.box(lo, hi, k * (half - 0.6) - 0.2, k * (half - 0.6) + 0.2, deck - thick - 0.26, deck - thick, shade(CONCRETE, 0.66)));
-  const stands = places(one.long, every);
+  const tubes = one.look?.rails === 'tubes';
+  const stands = places(one.long, tubes ? 2.1 : every);
   [-1, 1].forEach((edge) => {
     places(one.long, light ? one.long : 1.1).slice(1).forEach((b, i, all) => {
       const a = b - one.long / all.length;
@@ -472,9 +499,15 @@ const roadbridge = (one, put, deck, light) => {
       const paint = shade(CONCRETE, 0.86 + 0.18 * luck(i, edge + 6));
       const splashed = light ? deck + 0.1 : deck + 0.24 + 0.14 * luck(i, edge + 9);
       if (!light) put.box(s - 0.092 + lean, s + 0.092 + lean, out - 0.092, out + 0.092, deck + 0.1, splashed, paint.map((v, c) => v * GRIME[c]));
+      // Tube rails are held by thin posts, flush with the top tube.
+      if (tubes) {
+        put.box(s - 0.05 + lean, s + 0.05 + lean, out - 0.065, out + 0.065, splashed, deck + rail + 0.05, paint);
+        return;
+      }
       put.box(s - 0.09 + lean, s + 0.09 + lean, out - 0.09, out + 0.09, splashed, deck + rail, paint);
       if (!light) put.box(s - 0.11 + lean, s + 0.11 + lean, out - 0.11, out + 0.11, deck + rail, deck + rail + 0.06, paint);
     });
+    if (tubes) return;
     (light ? [rail - 0.14] : [0.45, rail - 0.14]).forEach((up) => stands.slice(1).forEach((b, i) => {
       const [a, z] = [stands[i] + 0.09, b - 0.09];
       // Cast in one length and stained in patches by the rain.
@@ -521,12 +554,44 @@ export const bridgePieces = (one) => {
   return out;
 };
 
+// The rails of round tube, in lengths that sag a little between their posts, the old turquoise gone pale or to rust length
+// by length. On the side down the river some bays are closed by plates.
+const tubeRails = (one, F, deck, light) => {
+  const out = one.wide / 2 - 0.11;
+  const stands = places(one.long, 2.1);
+  const paint = (seed) => {
+    const k = luck(one.seed + 71, seed);
+    return coat(k > 0.82 ? mix(TURQUOISE, RUST, 0.4 + 0.6 * luck(seed, 72)) : shade(mix(TURQUOISE, FADED, luck(seed, 73)), 0.85 + 0.3 * luck(seed, 74)), 'concrete');
+  };
+  return [-1, 1].flatMap((edge) => stands.slice(1).flatMap((b, i) => {
+    const a = stands[i];
+    const rails = (light ? [0.42, 0.96] : [0.36, 0.66, 0.96]).flatMap((up, j) => {
+      const sag = 0.022 * luck(i + j * 31, edge + 75);
+      const at = (s, drop) => F.at(s, edge * out, deck + up - drop);
+      const run = light ? [at(a, 0), at(b, 0)] : [at(a, 0), at((a * 2 + b) / 3, sag), at((a + b * 2) / 3, sag * 0.9), at(b, 0)];
+      return rod(run.map((p) => [...p, 0.033]), light ? 3 : 8, paint(i * 6 + j * 2 + edge));
+    });
+    // Plates are riveted in narrow leaves, each with its own wear and a rusted foot.
+    const plates = edge > 0 || light || luck(i, one.seed + 76) < 0.6 ? [] : Array.from({ length: 6 }, (_, k) => {
+      const [s0, s1] = [a + 0.07 + ((b - a - 0.14) * k) / 6, a + 0.07 + ((b - a - 0.14) * (k + 1)) / 6 - 0.008];
+      const o = edge * out + 0.006 * (luck(i * 7 + k, 77) - 0.5);
+      const rusted = 0.2 + 0.07 * luck(i * 7 + k, 78);
+      // block() counts from the start of the deck, at() from its middle.
+      const [w0, w1] = [s0 + one.long / 2, s1 + one.long / 2];
+      return [...F.block(w0, w1, o - 0.012, o + 0.012, deck + 0.14, deck + rusted, coat(shade(RUST, 0.8 + 0.4 * luck(i + k, 79)), 'concrete')),
+        ...F.block(w0, w1, o - 0.012, o + 0.012, deck + rusted, deck + 0.93 - 0.012 * luck(k, i + 80), paint(i * 11 + k + 500))];
+    }).flat();
+    return [...rails, ...plates];
+  }));
+};
+
 const approaches = (one, light) => {
   const whole = front([-one.long / 2, 0], [one.long / 2, 0]);
   // Along and across from the middle of the bridge, not from one end of it.
   const F = { ...whole, at: (s, out, up) => whole.at(s + one.long / 2, out, up) };
   const deck = deckOf(one);
-  return [...(one.wide > FOOT_WIDE ? course(one, F, deck, light) : []), ...[-1, 1].flatMap((side) => ramp(one, F, side, deck, light))];
+  return [...(one.wide > FOOT_WIDE ? course(one, F, deck, light) : []), ...[-1, 1].flatMap((side) => ramp(one, F, side, deck, light)),
+    ...(one.look?.rails === 'tubes' ? tubeRails(one, F, deck, light) : [])];
 };
 
 export const bridge = (one) => ({ body: approaches(one, false), far: approaches(one, true) });

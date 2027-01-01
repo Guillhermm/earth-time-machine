@@ -23,12 +23,12 @@ const stand = ({ stencil = true } = {}) => {
     drawn += 1;
     // The joints of the roads are a buffer of their own, read from the same instance as the rows they slant.
     const [, row, , , joint, ends] = array.at;
-    if (row?.stride === 12 && joint?.stride === 24) {
+    if (row?.stride === 12 && joint?.stride === 28) {
       sent.add(row.offset / 12);
       faces.push({ count, instances, first: row.offset / 12 });
       // A pointer set on an attribute that is off reads nothing: every road would lose its bend and its height.
       if ([4, 5].some((i) => !array.on[i] || array.every[i] !== 1)) astray.push(['off', count, row.offset / 12]);
-      if (joint.offset / 24 !== row.offset / 12 || ends.offset !== joint.offset + 16) astray.push([row.offset / 12, joint.offset / 24]);
+      if (joint.offset / 28 !== row.offset / 12 || ends.offset !== joint.offset + 16 || array.at[6].offset !== joint.offset + 24) astray.push([row.offset / 12, joint.offset / 28]);
     }
     painted.push(['draw']);
     array.on.forEach((on, i) => {

@@ -7,7 +7,7 @@ import { limb } from './trees.js';
 // 15 is the bare blockwork the streets' surfaces draw, joints and all.
 export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, concrete: 19, glass: 20, cobbles: 21, bark: 21.25,
   // Walls of lane.js, which carry their own dirt, old and freshly painted; and beaten sand.
-  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625,
+  paint: 16.25, clean: 16.375, flaked: 16.4375, earth: 19.25, slab: 19.375, soil: 19.0625, verge: 19.09375,
   // Asphalt with the grain the roads of the ground have, where no surface of street.js reaches with its height added.
   asphalt: 20.75,
   // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
@@ -36,6 +36,7 @@ export const LAYER = [0, 4, 2, 3, 6, 7, 8];
 
 // Where the model being made stands in the city, so that two made alike do not crack alike.
 let ground = [0, 0];
+export const whereabouts = () => ground;
 export const standingAt = (at, build) => {
   const was = ground;
   ground = at;

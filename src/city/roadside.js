@@ -1,4 +1,4 @@
-import { STREWN, tufts, coat, conditioner, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
+import { STREWN, tufts, capping, coat, conditioner, cracks, front, luck, pierced, shade, tiles, windowIn } from './detail.js';
 import { WIRE, blob, plain, quad, rod, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
@@ -318,17 +318,18 @@ const weathered = ({ path: [a, b], out = 0.118, top = 2.5, color = [0.8, 0.8, 0.
 };
 
 // Patches where the whitewash has fallen and the bricks show in their mortar.
-const spalls = ({ path: [a, b], out = 0.126, seed = 1, light = false }) => {
+// With bare, only the coat under the whitewash shows, in that tone, and no brick.
+const spalls = ({ path: [a, b], out = 0.126, seed = 1, bare, light = false }) => {
   const F = front(a, b);
   return Array.from({ length: Math.floor(F.long / 2.3) }, (_, k) => {
     const n = seed * 31 + k * 7;
     const [wide, tall] = [0.5 + 1.1 * luck(n, 341), 0.3 + 0.7 * luck(n, 342)];
     const [s, up] = [k * 2.3 + 0.9, luck(n, 343) < 0.6 ? tall * 0.45 : 1 + 1.4 * luck(n, 344)];
-    const rows = light ? 0 : Math.floor((tall * 0.8) / 0.075);
+    const rows = light || bare ? 0 : Math.floor((tall * 0.8) / 0.075);
     // A patch that would pass the end of the wall is left out.
     if (s - 0.65 * wide < 0 || s + 0.65 * wide > F.long) return [];
     return [
-      ...blot(F, s, up, wide * 1.12, tall * 1.12, out, n, coat([0.56, 0.52, 0.46], 'concrete'), light ? 8 : 24, 0.3),
+      ...blot(F, s, up, wide * 1.12, tall * 1.12, out, n, coat(bare ?? [0.56, 0.52, 0.46], 'concrete'), light ? 8 : 24, bare ? 0.7 : 0.3),
       ...Array.from({ length: rows }, (_, r) => {
         const y = up - (rows * 0.075) / 2 + r * 0.075;
         const half = (wide / 2) * 0.85 * Math.sqrt(Math.max(0, 1 - (((y + 0.03 - up) / (tall / 2)) ** 2)));
@@ -517,15 +518,88 @@ const aircons = ({ path: [a, b], at, y, color, light }) => {
   return light ? [] : at.flatMap((s, i) => conditioner(F, s, 0.12, y + 0.12 * (luck(i, 61) - 0.5), color));
 };
 
-// A board with nothing on it between two round timber posts, its planks sun-bleached each in its own way.
-const signframe = ({ path: [a, b], low, high, color, light }) => {
+// A board with nothing on it between two round timber posts: planks sun-bleached each in its own way, or one sheet
+// gone chalky, with the rust its bolts have let run.
+const signframe = ({ path: [a, b], low, high, color, post = [0.33, 0.24, 0.17], lean = 0.05, sheet = false, light }) => {
   const F = front(a, b);
-  const wood = coat([0.33, 0.24, 0.17], 'timber');
-  const planks = light ? 1 : Math.round((high - low) / 0.22);
+  const wood = coat(post, 'timber');
+  const planks = light || sheet ? 1 : Math.round((high - low) / 0.22);
+  const bolts = light || !sheet ? [] : [[0.16, high - 0.09], [F.long - 0.2, high - 0.09], [0.18, low + 0.09], [F.long - 0.18, low + 0.09]];
   return [
-    ...[0, F.long].flatMap((s, i) => F.bar([[s, 0, -0.3, 0.09], [s + 0.05 * (i - 0.5), 0, high + 0.35, 0.07]], light ? 5 : 8, wood)),
-    ...Array.from({ length: planks }, (_, i) => F.block(0.07, F.long - 0.07, 0.03, 0.07, low + (i * (high - low)) / planks, low + ((i + 0.95) * (high - low)) / planks, coat(shade(color, 0.9 + 0.18 * luck(i, 62)), 'timber'))).flat(),
+    ...[0, F.long].flatMap((s, i) => F.bar([[s, 0, -0.3, 0.09], [s + lean * (i - 0.3), 0, high + 0.35, 0.07]], light ? 5 : 8, wood)),
+    ...Array.from({ length: planks }, (_, i) => F.block(0.07, F.long - 0.07, 0.03, 0.07, low + (i * (high - low)) / planks, low + ((i + (sheet ? 1 : 0.95)) * (high - low)) / planks, coat(shade(color, sheet ? 1 : 0.9 + 0.18 * luck(i, 62)), sheet ? 'clean' : 'timber'))).flat(),
     ...[low, high].flatMap((y) => F.block(-0.03, F.long + 0.03, -0.01, 0.1, y - 0.04, y + 0.04, wood)),
+    ...bolts.flatMap(([s, y], i) => {
+      const drop = 0.16 + 0.3 * luck(i, 63);
+      return [...F.block(s, s + 0.035, 0.07, 0.085, y - 0.017, y + 0.017, plain([0.3, 0.22, 0.16])),
+        ...quad(F.at(s + 0.012, 0.072, Math.max(low, y - drop)), F.at(s + 0.022, 0.072, Math.max(low, y - drop)), F.at(s + 0.035, 0.072, y), F.at(s, 0.072, y), coat([0.6, 0.5, 0.4], 'plaster'))];
+    }),
+    ...(light || !sheet ? [] : Array.from({ length: 9 }, (_, i) => blot(F, 0.25 + (F.long - 0.5) * luck(i, 64), low + 0.15 + (high - low - 0.3) * luck(i, 65), 0.1 + 0.3 * luck(i, 66), 0.05 + 0.16 * luck(i, 67), 0.0715 + 0.00005 * i, i * 7, coat(shade(color, 0.92 + 0.05 * luck(i, 68)), 'plaster'), 14, 0.5)).flat()),
+  ];
+};
+
+// Loose sheets of corrugated iron stood on edge as a gate, each [start, end, height, lean, belly]: bent, ragged at the
+// top, and rusting from the ground up. Both faces are drawn, since one can stand beside it.
+const bentsheets = ({ path: [a, b], sheets, color, light }) => {
+  const F = front(a, b);
+  const rust = [0.4, 0.24, 0.14];
+  return sheets.flatMap(([s0, s1, high, lean, belly], k) => {
+    const [across, up] = [Math.max(2, Math.round((s1 - s0) / (light ? 0.3 : 0.0225))), light ? 2 : 14];
+    const wave = (s) => (light ? 0 : Math.sin((s - s0) * 70));
+    const at = (i, j) => {
+      const [u, v] = [i / across, j / up];
+      const s = s0 + (s1 - s0) * u;
+      const top = high + 0.09 * Math.sin(u * 5 + k * 2) + 0.012 * luck(i + k * 97, 131);
+      const out = 0.012 * k + 0.02 * wave(s) + lean * v + belly * Math.sin(Math.PI * v) * Math.sin(Math.PI * (u * 0.8 + 0.1)) + 0.05 * u * u * v;
+      return [s + 0.05 * v * (luck(k, 132) - 0.5), out, top * v];
+    };
+    // The ridges catch the light and the troughs hold the dirt; rust climbs from the ground in long tongues.
+    const paint = (i, j) => {
+      const reach = 0.16 + 0.2 * (0.5 + 0.5 * Math.sin(i * 0.11 + k * 3)) + 0.08 * luck(Math.floor(i / 4) + k * 31, 133);
+      const eaten = 0.85 * Math.max(0, Math.min(1, (reach - j / up) * 5));
+      const own = shade(color, (0.93 + 0.1 * luck(k, 135)) * (1 + 0.16 * wave(s0 + ((i + 0.5) * (s1 - s0)) / across)));
+      return coat(own.map((c, n) => c + (rust[n] - c) * eaten), 'clean');
+    };
+    return Array.from({ length: across }, (_, i) => Array.from({ length: up }, (__, j) => {
+      const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+      const face = quad(...q.map(([s, o, y]) => F.at(s, o, y)), paint(i, j));
+      const back = quad(...[q[1], q[0], q[3], q[2]].map(([s, o, y]) => F.at(s, o - 0.003, y)), paint(i, j));
+      return [...face, ...back];
+    }).flat()).flat();
+  });
+};
+
+// A carport under one long slope of tiles: round plastered pillars on their plinths along the path, a deep beam over them,
+// another against the house, and at the far end a door in the back wall, which stands `back` behind the pillars.
+const carport = ({ path: [a, b], pillars, back = 4.4, high = 2.4, color, tile, door = [0.86, 0.85, 0.8], light }) => {
+  const F = front(a, b);
+  const L = F.long;
+  const plaster = coat(color, 'plaster');
+  const sides = light ? 6 : 16;
+  const [top, eave] = [high + 1.62, high + 0.36];
+  const wall = -back + 0.1;
+  const leaf = [L - 1.45, L - 0.55];
+  return [
+    ...pillars.flatMap((s) => [
+      ...F.bar([[s, 0, -0.1, 0.21], [s, 0, 0.16, 0.2]], sides, coat(shade(color, 0.72), 'concrete')),
+      // The foot of each pillar is splashed and handled, and stays darker.
+      ...F.bar([[s, 0, 0.14, 0.165], [s, 0, 0.5, 0.162]], sides, coat(shade(color, 0.83), 'plaster')),
+      ...F.bar([[s, 0, 0.5, 0.162], [s, 0, high, 0.15]], sides, plaster),
+      ...F.block(s - 0.19, s + 0.19, -0.19, 0.19, high - 0.08, high, plaster),
+      ...F.block(s - 0.1, s + 0.1, -back, 0.14, high + 0.06, high + 0.32, coat(shade(color, 0.9), 'plaster')),
+    ]),
+    ...F.block(-0.1, L + 0.1, -0.16, 0.16, high, high + 0.42, plaster),
+    ...F.block(-0.1, L + 0.1, 0.16, 0.185, high + 0.02, high + 0.07, coat(shade(color, 0.78), 'plaster')),
+    ...F.block(0, L, -back, -back + 0.22, high + 0.2, high + 0.52, coat(shade(color, 0.9), 'plaster')),
+    ...tiles(F, -0.25, L + 0.25, [-back - 0.25, top], [0.62, eave], tile, 5, light),
+    ...capping(F, -0.25, L + 0.25, -back - 0.25, top + 0.03, tile, 0.1, light),
+    ...[-0.27, L + 0.27].flatMap((s) => F.bar([[s, -back - 0.25, top - 0.04, 0.05], [s, 0.62, eave - 0.04, 0.05]], 4, coat([0.3, 0.2, 0.13], 'timber'))),
+    ...(light ? [] : [
+      ...[[leaf[0] - 0.07, leaf[0], 0, 2.17], [leaf[1], leaf[1] + 0.07, 0, 2.17], [leaf[0], leaf[1], 2.1, 2.17]].flatMap(([s0, s1, y0, y1]) => F.block(s0, s1, wall, wall + 0.09, y0, y1, coat(shade(door, 0.86), 'clean'))),
+      ...F.block(leaf[0], leaf[1], wall, wall + 0.035, 0.02, 2.1, coat(door, 'clean')),
+      ...[[0.18, 0.92], [1.12, 1.95]].flatMap(([y0, y1]) => F.block(leaf[0] + 0.13, leaf[1] - 0.13, wall + 0.035, wall + 0.05, y0, y1, coat(shade(door, 0.95), 'clean'))),
+      ...F.block(leaf[0] + 0.07, leaf[0] + 0.1, wall + 0.035, wall + 0.09, 0.98, 1.12, plain([0.35, 0.33, 0.3])),
+    ]),
   ];
 };
 
@@ -535,5 +609,5 @@ const prop = ({ path: [a, b], high, color }) => {
   return F.bar([[0, 0, -0.05, 0.055], [F.long, 0, high, 0.045]], 4, coat(color, 'timber'));
 };
 
-export const ROADSIDE = { prop, aircons, signframe, skirtpalm, weeper, mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered, mast, streaks };
+export const ROADSIDE = { bentsheets, carport, prop, aircons, signframe, skirtpalm, weeper, mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered, mast, streaks };
 export const ROADSIDE_LIGHTENS = Object.keys(ROADSIDE);

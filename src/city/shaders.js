@@ -1175,6 +1175,8 @@ layout(location = 3) in vec2 sunk;
 layout(location = 4) in vec4 joint;
 // 1 at an end the highway reaches (onDrawnGround).
 layout(location = 5) in vec2 drawn;
+// 1 on a road under a deck too narrow to carry one (bridges.js).
+layout(location = 6) in float noSidewalk;
 uniform float walk;
 out vec3 spot;
 out float alpha;
@@ -1205,7 +1207,7 @@ void main() {
   vec2 along = d / max(length(d), 0.01);
   past = step(moment.x, ${PAST}.0);
   // An earth road carries its worn verges on the same quad.
-  float wide = (broad + walk * 3.6 + earth * 2.4) * (walk > 0.5 ? curbed : 1.0);
+  float wide = (broad + walk * 3.6 + earth * 2.4) * (walk > 0.5 ? curbed * (1.0 - noSidewalk) : 1.0);
   if (lay > 0.5 && (lay < 1.5) != (earth > 0.5)) wide = 0.0;
   vec2 freed = step(vec2(length(joint.xy), length(joint.zw)), vec2(0.5));
   loose = vec3(freed, length(d));
@@ -3100,6 +3102,14 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, vec3 n, float grai
     return c * (1.0 - 0.35 * mid * smoothstep(0.012, 0.003, line) * smoothstep(0.4, 0.6, noise(q * 0.7)));
   }
   if (flat_ && kind > 19.1) return c * (1.0 + 0.2 * (noise(q * 47.0) - 0.5) * mid);
+  // The bare strip beside a lane: mottled earth with grit and small stones in it, dead leaves, and moss where it stays wet.
+  if (flat_ && abs(kind - ${DETAIL_ROLE.verge.toFixed(5)}) < 0.015) {
+    c = trodden(c, q, mid);
+    c = mix(c, vec3(0.21, 0.25, 0.11), 0.45 * smoothstep(0.58, 0.78, noise(q * 1.3 + 4.0)) * (0.5 + noise(q * 17.0)));
+    c = mix(c, vec3(0.5, 0.44, 0.34), 0.4 * mid * smoothstep(0.7, 0.8, noise(q * 48.0 + 2.0)));
+    c = mix(c, vec3(0.19, 0.13, 0.08), 0.35 * mid * smoothstep(0.68, 0.8, noise(q * 36.0 + 11.0)));
+    return mix(c, vec3(0.34, 0.25, 0.13), 0.35 * mid * smoothstep(0.74, 0.82, noise(q * 24.0 + 31.0)) * smoothstep(0.35, 0.65, noise(q * 0.9)));
+  }
   // Yards of earth, told from concrete by their role.
   if (flat_ && kind > ${(DETAIL_ROLE.soil - 0.03).toFixed(3)}) return c * dampEarth(q);
   if (flat_) return c * (1.0 - 0.14 * smoothstep(0.5, 0.8, noise(q * 1.9)));

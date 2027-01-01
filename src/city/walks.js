@@ -41,7 +41,7 @@ export const broadOf = (code) => (code % 100 >= 2 ? code - 2 : code);
 // Rows are those of roads.bin: two ends, width and year. Returns the rows whose sidewalk the map must no longer draw, and
 // the pieces drawn in their place, eight numbers each: ends and width and year as the rows have them, in shares of one,
 // then whether each end goes down into the soil.
-export const cutWalks = (roads, { width, depth }, triangles) => {
+export const cutWalks = (roads, { width, depth }, triangles, noSidewalk = []) => {
   const [sx, sz] = [width / 65535, depth / 65535];
   const bins = new Map();
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
@@ -131,7 +131,7 @@ export const cutWalks = (roads, { width, depth }, triangles) => {
   const goesOn = (p, k) => joined.get(p).some((other) => other !== k && (!cuts.has(other) || at.get(p)?.some((piece) => piece.k === other && !piece.gone)));
   // Where no other road meets this one the map's sidewalk simply stopped, and still does.
   const ends = (k, end) => joined.get(node(k, end)).some((other) => other !== k) && !goesOn(node(k, end), k);
-  const out = pieces.filter((piece) => !piece.gone).flatMap(({ k, span: [from, to] }) => {
+  const out = pieces.filter((piece) => !piece.gone && !noSidewalk[piece.k / 6]).flatMap(({ k, span: [from, to] }) => {
     const { long } = cuts.get(k);
     const down = [from > 0 || ends(k, 0), to < long || ends(k, 1)];
     const ramp = Math.min(RAMP, (to - from) / 2);

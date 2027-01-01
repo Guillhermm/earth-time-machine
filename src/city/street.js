@@ -4,8 +4,10 @@
 import { boat, cradle, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
 import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, STREWN, luck, cracks, litter, pierced, tufts, windowIn, backsOf } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
+import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS } from './galhetas.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
+import { LESTE, LESTE_LIGHTENS, LESTE_FLOOR } from './leste.js';
 import { ROADSIDE, ROADSIDE_LIGHTENS } from './roadside.js';
 import { sowable } from './sward.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
@@ -13,7 +15,7 @@ import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.j
 export { WIRE };
 
 export const LAWN_ROLE = 8;
-export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, slab: DETAIL_ROLE.slab, asphalt: DETAIL_ROLE.asphalt };
+export const SURFACE = { pavers: 9, concrete: 10, sand: 11, corrugated: 12, planks: 13, painted: 14, blocks: 15, cobbles: DETAIL_ROLE.cobbles, soil: DETAIL_ROLE.soil, verge: DETAIL_ROLE.verge, slab: DETAIL_ROLE.slab, asphalt: DETAIL_ROLE.asphalt };
 // flat is the plain color, with no surface.
 const paint = (color, surface = 'flat', top = 0) => {
   if (surface === 'flat') return [...color, 0];
@@ -93,10 +95,12 @@ const ribbon = (path, width, y, coat) => {
 // Sand gathers at the edges, the wheels darken two tracks and the crown between them stays paler.
 const LANE = [[-1, 1.1, 0.5], [-0.82, 1.02, 0.2], [-0.55, 0.84, 0], [-0.36, 0.8, 0], [-0.17, 1.0, 0], [0, 1.06, 0.12], [0.17, 1.0, 0], [0.36, 0.8, 0], [0.55, 0.84, 0], [0.82, 1.02, 0.2], [1, 1.1, 0.5]];
 const SAND = [0.66, 0.58, 0.43];
+// A lane of earth or old concrete under trees: the damp stays along its middle and the wheels have bleached two tracks.
+const SODDEN = [[-1, 0.9, 0.08], [-0.82, 1.04, 0.05], [-0.55, 1.14, 0], [-0.36, 1.04, 0], [-0.17, 0.8, 0], [0, 0.7, 0], [0.17, 0.78, 0], [0.36, 1.0, 0], [0.55, 1.12, 0], [0.82, 1.02, 0.05], [1, 0.9, 0.08]];
 // A worn roadway for cars: a pair of wheel tracks each way, paler between them, and dust along both edges.
 const CAR_LANE = [[-1, 1.04, 0.6], [-0.86, 1.0, 0.25], [-0.68, 0.98, 0], [-0.56, 0.87, 0], [-0.44, 1.03, 0], [-0.24, 0.89, 0], [-0.1, 1.02, 0], [0, 1.1, 0.06], [0.1, 1.02, 0], [0.24, 0.89, 0], [0.44, 1.03, 0], [0.56, 0.87, 0], [0.68, 0.98, 0], [0.86, 1.0, 0.25], [1, 1.04, 0.6]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8, calm, swept = 0 } = {}) => {
+const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8, calm, swept = 0, rim } = {}) => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
@@ -113,6 +117,8 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
     const [l, r] = edge.at(end === 'start' ? 0 : -1);
     return Array.from({ length: Math.round(reach / 0.5) + 1 }, (_, k) => ({ l: [l[0] + dir[0] * k * 0.5, l[1] + dir[1] * k * 0.5], r: [r[0] + dir[0] * k * 0.5, r[1] + dir[1] * k * 0.5], i: (end === 'start' ? -100 : stations.length + 100) + k, past: (k * 0.5) / reach, on: end === 'start' ? -k * 0.5 : run.at(-1) + k * 0.5 }));
   };
+  // The grain of what breaks up, so that no change of surface shows where the fray begins.
+  const grains = surface === 'asphalt' ? STREWN.asphalt : STREWN.soil;
   const made = edge.map(([l, r], i) => ({ l, r, i, on: run[i] }));
   // Enough places across for the broken edge to be uneven.
   const across = lane.slice(1).flatMap((next, j) => [lane[j], lane[j].map((v, k) => (v + next[k]) / 2)]).concat([lane.at(-1)]);
@@ -122,7 +128,9 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
     const turned = Math.max(0, Math.min(1, (on - (run.at(-1) + (fray.includes('end') ? reach : 0) - (ease ?? run.at(-1)))) / (ease ?? (run.at(-1) || 1))));
     // Traffic turning there sweeps that share of the sand off the sides of the stretch it eases over.
     const drift = sand * (0.3 + 1.4 * luck) * (1 - Math.min(1, 3 * (past ?? 0))) * (1 - swept * Math.min(1, 3 * turned));
-    const own = color.map((c, k) => c + (to[k] - c) * turned);
+    // With rim the sides take the tone of what lies beside, so that no step shows between the two.
+    const side = rim ? Math.min(1, Math.max(0, (Math.abs(at) - 0.3) / 0.7)) : 0;
+    const own = color.map((c, k) => c + (to[k] - c) * turned).map((c, k) => (side ? c + (rim[k] - c) * side : c));
     // A road for cars wears less evenly than a paved lane: its tracks come and go.
     // A calm one changes slowly along the way, so that no band of tone runs across it.
     const fade = calm ? 1 + (stain - 1) * (0.55 + 0.25 * Math.sin((on ?? 0) * 0.13 + j * 1.7)) + 0.012 * (luck - 0.5)
@@ -132,7 +140,7 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
     // The first station stands where the paving ends, whole; the sides give way before the middle.
     const cover = past === undefined ? undefined : past === 0 ? 0.98 : Math.max(0, Math.min(0.98, 1 - past - 0.25 * past * Math.abs(at) + 0.7 * (roll(i * 3, j * 5) - 0.5) * Math.min(1, 3 * past) * (1 - past)));
     const lift = past === undefined ? 0 : 0.013 * Math.min(1, past * reach);
-    return [l[0] + (r[0] - l[0]) * t, y + lift, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...(cover === undefined ? paint(tone, surface) : [...tone, STREWN.asphalt + cover])];
+    return [l[0] + (r[0] - l[0]) * t, y + lift, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...(cover === undefined ? paint(tone, surface) : [...tone, grains + cover])];
   });
   const laid_ = (rows) => rows.slice(1).flatMap((next, i) => next.slice(1).flatMap((d, j) => {
     const [a, b, c] = [rows[i][j], rows[i][j + 1], next[j]];
@@ -425,7 +433,9 @@ const poles = ({ path, concrete = false }) => {
   };
   // A pole that leans has its head, with all it carries, that far from its foot.
   const heads = path.map(([x, z, { lean = [0, 0] } = {}]) => [x + lean[0], z + lean[1]]);
-  const stands = path.flatMap(([footX, footZ, { lamp, base, transformer } = {}], i) => {
+  const stands = path.flatMap(([footX, footZ, { lamp, base, transformer, bare } = {}], i) => {
+    // Where two lines of wire share a post, one of them draws it.
+    if (bare) return [];
     const [nx, nz] = crossways(i);
     const [x, z] = heads[i];
     const timber = (from, to, r0, r1, tone) => rod([[...from, r0], [...to, r1]], 7, coat(tone, 'timber'));
@@ -1030,7 +1040,7 @@ const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? pa
 }) : []);
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...ROADSIDE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...GALHETAS_LIGHTENS, ...LESTE_LIGHTENS, ...ROADSIDE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
 // A walk poured in bays: each slab a little off in tone and level, dark earth in the joints, the edge by the road knocked
 // about, and cracks across some. path runs along the side away from the road, which lies to its left.
 const poured = ({ path: [a, b], wide = 2, color = [0.55, 0.54, 0.5], bay = 2.3, y = 0.138, seed = 1, worn = 0.07 }) => {
@@ -1078,9 +1088,10 @@ const poured = ({ path: [a, b], wide = 2, color = [0.55, 0.54, 0.5], bay = 2.3, 
   ];
 };
 
-const BODY = { poured: () => [], ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...ROADSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
+const BODY = { poured: () => [], ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...GALHETAS, ...LESTE, ...ROADSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
+  ...GALHETAS_FLOOR,
   poured,
   villa: yardFloor,
   verge: vergeFloor,
@@ -1092,9 +1103,10 @@ const FLOOR = {
     const ring = ragged ? frayed(path, ragged) : path;
     return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
   },
+  ...LESTE_FLOOR,
   paving: (item) => {
-    const { path, width, color, surface = 'pavers', y } = item;
-    const band = surface === 'cobbles' ? tracked(path, width, y, color)
+    const { path, width, color, surface = 'pavers', y, damp } = item;
+    const band = surface === 'cobbles' || damp ? tracked(path, width, y, color, damp ? SODDEN : LANE, surface, item)
       : surface === 'asphalt' ? tracked(path, width, y, color, CAR_LANE, surface, item) : ribbon(path, width, y, paint(color, surface));
     return [...band, ...ragged(item)];
   },
@@ -1209,14 +1221,31 @@ const edgeOf = (floor, px, pz, reach) => {
   const level = [reach / 4, reach / 2, reach].every((far) => RIM.every(([c, s]) => Math.abs(heightOf(near, px + c * far, pz + s * far) - top) < 0.05));
   return level ? undefined : (x, z) => heightOf(near, x, z);
 };
+// A floor that stands above what lies past its end comes down to it over the last meters: a ramp brings everything laid
+// within span of its line, along path to the cut, from its own height to low.
+const sunk = (mesh, ramps) => {
+  if (!ramps.length) return mesh;
+  const down = ramps.map(({ path: [from, cut], sink, span, drop, reach = 3 }) => ({ cut, dir: along(from, cut).dir, sink, span, drop, far: reach + 1 }));
+  const out = mesh.slice();
+  for (let i = 0; i < out.length; i += 10) {
+    down.forEach(({ cut: [x, z], dir: [u, v], sink, span, drop, far }) => {
+      const s = (out[i] - x) * u + (out[i + 2] - z) * v + sink;
+      if (s > 0 && s < sink + far && Math.abs((out[i + 2] - z) * u - (out[i] - x) * v) <= span) out[i + 1] -= drop * Math.min(1, s / sink);
+    });
+  }
+  return out;
+};
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
-  const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
+  const ramps = items.filter((item) => item.kind === 'ramp');
+  const floor = sunk(items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []), ramps);
   // What gathers round a trunk lies on whatever the street has laid there.
   const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)), lie: item.path.map(([px, pz]) => edgeOf(floor, px, pz, item.kind === 'thicket' ? 1.3 : 0.65)) } : item));
-  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
+  // The earth that lies over an edge follows the floor down its ramp.
+  const laid = (item, mesh) => (item.kind === 'brim' || item.kind === 'setts' ? sunk(mesh, ramps) : mesh);
+  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind] && laid(item, BODY[item.kind](sown ? { ...item, sown } : item)))) ?? [])));
   const [fine, light] = [body(rooted), items.some((item) => LIGHTENS.has(item.kind)) && body(rooted.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
   return {

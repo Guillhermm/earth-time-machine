@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { APPROACH_NEAR, BRIDGE_WITHIN, LONG_BRIDGE, FOOT_WIDE, PIECES_NEAR, bridge, bridgePieces, deckOf, longDecks, readBridges } from '../src/city/bridges.js';
+import { APPROACH_NEAR, BRIDGE_WITHIN, deckedRoads, LONG_BRIDGE, FOOT_WIDE, PIECES_NEAR, bridge, bridgePieces, deckOf, longDecks, noSidewalkRows, readBridges } from '../src/city/bridges.js';
+import { withSidewalks } from '../src/city/joints.js';
+import { cutWalks } from '../src/city/walks.js';
 import { shareChunks } from '../src/city/cull.js';
 import { PLANT, arrange, gather, shapeOf } from '../src/city/sward.js';
 import { DETAIL_ROLE } from '../src/city/detail.js';
-import { BRIDGE_VERTEX, LANDMARK_FRAGMENT } from '../src/city/shaders.js';
+import { BRIDGE_VERTEX, LANDMARK_FRAGMENT, ROAD_VERTEX } from '../src/city/shaders.js';
 import { SURFACE, streetscape } from '../src/city/street.js';
 import { expand } from './glsl.js';
 
@@ -225,4 +227,47 @@ test('the landmark shader paints the asphalt’s role as asphalt, not as the cob
   const paint = (role) => painted(0, role, { xz: 0, y: 0 }, 0, () => 'ribbed', () => 'asphalted', () => 0);
   assert.equal(paint(DETAIL_ROLE.asphalt), 'asphalted');
   assert.equal(paint(DETAIL_ROLE.cobbles), 'on to the other roles');
+});
+
+test('the bridge past the last bend is one car wide, with round rails in turquoise and plates on the south side', () => {
+  const [one, ...others] = crossings.filter((c) => c.look);
+  assert.equal(others.length, 0);
+  assert.ok(one.wide > FOOT_WIDE && one.wide < 5);
+  const deck = deckOf(one);
+  // Across is z here: south of the deck is positive, as the middle of the bridge heads east.
+  [bridge(one).body, bridge(one).far].forEach((points) => {
+    const rails = corners(points).filter((p) => p[8] > 2 * p[6] && p[1] > deck + 0.1);
+    assert.ok([-1, 1].every((edge) => rails.some((p) => p[2] * edge > one.wide / 2 - 0.2)));
+    assert.ok(rails.every((p) => p[1] < deck + 1.05 && Math.abs(p[2]) < one.wide / 2));
+  });
+  const low = corners(bridge(one).body).filter((p) => p[1] > deck + 0.13 && p[1] < deck + 0.3 && Math.abs(p[2]) > 2);
+  assert.ok(low.some((p) => p[2] > 0) && low.every((p) => p[2] > 0), 'the plates');
+});
+
+test('no painted road or sidewalk shows over the water beside that deck, and every other road keeps its own', () => {
+  const [one] = crossings.filter((c) => c.look);
+  const out = deckedRoads(roads, city);
+  const changed = Array.from({ length: roads.length / 6 }, (_, row) => row).filter((row) => out[row * 6 + 4] !== roads[row * 6 + 4]);
+  assert.equal(changed.length, 1);
+  assert.ok(out[changed[0] * 6 + 4] / 100 < one.wide);
+  assert.equal(out[changed[0] * 6 + 4] % 100, roads[changed[0] * 6 + 4] % 100);
+  const noSidewalk = noSidewalkRows(out, city);
+  assert.equal(noSidewalk.length, roads.length / 6);
+  assert.deepEqual(Array.from(noSidewalk.keys()).filter((row) => noSidewalk[row]), changed);
+  assert.match(ROAD_VERTEX, /layout\(location = 6\) in float noSidewalk;/);
+  assert.match(ROAD_VERTEX, /walk > 0\.5 \? curbed \* \(1\.0 - noSidewalk\) : 1\.0/);
+  // A floor beside the bridge cuts its sidewalk into pieces, which would be drawn without the field: none are made for it.
+  const row = out.slice(changed[0] * 6, changed[0] * 6 + 6);
+  const [x, z] = [(row[0] + row[2]) / 2 / 65535 * city.width, (row[1] + row[3]) / 2 / 65535 * city.depth];
+  const floor = [x - 2, z - 6, x + 2, z - 6, x, z + 6];
+  assert.ok(cutWalks(row, city, floor).pieces.length);
+  assert.deepEqual(cutWalks(row, city, floor, [1]), { rows: [0], pieces: new Float32Array() });
+});
+
+test('each row of the roads hands the shader its joints, its highway ends and whether it goes without sidewalk', () => {
+  const joints = Float32Array.from({ length: 12 }, (_, i) => i);
+  assert.deepEqual([...withSidewalks(joints, Float32Array.from([0, 1]))], [0, 1, 2, 3, 4, 5, 0, 6, 7, 8, 9, 10, 11, 1]);
+  const scene = readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8');
+  assert.match(scene, /vertexAttribPointer\(6, 1, gl\.FLOAT, false, 28, first \* 28 \+ 24\)/);
+  assert.match(scene, /cutter\.postMessage\(\{ roads: roadRows, noSidewalk,/);
 });

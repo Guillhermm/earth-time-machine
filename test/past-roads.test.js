@@ -440,5 +440,5 @@ test('a road and its deck appear at one moment', () => {
 });
 
 test('the highway is laid in the parts of drape.bin', () => {
-  assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /drapedRoads\(roads, drape\)[\s\S]*onDrawnGround\(roadRows,/);
+  assert.match(readFileSync(new URL('../src/city/scene.js', import.meta.url), 'utf8'), /drapedRoads\(deckedRoads\(roads, city\), drape\)[\s\S]*onDrawnGround\(roadRows,/);
 });
