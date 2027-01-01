@@ -994,9 +994,11 @@ test('no leaf, blade of grass or stem reaches over the asphalt of a road of the 
   const green = ['creeper', 'meadow', 'thicket', 'palms', 'grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
-    const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
+    const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60)).map((r) => ({ ...r, half: halfFor(r) }));
+    // Only a corner inside a road's box can be over its asphalt: measuring every corner took a minute.
+    const by = ({ a, b, half }, x, z) => x > Math.min(a[0], b[0]) - half && x < Math.max(a[0], b[0]) + half && z > Math.min(a[1], b[1]) - half && z < Math.max(a[1], b[1]) + half;
     const deep = corners(stood(s, shaped(item).body)).filter((c) => c[1] < 2.5)
-      .reduce((worst, c) => close.reduce((w, r) => Math.max(w, halfFor(r) - away([c[0], c[2]], r.a, r.b)), worst), 0);
+      .reduce((worst, c) => close.reduce((w, r) => (by(r, c[0], c[2]) ? Math.max(w, r.half - away([c[0], c[2]], r.a, r.b)) : w), worst), 0);
     return deep > 0.02 ? [`${s.id} ${item.kind} ${deep.toFixed(2)}`] : [];
   }));
   assert.deepEqual(over, []);
@@ -3028,12 +3030,18 @@ test('no root, soil, grass or dead leaf of a tree on a real street hangs over th
   for (const s of streets) {
     const trees = s.items.filter((i) => i.kind === 'crowns' || i.kind === 'thicket');
     if (!trees.length) continue;
-    const { floor, body } = streetscape(s);
-    const made = corners(body);
+    const { floor: whole, body } = streetscape(s);
+    const made = corners(body).filter((c) => (c[9] > STREWN.soil && c[9] < STREWN.soil + 1) || (c[9] === DETAIL_ROLE.bark && c[8] < 0 && c[7] < -0.36));
+    // The floor under a tree and its roots, not the street's: going over all of it for each corner took two minutes.
+    const under = (x, z) => Array.from({ length: whole.length / 30 }, (_, t) => t * 30).filter((t) => [[0, x], [2, z]].every(([k, at]) => {
+      const sides = [whole[t + k], whole[t + 10 + k], whole[t + 20 + k]];
+      return Math.min(...sides) < at + 0.6 && Math.max(...sides) > at - 0.6;
+    })).flatMap((t) => [...whole.slice(t, t + 30)]);
     for (const [px, pz] of trees.flatMap((i) => i.path)) {
+      const floor = under(px, pz);
       if (heightOf(floor, px, pz) < 0.08) continue;
       // What lies about the foot: soil, and the roots' lowest ring.
-      const about = made.filter((c) => Math.hypot(c[0] - px, c[2] - pz) < 0.5 && ((c[9] > STREWN.soil && c[9] < STREWN.soil + 1) || (c[9] === DETAIL_ROLE.bark && c[8] < 0 && c[7] < -0.36)));
+      const about = made.filter((c) => Math.hypot(c[0] - px, c[2] - pz) < 0.5);
       for (const c of about) assert.ok(c[1] <= heightOf(floor, c[0], c[2]) + 0.09, `${s.id} ${px.toFixed(1)}, ${pz.toFixed(1)}: ${(c[1] - heightOf(floor, c[0], c[2])).toFixed(2)} m over the floor`);
     }
   }
