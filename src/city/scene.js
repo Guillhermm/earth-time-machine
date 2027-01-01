@@ -515,7 +515,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     }
     return held;
   };
-  const noSidewalk = noSidewalkRows(roadRows, city);
+  const noSidewalk = noSidewalkRows(roadRows, city, landmarks.flatMap((one) => (one.items ?? []).flatMap((item) => (item.unpaved ? [item.unpaved] : []))));
   const roadJoints = jointed(withSidewalks(onDrawnGround(roadRows, markLooseEnds(roadRows, jointsOf([{ table: roadRows, stride: 6, unit: 1 }], city)[0], bridges, city)), noSidewalk), 28);
   // The strips read the same joints: inRuns points them at its buffer, so they only need enabling.
   gl.bindVertexArray(strips.array);

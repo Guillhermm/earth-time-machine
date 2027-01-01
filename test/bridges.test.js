@@ -282,7 +282,7 @@ test('no painted road or sidewalk shows over the water beside that deck, and eve
   assert.equal(noSidewalk.length, roads.length / 6);
   assert.deepEqual(Array.from(noSidewalk.keys()).filter((row) => noSidewalk[row]), changed);
   assert.match(ROAD_VERTEX, /layout\(location = 6\) in float noSidewalk;/);
-  assert.match(ROAD_VERTEX, /walk > 0\.5 \? curbed \* \(1\.0 - noSidewalk\) : 1\.0/);
+  assert.match(ROAD_VERTEX, /walk > 0\.5 \? curbed \* \(1\.0 - min\(noSidewalk, 1\.0\)\) : 1\.0/);
   // A floor beside the bridge cuts its sidewalk into pieces, which would be drawn without the field: none are made for it.
   const row = out.slice(changed[0] * 6, changed[0] * 6 + 6);
   const [x, z] = [(row[0] + row[2]) / 2 / 65535 * city.width, (row[1] + row[3]) / 2 / 65535 * city.depth];
@@ -312,4 +312,14 @@ test('the approach beside the paving comes down into it with a lip of uneven wid
   assert.ok(down.length > 10, `${down.length}`);
   const reaches = down.map(([, , z]) => Math.abs(z) - one.wide / 2);
   assert.ok(Math.max(...reaches) - Math.min(...reaches) > 0.25, `${Math.min(...reaches)} ${Math.max(...reaches)}`);
+});
+
+test('the roads the frames show in earth are marked so and lose the sidewalk of the map', () => {
+  const marks = JSON.parse(readFileSync(at('landmarks.json')));
+  const unpaved = marks.flatMap((one) => (one.items ?? []).flatMap((item) => (item.unpaved ? [item.unpaved] : [])));
+  const rows = deckedRoads(roads, city);
+  const marked = noSidewalkRows(rows, city, unpaved);
+  assert.equal(marked.filter((v) => v === 2).length, unpaved.reduce((sum, line) => sum + line.length - 1, 0));
+  assert.ok(noSidewalkRows(rows, city).every((v) => v < 2));
+  assert.match(ROAD_VERTEX, /earth = max\(step\(1\.5, noSidewalk\)/);
 });

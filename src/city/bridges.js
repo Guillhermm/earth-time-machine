@@ -115,8 +115,17 @@ export const deckedRoads = (roads, city) => {
   return out;
 };
 
-// One number to a row of the table, 1 where the deck over it has no room for the map's sidewalk.
-export const noSidewalkRows = (table, city) => Float32Array.from({ length: table.length / 6 }, (_, row) => (lookUnder(table, row * 6, city) ? 1 : 0));
+// One number to a row of the table: 1 where the deck over it has no room for the map's sidewalk, 2 where street frames show
+// a road of earth, which the map draws as paved. unpaved has those roads as lines of longitude and latitude.
+export const noSidewalkRows = (table, city, unpaved = []) => {
+  const lines = unpaved.map((line) => line.map(([lon, lat]) => [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth]));
+  return Float32Array.from({ length: table.length / 6 }, (_, row) => {
+    const [ax, az, bx, bz] = endsOf(table.subarray(row * 6, row * 6 + 4), city);
+    const [x, z] = [(ax + bx) / 2, (az + bz) / 2];
+    if (lines.some((line) => line.slice(1).some((b, k) => off(x, z, [...line[k], ...b]) < 0.5))) return 2;
+    return lookUnder(table, row * 6, city) ? 1 : 0;
+  });
+};
 
 // Each bridge of bridges.bin as a landmark: its middle, its heading and the ground under the places that shape it, all
 // heights from the ground at the middle, which is where the shader stands it.
