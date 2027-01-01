@@ -2415,13 +2415,36 @@ test('a paving that ends on asphalt is broken up by sand that crosses the line, 
 });
 
 test('a joint lays each floor over the other, thinning away from the cut, in tones between the two', () => {
-  const { floor } = streetscape({ items: [{ kind: 'joint', path: [[0, 0], [10, 0]], width: 6, y: 0.1, color: [0.6, 0.4, 0.2], other: [0.2, 0.2, 0.2], reach: 2 }] });
+  const under = { kind: 'ground', path: [[-2, -6], [14, -6], [14, 6], [-2, 6]], color: [0.5, 0.5, 0.5], y: 0.09 };
+  const laid = (items) => streetscape({ items }).floor.slice(streetscape({ items: items.filter((item) => item.kind !== 'joint') }).floor.length);
+  const floor = laid([under, { kind: 'joint', path: [[0, 0], [10, 0]], width: 6, y: 0.1, color: [0.6, 0.4, 0.2], other: [0.2, 0.2, 0.2], reach: 2 }]);
   const corners = Array.from({ length: floor.length / 10 }, (_, i) => floor.slice(i * 10, i * 10 + 10));
   assert.ok(corners.some((c) => c[0] > 11) && corners.some((c) => c[0] < 9), 'it crosses both ways');
   assert.ok(corners.every((c) => Math.abs(c[0] - 10) < 3.1 && Math.abs(c[2]) < 4));
   assert.ok(corners.filter((c) => Math.abs(c[0] - 10) < 0.8).length > corners.filter((c) => Math.abs(c[0] - 10) > 1.6).length * 2);
   const reds = corners.map((c) => c[6]);
   assert.ok(reds.some((r) => r > 0.3 && r < 0.48), 'a tone between the two near the line');
+  assert.ok(corners.every((c) => c[1] > 0.09 && c[1] < 0.12), 'on the floor under it, not at a height of its own');
+});
+
+test('no crumb of a joint on the road past the last bend hangs: each lies on a floor', () => {
+  const own = streets.filter((s) => s.id.startsWith('tabatingaLeste') && s.items.some((i) => i.kind === 'joint'));
+  assert.ok(own.length);
+  own.forEach((s) => {
+    const base = streetscape({ ...s, items: s.items.filter((i) => i.kind !== 'joint') }).floor;
+    const crumbs = streetscape(s).floor.slice(base.length);
+    assert.ok(crumbs.length > 3000);
+    const flat = triangles(base);
+    triangles(crumbs).forEach((t) => {
+      const [px, pz] = [(t[0][0] + t[1][0] + t[2][0]) / 3, (t[0][2] + t[1][2] + t[2][2]) / 3];
+      const below = flat.filter((f) => {
+        const sides = f.map((a, i) => { const b = f[(i + 1) % 3]; return (b[0] - a[0]) * (pz - a[2]) - (b[2] - a[2]) * (px - a[0]); });
+        return sides.every((v) => v >= -1e-9) || sides.every((v) => v <= 1e-9);
+      });
+      const gap = t[0][1] - Math.max(0, ...below.map((f) => f[0][1]));
+      assert.ok(gap < 0.03, `${s.id} ${px.toFixed(1)},${pz.toFixed(1)} hangs ${gap.toFixed(2)}`);
+    });
+  });
 });
 
 test('the roof over a gate is half round tiles down the slope, not folded flats', () => {

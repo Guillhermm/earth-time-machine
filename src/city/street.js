@@ -692,8 +692,8 @@ const ragged = ({ path, width, y, ragged: ends = [] }) => ends.flatMap((end) => 
 return heaps;
 });
 
-// Where one floor gives way to another the line is worn away: each lies over the other in crumbs that thin out, and those
-// nearest the line take a tone between the two. path runs from our side to the cut, color is ours and other what lies past.
+// Where one floor gives way to another the line is worn away: crumbs of each lie on the other and thin out, and those
+// nearest the line take a tone between the two. Each is then laid on the floor under it (laidOn). path runs from our side to the cut, color is ours and other what lies past.
 const joint = ({ path: [from, cut], width, y, color, other, reach = 2.5, per = 2.4, seed = 1 }) => {
   const { dir } = along(from, cut);
   const at = (s, out) => [cut[0] - dir[1] * s + dir[0] * out, cut[1] + dir[0] * s + dir[1] * out];
@@ -1182,11 +1182,39 @@ const edgeOf = (floor, px, pz, reach) => {
   const level = [reach / 4, reach / 2, reach].every((far) => RIM.every(([c, s]) => Math.abs(heightOf(near, px + c * far, pz + s * far) - top) < 0.05));
   return level ? undefined : (x, z) => heightOf(near, x, z);
 };
+// The crumbs of the joints, each at the height of the floor under it and left out where none is: at one height they hung
+// over the ground wherever a floor ended. The height a crumb was made at, over its item's, is kept above that floor.
+const REACH = 2;
+const laidOn = (floor, crumbs, y) => {
+  const cells = new Map();
+  for (let i = 0; i < floor.length; i += 30) {
+    const [xs, zs] = [0, 2].map((a) => [floor[i + a], floor[i + 10 + a], floor[i + 20 + a]]);
+    for (let u = Math.floor(Math.min(...xs) / REACH); u <= Math.floor(Math.max(...xs) / REACH); u++) {
+      for (let v = Math.floor(Math.min(...zs) / REACH); v <= Math.floor(Math.max(...zs) / REACH); v++) {
+        const key = `${u} ${v}`;
+        if (!cells.has(key)) cells.set(key, []);
+        for (let j = i; j < i + 30; j++) cells.get(key).push(floor[j]);
+      }
+    }
+  }
+  const under = (px, pz) => heightOf(cells.get(`${Math.floor(px / REACH)} ${Math.floor(pz / REACH)}`) ?? [], px, pz);
+  const kept = [];
+  for (let i = 0; i < crumbs.length; i += 30) {
+    const corners = [0, 10, 20].map((o) => [crumbs[i + o], crumbs[i + o + 2]]);
+    const middle = [0, 1].map((k) => (corners[0][k] + corners[1][k] + corners[2][k]) / 3);
+    const heights = [...corners, middle].map(([px, pz]) => under(px, pz));
+    if (heights.includes(0) || Math.max(...heights) - Math.min(...heights) > 0.02) continue;
+    for (let o = 0; o < 30; o++) kept.push(o % 10 === 1 ? heights[o / 10 | 0] + crumbs[i + o] - y : crumbs[i + o]);
+  }
+  return kept;
+};
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
-  const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
+  const lay = (item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? [];
+  const whole = items.flatMap((item) => (item.kind === 'joint' ? [] : lay(item)));
+  const floor = whole.concat(...items.filter((item) => item.kind === 'joint').map((item) => laidOn(whole, lay(item), item.y)));
   // What gathers round a trunk lies on whatever the street has laid there.
   const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)), lie: item.path.map(([px, pz]) => edgeOf(floor, px, pz, item.kind === 'thicket' ? 1.3 : 0.65)) } : item));
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
