@@ -194,7 +194,7 @@ const spalls = ({ path: [a, b], out = 0.126, seed = 1, light = false }) => {
     const [s, up] = [k * 2.3 + 0.9, luck(n, 343) < 0.6 ? tall * 0.45 : 1 + 1.4 * luck(n, 344)];
     const rows = light ? 0 : Math.floor((tall * 0.8) / 0.075);
     return [
-      ...blot(F, s, up, wide * 1.12, tall * 1.12, out, n, coat([0.56, 0.52, 0.46], 'concrete'), 24, 0.3),
+      ...blot(F, s, up, wide * 1.12, tall * 1.12, out, n, coat([0.56, 0.52, 0.46], 'concrete'), light ? 8 : 24, 0.3),
       ...Array.from({ length: rows }, (_, r) => {
         const y = up - (rows * 0.075) / 2 + r * 0.075;
         const half = (wide / 2) * 0.85 * Math.sqrt(Math.max(0, 1 - (((y + 0.03 - up) / (tall / 2)) ** 2)));
