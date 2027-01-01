@@ -1130,13 +1130,42 @@ export const unburied = (mesh) => {
   return kept;
 };
 // Items of other kinds, such as the trees and the ground kept clear, are read by landmarks.js.
+// The highest of the floor's triangles over a spot, or the bare terrain.
+export const heightOf = (floor, x, z) => {
+  let top = 0;
+  for (let i = 0; i < floor.length; i += 30) {
+    const sides = [0, 10, 20].map((o) => {
+      const [a, b] = [i + o, i + ((o + 10) % 30)];
+      return (floor[b] - floor[a]) * (z - floor[a + 2]) - (floor[b + 2] - floor[a + 2]) * (x - floor[a]);
+    });
+    if (floor[i + 1] > top && (sides.every((v) => v >= 0) || sides.every((v) => v <= 0))) top = floor[i + 1];
+  }
+  return top;
+};
+// Round a tree whose floor ends within reach of its foot, how high the floor is anywhere near it: heightOf over the few
+// triangles there. Undefined elsewhere, where one height serves.
+const RIM = Array.from({ length: 16 }, (_, i) => [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]);
+const edgeOf = (floor, px, pz, reach) => {
+  const near = [];
+  for (let i = 0; i < floor.length; i += 30) {
+    const [xs, zs] = [0, 2].map((a) => [floor[i + a], floor[i + 10 + a], floor[i + 20 + a]]);
+    if (Math.min(...xs) <= px + reach && Math.max(...xs) >= px - reach && Math.min(...zs) <= pz + reach && Math.max(...zs) >= pz - reach) {
+      for (let j = i; j < i + 30; j++) near.push(floor[j]);
+    }
+  }
+  const top = heightOf(near, px, pz);
+  const level = [reach / 4, reach / 2, reach].every((far) => RIM.every(([c, s]) => Math.abs(heightOf(near, px + c * far, pz + s * far) - top) < 0.05));
+  return level ? undefined : (x, z) => heightOf(near, x, z);
+};
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
-  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
-  const [fine, light] = [body(items), items.some((item) => LIGHTENS.has(item.kind)) && body(items.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const floor = items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []);
+  // What gathers round a trunk lies on whatever the street has laid there.
+  const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)), lie: item.path.map(([px, pz]) => edgeOf(floor, px, pz, item.kind === 'thicket' ? 1.3 : 0.65)) } : item));
+  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
+  const [fine, light] = [body(rooted), items.some((item) => LIGHTENS.has(item.kind)) && body(rooted.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
   return {
     floor,

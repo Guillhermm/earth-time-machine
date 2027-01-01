@@ -1,6 +1,6 @@
 // Street pieces made to be looked at from a few meters: openings with depth, roof tiles one by one, turned balusters, leaves
 // as cutout cards. Each is set out along a front from a to b, "out" being meters to the left of that walk and "up" the height.
-import { WIRE, plain, quad, rod, tri } from './shapes.js';
+import { WIRE, plain, quad, rod, tri, skin } from './shapes.js';
 import { limb } from './trees.js';
 
 // Roles the landmark shader gives grain, relief and weather to. A leaf card adds its drawing to LEAF_CARD.
@@ -165,6 +165,7 @@ export const doorIn = (F, hole, out, { color, step = 0.34 }) => {
   ];
 };
 
+const LICHEN = [0.46, 0.47, 0.36];
 // Clay tiles one by one down a slope from the ridge (s, out, up) to the eave, each a rounded strip with its lower edge lifted.
 export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, seed = 1, light = false) => {
   // From afar the slope is one sheet of the same clay.
@@ -193,24 +194,35 @@ export const tiles = (F, s0, s1, [ridgeOut, ridgeUp], [eaveOut, eaveUp], color, 
     }).flat(),
   ];
   // Lit round, so that the strips of a tile share their corners, which is what keeps a street of tiled roofs in weight.
-  const faces = cross_.slice(1).map(([u, h], k) => {
-    const [pu, ph] = cross_[k];
-    return tri(at(s0 + pu * wide, 0, ph * 0.7), at(s0 + u * wide, 0, h * 0.7), at(s0 + u * wide, 1 / down, h + 0.035), [0, 0, 0, 0]).slice(3, 6);
-  });
-  const round = cross_.map((_, k) => {
-    const sum = [faces[k - 1], faces[k]].filter(Boolean).reduce((a, b) => a.map((v, i) => v + b[i]));
-    return sum.map((v) => v / Math.hypot(...sum));
-  });
+  const rounded = (section) => {
+    const faces = section.slice(1).map(([u, h], k) => {
+      const [pu, ph] = section[k];
+      return tri(at(s0 + pu * wide, 0, ph * 0.7), at(s0 + u * wide, 0, h * 0.7), at(s0 + u * wide, 1 / down, h + 0.035), [0, 0, 0, 0]).slice(3, 6);
+    });
+    return section.map((_, k) => {
+      const sum = [faces[k - 1], faces[k]].filter(Boolean).reduce((a, b) => a.map((v, i) => v + b[i]));
+      return sum.map((v) => v / Math.hypot(...sum));
+    });
+  };
+  // The eave row is the edge seen from the street, so its arch has more segments.
+  const arched = Array.from({ length: 6 + 1 }, (_, k) => [0.02 + (0.96 * k) / 6, (lean ? 0.065 : 0.058) * Math.sin((k / 6) * Math.PI) ** 0.75]);
+  const [plain_, lip] = [[cross_, rounded(cross_)], [arched, rounded(arched)]];
   return under.concat(Array.from({ length: across * down }, (_, n) => {
     const [i, j] = [n % across, Math.floor(n / across)];
     const slip = j === down - 1 ? 0.35 * luck(n, seed) : 0.08 * luck(n, seed);
     const [t0, t1] = [j / down, (j + 1 + slip) / down];
-    const paint = coat(shade(color, 0.82 + 0.34 * luck(n, seed + 1)), 'tile');
-    return cross_.slice(1).flatMap(([u, h], k) => {
-      const [pu, ph] = cross_[k];
+    const own = shade(color, 0.82 + 0.34 * luck(n, seed + 1));
+    // Lichen takes a tile from its lower edge, and more the nearer the tile lies to the eave.
+    const grown = (0.1 + 0.9 * Math.min(1, t1) ** 2) * (0.4 + 0.6 * luck(n, seed + 3));
+    // The role of a corner at the lower edge is a quarter more than that of one at the upper: the shader reads from it how
+    // far down the tile it is, and shapes the lip there.
+    const [high, low] = [0.05, 0.32].map((much, k) => [...own.map((v, c) => v + (LICHEN[c] - v) * much * grown), DETAIL_ROLE.tile + 0.25 * k]);
+    const [section, round] = j === down - 1 ? lip : plain_;
+    return section.slice(1).flatMap(([u, h], k) => {
+      const [pu, ph] = section[k];
       const [a, b] = [s0 + (i + pu) * wide, s0 + (i + u) * wide];
-      const [p, q, r, v] = [[at(a, t0, ph * 0.7), k], [at(b, t0, h * 0.7), k + 1], [at(b, t1, h + 0.035), k + 1], [at(a, t1, ph + 0.035), k]]
-        .map(([spot, side]) => [...spot, ...round[side], ...paint]);
+      const [p, q, r, v] = [[at(a, t0, ph * 0.7), k, high], [at(b, t0, h * 0.7), k + 1, high], [at(b, t1, h + 0.035), k + 1, low], [at(a, t1, ph + 0.035), k, low]]
+        .map(([spot, side, paint]) => [...spot, ...round[side], ...paint]);
       return [...p, ...q, ...r, ...p, ...r, ...v];
     });
   }).flat());
@@ -399,9 +411,87 @@ const pointed = (path) => {
   const reach = Math.min(0.3, b[3] * 12) / (Math.hypot(...run) || 1);
   return [...path, [...run.map((v, k) => b[k] + v * reach), 0.001]];
 };
+// The last of a trunk before the ground, above which the plain round of the stem takes over: it widens in uneven lobes,
+// each running out into a root that goes under. Its lowest ring is buried, so no cut edge shows. Soil is heaped against it,
+// and grass and dead leaves touch the bark. A negative girth tells the bark shader that the height it is given is measured
+// from the floor, less FOOT_TOP, which is also what the stem above counts from.
+export const FOOT_TOP = 0.3;
+const SOIL_DAMP = [0.25, 0.18, 0.12];
+const BLADES = [[0.27, 0.4, 0.14], [0.34, 0.47, 0.17], [0.45, 0.46, 0.22]];
+// Height over the floor, how wide the round is there between two roots, and how much farther it reaches along one.
+// The top ring lies inside the five-sided stem of the thinnest trunk, whose flats are at 0.81 of its girth.
+const FLARE = [[0.4, 0.76, 0], [0.29, 1.03, 0.02], [0.18, 1.08, 0.14], [0.09, 1.14, 0.45], [0.02, 1.22, 1.05], [-0.07, 1.3, 1.9]];
+// Damp soil, beaten sand that thins out in grains over the floor: the share of it left is in the role. The profile gives,
+// from the middle out, how far in girths, how high and how much cover. It is banked unevenly, so that the line where it
+// meets the bark is not the mesh's.
+const BANKED = [[0.9, 0.047, 0.92], [1.5, 0.032, 0.54], [2.4, 0.006, 0.05]];
+// The same under many trunks at once, closed over the middle.
+const SHARED = [[0, 0.04, 0.9], [1.5, 0.03, 0.54], [2.4, 0.006, 0.05]];
+export const soilHeap = ([cx, cz], r, seed, ground = 0, profile = SHARED, lie = undefined) => {
+  const drop = dropOf(lie, ground);
+  const heap = skin((u, v) => {
+    const k = Math.min(1, Math.floor(v * 2)), t = v * 2 - k;
+    const [far, h] = [0, 1].map((q) => profile[k][q] + (profile[k + 1][q] - profile[k][q]) * t);
+    const [a, lift] = [u * Math.PI * 2, 0.5 + 0.8 * luck(seed, (Math.round(u * 18) % 18) + 190)];
+    const [x, z] = [cx + Math.cos(a) * r * far, cz + Math.sin(a) * r * far];
+    return [x, ground + h * (far ? lift : 1) + drop(x, z), z];
+  }, 18, 2, [...SOIL_DAMP, STREWN.soil], (u, v) => 0.75 + 0.5 * luck(seed + Math.round(v * 2), Math.round(u * 18) % 18));
+  for (let i = 0; i < heap.length; i += 10) {
+    const far = Math.hypot(heap[i] - cx, heap[i + 2] - cz) / r;
+    heap[i + 9] += profile.reduce((best, [at, , cover]) => (Math.abs(at - far) < Math.abs(best[0] - far) ? [at, cover] : best), [Infinity, 0])[1];
+  }
+  return heap;
+};
+// How far the floor has dropped below the one a tree stands on, where a foot reaches past the edge of it.
+const dropOf = (lie, ground) => (lie ? (x, z) => Math.min(0, lie(x, z) - ground) : () => 0);
+const foot = (centre, r, seed, ground, soil, lie) => {
+  const drop = dropOf(lie, ground);
+  const many = 3 + (seed % 3);
+  const around = 30;
+  const wander = (i, v) => 0.25 * v * v * Math.sin(seed + i * 4 + v * 5);
+  // Each ridge leaves the floor on a column of the mesh, so it ends in a point: between two columns it ends square.
+  const onColumn = (a, i) => Math.round((a + wander(i, 0.8)) / (Math.PI * 2 / around)) * (Math.PI * 2 / around) - wander(i, 0.8);
+  const roots = Array.from({ length: many }, (_, i) => [onColumn(((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2, i), 0.6 + 0.6 * luck(seed, i + 115)]);
+  // A root wanders as it leaves the trunk, so its ridge does not run out straight.
+  const lobe = (a, v = 0) => Math.max(...roots.map(([to, long], i) => long * Math.max(0, Math.cos(a - to - wander(i, v))) ** (12 + 30 * v * v)));
+  const spread = (a, v) => {
+    const k = Math.min(FLARE.length - 2, Math.floor(v * (FLARE.length - 1)));
+    const t = v * (FLARE.length - 1) - k;
+    const [h, wide, out] = FLARE[k].map((q, j) => q + (FLARE[k + 1][j] - q) * t);
+    return [h - 0.09 * lobe(a, v) * v ** 3, r * (wide + out * lobe(a, v) + 0.05 * Math.sin(a * 5 + seed) * (1 - wide / 1.6))];
+  };
+  const spot = (a, far, h) => {
+    const [cx, , cz] = centre(ground + Math.max(0, h));
+    const [x, z] = [cx + Math.cos(a) * far, cz + Math.sin(a) * far];
+    // The roots follow the floor down over its edge; the wood above them stays round the trunk.
+    return [x, ground + h + drop(x, z) * Math.min(1, Math.max(0, (0.09 - h) / 0.07)), z];
+  };
+  const wood = skin((u, v) => { const [h, far] = spread(u * Math.PI * 2, v); return spot(u * Math.PI * 2, far, h); }, around, FLARE.length - 1, [0, 0, 0, DETAIL_ROLE.bark]);
+  // The turn runs against the angle, as it does on the stem above.
+  for (let i = 0; i < wood.length; i += 10) {
+    const k = Math.floor(i / 60), corner = (i / 10) % 6;
+    const column = (k % around) + [0, 0, 1, 1, 0, 1][corner];
+    wood[i + 6] = -(column / around) * Math.PI * 2;
+    wood[i + 7] = wood[i + 1] - ground - FOOT_TOP;
+    wood[i + 8] = -r;
+  }
+  const grass = Array.from({ length: 36 }, (_, i) => {
+    const tuft = Math.floor(i / 4);
+    const a = (tuft / 9) * Math.PI * 2 + 0.5 * luck(seed, tuft + 130) + 0.12 * (i % 4);
+    const [, near] = spread(a, 0.8);
+    const [x, high_, z] = spot(a, near + 0.02 * luck(seed, i + 141), 0.025);
+    // spot has already taken a share of the drop at this height; a tuft takes all of it.
+    const y = high_ + drop(x, z) * (1 - (0.09 - 0.025) / 0.07);
+    const [wide, high, lean_] = [0.006 + 0.004 * luck(seed, i + 152), 0.05 + 0.08 * luck(seed, i + 163), (luck(seed, i + 174) - 0.45) * 0.09];
+    const [ax, az] = [-Math.sin(a) * wide, Math.cos(a) * wide];
+    return tri([x - ax, y - 0.02, z - az], [x + Math.cos(a) * lean_, y + high, z + Math.sin(a) * lean_], [x + ax, y - 0.02, z + az], plain(BLADES[(seed + i) % BLADES.length]));
+  }).flat();
+  const [cx, , cz] = centre(ground);
+  return [...wood, ...(soil ? soilHeap([cx, cz], r, seed, ground, BANKED, lie) : []), ...grass, ...litter([cx, cz], r * 3.2, 6, seed + 3, ground + 0.035, 0.6, lie && ((x, z) => drop(x, z)))];
+};
 // A stem near the eye: it splays into the soil, wanders off the straight, swells at its knots and thins, may fork, and throws
 // out thin twigs, each with a leaf at its end.
-export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color } = {}) => {
+export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0, color, ground = 0, rooted = true, soil = true, lie } = {}) => {
   const [[x, y, z, r], next] = path;
   const off = (k) => luck(seed, k) - 0.5;
   const bent = path.slice(1).flatMap((b, i) => {
@@ -412,10 +502,22 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
   });
   const run = (next[1] - y) || 1;
   const above = (up) => [x + ((next[0] - x) * (up - y)) / run, up, z + ((next[2] - z) * (up - y)) / run];
-  const whole = [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
+  const trunk = y < 0 && r >= 0.04;
+  // Near the eye a trunk begins above its foot, which is built apart.
+  const flared = trunk && rooted;
+  // Inside its foot the stem runs straight on down into the ground, and sways only above it: swaying lower it would let
+  // the foot's top show beside it, and a bend below the join would fold it back.
+  const join = ground + 0.4;
+  const whole = flared ? [[x, y, z, r], [...above(join), r], ...bent.filter((p, i) => p[1] > join + 0.15 || i === bent.length - 1)]
+    : [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
   const out = wooden(pointed(whole), sides);
+  if (flared) {
+    // The bark is measured from the floor on the stem as on the foot, or its grain would jump where one takes over.
+    for (let i = 7; i < out.length; i += 10) out[i] -= ground + FOOT_TOP - y;
+    out.push(...foot(above, r, seed, ground, soil, lie));
+  }
   if (fork) {
-    const [px, py, pz, pr] = whole[3];
+    const [px, py, pz, pr] = whole[flared ? 2 : 3];
     const turn = luck(seed, 64) * Math.PI * 2;
     const [cx, cz] = [Math.cos(turn), Math.sin(turn)];
     out.push(...wooden(pointed([[px, py, pz, pr * 0.65], [px + cx * 0.11, py + 0.17, pz + cz * 0.11, pr * 0.42], [px + cx * 0.17, py + 0.42, pz + cz * 0.17, pr * 0.15]]), 4));
@@ -437,15 +539,16 @@ const FALLEN = [[0.42, 0.29, 0.13], [0.33, 0.21, 0.11], [0.55, 0.42, 0.16], [0.2
 const BLADE = [[-0.95, 0], [-0.4, 0.48], [0.4, 0.38], [1, 0.02], [0, -0.46]];
 // y and lift lay them on a floor other than the soil, flatter than under a plant.
 // A blade takes five corners where a square took four: three leaves in four keep the streets at their weight.
-export const litter = ([x, z], reach, many, seed, y = 0, lift = 1) => Array.from({ length: Math.floor(many * 0.76) }, (_, i) => {
+export const litter = ([x, z], reach, many, seed, y = 0, lift = 1, drop = () => 0) => Array.from({ length: Math.floor(many * 0.76) }, (_, i) => {
   const n = seed * 131 + i;
   const [a, turn, far] = [luck(n, 65) * Math.PI * 2, luck(n, 66) * Math.PI * 2, reach * Math.sqrt(luck(n, 67))];
   const [long, high] = [0.04 + 0.045 * luck(n, 68), (0.012 + 0.014 * luck(n, 69)) * lift];
   const [cx, cz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
+  const on = y + drop(cx, cz);
   const [u, v] = [Math.cos(turn) * long, Math.sin(turn) * long];
   const paint = plain(FALLEN[n % FALLEN.length]);
   // Curled: one side of it, and its point, lie higher than the midrib.
-  const rim = BLADE.map(([along, side], k) => [cx + u * along - v * side, y + high * (side < 0 ? 1.1 : 0.7) + (k === 3 ? 0.025 * luck(n, 70) * lift : 0), cz + v * along + u * side]);
+  const rim = BLADE.map(([along, side], k) => [cx + u * along - v * side, on + high * (side < 0 ? 1.1 : 0.7) + (k === 3 ? 0.025 * luck(n, 70) * lift : 0), cz + v * along + u * side]);
   return rim.slice(2).flatMap((p, k) => tri(rim[0], rim[k + 1], p, paint));
 }).flat();
 
@@ -841,8 +944,55 @@ const leanTo = (G, s0, s1, seed, light, dressed) => {
   }).flat()];
 };
 
+// A kitchen gas cylinder (13 kg): a foot ring, a body with round shoulders, an open guard about the valve, and on the one in
+// use the regulator with its hose into the wall. The paint is chipped to rust, most near the ground, and dust lies on top.
+const RUST = [0.36, 0.22, 0.14];
+const DUST = [0.62, 0.55, 0.44];
+export const gasBottle = (G, s, seed, hose, floor = 0) => {
+  const out = 0.24;
+  const paint = shade(luck(seed, 69) < 0.6 ? [0.3, 0.42, 0.58] : [0.55, 0.57, 0.58], 0.9 + 0.2 * luck(seed, 70));
+  const [x, , z] = G.at(s, out, 0);
+  // Turned on the upright: u goes round, against the angle so that the faces look outward, and v up the profile.
+  const turned_ = (profile, color, sides, from = 0, round = 1) => skin((u, v) => {
+    const k = v * (profile.length - 1);
+    const i = Math.min(profile.length - 2, Math.floor(k));
+    const [r, y] = [0, 1].map((n) => profile[i][n] + (profile[i + 1][n] - profile[i][n]) * (k - i));
+    const a = -(from + u * round) * Math.PI * 2;
+    return [x + r * Math.cos(a), floor + y, z + r * Math.sin(a)];
+  }, sides, profile.length - 1, coat(color, 'concrete'));
+  const body = turned_([[0.001, 0.05], [0.1, 0.045], [0.16, 0.065], [0.18, 0.11], [0.181, 0.2], [0.181, 0.235], [0.181, 0.33], [0.172, 0.385], [0.14, 0.425], [0.08, 0.45], [0.001, 0.455]], paint, 16);
+  const foot = turned_([[0.14, 0], [0.146, 0.012], [0.138, 0.07]], shade(paint, 0.85), 16);
+  // Both faces of the guard, which is open toward the street.
+  const turn = 0.2 + 0.6 * luck(seed, 71);
+  const guard = [[[0.115, 0.435], [0.12, 0.525], [0.112, 0.535]], [[0.104, 0.535], [0.106, 0.525], [0.102, 0.445]]].flatMap((ring) => turned_(ring, shade(paint, 0.92), 12, turn, 0.74));
+  const weathered_ = [...body, ...foot, ...guard];
+  for (let i = 0; i < weathered_.length; i += 10) {
+    const [px, up, pz, , ny] = weathered_.slice(i, i + 5);
+    const y = up - floor;
+    // By place, so that the faces that share a corner agree.
+    const spot = luck(Math.round(px * 90) + seed * 7, Math.round(y * 90) * 31 + Math.round(pz * 90));
+    const chipped = spot < (y < 0.09 ? 0.45 : 0.07);
+    const dusty = Math.max(0, ny) * (y > 0.3 ? 0.55 : 0) + (y < 0.03 ? 0.5 : 0);
+    for (let k = 0; k < 3; k++) {
+      const c = chipped ? RUST[k] : weathered_[i + 6 + k];
+      weathered_[i + 6 + k] = c + (DUST[k] - c) * dusty;
+    }
+  }
+  const brass = coat([0.55, 0.47, 0.26], 'concrete');
+  const valve = [
+    ...G.bar([[s, out, floor + 0.45, 0.022], [s, out, floor + 0.5, 0.022]], 6, brass),
+    ...(hose
+      ? [...G.bar([[s, out, floor + 0.495, 0.048], [s, out, floor + 0.54, 0.048]], 8, coat([0.6, 0.61, 0.62], 'concrete')),
+        ...G.bar([[s + 0.04, out, floor + 0.52, 0.009], [s + 0.13, out - 0.03, floor + 0.55, 0.009], [s + 0.17, out - 0.12, floor + 0.66, 0.009], [s + 0.17, out - 0.2, floor + 0.74, 0.009], [s + 0.17, -0.02, floor + 0.76, 0.009]], 5, coat([0.78, 0.68, 0.3], 'concrete')),
+        ...G.bar([[s + 0.17, 0, floor + 0.76, 0.022], [s + 0.17, 0.02, floor + 0.76, 0.022]], 8, brass)]
+      // The one in reserve still has its seal.
+      : G.bar([[s, out, floor + 0.495, 0.028], [s, out, floor + 0.515, 0.028]], 6, coat([0.82, 0.8, 0.74], 'concrete'))),
+  ];
+  return [...weathered_, ...valve];
+};
+
 // The laundry under it: the basin on its two legs, a line with washing and the gas bottles.
-const laundry = (G, s0, s1, seed, light, dressed) => {
+const laundry = (G, s0, s1, seed, light, dressed, floor) => {
   const stone = coat([0.7, 0.69, 0.64], 'concrete');
   const basin = [...G.block(s0 + 0.15, s0 + 0.75, 0.02, 0.5, 0.62, 0.68, stone), ...G.block(s0 + 0.15, s0 + 0.75, 0.45, 0.5, 0.68, 0.9, stone),
     ...[s0 + 0.15, s0 + 0.7].flatMap((s) => [...G.block(s, s + 0.05, 0.02, 0.5, 0.68, 0.9, stone), ...G.block(s, s + 0.05, 0.3, 0.45, 0, 0.62, stone)])];
@@ -861,7 +1011,7 @@ const laundry = (G, s0, s1, seed, light, dressed) => {
       return quad(G.at(a, 1.05, 1.77), G.at(b, 1.05, 1.77), G.at(b, next, hem), G.at(a, out, low), coat(shade(washing[(seed + i) % washing.length], k % 2 ? 0.82 : 1), 'plaster'));
     }).flat();
   }).flat();
-  const bottles = luck(seed, 57) < 0.5 ? [] : [s1 - 0.75, s1 - 0.36].flatMap((s) => lathe(G.at(s, 0.24, 0), [[0.001, 0], [0.13, 0.01], [0.17, 0.07], [0.17, 0.43], [0.13, 0.5], [0.06, 0.53], [0.1, 0.54], [0.1, 0.62], [0.001, 0.62]], 8, coat(shade([0.45, 0.52, 0.6], 0.9 + 0.2 * luck(seed + Math.round(s * 9), 69)), 'concrete')));
+  const bottles = luck(seed, 57) < 0.5 ? [] : [s1 - 0.75, s1 - 0.36].flatMap((at, i) => gasBottle(G, at, seed + i * 13, i === 0, floor));
   return [...sink, ...line, ...cloths, ...bottles];
 };
 
@@ -971,7 +1121,7 @@ const HOUSE = {
       ...F.bar([[s0 - 0.3, -deep - reach - 0.09, eave - 0.07, 0.055], [s1 + 0.3, -deep - reach - 0.09, eave - 0.11, 0.055]], light ? 4 : 7, pipe),
       ...G.bar([[drop, reach + 0.09, eave - 0.12, 0.045], [drop, 0.09, eave - 0.55, 0.045], [drop, 0.09, 0.2, 0.045], [drop, house.parting === 0 ? 0.09 : 0.28, 0.06, 0.045]], light ? 4 : 7, pipe),
       ...(covered ? leanTo(G, a, b, mark, light, house.dressed && !afar) : []),
-      ...(covered && !afar ? laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed) : []),
+      ...(covered && !afar ? laundry(G, toward ? a : door.s + door.wide, toward ? door.s : b, mark, light, house.dressed, house.turf ? 0.2 : 0) : []),
       // A dressed wall has things fixed to it.
       ...(!house.dressed || light ? [] : fixtures(G, list, mark, tall, covered ? [{ s: a, wide: b - a }] : [])),
       // On some walls a patch of newer mortar.
@@ -1670,7 +1820,7 @@ const crownCards = ({ k, x, z, up, round, cards, leaf, joins, boughs, color, flo
 });
 // A crown seen only from far has fewer cards, each larger.
 const crownMass = (light, many, size) => (light ? { cards: Math.ceil(many / 5), leaf: size * 2 } : { cards: many, leaf: size });
-const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, share = 0.75, deep: shaded = false, skip, behind, sown }) => path.flatMap(([x, z], k) => {
+const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8, light: far = false, color, flower, share = 0.75, deep: shaded = false, skip, behind, sown, under, lie }) => path.flatMap(([x, z], k) => {
   if (skip?.includes(k)) return [];
   const light = far || behind?.includes(k);
   const { cards, leaf } = crownMass(light, many, size);
@@ -1680,7 +1830,7 @@ const crowns = ({ path, up = 5, round = 1.6, cards: many = 90, leaf: size = 0.8,
   const trunk = [[x, -0.2, z, 0.12], [...fork, 0.08], [x, up, z, 0.03]];
   const bough = (tip, j) => [[...joins[j], 0.05], [...tip.map((q, i) => (q + joins[j][i]) / 2 + (i === 1 ? 0.15 * round : 0)), 0.03], [...tip, 0.008]];
   return [
-  ...(light ? rod(trunk, lean ? 4 : 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7 }), ...litter([x, z], 0.6, 16, k + 5)]),
+  ...(light ? rod(trunk, lean ? 4 : 6, wood) : [...stem(trunk, k * 29 + 3, { sides: 7, ground: under?.[k], lie: lie?.[k] }), ...litter([x, z], 0.6, 16, k + 5, under?.[k], 1, lie?.[k] && ((a, b) => Math.min(0, lie[k](a, b) - under[k])))]),
   ...boughs.flatMap((tip, j) => (light ? rod(lean ? [[...joins[j], 0.05], [...tip, 0.008]] : bough(tip, j), 3, wood) : wooden(pointed(bough(tip, j)), 4))),
   ...(sown ? [] : crownCards({ k, x, z, up, round, cards, leaf, joins, boughs, color, flower, share, shaded }).flatMap(({ at, size: wide, kind, tone, n }) => card(at, wide, kind, tone, n))),
   ];
