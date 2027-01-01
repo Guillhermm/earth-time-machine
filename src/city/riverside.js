@@ -1,6 +1,6 @@
 // What stands along the creek in Tabatinga and no other street has yet: the meadow of the bank, the feathery tree at its
 // bend, the block of flats, the unfinished wall, a timber veranda and the things left about the yards.
-import { barrels, card, coat, conditioner, front, lathe, luck, pierced, shade, stem, tiles, tufts, windowIn, wooden } from './detail.js';
+import { barrels, card, coat, conditioner, front, lathe, luck, pierced, shade, soilHeap, stem, tiles, tufts, windowIn, wooden } from './detail.js';
 import { plain, quad, tri } from './shapes.js';
 
 const BLADES = [[0.38, 0.54, 0.14], [0.45, 0.6, 0.17], [0.32, 0.46, 0.12], [0.55, 0.6, 0.24]];
@@ -48,7 +48,7 @@ const thicketCards = ({ at, tips, many, size, color }) => Array.from({ length: m
   return { at: on, size: size * (0.7 + 0.6 * luck(n, 89)), kind: 6, tone: shade(color, 0.72 + 0.4 * Math.max(0, lift) + 0.22 * luck(n, 90)), n };
 });
 // A tree of many thin trunks from one foot, wide, dense at its middle and ragged at the rim, in countless small leaves.
-const thicket = ({ path, up = 7, round = 4, trunks = 9, cards: many = 900, leaf = 0.6, color = [0.46, 0.57, 0.3], seed = 1, light = false, sown }) => path.flatMap(([x, z], k) => {
+const thicket = ({ path, up = 7, round = 4, trunks = 9, cards: many = 900, leaf = 0.6, color = [0.46, 0.57, 0.3], seed = 1, light = false, sown, under, lie }) => path.flatMap(([x, z], k) => {
   const at = seed + k * 97;
   const tips = tipsOf(x, z, at, up, round, trunks);
   const wood = Array.from({ length: trunks }, (_, i) => {
@@ -61,7 +61,9 @@ const thicket = ({ path, up = 7, round = 4, trunks = 9, cards: many = 900, leaf 
   const boughs = tips.slice(trunks, trunks * 3).map((tip, i) => [[...wood[i % trunks][1].slice(0, 3), 0.03], [...tip, 0.006]]);
   const size = light ? leaf * 2.2 : leaf;
   return [
-    ...wood.flatMap((twig, i) => stem(twig, at * 31 + i, { sides: light ? 3 : 5 })),
+    ...wood.flatMap((twig, i) => stem(twig, at * 31 + i, { sides: light ? 3 : 5, rooted: !light, soil: false, ground: under?.[k], lie: lie?.[k] })),
+    // One heap for the clump: one to each trunk, they lay over one another.
+    ...(light ? [] : soilHeap([x, z], 0.42, at, under?.[k], undefined, lie?.[k])),
     ...boughs.flatMap((bough) => wooden(bough, light ? 3 : 4)),
     ...(sown ? [] : thicketCards({ at, tips, many: light ? Math.ceil(many / 5) : many, size, color }).flatMap(({ at: on, size: wide, kind, tone, n }) => card(on, wide, kind, tone, n))),
   ];
@@ -75,7 +77,7 @@ export const thicketLeaves = ({ path, up = 7, round = 4, trunks = 9, cards: many
 });
 
 // A clump of tall palms grown close: ringed trunks, dense dark crowns and the dead fronds still hanging under them.
-const palms = ({ path, tall = 8, seed = 1, light = false }) => path.flatMap(([x, z], k) => {
+const palms = ({ path, tall = 8, seed = 1, dead, light = false }) => path.flatMap(([x, z], k) => {
   const at = seed * 131 + k;
   const high = tall * (0.74 + 0.34 * luck(at, 121));
   const lean = [(luck(at, 122) - 0.5) * 0.9, (luck(at, 123) - 0.5) * 0.9];
@@ -85,7 +87,7 @@ const palms = ({ path, tall = 8, seed = 1, light = false }) => path.flatMap(([x,
   const leaflets = light ? 6 : 24;
   const fronds = Array.from({ length: many }, (_, i) => {
     const n = at * 29 + i;
-    const dry = i >= many - (light ? 2 : 5);
+    const dry = i >= many - (light ? Math.min(2, dead ?? 2) : dead ?? 5);
     const turn = i * 2.4 + luck(n, 124);
     const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
     const long = (dry ? 1.5 : 1.9) + 0.5 * luck(n, 125);

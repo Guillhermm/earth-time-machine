@@ -156,9 +156,10 @@ test('the scene draws the cut copy and the pieces in the sidewalk pass, near the
 test('earth tints only the ends that go under, never a sidewalk that was not cut', () => {
   const [, amount] = /vec3\(0\.38, 0\.30, 0\.20\).*?, (smoothstep\(0\.2, 0\.75, low.*)\);\n/.exec(ROAD_FRAGMENT);
   const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const tint = (low, grain) => new Function('low', 'noise', 'smoothstep', 'spot', `return ${amount}`)(low, () => grain, smoothstep, {});
+  const tint = (low, grain, across = 4) => new Function('low', 'noise', 'smoothstep', 'spot', 'lane', 'step', 'abs', `return ${amount}`)(low, () => grain, smoothstep, {}, { y: across, z: 7 }, (edge, x) => Number(x >= edge), Math.abs);
   [0, 0.5, 1].forEach((grain) => assert.equal(tint(0, grain), 0));
-  assert.ok(tint(1, 0) > 0.9);
+  assert.ok(tint(1, 0) > 0.9 && tint(1, 0, -4) > 0.9);
+  assert.equal(tint(1, 1, 3), 0, 'none on the asphalt beside it');
 });
 
 test('a cut made again frees the one on the GPU and is uploaded anew', () => {

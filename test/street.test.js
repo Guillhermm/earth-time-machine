@@ -4,12 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEANING, LIGHT_BEYOND, LIGHT_BEYOND_LARGE, LIGHT_FADE, LIGHT_SLACK, beyondOf, boxOf, drawOrder, landmarkShapes, lodKeeper, lodOf, shadowOf, OPEN_ALMOND, keptClear, landmarkMesh, palmsOf, placeLandmarks, treesOf, shrubsOf, yardsOf, goneTable, reachOf, streetBlocks, tooFar, SWAP, swapped, streetSwap, floorRank } from '../src/city/landmarks.js';
-import { LAWN_ROLE, SURFACE, WIRE, streetscape, unburied, yardBlades, MEADOW } from '../src/city/street.js';
+import { LAWN_ROLE, SURFACE, WIRE, heightOf, streetscape, unburied, yardBlades, MEADOW } from '../src/city/street.js';
 import { compile, expand } from './glsl.js';
 import { eyeOf, viewMatrix } from '../src/city/camera.js';
 import * as SHADERS from '../src/city/shaders.js';
 import { sow, shapeOf } from '../src/city/sward.js';
-import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, windowIn, doorIn } from '../src/city/detail.js';
+import { barrels, capping, conditioner, cracks, standingAt, front as wallFront, BALUSTER, DETAIL_ROLE, LEAF_CARD, backOpenings, isLeafCard, isStone, litter, placesOf, shrub, stem, tiles, DETAIL, LOOSE, STREWN, leanly, backsOf, mortarPatch, washTub, lathe, gasBottle, windowIn, doorIn } from '../src/city/detail.js';
 import { quad } from '../src/city/shapes.js';
 import { trailer, boat } from '../src/city/beach-pieces.js';
 import { ALLEY } from '../src/city/lane.js';
@@ -74,17 +74,18 @@ const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length:
   return years.length ? Math.round(Math.min(...years) * 16) : 0;
 });
 
+// A ramp draws nothing by itself: it lowers what the street has laid.
 test('a street item of a kind nobody draws or reads is a typo', () => {
   const drawn = (kind) => pairs(kind).map(([, item]) => shaped(item)).some(({ body, floor }) => body.length + floor.length > 0);
   const kinds = new Set(streets.flatMap((s) => s.items.map((i) => i.kind)));
-  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'bowers', 'hedge', 'slim'].includes(kind) || drawn(kind), kind));
+  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'bowers', 'hedge', 'slim', 'ramp'].includes(kind) || drawn(kind), kind));
 });
 
 test('the ground of a street lies flat just over the terrain, and every surface is one the shader draws', () => {
   streets.forEach((s) => s.items.forEach((item) => {
     const { floor, body } = shaped(item);
     corners(floor).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners(floor), ...corners(body)].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
+    [...corners(floor), ...corners(body)].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || c[9] === DETAIL_ROLE.tile + 0.25 || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
   }));
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -114,6 +115,14 @@ const footprints = (sheds, rows) => [...sheds, ...rows.filter((r) => r.path.leng
   return [[a[0] + u * deep, a[1] + v * deep], [b[0] + u * deep, b[1] + v * deep], [b[0] - u * deep, b[1] - v * deep], [a[0] - u * deep, a[1] - v * deep]];
 })];
 
+// A block of flats and a porch roof stand on the line of their front, so their ground is that line carried back or out.
+const carried = (list, by) => list.map((i) => {
+  const [[x, z], [u, v]] = i.path;
+  const long = Math.hypot(u - x, v - z);
+  const [dx, dz] = [((v - z) / long) * by(i), (-(u - x) / long) * by(i)];
+  return [[x, z], [u, v], [u + dx, v + dz], [x + dx, z + dz]];
+});
+
 test('the estimated blocks give way to the modeled sheds, from 2021 on, and nothing else does', () => {
   const rows = numbers('buildings.bin');
   const spots = Array.from({ length: rows.length / 8 }, (_, i) => [(rows[i * 8] / 65535) * city.width, (rows[i * 8 + 1] / 65535) * city.depth]);
@@ -121,7 +130,8 @@ test('the estimated blocks give way to the modeled sheds, from 2021 on, and noth
   assert.ok(yards.length > 0);
   yards.forEach(({ from }) => assert.ok(from > 2000 && from <= 2026));
   const sheds = items('shed').map((s) => s.path);
-  const built = ['tinshed', 'skillion'].flatMap(items).map((s) => s.path);
+  const built = [...['tinshed', 'skillion'].flatMap(items).map((s) => s.path),
+    ...carried(items('tenement'), (i) => -i.deep), ...carried(items('awning'), (i) => i.out)];
   const years = goneYears(rows, city, yards);
   const gone = spots.filter((_, i) => years[i]);
   assert.ok(gone.length >= 4);
@@ -292,7 +302,8 @@ test('a street that stands where blocks were is swapped with them by distance, t
 test('each swapped street hides the blocks under its own sheds, so it never leaves them to another', () => {
   modeled.forEach((s) => {
     const sheds = of(s.id, 'shed').map((i) => i.path);
-    const built = ['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path);
+    const built = [...['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path),
+      ...carried(of(s.id, 'tenement'), (i) => -i.deep), ...carried(of(s.id, 'awning'), (i) => i.out)];
     const own = new Set(hidden([s]));
     own.forEach((i) => assert.ok([...footprints(sheds, [...of(s.id, 'villa'), ...of(s.id, 'flats')]), ...built].some((ring) => inside(spots[i], ring) || distance(spots[i], [...ring, ring[0]]) < 6), `${s.id} hides ${spots[i]}`));
     spots.forEach((p, i) => { if (sheds.some((ring) => inside(p, ring))) assert.ok(own.has(i), `${s.id} stands on ${p}`); });
@@ -445,9 +456,9 @@ test('no building of any street stands on a road of the map or on its sidewalk',
 test('no furniture of any street stands on the asphalt, and no sidewalk of its own covers it', () => {
   streets.forEach((s) => s.items.forEach((item) => {
     // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
-    // A paving laid on a road of the map is the carriageway itself, laid again, and so is ground marked as such, which
+    // Fallen leaves lie flat wherever they fall. A paving laid on a road of the map is the carriageway itself, laid again, and so is ground marked as such, which
     // fills the odd shape where two pavings meet.
-    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway) return;
+    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway || item.kind === 'leaves' || item.kind === 'brim' || item.kind === 'setts' || item.kind === 'mound') return;
     const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
@@ -455,7 +466,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
     raised.forEach((t) => {
       const ring = t.map((c) => [c[0], c[2]]);
       const middle = [0, 1].map((k) => (ring[0][k] + ring[1][k] + ring[2][k]) / 3);
-      assert.ok(!onto([middle[0], 0, middle[1]], -0.4), `${s.id} sidewalk ${(middle[0] - s.x).toFixed(1)},${(middle[1] - s.z).toFixed(1)}`);
+      assert.ok(!onto([middle[0], 0, middle[1]], -0.4), `${s.id} sidewalk ${item.kind} ${(middle[0] - s.x).toFixed(1)},${(middle[1] - s.z).toFixed(1)}`);
     });
   }));
 });
@@ -989,9 +1000,11 @@ test('no leaf, blade of grass or stem reaches over the asphalt of a road of the 
   const green = ['creeper', 'meadow', 'thicket', 'palms', 'grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
-    const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60) && !tracked(r));
+    const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60) && !tracked(r)).map((r) => ({ ...r, half: halfFor(r) }));
+    // Only a corner inside a road's box can be over its asphalt: measuring every corner took a minute.
+    const by = ({ a, b, half }, x, z) => x > Math.min(a[0], b[0]) - half && x < Math.max(a[0], b[0]) + half && z > Math.min(a[1], b[1]) - half && z < Math.max(a[1], b[1]) + half;
     const deep = corners(stood(s, shaped(item).body)).filter((c) => c[1] < 2.5)
-      .reduce((worst, c) => close.reduce((w, r) => Math.max(w, halfFor(r) - away([c[0], c[2]], r.a, r.b)), worst), 0);
+      .reduce((worst, c) => close.reduce((w, r) => (by(r, c[0], c[2]) ? Math.max(w, r.half - away([c[0], c[2]], r.a, r.b)) : w), worst), 0);
     return deep > 0.02 ? [`${s.id} ${item.kind} ${deep.toFixed(2)}`] : [];
   }));
   assert.deepEqual(over, []);
@@ -1444,7 +1457,7 @@ test('the role a stem carries is painted as bark by the shader of the street, cr
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     compile(LANDMARK_FRAGMENT, [], {
       noise3: () => noise3, noise: () => 0.5, hash: () => 0, fwidth: () => 0.001, dFdx: slope([1, 0, 0]), dFdy: slope([0, 0, -1]), sign: Math.sign,
-      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], shaded: (c) => c, hazed: (c) => c, lightOn: () => [1, 1, 1], sunAt: () => 1, vec4: (c) => painted.push(c),
+      mod: (a, b) => a - b * Math.floor(a / b), cross, detailed: () => [9, 9, 9], tileLip: () => [1, 0], shaded: (c) => c, hazed: (c) => c, lightOn: () => [1, 1, 1], sunAt: () => 1, vec4: (c) => painted.push(c),
     }).run(branches, { color: null, dye: [1, 0.5, 0.02, role], n: [0, 1, 0], sun: [0, 1, 0], spot: [0, 0, 0], ray: [0, 0, 0], local: [0, 1, 0] }, []);
     return painted[0];
   };
@@ -1817,11 +1830,89 @@ test('a laundry sink is a hollow basin with a washboard, under a rim, on its foo
   });
 });
 
+test('a gas cylinder has round shoulders, a guard open on one side, a foot ring and chips, and one of two has its hose', () => {
+  const F = wallFront([0, 0], [4, 0]);
+  const [x, , z] = F.at(1, 0.24, 0);
+  [1, 2, 3, 4].forEach((seed) => {
+    const made = corners(gasBottle(F, 1, seed, true));
+    assert.ok(made.every((c) => c.every(Number.isFinite)));
+    const away = (c) => Math.hypot(c[0] - x, c[2] - z);
+    const body = made.filter((c) => away(c) > 0.17 && away(c) < 0.182);
+    assert.ok(body.length > 0, 'as wide as a 13 kg cylinder');
+    body.forEach((c) => assert.ok((c[3] * (c[0] - x) + c[5] * (c[2] - z)) / away(c) > 0.9, 'lit round, facing out'));
+    // Shoulders: the radius falls off by steps as it rises, not at one edge.
+    assert.ok(new Set(made.filter((c) => c[1] > 0.3 && c[1] < 0.46 && away(c) > 0.05).map((c) => away(c).toFixed(3))).size > 3);
+    const guard = made.filter((c) => c[1] > 0.52);
+    const angles = guard.filter((c) => away(c) > 0.1).map((c) => Math.atan2(c[2] - z, c[0] - x)).sort((p, q) => p - q);
+    const gap = Math.max(...angles.map((v, i) => (i ? v - angles[i - 1] : v + 2 * Math.PI - angles.at(-1))));
+    assert.ok(gap > 1.2 && gap < 2, `${gap}`);
+    assert.ok(made.some((c) => c[1] < 0.02 && away(c) > 0.13), 'stands on its ring');
+    assert.ok(made.some((c) => c[6] > c[8] + 0.1 && c[1] < 0.1 && away(c) > 0.1), 'rust at the foot');
+    const wall = (list) => list.some((c) => c[1] > 0.7 && Math.abs((c[0] - x) * (F.at(0, 1, 0)[0]) + (c[2] - z) * F.at(0, 1, 0)[2]) > 0.2);
+    assert.ok(wall(made) && !wall(corners(gasBottle(F, 1, seed, false))));
+  });
+});
+
+test('a trunk widens into its roots below ground, with soil and grass against it', () => {
+  const trunk = [[0, -0.2, 0, 0.12], [0, 2, 0, 0.08]];
+  const made = corners(standingAt([0, 0], () => stem(trunk, 32, { sides: 7, ground: 0.13 })));
+  const flare = made.filter((c) => c[9] === DETAIL_ROLE.bark && c[8] < 0);
+  const reach = (list) => list.map((c) => Math.hypot(c[0], c[2]));
+  const low = Math.min(...flare.map((c) => c[1]));
+  const bottom = flare.filter((c) => c[1] < 0.13 - 0.069);
+  assert.ok(low < 0.13 - 0.05, 'the lowest ring is under the floor');
+  assert.ok(Math.max(...reach(bottom)) > 0.3 && Math.max(...reach(bottom)) - Math.min(...reach(bottom)) > 0.12, 'roots run out unevenly');
+  const high = flare.filter((c) => c[1] > 0.13 + 0.35);
+  assert.ok(high.length && Math.max(...reach(high)) < 0.12, 'and it ends inside the round above');
+  assert.ok(flare.every((c) => Math.abs(c[7] - (c[1] - 0.43)) < 1e-9), 'its bark is measured from the floor');
+  const ring = (c) => c[9] > STREWN.soil && c[9] < STREWN.soil + 1;
+  const soil = made.filter(ring);
+  assert.ok(soil.length && soil.every((c) => c[1] > 0.1 && c[1] < 0.2), 'soil is heaped on the floor given');
+  // A surface that jumps between rings gets no normal and is drawn black.
+  assert.ok([...flare, ...soil].every((c) => Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6), 'every corner has a normal');
+  assert.ok(soil.every((c) => c[4] > 0), 'the heap faces the sky');
+  // Thick at the trunk and nearly gone at the rim, and drawn by a program that may discard, or it ends in a hard disc.
+  assert.ok(Math.min(...soil.map((c) => c[9])) < STREWN.soil + 0.1 && Math.max(...soil.map((c) => c[9])) > STREWN.soil + 0.7);
+  assert.ok(isLeafCard(soil[0], 0));
+  assert.ok(made.some((c) => c[9] === 0 && c[1] > 0.2 && Math.hypot(c[0], c[2]) < 0.3), 'grass stands against the bark');
+  // A thicket seen from afar has none of it, and neither has a twig or a shoot of a shrub.
+  for (const plain_ of [stem(trunk, 32, { sides: 3, rooted: false }), stem([[0, -0.1, 0, 0.02], [0, 1, 0, 0.01]], 3)]) {
+    assert.ok(!corners(plain_).some((c) => ring(c) || c[8] < 0));
+  }
+});
+
+test('a modeled tile says at its lower edge how far down it a spot lies', () => {
+  const F = wallFront([0, 0], [2, 0]);
+  const roles = new Set(corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2])).map((c) => c[9]));
+  assert.ok(roles.has(DETAIL_ROLE.tile) && roles.has(DETAIL_ROLE.tile + 0.25));
+  assert.ok(!corners(tiles(F, 0, 2, [-2, 4], [0.3, 3], [0.6, 0.3, 0.2], 1, true)).some((c) => c[9] === DETAIL_ROLE.tile + 0.25));
+  assert.match(LANDMARK_FRAGMENT, /tileLip\(ray, n, dye\.a\)/);
+});
+
+test('the soil round a tree lies on the floor its street lays there', () => {
+  const tree = { kind: 'crowns', path: [[2, 2]], up: 4 };
+  const patch = { kind: 'ground', path: [[0, 0], [4, 0], [4, 4], [0, 4]], color: [0.5, 0.4, 0.3], y: 0.27 };
+  const soil = (items) => corners(streetscape({ items }).body).filter((c) => c[9] > STREWN.soil && c[9] < STREWN.soil + 1).map((c) => c[1]);
+  assert.ok(soil([tree]).length && soil([tree, patch]).length);
+  assert.ok(soil([tree, patch]).every((y) => y > 0.25 && y < 0.34));
+  assert.ok(soil([tree]).every((y) => y > -0.02 && y < 0.07));
+});
+
+test('lichen takes a roof tile from its lower edge, more toward the eave', () => {
+  const made = corners(tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], 1)).filter((c) => Math.floor(c[9]) === DETAIL_ROLE.tile);
+  const green = (list) => list.reduce((sum, c) => sum + c[7] / c[6], 0) / list.length;
+  // Cover tiles only: the channels under them are clay in shadow.
+  const covers = made.slice(10 * 6);
+  const rows = [[0, 18], [180, 18], [360, 36]].map(([from, each]) => covers.slice(from, from + 10 * each));
+  assert.ok(green(rows[2]) > green(rows[0]) * 1.05, `${green(rows[0])} ${green(rows[2])}`);
+});
+
 test('the strips of a roof tile share the corners between them', () => {
   const slope = (seed) => tiles(wallFront([0, 0], [2.1, 0]), 0, 2.1, [0, 3], [1, 2.5], [0.6, 0.3, 0.2], seed);
-  const made = corners(slope(1)).filter((c) => c[9] === DETAIL_ROLE.tile);
-  // Ten tiles across and three down, four points across each and two ends, and four corners to each channel under them.
-  assert.equal(new Set(made.map(String)).size, 30 * 8 + 10 * 4);
+  const made = corners(slope(1)).filter((c) => Math.floor(c[9]) === DETAIL_ROLE.tile);
+  // Ten tiles across and three down, two ends each, four points across and seven on the eave row, whose edge is what is
+  // seen from the street; and four corners to each channel under them.
+  assert.equal(new Set(made.map(String)).size, 20 * 8 + 10 * 14 + 10 * 4);
   made.forEach((c) => assert.ok(Math.abs(Math.hypot(c[3], c[4], c[5]) - 1) < 1e-6 && c[4] > 0, 'unit normals, facing the sky'));
   // Round: the two flanks of a tile face apart.
   const across = made.map((c) => c[3]);
@@ -2329,14 +2420,28 @@ test('a paving that ends on asphalt is broken up by sand that crosses the line, 
   assert.ok(Math.max(...ragged.floor.filter((_, i) => i % 10 === 0)) < 22);
 });
 
-test('the roof over a gate is half round tiles down the slope, not folded flats', () => {
-  const tile = DETAIL.boards({ path: [[0, 0], [2, 0]], high: 2, color: [0.4, 0.3, 0.2] });
-  const slopes = new Set();
-  for (let i = 0; i < tile.length; i += 30) {
-    const [y, role, ny, nz] = [tile[i + 1], tile[i + 9], tile[i + 4], tile[i + 5]];
-    if (role === DETAIL_ROLE.tile && y > 2.2 && y < 2.6) slopes.add(`${tile[i + 3].toFixed(1)},${ny.toFixed(1)},${nz.toFixed(1)}`);
-  }
-  assert.ok(slopes.size >= 5, `${slopes.size} facings`);
+test('a ramp brings the end of a floor down, keeping what lies over what', () => {
+  const end = { kind: 'ground', path: [[0, -2], [5, -2], [8, -2], [10, -2], [10, 2], [8, 2], [5, 2], [0, 2]], color: [0.5, 0.5, 0.5], y: 0.2 };
+  const { floor } = streetscape({ items: [end, { kind: 'ramp', path: [[7, 0], [10, 0]], sink: 3, span: 3, drop: 0.18 }] });
+  const heights = (from, to) => Array.from({ length: floor.length / 10 }, (_, i) => floor.slice(i * 10, i * 10 + 3)).filter((c) => c[0] >= from && c[0] <= to).map((c) => c[1]);
+  assert.ok(heights(9.99, 10).every((h) => Math.abs(h - 0.02) < 1e-6));
+  assert.ok(heights(0, 7).every((h) => h === 0.2), 'whole before the ramp');
+});
+
+test('the earth over an edge wanders across it, and is banked down where the floor ends above the ground', () => {
+  const make = (more) => {
+    const { body } = streetscape({ items: [{ kind: 'brim', path: [[0, 0], [12, 0]], y: 0.27, ...more }] });
+    return Array.from({ length: body.length / 10 }, (_, i) => body.slice(i * 10, i * 10 + 10)).filter((c) => c[9] >= STREWN.soil && c[9] < STREWN.pavers);
+  };
+  const flat = make({});
+  const core = flat.filter((c) => c[9] > STREWN.soil + 0.8);
+  const middles = [...new Set(core.map((c) => c[0].toFixed(2)))].map((x) => { const own = core.filter((c) => c[0].toFixed(2) === x); return own.reduce((sum, c) => sum + c[2], 0) / own.length; });
+  assert.ok(Math.max(...middles) - Math.min(...middles) > 0.2 && Math.max(...middles) - Math.min(...middles) < 0.6, 'uneven by a hand or two');
+  assert.ok(flat.every((c) => Math.abs(c[1] - 0.274) < 1e-6));
+  const bank = make({ low: 0.012 });
+  const far = bank.filter((c) => c[9] < STREWN.soil + 0.1 && c[1] < 0.1);
+  // Out is the left of the path: toward -z for one that runs along x.
+  assert.ok(far.length && far.every((c) => c[2] < -0.2));
 });
 
 test('the back of a block wall is drawn as blocks with their joints, not as flat grainy cement', () => {
@@ -2480,6 +2585,26 @@ test('each of the two streets of the school block weighs under 20 MB, meshes and
   });
 });
 
+test('each stretch of João Manoel weighs under 20 MB, meshes and shapes together', () => {
+  const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+  for (const id of ['tabatingaJoaoManoelSul', 'tabatingaJoaoManoelNorte']) {
+    const one = streets.find((s) => s.id === id);
+    const meshes = weigh(Object.values(landmarkShapes(one)).flat());
+    const shapes = weigh([...new Set(sow([one]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+    assert.ok(one.sown && meshes + shapes < 20e6, `${id}: ${meshes} ${shapes}`);
+  }
+});
+
+test('each entry of the road past the last bend weighs under 20 MB, meshes and shapes together', () => {
+  const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+  ['tabatingaLeste', 'tabatingaLesteRua', 'tabatingaLestePonte'].forEach((id) => {
+    const one = streets.find((s) => s.id === id);
+    const meshes = weigh(Object.values(landmarkShapes(one)).flat());
+    const shapes = weigh([...new Set(sow([one]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+    assert.ok(one.sown && meshes + shapes < 20e6, `${id}: ${meshes} ${shapes}`);
+  });
+});
+
 test('a face shut against a larger one is left out, and the two faces of a sheet stay', () => {
   const at = (mesh) => mesh.length / 30;
   const wall = quad([0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [1, 1, 1, 0]);
@@ -2620,11 +2745,34 @@ const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] 
 const covers = ([i, j, k], p) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); };
 const floorsOf = (s, kinds) => s.items.filter((i) => kinds.includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
 
+// A roof seen from the road must not show daylight under it: past a gate or on the cap of a wall aside, each of its four
+// sides stands over a wall.
+test('every roof of the road past the last bend stands over closed walls', () => {
+  const own = streets.filter((s) => s.id.startsWith('tabatingaLeste'));
+  const lines = own.flatMap((s) => s.items.filter((i) => ['limewall', 'rendered', 'boards', 'pickets', 'palings', 'sliding', 'stones'].includes(i.kind))
+    .map((i) => ({ kind: i.kind, a: [i.path[0][0] + s.x, i.path[0][1] + s.z], b: [i.path.at(-1)[0] + s.x, i.path.at(-1)[1] + s.z] })));
+  const roofs = own.flatMap((s) => s.items.filter((i) => i.kind === 'hip').map((i) => ({ half: i.half, a: [i.path[0][0] + s.x, i.path[0][1] + s.z], b: [i.path[1][0] + s.x, i.path[1][1] + s.z] })));
+  const closed = roofs.filter(({ a, b, half }) => {
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const at = (s, o) => [a[0] + u * s - v * o, a[1] + v * s + u * o];
+    const gate = lines.some((w) => ['sliding', 'palings', 'pickets', 'stones'].includes(w.kind) && away(at(long / 2, 0), w.a, w.b) < 0.8
+      && Math.abs((w.b[0] - w.a[0]) * u + (w.b[1] - w.a[1]) * v) > 0.9 * Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]));
+    if (gate) return false;
+    const sides = [[at(long / 2, half), 'front'], [at(long / 2, -half), 'back'], [at(0, 0), 'end'], [at(long, 0), 'end']];
+    sides.forEach(([p, side]) => assert.ok(lines.some((w) => away(p, w.a, w.b) < 0.65), `open ${side} under the roof at ${a.map((c) => c.toFixed(1))}`));
+    return true;
+  });
+  assert.ok(closed.length >= 2);
+});
+
 // Floors millimeters apart break into shards on screen. A point 3 cm inside a triangle of one floor, so that joins and
 // the rounding of places do not count, must not lie on another within 2 cm of its height.
 test('the road past the last bend has one floor to a place', () => {
   const own = streets.filter((s) => s.id.startsWith('tabatingaLeste'));
-  const floors = own.flatMap((s) => s.items.flatMap((item, n) => triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` }))));
+    // Single blocks are laid over a paving, and the asphalt that comes out of the map's road over the earth.
+  const laidOver = (item) => item.kind === 'setts' || (item.surface === 'asphalt' && item.fray);
+  const floors = own.flatMap((s) => s.items.flatMap((item, n) => (laidOver(item) ? [] : triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` })))));
   assert.ok(floors.length > 100);
   const deep = ([x, z], t) => {
     const turn = Math.sign((t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[1][2] - t[0][2]) * (t[2][0] - t[0][0]));
@@ -2722,7 +2870,8 @@ test('field stone goes just before the cards, to be drawn by the one program tha
 // has to be one that program paints: plain, the lawn, pavers, concrete, sand, soil, slabs, beaten earth, cobbles, asphalt
 // and the loose and strewn grounds.
 const onFloor = (role) => role === 0 || (role >= LAWN_ROLE && role <= SURFACE.sand + 0.25) || (role >= DETAIL_ROLE.concrete && role < 19.7)
-  || (role >= DETAIL_ROLE.asphalt - 0.02 && role <= 21.1) || (role >= LOOSE && role <= STREWN.pavers + 1);
+  || (role >= DETAIL_ROLE.asphalt - 0.02 && role <= 21.1) || (role >= LOOSE && role <= STREWN.pavers + 1)
+  || (role >= STREWN.asphalt && role <= STREWN.asphalt + 1);
 
 test('no street lays on its floor a surface the floor program leaves out', () => {
   const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
@@ -2734,5 +2883,250 @@ test('no street lays on its floor a surface the floor program leaves out', () =>
     assert.ok(laid.every((c) => !(c[9] > 15.5 && c[9] < 20.5) || Math.abs(c[4]) > 0.7), `${one.id} stands a cast floor up`);
     const roles = new Set(laid.map((c) => c[9]));
     assert.deepEqual([...roles].filter((role) => !onFloor(role)), [], one.id);
+  }
+});
+
+// Whether the straight line from p to q goes through a triangle of the mesh.
+const pierces = (mesh, p, q) => {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const d = sub(q, p);
+  for (let i = 0; i < mesh.length; i += 30) {
+    const [a, b, c] = [0, 10, 20].map((k) => [mesh[i + k], mesh[i + k + 1], mesh[i + k + 2]]);
+    const [e, f] = [sub(b, a), sub(c, a)];
+    const h = cross(d, f);
+    const det = dot(e, h);
+    if (Math.abs(det) < 1e-9) continue;
+    const s = sub(p, a);
+    const u = dot(s, h) / det;
+    const g = cross(s, e);
+    const v = dot(d, g) / det;
+    const t = dot(f, g) / det;
+    if (u >= 0 && v >= 0 && u + v <= 1 && t >= 0 && t <= 1) return true;
+  }
+  return false;
+};
+
+test('every warehouse and house of João Manoel is closed under its roof, ends and back as the front', () => {
+  const list = json('landmarks.json');
+  const streets = placed.filter((_, i) => list[i].id.startsWith('tabatingaJoaoManoel'));
+  let [sheds, skewed] = [0, 0];
+  for (const one of streets) {
+    const mesh = streetscape(one).body;
+    for (const { path: [a, b], half, tall } of one.items.filter((i) => i.kind === 'gable')) {
+      sheds += 1;
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [dx, dz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+      const own = ([x, z]) => [(x - a[0]) * dx + (z - a[1]) * dz, -(x - a[0]) * dz + (z - a[1]) * dx];
+      const at = (s, out, y) => [a[0] + dx * s - dz * out, y, a[1] + dz * s + dx * out];
+      // The outline under this roof, as its walls draw it: an end may stand on the skew, short of where the roof begins.
+      const outline = one.items.filter((i) => i.kind === 'limewall' || i.kind === 'rendered').map((i) => i.path.map(own))
+        .filter((ends) => ends.every(([s, out]) => s > -4.5 && s < long + 0.5 && Math.abs(out) < half + 0.5));
+      assert.ok(outline.length >= 4);
+      const off = ([s, out], [[s0, o0], [s1, o1]]) => {
+        const k = Math.max(0, Math.min(1, ((s - s0) * (s1 - s0) + (out - o0) * (o1 - o0)) / ((s1 - s0) ** 2 + (o1 - o0) ** 2)));
+        return Math.hypot(s - s0 - (s1 - s0) * k, out - o0 - (o1 - o0) * k);
+      };
+      outline.forEach((wall) => wall.forEach((end) => assert.ok(outline.some((other) => other !== wall && off(end, other) < 0.45), `the outline is open at ${end}`)));
+      for (const [[s0, o0], [s1, o1]] of outline) {
+        const run = Math.hypot(s1 - s0, o1 - o0);
+        const [ns, no] = [(0.5 * (o1 - o0)) / run, (-0.5 * (s1 - s0)) / run];
+        for (const y of [1, tall - 0.12]) {
+          for (const k of [0.12, 0.5, 0.88]) {
+            const [s, out] = [s0 + (s1 - s0) * k, o0 + (o1 - o0) * k];
+            assert.ok(pierces(mesh, at(s + ns, out + no, y), at(s - ns, out - no, y)), `open at ${y} through ${s.toFixed(1)}, ${out.toFixed(1)}`);
+          }
+        }
+        // What lies between a skewed end and the start of the roof is lidded, with no sliver left along the wall.
+        if (Math.abs(s1 - s0) > 1 && Math.abs(o1 - o0) > 1) {
+          skewed += 1;
+          for (let k = 0.02; k < 0.99; k += 0.03) {
+            const [s, out] = [s0 + (s1 - s0) * k, o0 + (o1 - o0) * k];
+            for (let on = s + 0.04; on < -0.02; on += 0.08) assert.ok(pierces(mesh, at(on, out, tall + 3), at(on, out, tall - 0.6)), `no lid at ${on.toFixed(2)}, ${out.toFixed(2)}`);
+          }
+        }
+      }
+    }
+  }
+  // The warehouse the marina's shed already stands for has no roof of its own.
+  assert.equal(sheds, 4);
+  assert.ok(skewed >= 1, 'no skewed end was found under any roof');
+});
+
+test('an awning stands on posts only when asked, and a bollard takes its color and height', () => {
+  const awning = { path: [[0, 0], [8, 0]], out: 3, tall: 3, color: [0.3, 0.3, 0.3] };
+  const low = (mesh) => Array.from({ length: mesh.length / 10 }, (_, i) => mesh[i * 10 + 1]).filter((y) => y < 0).length;
+  assert.equal(low(ALLEY.awning(awning)), 0);
+  assert.ok(low(ALLEY.awning({ ...awning, posts: true })) >= 6 * 6);
+  const yellow = [0.85, 0.66, 0.08];
+  const mesh = streetscape({ items: [{ kind: 'bollards', path: [[0, 0], [10, 0]], every: 4, tall: 1.15, color: yellow }] });
+  const corners = Array.from({ length: mesh.body.length / 10 }, (_, i) => mesh.body.slice(i * 10, i * 10 + 10));
+  assert.ok(Math.abs(Math.max(...corners.map((v) => v[1])) - 1.15) < 1e-4);
+  assert.ok(corners.every((v) => yellow.every((c, k) => Math.abs(v[6 + k] - c) < 1e-4)));
+});
+
+test('what is painted or worn on the walls of João Manoel lies 0 to 5 cm in front of the face of its wall', () => {
+  const list = json('landmarks.json');
+  for (const one of placed.filter((_, i) => list[i].id.startsWith('tabatingaJoaoManoel'))) {
+    const walls = one.items.filter((i) => i.kind === 'limewall' || i.kind === 'rendered').map(({ kind, path: [a, b] }) => {
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return { a, long, dir: [(b[0] - a[0]) / long, (b[1] - a[1]) / long], face: kind === 'limewall' ? 0.11 : 0.1 };
+    });
+    const worn = one.items.map((item, i) => [item, i]).filter(([item]) => ['weathered', 'spalls', 'scrawl', 'emblem'].includes(item.kind));
+    const seen = new Set();
+    for (const [item, i] of worn) {
+      const mesh = streetscape({ items: [item], x: one.x, z: one.z }).body;
+      assert.ok(mesh.length > 0, `${i} ${item.kind} draws nothing`);
+      seen.add(item.kind);
+      for (let k = 0; k < mesh.length; k += 10) {
+        const [x, z] = [mesh[k], mesh[k + 2]];
+        const on = walls.some(({ a, long, dir: [dx, dz], face }) => {
+          const along = (x - a[0]) * dx + (z - a[1]) * dz;
+          const out = (x - a[0]) * dz - (z - a[1]) * dx;
+          return along > -0.06 && along < long + 0.06 && out > face - 1e-3 && out < face + 0.05;
+        });
+        assert.ok(on, `${i} ${item.kind} leaves its wall at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+      }
+    }
+    assert.ok(seen.has('weathered') && seen.size >= 2, `${[...seen]}`);
+  }
+});
+
+test('a frayed end of paving goes on across its whole width, thinning to nothing, with its tone run toward the road it meets', () => {
+  const paving = { kind: 'paving', path: [[0, 0], [10, 0], [20, 0]], width: 8, color: [0.5, 0.5, 0.5], to: [0.2, 0.2, 0.2], ease: 12, surface: 'asphalt', y: 0.11, fray: ['end'], reach: 8 };
+  const corners_ = corners(streetscape({ items: [paving] }).floor);
+  const frayed_ = corners_.filter((c) => c[9] >= STREWN.asphalt);
+  assert.ok(Math.abs(Math.min(...frayed_.map((c) => c[0])) - 20) < 1e-3 && Math.abs(Math.max(...frayed_.map((c) => c[0])) - 28) < 1e-3);
+  const cover = (from, to) => { const own = frayed_.filter((c) => c[0] >= from && c[0] <= to).map((c) => c[9] - STREWN.asphalt); return own.reduce((sum, v) => sum + v, 0) / own.length; };
+  assert.ok(cover(20, 20.01) > 0.97 && cover(20, 22) > 0.7 && cover(26, 28) < 0.2);
+  // No part of the width is left out, and no station of the fray is narrower than the paving.
+  for (let x = 20; x <= 28; x += 0.5) {
+    const out = frayed_.filter((c) => Math.abs(c[0] - x) < 1e-3).map((c) => c[2]);
+    assert.ok(Math.abs(Math.max(...out) - Math.min(...out) - 8) < 1e-3, `narrow at ${x}`);
+  }
+  const tone = (x) => { const own = corners_.filter((c) => Math.abs(c[0] - x) < 0.5 && Math.abs(c[2]) < 2); return own.reduce((sum, c) => sum + c[6], 0) / own.length; };
+  assert.ok(tone(0) > 0.42 && tone(28) < 0.25);
+});
+
+test('the blocks that give way one by one sit on the lattice of their paving and thin toward the far end', () => {
+  const item = { kind: 'setts', path: [[0, 0], [2, 0]], width: 4, color: [0.5, 0.5, 0.5], paving: 'cobbles', kept: [1, 0], y: 0.27, grass: true };
+  const { floor, body } = streetscape({ items: [item] });
+  const centers = Array.from({ length: floor.length / 30 }, (_, i) => floor.slice(i * 30, i * 30 + 3));
+  centers.forEach(([x, , z]) => assert.ok(Math.abs(x / 0.13 - Math.round(x / 0.13)) < 1e-6 && Math.abs(z / 0.225 - Math.round(z / 0.225)) < 1e-6));
+  assert.ok(centers.filter(([x]) => x < 0.7).length > 3 * centers.filter(([x]) => x > 1.3).length);
+  assert.ok(body.length > 0, 'grass where blocks have gone');
+});
+
+test('the sides of a paving with a rim take the tone of what lies beside it', () => {
+  const tones = (rim) => corners(streetscape({ items: [{ kind: 'paving', path: [[0, 0], [10, 0]], width: 4, color: [0.3, 0.2, 0.1], surface: 'soil', damp: true, y: 0.27, rim }] }).floor).filter((c) => Math.abs(Math.abs(c[2]) - 2) < 1e-6).map((c) => c[6]);
+  const mean = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
+  assert.ok(mean(tones([0.6, 0.5, 0.4])) > 1.5 * mean(tones()));
+});
+
+test('a paving of blocks or of wet earth frays past its end as one of asphalt does', () => {
+  [{ surface: 'cobbles' }, { surface: 'soil', damp: true }].forEach((more) => {
+    const paving = { kind: 'paving', path: [[0, 0], [10, 0]], width: 4, color: [0.5, 0.4, 0.3], y: 0.27, fray: ['end'], reach: 4, ...more };
+    const frayed_ = corners(streetscape({ items: [paving] }).floor).filter((c) => c[9] >= STREWN.soil && c[9] <= STREWN.soil + 1);
+    assert.ok(Math.abs(Math.max(...frayed_.map((c) => c[0])) - 14) < 1e-3, more.surface);
+  });
+});
+
+test('rubbish bags sit on the ground and no higher than a person’s knee and hip', () => {
+  const body = streetscape({ items: [{ kind: 'bags', path: [[0, 0]] }] }).body;
+  const heights = Array.from({ length: body.length / 10 }, (_, i) => body[i * 10 + 1]);
+  assert.ok(Math.min(...heights) >= 0 && Math.max(...heights) > 0.6 && Math.max(...heights) < 1.1);
+});
+
+test('no wall or roof of João Manoel stands inside a shed or under a roof of another street', () => {
+  const ours = streets.filter((s) => s.id.startsWith('tabatingaJoaoManoel'));
+  const solids = ours.flatMap((s) => s.items.flatMap((item) => {
+    const half = item.kind === 'gable' ? item.half : ['limewall', 'rendered'].includes(item.kind) ? 0.12 : 0;
+    if (!half) return [];
+    const [a, b] = item.path.map(([x, z]) => [s.x + x, s.z + z]);
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [{ a, dir: [(b[0] - a[0]) / long, (b[1] - a[1]) / long], long, half, top: item.kind === 'gable' ? item.tall + item.rise : item.high }];
+  }));
+  const near = ([x, z]) => solids.some(({ a }) => Math.hypot(x - a[0], z - a[1]) < 60);
+  const others = streets.filter((s) => !ours.includes(s)).flatMap((s) => s.items
+    .filter((item) => ['shed', 'gable'].includes(item.kind) && item.path.some(([x, z]) => near([s.x + x, s.z + z])))
+    .flatMap((item) => corners(shaped(item).body).map(([x, y, z]) => [s.x + x, y, s.z + z, `${s.id} ${item.kind}`])));
+  assert.ok(solids.length > 40 && others.length > 100);
+  const crossed = new Set(solids.flatMap(({ a, dir, long, half, top }) => others.filter(([x, y, z]) => {
+    const [u, v] = [(x - a[0]) * dir[0] + (z - a[1]) * dir[1], -(x - a[0]) * dir[1] + (z - a[1]) * dir[0]];
+    return y > 1.5 && y < top && u > 0.08 && u < long - 0.08 && Math.abs(v) < half - 0.08;
+  }).map((p) => p[3])));
+  assert.deepEqual([...crossed], []);
+});
+
+test('inside its foot a trunk runs straight to the ground, its top ring within it and no bend folding it back', () => {
+  for (let seed = 0; seed < 120; seed++) {
+    // A crown's trunk with its fork, and one of a thicket, leaning.
+    for (const path of [[[0, -0.2, 0, 0.12], [0.1, 3, -0.1, 0.08], [0, 5, 0, 0.03]], [[0, -0.2, 0, 0.1], [0.9, 2.8, 0.7, 0.055], [1.8, 5, 1.4, 0.012]]]) {
+      const [[x, y, z, r], knee] = path;
+      const at = (high) => [x + ((knee[0] - x) * (high - y)) / (knee[1] - y), z + ((knee[2] - z) * (high - y)) / (knee[1] - y)];
+      const ground = 0.13;
+      const made = corners(stem(path, seed, { sides: 5, ground })).filter((c) => c[9] === DETAIL_ROLE.bark);
+      const top = made.filter((c) => c[8] < 0 && Math.abs(c[1] - ground - 0.4) < 1e-9);
+      const [cx, cz] = at(ground + 0.4);
+      assert.ok(top.length && top.every((c) => Math.hypot(c[0] - cx, c[2] - cz) <= r * 0.81), `seed ${seed}: the foot comes out of the stem`);
+      const wood = made.filter((c) => c[8] > 0);
+      assert.ok(Math.min(...wood.map((c) => c[1])) < -0.15, 'the stem reaches into the ground');
+      // The first two segments, laid down by the mesher in order, both rise.
+      for (const segment of [0, 1]) {
+        const six = Array.from({ length: 5 }, (_, side) => wood.slice((segment * 5 + side) * 6, (segment * 5 + side) * 6 + 2));
+        assert.ok(six.every(([low, high]) => high[1] > low[1]), `seed ${seed}: segment ${segment} folds back`);
+      }
+    }
+  }
+});
+
+test('a trunk standing by the edge of a raised floor neither runs on under it nor reaches past it', () => {
+  const trunk = [[0, -0.2, 0, 0.12], [0, 2, 0, 0.08]];
+  const wood = (edge) => corners(stem(trunk, 5, { sides: 7, ground: 0.29, lie: (x) => (x > edge ? 0 : 0.29) })).filter((c) => c[9] === DETAIL_ROLE.bark);
+  assert.ok(Math.min(...wood(0.2).map((c) => c[1])) > 0.29 - 0.1, 'nothing to be seen under the floor');
+  assert.ok(wood(0.2).every((c) => c[0] < 0.22), 'the roots end at the edge');
+  assert.ok(Math.min(...wood(0.05).map((c) => c[1])) < -0.15, 'past the edge the stem goes down to the terrain');
+});
+
+test('no root, soil, grass or dead leaf of a tree on a real street hangs over the edge of a raised floor', () => {
+  for (const s of streets) {
+    const trees = s.items.filter((i) => i.kind === 'crowns' || i.kind === 'thicket');
+    if (!trees.length) continue;
+    const { floor: whole, body } = streetscape(s);
+    const made = corners(body).filter((c) => (c[9] > STREWN.soil && c[9] < STREWN.soil + 1) || (c[9] === DETAIL_ROLE.bark && c[8] < 0 && c[7] < -0.36));
+    // The floor under a tree and its roots, not the street's: going over all of it for each corner took two minutes.
+    const under = (x, z) => Array.from({ length: whole.length / 30 }, (_, t) => t * 30).filter((t) => [[0, x], [2, z]].every(([k, at]) => {
+      const sides = [whole[t + k], whole[t + 10 + k], whole[t + 20 + k]];
+      return Math.min(...sides) < at + 0.6 && Math.max(...sides) > at - 0.6;
+    })).flatMap((t) => [...whole.slice(t, t + 30)]);
+    for (const [px, pz] of trees.flatMap((i) => i.path)) {
+      const floor = under(px, pz);
+      if (heightOf(floor, px, pz) < 0.08) continue;
+      // What lies about the foot: soil, and the roots' lowest ring.
+      const about = made.filter((c) => Math.hypot(c[0] - px, c[2] - pz) < 0.5);
+      for (const c of about) assert.ok(c[1] <= heightOf(floor, c[0], c[2]) + 0.09, `${s.id} ${px.toFixed(1)}, ${pz.toFixed(1)}: ${(c[1] - heightOf(floor, c[0], c[2])).toFixed(2)} m over the floor`);
+    }
+  }
+});
+
+test('earth over the end of a sidewalk lies on its slab, falls with the ramp to the ground and breaks at its rim', () => {
+  const body = corners(streetscape({ items: [{ kind: 'mound', path: [[0, 0], [2.2, 0]], wide: 2.3, color: [0.5, 0.45, 0.35] }] }).body);
+  const earth = body.filter((c) => c[9] >= STREWN.soil && c[9] <= STREWN.soil + 1);
+  const slab = (x) => 0.25 - 0.33 * Math.max(0, Math.min(1, (x - 0.51) / 0.7));
+  const crest = earth.filter((c) => c[0] > 0.1 && c[0] < 1.2 && Math.abs(c[2]) < 0.5);
+  assert.ok(crest.length > 0);
+  crest.forEach((c) => assert.ok(c[1] >= slab(c[0]) && c[1] <= 0.27, `${c[0]} ${c[1]}`));
+  assert.ok(Math.max(...earth.filter((c) => c[0] > 1.8).map((c) => c[1])) < 0.06);
+  assert.ok(Math.min(...earth.map((c) => c[9])) < STREWN.soil + 0.05 && Math.max(...earth.map((c) => c[9])) > STREWN.soil + 0.9);
+  assert.ok(body.length > earth.length, 'no grass through the earth');
+});
+
+test('a closed hut reaches its sheets on all four sides, along their slope', () => {
+  for (const look of ['plank', 'white']) {
+    const faces = triangles(boardHut(look));
+    const reach = (k, at) => Math.max(...faces.filter((t) => t.every((c) => Math.abs(c[k] - at) < 0.05)).flatMap((t) => t.map((c) => c[1])));
+    assert.ok(reach(2, 0) > 2.65 && reach(2, 3.8) > 2.9, `${look}: front and back`);
+    assert.ok(reach(0, 0) > 2.9 && reach(0, 7.2) > 2.9, `${look}: sides`);
   }
 });

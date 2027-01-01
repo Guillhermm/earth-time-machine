@@ -3,7 +3,7 @@ import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js'
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
-import { DETAIL_ROLE, LOOSE, STREWN } from './detail.js';
+import { DETAIL_ROLE, FOOT_TOP, LOOSE, STREWN } from './detail.js';
 import { LIGHT } from './light.js';
 import { groundLight, maskLight } from './groundmask.js';
 import { KINDS, MATERIALS } from './materials.js';
@@ -1275,8 +1275,8 @@ void main() {
     c = vec3(0.67, 0.65, 0.61) * matter(${KINDS.concrete}, spot.xz, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), relief).rgb * (1.0 - 0.18 * smoothstep(0.03 + pixel, 0.01, joint));
 #endif
     c = mix(c, vec3(0.80, 0.79, 0.76), step(abs(lane.y), lane.z * 0.5 + 0.18));
-    // Earth washed over the end that goes under.
-    c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)) * smoothstep(0.0, 0.1, low));
+    // Earth washed over the end that goes under, on the sidewalk alone: the asphalt laid over the rest lets a little through.
+    c = mix(c, vec3(0.38, 0.30, 0.20) * (0.85 + 0.3 * noise(spot.xz * 11.0)), smoothstep(0.2, 0.75, low + 0.45 * (noise(spot.xz * 6.0) - 0.5)) * smoothstep(0.0, 0.1, low) * step(lane.z * 0.5, abs(lane.y)));
   } else if (lane.z > 7.5) {
     float dash = smoothstep(0.08 + pixel, 0.08, abs(lane.y)) * step(fract(lane.x / 6.0), 0.5);
     // Yellow parts traffic going opposite ways; on a one-way road, stored an odd number of centimeters wide, the line is white.
@@ -3070,7 +3070,7 @@ vec3 trodden(vec3 dye, vec2 q, float near) {
   return dye * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5)) * dampEarth(q);
 }
 // Damp, runs, chips and the shade of the corner with the ground on a wall; soot and lichen on clay.
-vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float mid, bool flat_) {
+vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, vec3 n, float grain, float mid, bool flat_) {
   float h = p.y - heightAt(p.xz);
   vec3 grime = vec3(0.24, 0.21, 0.15);
   // Whitewash and pale paint give back more light than the sums below allow them on a face turned from the sun.
@@ -3079,8 +3079,19 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     // Fired clay: soot and lichen in blots over the tone of each tile.
     // Faded out with distance, or the soot of many tiles runs together into dark clouds.
     c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 6.0 + p.y)) * noise(p.xz * 29.0));
+#ifdef PLAIN
     // Specks no wider than a tile: broader ones cross the courses as flat patches with a hard rim.
     return mix(c, vec3(0.52, 0.53, 0.42), 0.3 * smoothstep(0.62, 0.86, noise(p.xz * 24.0 + p.y * 7.0)) * smoothstep(0.45, 0.75, noise(p.xz * 5.0 + 4.0)) * mid);
+#else
+    // Lichen and moss, soft at every edge, where the sun leaves the clay damp. The noise is laid on the world as it stands:
+    // turned by each pixel's own normal, coordinates this far from the origin land anywhere and speckle the roof.
+    vec2 at = mod(p.xz, 512.0) + vec2(0.0, p.y * 1.7);
+    float damp = 1.0 - smoothstep(0.1, 0.7, dot(n, sun));
+    float soft = 0.45 * noise(at * 1.6 + 31.0) + 0.35 * noise(at * 6.0 + 5.0) + 0.2 * noise(at * 19.0);
+    float old = smoothstep(0.36, 0.76, soft + 0.2 * damp) * mid;
+    c *= mix(vec3(1.0), vec3(0.6, 0.66, 0.54), 0.65 * old);
+    return mix(c, vec3(0.5, 0.52, 0.41), 0.24 * old * smoothstep(0.45, 0.85, noise(at * 27.0)));
+#endif
   }
   // Beaten sand (lane.js) has its damp and its tracks in its own colors.
   // Old concrete: the pebbles of its mix worn bare, pits, and hairline cracks that wander.
@@ -3094,10 +3105,10 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
   // The bare strip beside a lane: mottled earth with grit and small stones in it, dead leaves, and moss where it stays wet.
   if (flat_ && abs(kind - ${DETAIL_ROLE.verge.toFixed(5)}) < 0.015) {
     c = trodden(c, q, mid);
-    c = mix(c, vec3(0.2, 0.25, 0.09), 0.55 * smoothstep(0.58, 0.78, noise(q * 1.3 + 4.0)) * (0.5 + noise(q * 17.0)));
-    c = mix(c, vec3(0.55, 0.48, 0.37), 0.7 * mid * smoothstep(0.68, 0.78, noise(q * 26.0 + 2.0)));
-    c = mix(c, vec3(0.19, 0.13, 0.08), 0.6 * mid * smoothstep(0.68, 0.8, noise(q * 19.0 + 11.0)));
-    return mix(c, vec3(0.45, 0.31, 0.13), 0.55 * mid * smoothstep(0.74, 0.82, noise(q * 12.0 + 31.0)) * smoothstep(0.35, 0.65, noise(q * 0.9)));
+    c = mix(c, vec3(0.21, 0.25, 0.11), 0.45 * smoothstep(0.58, 0.78, noise(q * 1.3 + 4.0)) * (0.5 + noise(q * 17.0)));
+    c = mix(c, vec3(0.5, 0.44, 0.34), 0.4 * mid * smoothstep(0.7, 0.8, noise(q * 48.0 + 2.0)));
+    c = mix(c, vec3(0.19, 0.13, 0.08), 0.35 * mid * smoothstep(0.68, 0.8, noise(q * 36.0 + 11.0)));
+    return mix(c, vec3(0.34, 0.25, 0.13), 0.35 * mid * smoothstep(0.74, 0.82, noise(q * 24.0 + 31.0)) * smoothstep(0.35, 0.65, noise(q * 0.9)));
   }
   // Yards of earth, told from concrete by their role.
   if (flat_ && kind > ${(DETAIL_ROLE.soil - 0.03).toFixed(3)}) return c * dampEarth(q);
@@ -3249,6 +3260,37 @@ vec3 fieldstone(vec3 base, vec3 p, inout vec3 n, bool jointed) {
   return mix(far, c, near);
 #endif
 }
+#ifndef PLAIN
+// The lower edge of a clay tile. The mesh says only how far down its tile a spot lies, in the fraction of its role: near the
+// eye the edge is cut to an arc there, gets a worn band a centimeter wide and throws shade on the tile it rides on. Returns
+// what to multiply the clay by and how much of the pale of a worn edge to add.
+// It takes the ray from the eye, not the spot: the slopes of coordinates some kilometers from the origin are mostly
+// rounding, which speckles the whole roof.
+vec2 tileLip(vec3 ray, vec3 n, float kind) {
+  if (abs(kind - ${(DETAIL_ROLE.tile + 0.125).toFixed(3)}) > 0.13) return vec2(1.0, 0.0);
+  float t = (kind - ${DETAIL_ROLE.tile.toFixed(1)}) * 4.0, close_ = 1.0 - smoothstep(8.0, 12.0, length(ray));
+  vec3 px = dFdx(ray), py = dFdy(ray), face = cross(px, py);
+  vec2 run = vec2(dFdx(kind), dFdy(kind)) * 4.0;
+  // The channels and the sheet a slope becomes afar have no edge: the fraction does not change over them.
+  if (close_ <= 0.0 || abs(run.x) + abs(run.y) < 1e-5) return vec2(1.0, 0.0);
+  vec3 g = (cross(py, face) * run.x + cross(face, px) * run.y) / max(dot(face, face), 1e-20);
+  float per = max(length(g), 1e-4);
+  // How far round the tile, from the normal it was given: nothing at the crown, one at either side.
+  float u = clamp(dot(n, normalize(cross(face, g))) / 0.66, -1.0, 1.0);
+  // What is solid is drawn by programs that discard nothing, so the outline is the mesh's and only the light is shaped here.
+  float left = (1.0 - t) / per;
+  // A thin soft light just inside the edge, gone before the sides, where it would end in a spike.
+  float soft = max(fwidth(left), 0.003);
+  float worn = smoothstep(0.0, soft, left) * (1.0 - smoothstep(0.004, 0.006 + soft, left)) * (1.0 - smoothstep(0.35, 0.85, abs(u)));
+  float under = 1.0 - smoothstep(0.035, 0.085, t / per);
+  return vec2(1.0 - 0.55 * under * close_, worn * close_);
+}
+#else
+// The light form keeps the straight lip.
+vec2 tileLip(vec3 ray, vec3 n, float kind) {
+  return vec2(1.0, 0.0);
+}
+#endif
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   float under = -1.0;
 #ifndef FLOOR
@@ -3283,7 +3325,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
   if (!flat_ && under > -0.5) c = streaked(c, q, under);
 #endif
-  return weathered(c, base, kind, q, p, grain, mid, flat_);
+  return weathered(c, base, kind, q, p, n, grain, mid, flat_);
 }
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
 vec3 parking(vec2 q) {
@@ -3311,6 +3353,18 @@ in float shining;
 void main() {
   if (thrown <= 0.0 && dithered(distance(spot, eye))) discard;
   if (dye.a > ${STREWN.soil - 0.5}) {
+    if (dye.a > ${STREWN.asphalt - 0.5}) {
+      // Worn asphalt that nobody cut: it breaks into patches, then crumbs, then grains, lit as the whole road is.
+      vec2 q = mod(spot.xz, 512.0);
+      float cover = dye.a - ${STREWN.asphalt.toFixed(1)}, crumb = noise(q * 1.7) * 0.45 + noise(q * 6.0) * 0.35 + noise(q * 23.0) * 0.2;
+      if (cover < 0.95 && cover * 1.25 - 0.12 < crumb + 0.16 * (hash(floor(q * 60.0)) - 0.5)) discard;
+      if (thrown > 0.0) { color = vec4(0.0); return; }
+      vec3 n = vec3(0.0, 1.0, 0.0), smooth_ = n;
+      vec3 c = detailed(dye.rgb, ${DETAIL_ROLE.asphalt.toFixed(5)}, spot, n);
+      c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
+      color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
+      return;
+    }
     // Beaten sand thins out in grains over what lies under it.
     vec2 q = mod(spot.xz, 512.0);
     bool set = dye.a > ${STREWN.pavers - 0.5};
@@ -3325,8 +3379,8 @@ void main() {
       vec2 g = dot(a, a) < dot(b, b) ? a : b;
       held = smoothstep(0.03, 0.008, 0.13 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)))) * step(0.04, cover);
     }
-    if (cover * 1.5 - 0.22 + 0.45 * held < grain) discard;
-    if (thrown > 0.0) { color = vec4(0.0); return; }
+    // A skin on the ground throws no shadow: its depth would only darken itself and a hand around it.
+    if (thrown > 0.0 || cover * 1.5 - 0.22 + 0.45 * held < grain) discard;
     vec3 n = vec3(0.0, 1.0, 0.0);
     vec3 c = detailed(dye.rgb, ${DETAIL_ROLE.earth.toFixed(2)}, spot, n);
     c *= daylight(spot, n);
@@ -3396,7 +3450,8 @@ void main() {
   if (dye.a > 21.1) {
     // A stem of a street plant, its color the angle round it, the meters up it and its radius. Going round a circle leaves no
     // seam, and the circle grows with the girth, so the cracks stay some millimeters apart on a twig and on a trunk.
-    float turn = dye.r, up = dye.g, girth = dye.b;
+    float turn = dye.r, up = dye.g, girth = abs(dye.b);
+    bool footing = dye.b < 0.0;
     vec2 ring = vec2(cos(turn), sin(turn)) * clamp(girth * 230.0, 2.0, 24.0);
     float pixel = fwidth(up), fine = 1.0 - smoothstep(0.004, 0.014, pixel), near = 1.0 - smoothstep(0.0015, 0.005, pixel);
     // Cracks run long up the stem; rings cross it every few centimeters, broken; lenticels are short pale dashes.
@@ -3419,23 +3474,29 @@ void main() {
     c = mix(c, vec3(0.56, 0.50, 0.40), 0.45 * lenticel + 0.3 * lip);
     c = mix(c, vec3(0.13, 0.095, 0.065), 0.8 * scar);
     c = mix(c, vec3(0.54, 0.57, 0.46), 0.5 * lichen);
-    // Moss and damp where it leaves the soil.
-    float damp = 1.0 - smoothstep(0.02, 0.3, local.y);
-    c = mix(c, vec3(0.16, 0.21, 0.08), damp * smoothstep(0.35, 0.65, noise3(vec3(ring * 0.9, up * 60.0))));
+    // Damp climbs it unevenly from the soil, mossy in places, and rain splashes earth on its foot.
+    float climbed = (footing ? up + ${FOOT_TOP.toFixed(2)} : local.y) - 0.16 * (noise(ring * 1.3 + 5.0) - 0.5);
+    float damp = 1.0 - smoothstep(0.04, 0.34, climbed);
+    c = mix(c, vec3(0.2, 0.24, 0.1), 0.7 * damp * smoothstep(0.45, 0.75, noise3(vec3(ring * 0.9, up * 60.0))));
+    c = mix(c, vec3(0.4, 0.3, 0.19), (1.0 - smoothstep(0.08, 0.22, climbed)) * smoothstep(0.3, 0.7, noise3(vec3(ring * 2.3, up * 70.0))));
+    // Wet where it meets the heaped soil.
+    if (footing) c *= 1.0 - 0.42 * (1.0 - smoothstep(0.05, 0.12, climbed));
     float height = 0.0012 * rim + 0.0007 * lenticel + (0.0006 * grain) * fine - 0.0022 * crack;
     vec3 dx = dFdx(ray), dy = dFdy(ray), own = normalize(cross(dx, dy));
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
     float det = dot(dx, r1);
     vec3 lit = normalize(abs(det) * n - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
     // One side in the sun and the other well out of it.
-    c *= mix(0.6, 1.0, 1.0 - damp) * (0.46 + 0.08 * lit.y + 0.72 * max(dot(lit, sun), 0.0));
+    c *= mix(0.82, 1.0, 1.0 - damp) * (0.46 + 0.08 * lit.y + 0.72 * max(dot(lit, sun), 0.0));
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
 #endif
   if (dye.a > 15.5) {
     vec3 smooth_ = n;
+    vec2 edge = tileLip(ray, n, dye.a);
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
+    c = mix(c * edge.x, c * 1.18 + 0.03, edge.y);
     // The maps are read with the face's own normal, so the grain does not speckle the shadow.
     c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
@@ -3712,6 +3773,8 @@ void main() {
   vec2 along = (b - a) / size, across = vec2(-along.y, along.x);
   bool hedge = trait.x > 0.5 && trait.x < 1.5;
   float thick = hedge ? corner.w * 5.0 : corner.w, at = corner.x * size + corner.y;
+  // The posts of the painted wall hardly stand out of it.
+  if (trait.x > 1.5 && abs(corner.w) > 0.18) thick = sign(corner.w) * 0.1;
   // A hedge has no posts.
   bool razor = corner.z > 1.5;
   if (moment.x < trait.y || (hedge && abs(corner.w) > 0.18) || (razor && abs(trait.x - 2.0) > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -3740,17 +3803,21 @@ void main() {
     return;
   }
   if (above > 0.06) {
-    // Razor wire in coils some 50 cm across, a loop every 13 cm, as on the photos of the east side. Each wire is too thin
+    // Razor wire in coils some 50 cm across, a loop every 22 cm, as on the photos of the east side. Each wire is too thin
     // for a pixel past a few meters, so a pixel keeps it by chance, as often as the wire would cover it.
     float wire = 1.0, width = max(fwidth(face.x), fwidth(face.y));
     for (float k = -2.0; k <= 2.0; k += 1.0) {
-      float loop = floor(face.x / 0.13) + k;
-      vec2 d = vec2(face.x - loop * 0.13 - 0.065 + 0.03 * sin(loop * 7.1), above - 0.3);
+      float loop = floor(face.x / 0.22) + k;
+      vec2 d = vec2(face.x - loop * 0.22 - 0.11 + 0.05 * sin(loop * 7.1), above - 0.3);
       wire = min(wire, abs(length(d * vec2(1.0, 1.0 + 0.15 * sin(loop * 3.7))) - 0.25));
     }
-    float cover = clamp(0.014 / max(width, 0.014), 0.0, 1.0) * (1.0 - smoothstep(0.007, 0.007 + width, wire));
+    // Steel arms lean along the wall every 2.5 m and carry the coil.
+    float lean = clamp(dot(vec2(mod(face.x, 2.5) - 1.0, above), vec2(0.3, 0.55)) / 0.3925, 0.0, 1.0);
+    float arm = length(vec2(mod(face.x, 2.5) - 1.0, above) - lean * vec2(0.3, 0.55)) - 0.012;
+    float cover = clamp(0.009 / max(width, 0.009), 0.0, 1.0) * (1.0 - smoothstep(0.0045, 0.0045 + width, wire));
+    cover = max(cover, clamp(0.024 / max(width, 0.024), 0.0, 1.0) * (1.0 - smoothstep(0.0, width, arm)));
     if (hash(floor(gl_FragCoord.xy) + fract(face.x)) > cover) discard;
-    color = vec4(hazed(shaded(vec3(0.55, 0.56, 0.55), spot, 0.3), spot), 1.0);
+    color = vec4(hazed(shaded(vec3(0.34, 0.35, 0.35), spot, 0.3), spot), 1.0);
     return;
   }
   vec3 look = normalize(eye - spot), n = normalize(cross(dFdx(spot), dFdy(spot)));
@@ -3767,10 +3834,10 @@ void main() {
     if (kind.x > 1.5) {
       // Dark gray green over concrete blocks, 40 by 20 cm, the paint thinning in the joints. Sampled from the photos of the east
       // side in the shade and from the green of the beach gate in the sun.
-      c = vec3(0.17, 0.23, 0.19);
+      c = vec3(0.23, 0.28, 0.245);
 #ifdef PLAIN
       float course = floor(face.y / 0.2), joint = max(abs(fract(face.y / 0.2) - 0.5), abs(fract(face.x / 0.4 + 0.5 * course) - 0.5));
-      c *= 1.0 - 0.18 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
+      c *= 1.0 - 0.2 * fine * smoothstep(0.45, 0.49, joint) * step(0.0, face.y);
 #endif
     }
 #ifdef PLAIN
@@ -3781,7 +3848,7 @@ void main() {
 #else
     vec3 along = vec3(facing.z, 0.0, -facing.x);
     // Painted blocks show their courses; the plastered walls are smooth.
-    c *= kind.x > 1.5 ? matter(${KINDS.block}, face, along, vec3(0.0, 1.0, 0.0), n).rgb : vec3(1.0 + 0.025 * finishedOnce(face, along, n, 0.7));
+    c *= kind.x > 1.5 ? mix(vec3(1.0), matter(${KINDS.block}, face, along, vec3(0.0, 1.0, 0.0), n).rgb, 0.4) : vec3(1.0 + 0.025 * finishedOnce(face, along, n, 0.7));
     c = weather(c, face.x, face.y, kind.z, hash(vec2(kind.y, 7.0)));
 #endif
   }
