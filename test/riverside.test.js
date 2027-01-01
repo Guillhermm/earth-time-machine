@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DETAIL_ROLE, LEAF_CARD } from '../src/city/detail.js';
+import { DETAIL_ROLE, LEAF_CARD, LOOSE } from '../src/city/detail.js';
 import { RIVERSIDE } from '../src/city/riverside.js';
 
 const corners = (flat) => Array.from({ length: flat.length / 10 }, (_, i) => flat.slice(i * 10, i * 10 + 10));
@@ -25,7 +25,7 @@ test('the meadow is bent blades of unequal height that stay between its two dist
 test('the thicket stands on many thin trunks under a wide crown of leaves', () => {
   const tree = made('thicket', { path: [[0, 0]], up: 8, round: 4 });
   const wood = tree.filter((c) => c[9] < LEAF_CARD);
-  const leaves = tree.filter((c) => c[9] >= LEAF_CARD);
+  const leaves = tree.filter((c) => c[9] >= LEAF_CARD && c[9] < LOOSE);
   assert.ok(wood.some((c) => c[1] < 0.1) && wood.every((c) => Math.hypot(c[0], c[2]) < 5.5));
   assert.ok(leaves.every((c) => c[1] > 2.4));
   assert.ok(leaves.filter((c) => Math.hypot(c[0], c[2]) < 2).length > leaves.length / 5, 'dense at the middle');

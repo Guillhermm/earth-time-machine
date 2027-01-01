@@ -7,7 +7,7 @@ import { toWorld } from '../src/city/camera.js';
 import { landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { streetscape } from '../src/city/street.js';
-import { DETAIL, LEAF_CARD, card, crownLeaves } from '../src/city/detail.js';
+import { DETAIL, LEAF_CARD, LOOSE, card, crownLeaves } from '../src/city/detail.js';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 const placed = placeLandmarks(read('landmarks.json'), read('city.json'));
@@ -267,7 +267,7 @@ test('the plants are gathered again for any change of the year, so none lags beh
 test('a sown crown has the very leaves of a card crown: flowers by the bough, deep shade, share, skipped and far ones', () => {
   const item = { kind: 'crowns', path: [[0, 0], [9, 0], [18, 0]], up: 4, round: 2, cards: 120, leaf: 0.3, color: [0.17, 0.3, 0.08], flower: [[0.57, 0.28, 0.31], [0.66, 0.39, 0.4]], share: 0.58, deep: true, skip: [1], behind: [2] };
   const drawn = DETAIL.crowns(item);
-  const cards = drawn.filter((_, i) => drawn[i - (i % 10) + 9] >= LEAF_CARD);
+  const cards = drawn.filter((_, i) => drawn[i - (i % 10) + 9] >= LEAF_CARD && drawn[i - (i % 10) + 9] < LOOSE);
   assert.deepEqual(crownLeaves(item).flatMap(({ at, size, kind, tone, n }) => card(at, size, kind, tone, n)), cards);
   assert.equal(crownLeaves(item).length, 120 + 24);
 });

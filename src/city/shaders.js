@@ -3,7 +3,7 @@ import { LEANING, LEDGE_DROWNED, LEDGE_SOIL, OPEN_ALMOND } from './landmarks.js'
 import { HANDOVER, PICKED, SHRUB } from './grove.js';
 import { LANES, WOODS } from './trees.js';
 import { SAND } from './sand.js';
-import { DETAIL_ROLE, LOOSE, STREWN } from './detail.js';
+import { DETAIL_ROLE, FOOT_TOP, LOOSE, STREWN } from './detail.js';
 import { LIGHT } from './light.js';
 import { groundLight, maskLight } from './groundmask.js';
 import { KINDS, MATERIALS } from './materials.js';
@@ -3070,7 +3070,7 @@ vec3 trodden(vec3 dye, vec2 q, float near) {
   return dye * (0.9 + 0.2 * noise(q * 2.3) + near * 0.34 * (noise(q * 23.0) - 0.5)) * dampEarth(q);
 }
 // Damp, runs, chips and the shade of the corner with the ground on a wall; soot and lichen on clay.
-vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float mid, bool flat_) {
+vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, vec3 n, float grain, float mid, bool flat_) {
   float h = p.y - heightAt(p.xz);
   vec3 grime = vec3(0.24, 0.21, 0.15);
   // Whitewash and pale paint give back more light than the sums below allow them on a face turned from the sun.
@@ -3079,8 +3079,19 @@ vec3 weathered(vec3 c, vec3 base, float kind, vec2 q, vec3 p, float grain, float
     // Fired clay: soot and lichen in blots over the tone of each tile.
     // Faded out with distance, or the soot of many tiles runs together into dark clouds.
     c = mix(c, vec3(0.2, 0.18, 0.15), 0.55 * mid * smoothstep(0.52, 0.8, noise(p.xz * 6.0 + p.y)) * noise(p.xz * 29.0));
+#ifdef PLAIN
     // Specks no wider than a tile: broader ones cross the courses as flat patches with a hard rim.
     return mix(c, vec3(0.52, 0.53, 0.42), 0.3 * smoothstep(0.62, 0.86, noise(p.xz * 24.0 + p.y * 7.0)) * smoothstep(0.45, 0.75, noise(p.xz * 5.0 + 4.0)) * mid);
+#else
+    // Lichen and moss, soft at every edge, where the sun leaves the clay damp. The noise is laid on the world as it stands:
+    // turned by each pixel's own normal, coordinates this far from the origin land anywhere and speckle the roof.
+    vec2 at = mod(p.xz, 512.0) + vec2(0.0, p.y * 1.7);
+    float damp = 1.0 - smoothstep(0.1, 0.7, dot(n, sun));
+    float soft = 0.45 * noise(at * 1.6 + 31.0) + 0.35 * noise(at * 6.0 + 5.0) + 0.2 * noise(at * 19.0);
+    float old = smoothstep(0.36, 0.76, soft + 0.2 * damp) * mid;
+    c *= mix(vec3(1.0), vec3(0.6, 0.66, 0.54), 0.65 * old);
+    return mix(c, vec3(0.5, 0.52, 0.41), 0.24 * old * smoothstep(0.45, 0.85, noise(at * 27.0)));
+#endif
   }
   // Beaten sand (lane.js) has its damp and its tracks in its own colors.
   // Old concrete: the pebbles of its mix worn bare, pits, and hairline cracks that wander.
@@ -3249,6 +3260,37 @@ vec3 fieldstone(vec3 base, vec3 p, inout vec3 n, bool jointed) {
   return mix(far, c, near);
 #endif
 }
+#ifndef PLAIN
+// The lower edge of a clay tile. The mesh says only how far down its tile a spot lies, in the fraction of its role: near the
+// eye the edge is cut to an arc there, gets a worn band a centimeter wide and throws shade on the tile it rides on. Returns
+// what to multiply the clay by and how much of the pale of a worn edge to add.
+// It takes the ray from the eye, not the spot: the slopes of coordinates some kilometers from the origin are mostly
+// rounding, which speckles the whole roof.
+vec2 tileLip(vec3 ray, vec3 n, float kind) {
+  if (abs(kind - ${(DETAIL_ROLE.tile + 0.125).toFixed(3)}) > 0.13) return vec2(1.0, 0.0);
+  float t = (kind - ${DETAIL_ROLE.tile.toFixed(1)}) * 4.0, close_ = 1.0 - smoothstep(8.0, 12.0, length(ray));
+  vec3 px = dFdx(ray), py = dFdy(ray), face = cross(px, py);
+  vec2 run = vec2(dFdx(kind), dFdy(kind)) * 4.0;
+  // The channels and the sheet a slope becomes afar have no edge: the fraction does not change over them.
+  if (close_ <= 0.0 || abs(run.x) + abs(run.y) < 1e-5) return vec2(1.0, 0.0);
+  vec3 g = (cross(py, face) * run.x + cross(face, px) * run.y) / max(dot(face, face), 1e-20);
+  float per = max(length(g), 1e-4);
+  // How far round the tile, from the normal it was given: nothing at the crown, one at either side.
+  float u = clamp(dot(n, normalize(cross(face, g))) / 0.66, -1.0, 1.0);
+  // What is solid is drawn by programs that discard nothing, so the outline is the mesh's and only the light is shaped here.
+  float left = (1.0 - t) / per;
+  // A thin soft light just inside the edge, gone before the sides, where it would end in a spike.
+  float soft = max(fwidth(left), 0.003);
+  float worn = smoothstep(0.0, soft, left) * (1.0 - smoothstep(0.004, 0.006 + soft, left)) * (1.0 - smoothstep(0.35, 0.85, abs(u)));
+  float under = 1.0 - smoothstep(0.035, 0.085, t / per);
+  return vec2(1.0 - 0.55 * under * close_, worn * close_);
+}
+#else
+// The light form keeps the straight lip.
+vec2 tileLip(vec3 ray, vec3 n, float kind) {
+  return vec2(1.0, 0.0);
+}
+#endif
 vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   float under = -1.0;
 #ifndef FLOOR
@@ -3283,7 +3325,7 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
   if (abs(kind - 16.4375) < 0.03) c = flaked(c, q, pixel);
   if (!flat_ && under > -0.5) c = streaked(c, q, under);
 #endif
-  return weathered(c, base, kind, q, p, grain, mid, flat_);
+  return weathered(c, base, kind, q, p, n, grain, mid, flat_);
 }
 // Asphalt with the white lines of slanted parking spaces, from the middle of the lawn outward.
 vec3 parking(vec2 q) {
@@ -3396,7 +3438,8 @@ void main() {
   if (dye.a > 21.1) {
     // A stem of a street plant, its color the angle round it, the meters up it and its radius. Going round a circle leaves no
     // seam, and the circle grows with the girth, so the cracks stay some millimeters apart on a twig and on a trunk.
-    float turn = dye.r, up = dye.g, girth = dye.b;
+    float turn = dye.r, up = dye.g, girth = abs(dye.b);
+    bool footing = dye.b < 0.0;
     vec2 ring = vec2(cos(turn), sin(turn)) * clamp(girth * 230.0, 2.0, 24.0);
     float pixel = fwidth(up), fine = 1.0 - smoothstep(0.004, 0.014, pixel), near = 1.0 - smoothstep(0.0015, 0.005, pixel);
     // Cracks run long up the stem; rings cross it every few centimeters, broken; lenticels are short pale dashes.
@@ -3419,23 +3462,29 @@ void main() {
     c = mix(c, vec3(0.56, 0.50, 0.40), 0.45 * lenticel + 0.3 * lip);
     c = mix(c, vec3(0.13, 0.095, 0.065), 0.8 * scar);
     c = mix(c, vec3(0.54, 0.57, 0.46), 0.5 * lichen);
-    // Moss and damp where it leaves the soil.
-    float damp = 1.0 - smoothstep(0.02, 0.3, local.y);
-    c = mix(c, vec3(0.16, 0.21, 0.08), damp * smoothstep(0.35, 0.65, noise3(vec3(ring * 0.9, up * 60.0))));
+    // Damp climbs it unevenly from the soil, mossy in places, and rain splashes earth on its foot.
+    float climbed = (footing ? up + ${FOOT_TOP.toFixed(2)} : local.y) - 0.16 * (noise(ring * 1.3 + 5.0) - 0.5);
+    float damp = 1.0 - smoothstep(0.04, 0.34, climbed);
+    c = mix(c, vec3(0.2, 0.24, 0.1), 0.7 * damp * smoothstep(0.45, 0.75, noise3(vec3(ring * 0.9, up * 60.0))));
+    c = mix(c, vec3(0.4, 0.3, 0.19), (1.0 - smoothstep(0.08, 0.22, climbed)) * smoothstep(0.3, 0.7, noise3(vec3(ring * 2.3, up * 70.0))));
+    // Wet where it meets the heaped soil.
+    if (footing) c *= 1.0 - 0.42 * (1.0 - smoothstep(0.05, 0.12, climbed));
     float height = 0.0012 * rim + 0.0007 * lenticel + (0.0006 * grain) * fine - 0.0022 * crack;
     vec3 dx = dFdx(ray), dy = dFdy(ray), own = normalize(cross(dx, dy));
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
     float det = dot(dx, r1);
     vec3 lit = normalize(abs(det) * n - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
     // One side in the sun and the other well out of it.
-    c *= mix(0.6, 1.0, 1.0 - damp) * (0.46 + 0.08 * lit.y + 0.72 * max(dot(lit, sun), 0.0));
+    c *= mix(0.82, 1.0, 1.0 - damp) * (0.46 + 0.08 * lit.y + 0.72 * max(dot(lit, sun), 0.0));
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
     return;
   }
 #endif
   if (dye.a > 15.5) {
     vec3 smooth_ = n;
+    vec2 edge = tileLip(ray, n, dye.a);
     vec3 c = detailed(dye.rgb, dye.a, spot, n);
+    c = mix(c * edge.x, c * 1.18 + 0.03, edge.y);
     // The maps are read with the face's own normal, so the grain does not speckle the shadow.
     c *= lightOn(spot, n, dot(smooth_, sun) > 0.0 ? sunAt(spot, smooth_) : 0.0);
     color = vec4(hazed(shaded(c, spot, 0.26), spot), 1.0);
