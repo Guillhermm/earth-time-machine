@@ -427,12 +427,17 @@ const tinshed = ({ path: [a, b, c, d], tall, rise = 1.1, base = 5.2, color, shee
 
 // A light roof of sheet hung out from a wall that runs from a to b, to the left of that walk: rafters and two purlins under
 // the sheet, a beam along its edge and iron struts back to the wall.
-const awning = ({ path: [a, b], out, tall, rise = 0.35, color, light = false }) => {
+const awning = ({ path: [a, b], out, tall, rise = 0.35, color, posts = false, light = false }) => {
   const F = front(a, b);
   const rafters = Math.max(2, Math.round(F.long / 1.1) + 1);
   const under = (k) => tall + rise * (1 - k) - 0.1;
   return [
     ...sheetSlope(F, 0, F.long, [0, tall + rise], [out, tall], color, 41, light),
+    // A roof too wide to hang from its wall stands on iron posts at both edges.
+    ...(posts ? many(Math.round(F.long / 4) + 1, (i) => {
+      const s = 0.1 + (i * (F.long - 0.2)) / Math.round(F.long / 4);
+      return [0.05, out].flatMap((o) => F.bar([[s, o, -0.3, 0.07], [s, o, under(o / out), 0.06]], 6, IRON));
+    }) : []),
     ...F.block(0, F.long, out - 0.04, out + 0.04, tall - 0.16, tall - 0.02, IRON),
     ...[0.08, 0.55].flatMap((k) => F.bar([[0, out * k, under(k), 0.035], [F.long, out * k, under(k), 0.035]], 4, IRON)),
     ...many(rafters, (i) => {

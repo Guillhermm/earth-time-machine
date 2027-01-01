@@ -8,7 +8,7 @@ import { shareChunks } from '../src/city/cull.js';
 import { PLANT, arrange, gather, shapeOf } from '../src/city/sward.js';
 import { DETAIL_ROLE } from '../src/city/detail.js';
 import { BRIDGE_VERTEX, LANDMARK_FRAGMENT, ROAD_VERTEX } from '../src/city/shaders.js';
-import { SURFACE } from '../src/city/street.js';
+import { SURFACE, streetscape } from '../src/city/street.js';
 import { expand } from './glsl.js';
 
 const at = (name) => new URL(`../data/city/caraguatatuba/${name}`, import.meta.url);
@@ -214,7 +214,10 @@ test('where the road turns away at a bridge the asphalt breaks up into sand and 
 
 test('no surface or role comes near the role of the asphalt', () => {
   // street.js adds up to 16 m of wall, in 64ths, to the role of a surface.
-  Object.values(SURFACE).forEach((role) => assert.ok(ASPHALT < role - 0.05 || ASPHALT > role + 0.3, `${role}`));
+  // Asphalt is a surface of the streets too, of this very role, and takes no addition however high the piece.
+  Object.entries(SURFACE).filter(([name]) => name !== 'asphalt').forEach(([, role]) => assert.ok(ASPHALT < role - 0.05 || ASPHALT > role + 0.3, `${role}`));
+  const { body } = streetscape({ items: [{ kind: 'panel', path: [[0, 0], [4, 0]], high: 12, color: [0.5, 0.5, 0.5], surface: 'asphalt' }] });
+  assert.ok(body.length > 0 && Array.from({ length: body.length / 10 }, (_, i) => body[i * 10 + 9]).every((role) => role === ASPHALT));
   Object.entries(DETAIL_ROLE).filter(([name]) => name !== 'asphalt').forEach(([name, role]) => assert.ok(Math.abs(role - ASPHALT) > 0.2, name));
 });
 

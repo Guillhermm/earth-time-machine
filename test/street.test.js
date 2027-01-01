@@ -114,6 +114,14 @@ const footprints = (sheds, rows) => [...sheds, ...rows.filter((r) => r.path.leng
   return [[a[0] + u * deep, a[1] + v * deep], [b[0] + u * deep, b[1] + v * deep], [b[0] - u * deep, b[1] - v * deep], [a[0] - u * deep, a[1] - v * deep]];
 })];
 
+// A block of flats and a porch roof stand on the line of their front, so their ground is that line carried back or out.
+const carried = (list, by) => list.map((i) => {
+  const [[x, z], [u, v]] = i.path;
+  const long = Math.hypot(u - x, v - z);
+  const [dx, dz] = [((v - z) / long) * by(i), (-(u - x) / long) * by(i)];
+  return [[x, z], [u, v], [u + dx, v + dz], [x + dx, z + dz]];
+});
+
 test('the estimated blocks give way to the modeled sheds, from 2021 on, and nothing else does', () => {
   const rows = numbers('buildings.bin');
   const spots = Array.from({ length: rows.length / 8 }, (_, i) => [(rows[i * 8] / 65535) * city.width, (rows[i * 8 + 1] / 65535) * city.depth]);
@@ -121,7 +129,8 @@ test('the estimated blocks give way to the modeled sheds, from 2021 on, and noth
   assert.ok(yards.length > 0);
   yards.forEach(({ from }) => assert.ok(from > 2000 && from <= 2026));
   const sheds = items('shed').map((s) => s.path);
-  const built = ['tinshed', 'skillion'].flatMap(items).map((s) => s.path);
+  const built = [...['tinshed', 'skillion'].flatMap(items).map((s) => s.path),
+    ...carried(items('tenement'), (i) => -i.deep), ...carried(items('awning'), (i) => i.out)];
   const years = goneYears(rows, city, yards);
   const gone = spots.filter((_, i) => years[i]);
   assert.ok(gone.length >= 4);
@@ -292,7 +301,8 @@ test('a street that stands where blocks were is swapped with them by distance, t
 test('each swapped street hides the blocks under its own sheds, so it never leaves them to another', () => {
   modeled.forEach((s) => {
     const sheds = of(s.id, 'shed').map((i) => i.path);
-    const built = ['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path);
+    const built = [...['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path),
+      ...carried(of(s.id, 'tenement'), (i) => -i.deep), ...carried(of(s.id, 'awning'), (i) => i.out)];
     const own = new Set(hidden([s]));
     own.forEach((i) => assert.ok([...footprints(sheds, [...of(s.id, 'villa'), ...of(s.id, 'flats')]), ...built].some((ring) => inside(spots[i], ring) || distance(spots[i], [...ring, ring[0]]) < 6), `${s.id} hides ${spots[i]}`));
     spots.forEach((p, i) => { if (sheds.some((ring) => inside(p, ring))) assert.ok(own.has(i), `${s.id} stands on ${p}`); });
@@ -2563,6 +2573,16 @@ test('each of the two streets of the school block weighs under 20 MB, meshes and
   });
 });
 
+test('each stretch of João Manoel weighs under 20 MB, meshes and shapes together', () => {
+  const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+  for (const id of ['tabatingaJoaoManoelSul', 'tabatingaJoaoManoelNorte']) {
+    const one = streets.find((s) => s.id === id);
+    const meshes = weigh(Object.values(landmarkShapes(one)).flat());
+    const shapes = weigh([...new Set(sow([one]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+    assert.ok(one.sown && meshes + shapes < 20e6, `${id}: ${meshes} ${shapes}`);
+  }
+});
+
 test('each of the two streets of the road past the last bend weighs under 20 MB, meshes and shapes together', () => {
   const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
   ['tabatingaLeste', 'tabatingaLesteRua'].forEach((id) => {
@@ -2851,6 +2871,129 @@ test('no street lays on its floor a surface the floor program leaves out', () =>
   }
 });
 
+// Whether the straight line from p to q goes through a triangle of the mesh.
+const pierces = (mesh, p, q) => {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const d = sub(q, p);
+  for (let i = 0; i < mesh.length; i += 30) {
+    const [a, b, c] = [0, 10, 20].map((k) => [mesh[i + k], mesh[i + k + 1], mesh[i + k + 2]]);
+    const [e, f] = [sub(b, a), sub(c, a)];
+    const h = cross(d, f);
+    const det = dot(e, h);
+    if (Math.abs(det) < 1e-9) continue;
+    const s = sub(p, a);
+    const u = dot(s, h) / det;
+    const g = cross(s, e);
+    const v = dot(d, g) / det;
+    const t = dot(f, g) / det;
+    if (u >= 0 && v >= 0 && u + v <= 1 && t >= 0 && t <= 1) return true;
+  }
+  return false;
+};
+
+test('every warehouse and house of João Manoel is closed under its roof, ends and back as the front', () => {
+  const list = json('landmarks.json');
+  const streets = placed.filter((_, i) => list[i].id.startsWith('tabatingaJoaoManoel'));
+  let sheds = 0;
+  for (const one of streets) {
+    const mesh = streetscape(one).body;
+    for (const { path: [a, b], half, tall } of one.items.filter((i) => i.kind === 'gable')) {
+      sheds += 1;
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [dx, dz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+      const at = (s, out, y) => [a[0] + dx * s - dz * out, y, a[1] + dz * s + dx * out];
+      // Just inside the ends, and on each side of the ridge.
+      const walls = [
+        ...[-1, 1].flatMap((side) => [0.15, 0.5, 0.85].map((k) => [[long * k, side * (half - 0.7)], [long * k, side * (half + 0.7)]])),
+        ...[[0, -1], [long, 1]].flatMap(([s, way]) => [-0.6, 0, 0.6].map((k) => [[s - way * 0.7, half * k], [s + way * 0.7, half * k]])),
+      ];
+      for (const y of [1, tall - 0.12]) {
+        for (const [from, to] of walls) assert.ok(pierces(mesh, at(...from, y), at(...to, y)), `open at ${y} from ${from} to ${to}`);
+      }
+    }
+  }
+  assert.ok(sheds >= 5);
+});
+
+test('an awning stands on posts only when asked, and a bollard takes its color and height', () => {
+  const awning = { path: [[0, 0], [8, 0]], out: 3, tall: 3, color: [0.3, 0.3, 0.3] };
+  const low = (mesh) => Array.from({ length: mesh.length / 10 }, (_, i) => mesh[i * 10 + 1]).filter((y) => y < 0).length;
+  assert.equal(low(ALLEY.awning(awning)), 0);
+  assert.ok(low(ALLEY.awning({ ...awning, posts: true })) >= 6 * 6);
+  const yellow = [0.85, 0.66, 0.08];
+  const mesh = streetscape({ items: [{ kind: 'bollards', path: [[0, 0], [10, 0]], every: 4, tall: 1.15, color: yellow }] });
+  const corners = Array.from({ length: mesh.body.length / 10 }, (_, i) => mesh.body.slice(i * 10, i * 10 + 10));
+  assert.ok(Math.abs(Math.max(...corners.map((v) => v[1])) - 1.15) < 1e-4);
+  assert.ok(corners.every((v) => yellow.every((c, k) => Math.abs(v[6 + k] - c) < 1e-4)));
+});
+
+test('what is painted or worn on the walls of João Manoel lies 0 to 5 cm in front of the face of its wall', () => {
+  const list = json('landmarks.json');
+  for (const one of placed.filter((_, i) => list[i].id.startsWith('tabatingaJoaoManoel'))) {
+    const walls = one.items.filter((i) => i.kind === 'limewall' || i.kind === 'rendered').map(({ kind, path: [a, b] }) => {
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return { a, long, dir: [(b[0] - a[0]) / long, (b[1] - a[1]) / long], face: kind === 'limewall' ? 0.11 : 0.1 };
+    });
+    const worn = one.items.map((item, i) => [item, i]).filter(([item]) => ['weathered', 'spalls', 'scrawl', 'emblem'].includes(item.kind));
+    const seen = new Set();
+    for (const [item, i] of worn) {
+      const mesh = streetscape({ items: [item], x: one.x, z: one.z }).body;
+      // A patch that would pass the end of a short piece is left out, and the piece may then show nothing.
+      if (mesh.length) seen.add(item.kind);
+      for (let k = 0; k < mesh.length; k += 10) {
+        const [x, z] = [mesh[k], mesh[k + 2]];
+        const on = walls.some(({ a, long, dir: [dx, dz], face }) => {
+          const along = (x - a[0]) * dx + (z - a[1]) * dz;
+          const out = (x - a[0]) * dz - (z - a[1]) * dx;
+          return along > -0.06 && along < long + 0.06 && out > face - 1e-3 && out < face + 0.05;
+        });
+        assert.ok(on, `${i} ${item.kind} leaves its wall at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+      }
+    }
+    assert.ok(seen.has('weathered') && seen.size >= 2, `${[...seen]}`);
+  }
+});
+
+test('the end of a worn paving breaks into crumbs that grow fewer and smaller, and its tone runs toward the road it meets', () => {
+  const end = { kind: 'thinout', path: [[0, 0], [9, 0]], width: 8, color: [0.4, 0.4, 0.4], y: 0.11 };
+  const { floor } = streetscape({ items: [end] });
+  const count = (from, to) => Array.from({ length: floor.length / 10 }, (_, i) => floor[i * 10]).filter((x) => x >= from && x < to).length;
+  assert.ok(count(0, 3) > 2 * count(6, 9) && count(6, 11) > 0);
+  const paving = { kind: 'paving', path: [[0, 0], [10, 0], [20, 0]], width: 8, color: [0.5, 0.5, 0.5], to: [0.2, 0.2, 0.2], surface: 'asphalt', y: 0.11 };
+  const laid = streetscape({ items: [paving] }).floor;
+  const tone = (x) => { const own = Array.from({ length: laid.length / 10 }, (_, i) => i * 10).filter((i) => Math.abs(laid[i] - x) < 0.5 && Math.abs(laid[i + 2]) < 2); return own.reduce((sum, i) => sum + laid[i + 6], 0) / own.length; };
+  assert.ok(tone(0) > 0.42 && tone(20) < 0.25);
+});
+
+test('rubbish bags sit on the ground and no higher than a person’s knee and hip', () => {
+  const body = streetscape({ items: [{ kind: 'bags', path: [[0, 0]] }] }).body;
+  const heights = Array.from({ length: body.length / 10 }, (_, i) => body[i * 10 + 1]);
+  assert.ok(Math.min(...heights) >= 0 && Math.max(...heights) > 0.6 && Math.max(...heights) < 1.1);
+});
+
+test('no wall or roof of João Manoel stands inside a shed or under a roof of another street', () => {
+  const ours = streets.filter((s) => s.id.startsWith('tabatingaJoaoManoel'));
+  const solids = ours.flatMap((s) => s.items.flatMap((item) => {
+    const half = item.kind === 'gable' ? item.half : ['limewall', 'rendered'].includes(item.kind) ? 0.12 : 0;
+    if (!half) return [];
+    const [a, b] = item.path.map(([x, z]) => [s.x + x, s.z + z]);
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [{ a, dir: [(b[0] - a[0]) / long, (b[1] - a[1]) / long], long, half, top: item.kind === 'gable' ? item.tall + item.rise : item.high }];
+  }));
+  const near = ([x, z]) => solids.some(({ a }) => Math.hypot(x - a[0], z - a[1]) < 60);
+  const others = streets.filter((s) => !ours.includes(s)).flatMap((s) => s.items
+    .filter((item) => ['shed', 'gable'].includes(item.kind) && item.path.some(([x, z]) => near([s.x + x, s.z + z])))
+    .flatMap((item) => corners(shaped(item).body).map(([x, y, z]) => [s.x + x, y, s.z + z, `${s.id} ${item.kind}`])));
+  assert.ok(solids.length > 40 && others.length > 100);
+  const crossed = new Set(solids.flatMap(({ a, dir, long, half, top }) => others.filter(([x, y, z]) => {
+    const [u, v] = [(x - a[0]) * dir[0] + (z - a[1]) * dir[1], -(x - a[0]) * dir[1] + (z - a[1]) * dir[0]];
+    return y > 1.5 && y < top && u > 0.08 && u < long - 0.08 && Math.abs(v) < half - 0.08;
+  }).map((p) => p[3])));
+  assert.deepEqual([...crossed], []);
+});
+
 test('inside its foot a trunk runs straight to the ground, its top ring within it and no bend folding it back', () => {
   for (let seed = 0; seed < 120; seed++) {
     // A crown's trunk with its fork, and one of a thicket, leaning.
@@ -2871,6 +3014,14 @@ test('inside its foot a trunk runs straight to the ground, its top ring within i
       }
     }
   }
+});
+
+test('a trunk standing by the edge of a raised floor neither runs on under it nor reaches past it', () => {
+  const trunk = [[0, -0.2, 0, 0.12], [0, 2, 0, 0.08]];
+  const wood = (edge) => corners(stem(trunk, 5, { sides: 7, ground: 0.29, lie: (x) => (x > edge ? 0 : 0.29) })).filter((c) => c[9] === DETAIL_ROLE.bark);
+  assert.ok(Math.min(...wood(0.2).map((c) => c[1])) > 0.29 - 0.1, 'nothing to be seen under the floor');
+  assert.ok(wood(0.2).every((c) => c[0] < 0.22), 'the roots end at the edge');
+  assert.ok(Math.min(...wood(0.05).map((c) => c[1])) < -0.15, 'past the edge the stem goes down to the terrain');
 });
 
 test('no root, soil, grass or dead leaf of a tree on a real street hangs over the edge of a raised floor', () => {
