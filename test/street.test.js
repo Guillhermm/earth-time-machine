@@ -428,6 +428,11 @@ const halfFor = (r) => {
   const own = narrows.find(([s, i]) => i.path.slice(1).some((b, k) => away([mid[0] - s.x, mid[1] - s.z], i.path[k], b) < 1));
   return own ? own[1].width / 2 : r.half;
 };
+// Where a track was laid over a road of the map there is no asphalt left: what grows along its edge is on earth.
+const tracked = (r) => {
+  const mid = [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2];
+  return streets.some((s) => s.items.some((i) => i.kind === 'track' && i.path.slice(1).some((b, k) => away([mid[0] - s.x, mid[1] - s.z], i.path[k], b) < 1)));
+};
 const onto = ([x, , z], margin) => near.get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)?.find((r) => away([x, z], r.a, r.b) < halfFor(r) + margin);
 const BUILDINGS = ['flats', 'shed', 'panel', 'lean', 'hut', 'tables', 'villa', 'villaShell'];
 
@@ -984,7 +989,7 @@ test('no leaf, blade of grass or stem reaches over the asphalt of a road of the 
   const green = ['creeper', 'meadow', 'thicket', 'palms', 'grass', 'shrubs', 'crowns', 'foliage', 'bloom', 'areca', 'verge', 'foot', 'lot'];
   const over = streets.flatMap((s) => s.items.filter((i) => green.includes(i.kind)).flatMap((item) => {
     const at = { ...item, path: item.path.map(([a, b]) => [s.x + a, s.z + b]) };
-    const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60));
+    const close = roads.filter((r) => at.path.some((p) => away(p, r.a, r.b) < 60) && !tracked(r));
     const deep = corners(stood(s, shaped(item).body)).filter((c) => c[1] < 2.5)
       .reduce((worst, c) => close.reduce((w, r) => Math.max(w, halfFor(r) - away([c[0], c[2]], r.a, r.b)), worst), 0);
     return deep > 0.02 ? [`${s.id} ${item.kind} ${deep.toFixed(2)}`] : [];

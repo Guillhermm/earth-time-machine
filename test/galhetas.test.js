@@ -5,6 +5,7 @@ import { GALHETAS, GALHETAS_FLOOR, profile } from '../src/city/galhetas.js';
 import { landmarkMesh, landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
+import { STREWN } from '../src/city/detail.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 const corners = (list) => Array.from({ length: list.length / 10 }, (_, i) => list.slice(i * 10, i * 10 + 10));
@@ -68,13 +69,30 @@ test('the stone base stands proud of the painted wall on the side of the street'
   assert.ok(base.grain && base.path.every((p) => out(p) > 0.13 && out(p) < 0.2), base.path.map(out).join(' '));
 });
 
-test('no map road is drawn where the track turns the corner toward the bridge road', () => {
+
+test('the thinned edges and the faded ends of the track come down to the ground', () => {
+  const made = corners(GALHETAS_FLOOR.track({ path: [[0, 0], [20, 0]], half: 3, fade: [true, true], light: true }));
+  const thinned = made.filter((c) => c[9] === STREWN.soil);
+  assert.ok(thinned.length > 100 && thinned.every((c) => c[1] < 0.02), `${Math.max(...thinned.map((c) => c[1]))}`);
+  // In the middle it stands at the height of a floor, and at both ends it is down.
+  assert.ok(made.filter((c) => Math.abs(c[0] - 10) < 0.6 && Math.abs(c[2]) < 2).every((c) => c[1] > 0.25));
+  assert.ok(made.filter((c) => c[0] < 0.01 || c[0] > 19.99).every((c) => c[1] < 0.02));
+});
+
+test('the floor of the track covers the map road where it turns the corner toward the bridge road', () => {
   const [, road] = street;
-  const cleared = road.items.filter((i) => i.kind === 'clearing');
-  assert.equal(cleared.length, 2);
-  const corner = cleared[1].path;
-  // It reaches back to where the track begins and on past the end of the other street's paving.
-  const track = road.items.find((i) => i.kind === 'track').path;
-  assert.ok(Math.hypot(corner[0][0] - track[0][0], corner[0][1] - track[0][1]) < 0.5);
-  assert.ok(Math.hypot(corner.at(-1)[0] - track[0][0], corner.at(-1)[1] - track[0][1]) > 40);
+  const [, corner] = road.items.filter((i) => i.kind === 'clearing');
+  const floor = (landmarkShapes(road).floor ?? []).flatMap(({ points, order }) => Array.from({ length: order.length / 3 }, (_, t) => [0, 1, 2].map((k) => [points[order[t * 3 + k] * 10], points[order[t * 3 + k] * 10 + 2]])));
+  const covered = ([x, z]) => floor.some((t) => {
+    const turns = t.map(([ax, az], i) => (t[(i + 1) % 3][0] - ax) * (z - az) - (t[(i + 1) % 3][1] - az) * (x - ax));
+    return turns.every((v) => v >= -1e-6) || turns.every((v) => v <= 1e-6);
+  });
+  const bare = corner.path.slice(1).flatMap(([bx, bz], i) => {
+    const [ax, az] = corner.path[i];
+    const long = Math.hypot(bx - ax, bz - az);
+    const [ux, uz] = [(bx - ax) / long, (bz - az) / long];
+    return Array.from({ length: Math.ceil(long) }, (_, d) => [-2, -1, 0, 1, 2].map((out) => [ax + ux * d - uz * out, az + uz * d + ux * out])).flat();
+  }).filter((p) => !covered(p));
+  assert.ok(corner.path.length > 8);
+  assert.deepEqual(bare, []);
 });

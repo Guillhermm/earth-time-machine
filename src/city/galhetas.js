@@ -9,6 +9,8 @@ const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 const ease = (t) => t * t * (3 - 2 * t);
 // Just over the roads of the map, as the ground of lane.js.
 const GROUND = 0.272;
+// Just over the terrain, where the banked edges of a floor end.
+const LAID_ON = 0.005;
 
 // The height at s of a top given by points, going from each to the next in an easy curve.
 export const profile = (tops) => (s) => {
@@ -226,9 +228,17 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
       color = mix(color, mix([0.39, 0.27, 0.17], [0.23, 0.24, 0.12], patch), ease(Math.min(1, Math.max(0, (Math.abs(out) - (half - 1.8) - drift(px, pz)) / 0.9))));
       return { at: [px, y + 0.004 * drift(px * 3, pz * 3) - 0.008 * rut, pz], color: shade(color, 0.86 + 0.28 * drift(px * 5.3, pz * 5.3)) };
     };
-    const inner = Array.from({ length: across + 1 }, (_, j) => at(((j / across) * 2 - 1) * (j === 0 || j === across ? edge(j) : half * 0.94)));
-    const fringe = [-1, 1].map((way) => at(way * (edge(way < 0 ? 0 : across) + 0.35 + 0.5 * drift(x * 1.7 + way, z * 1.7))));
-    return { inner, fringe, share: shareAt(i) };
+    const share = shareAt(i);
+    // The floor stands a step over the bare ground, so where it thins out it is banked down to it, or it would hang there.
+    const banked = (v, part) => ({ ...v, at: [v.at[0], LAID_ON + (v.at[1] - LAID_ON) * part, v.at[2]] });
+    const inner = Array.from({ length: across + 1 }, (_, j) => at(((j / across) * 2 - 1) * (j === 0 || j === across ? edge(j) : half * 0.94)))
+      .map((v) => banked(v, Math.min(1, share * 2)));
+    const fringe = [-1, 1].map((way) => {
+      const from = edge(way < 0 ? 0 : across);
+      const reach = 0.45 + 0.5 * drift(x * 1.7 + way, z * 1.7);
+      return [banked(at(way * (from + reach * 0.5)), Math.min(0.7, share)), banked(at(way * (from + reach)), 0)];
+    });
+    return { inner, fringe, share };
   });
   const quadOf = (p, q, r, t) => [...lying([p, q, r]), ...lying([p, r, t])];
   return rows.slice(1).flatMap((row, i) => {
@@ -237,7 +247,10 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
     const held = (v, share) => (thin ? { ...v, share } : v);
     return [
       ...many(across, (j) => quadOf(held(was.inner[j], was.share), held(was.inner[j + 1], was.share), held(row.inner[j + 1], row.share), held(row.inner[j], row.share))),
-      ...[0, 1].flatMap((k) => quadOf({ ...was.inner[k * across], share: was.share }, { ...was.fringe[k], share: 0 }, { ...row.fringe[k], share: 0 }, { ...row.inner[k * across], share: row.share })),
+      ...[0, 1].flatMap((k) => {
+        const [a, b] = [was, row].map((r) => [{ ...r.inner[k * across], share: r.share }, { ...r.fringe[k][0], share: r.share * 0.7 }, { ...r.fringe[k][1], share: 0 }]);
+        return [0, 1].flatMap((j) => quadOf(a[j], a[j + 1], b[j + 1], b[j]));
+      }),
       // Dead leaves, seen as lying flat as the ground.
       ...(light || y > 0.275 ? [] : litter([along[i].x, along[i].z], half, 5, seed * 7 + i, y + 0.006, 0.4).map((v, k) => (k % 10 === 3 || k % 10 === 5 ? 0 : k % 10 === 4 ? 1 : v))),
     ];
@@ -252,7 +265,8 @@ const puddles = ({ path, size = 0.7, seed = 8, y = GROUND }) => path.flatMap(([x
   const r = size * (0.5 + 0.7 * luck(seed + k, 2));
   const ring = (scale, up, paint, share) => Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2;
-    const wobble = 0.35 + 0.9 * drift(Math.cos(a) * 2.2 + seed + k, Math.sin(a) * 2.2) + 0.28 * drift(Math.cos(a) * 7 + k, Math.sin(a) * 7 + seed);
+    // Broad, shallow bays: sharp lobes read as a star.
+    const wobble = 0.72 + 0.45 * drift(Math.cos(a) * 1.1 + seed + k, Math.sin(a) * 1.1) + 0.07 * drift(Math.cos(a) * 5 + k, Math.sin(a) * 5 + seed);
     const [u, v] = [Math.cos(a) * r * wobble * scale * 1.5, Math.sin(a) * r * wobble * scale * 0.75];
     const at = [x + u * Math.cos(turn) - v * Math.sin(turn), y + up, z + u * Math.sin(turn) + v * Math.cos(turn)];
     return { at, color: shade(paint, 0.85 + 0.35 * drift(at[0] * 6, at[2] * 6)), ...(share !== undefined && { share }) };
