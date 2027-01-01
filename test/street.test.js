@@ -2798,6 +2798,14 @@ test('inside its foot a trunk runs straight to the ground, its top ring within i
   }
 });
 
+test('a trunk standing by the edge of a raised floor neither runs on under it nor reaches past it', () => {
+  const trunk = [[0, -0.2, 0, 0.12], [0, 2, 0, 0.08]];
+  const wood = (edge) => corners(stem(trunk, 5, { sides: 7, ground: 0.29, lie: (x) => (x > edge ? 0 : 0.29) })).filter((c) => c[9] === DETAIL_ROLE.bark);
+  assert.ok(Math.min(...wood(0.2).map((c) => c[1])) > 0.29 - 0.1, 'nothing to be seen under the floor');
+  assert.ok(wood(0.2).every((c) => c[0] < 0.22), 'the roots end at the edge');
+  assert.ok(Math.min(...wood(0.05).map((c) => c[1])) < -0.15, 'past the edge the stem goes down to the terrain');
+});
+
 test('no root, soil, grass or dead leaf of a tree on a real street hangs over the edge of a raised floor', () => {
   for (const s of streets) {
     const trees = s.items.filter((i) => i.kind === 'crowns' || i.kind === 'thicket');

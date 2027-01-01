@@ -427,13 +427,21 @@ const FLARE = [[0.4, 0.76, 0], [0.29, 1.03, 0.02], [0.18, 1.08, 0.14], [0.09, 1.
 const BANKED = [[0.9, 0.047, 0.92], [1.5, 0.032, 0.54], [2.4, 0.006, 0.05]];
 // The same under many trunks at once, closed over the middle.
 const SHARED = [[0, 0.04, 0.9], [1.5, 0.03, 0.54], [2.4, 0.006, 0.05]];
+// How far out from a trunk something may reach and still lie on its floor: past a floor's edge it would stand as a dark
+// skirt down to the ground below.
+const held = (drop, cx, cz, a, far, least) => {
+  let reach = far;
+  while (reach > least && drop(cx + Math.cos(a) * reach, cz + Math.sin(a) * reach) < -0.05) reach = Math.max(least, reach - 0.02);
+  return reach;
+};
 export const soilHeap = ([cx, cz], r, seed, ground = 0, profile = SHARED, lie = undefined) => {
   const drop = dropOf(lie, ground);
   const heap = skin((u, v) => {
     const k = Math.min(1, Math.floor(v * 2)), t = v * 2 - k;
     const [far, h] = [0, 1].map((q) => profile[k][q] + (profile[k + 1][q] - profile[k][q]) * t);
     const [a, lift] = [u * Math.PI * 2, 0.5 + 0.8 * luck(seed, (Math.round(u * 18) % 18) + 190)];
-    const [x, z] = [cx + Math.cos(a) * r * far, cz + Math.sin(a) * r * far];
+    const out = held(drop, cx, cz, a, r * far, r * 0.9);
+    const [x, z] = [cx + Math.cos(a) * out, cz + Math.sin(a) * out];
     return [x, ground + h * (far ? lift : 1) + drop(x, z), z];
   }, 18, 2, [...SOIL_DAMP, STREWN.soil], (u, v) => 0.75 + 0.5 * luck(seed + Math.round(v * 2), Math.round(u * 18) % 18));
   for (let i = 0; i < heap.length; i += 10) {
@@ -444,7 +452,7 @@ export const soilHeap = ([cx, cz], r, seed, ground = 0, profile = SHARED, lie = 
 };
 // How far the floor has dropped below the one a tree stands on, where a foot reaches past the edge of it.
 const dropOf = (lie, ground) => (lie ? (x, z) => Math.min(0, lie(x, z) - ground) : () => 0);
-const foot = (centre, r, seed, ground, soil, lie) => {
+const foot = (centre, r, seed, ground, soil, lie, deepest = -1) => {
   const drop = dropOf(lie, ground);
   const many = 3 + (seed % 3);
   const around = 30;
@@ -453,7 +461,7 @@ const foot = (centre, r, seed, ground, soil, lie) => {
   const onColumn = (a, i) => Math.round((a + wander(i, 0.8)) / (Math.PI * 2 / around)) * (Math.PI * 2 / around) - wander(i, 0.8);
   const roots = Array.from({ length: many }, (_, i) => [onColumn(((i + 0.6 * luck(seed, i + 110)) / many) * Math.PI * 2, i), 0.6 + 0.6 * luck(seed, i + 115)]);
   // A root wanders as it leaves the trunk, so its ridge does not run out straight.
-  const lobe = (a, v = 0) => Math.max(...roots.map(([to, long], i) => long * Math.max(0, Math.cos(a - to - wander(i, v))) ** (12 + 30 * v * v)));
+  const lobe = (a, v = 0) => Math.max(...roots.map(([to, long], i) => long * Math.max(0, Math.cos(a - to - wander(i, v))) ** (8 + 14 * v * v)));
   const spread = (a, v) => {
     const k = Math.min(FLARE.length - 2, Math.floor(v * (FLARE.length - 1)));
     const t = v * (FLARE.length - 1) - k;
@@ -462,11 +470,14 @@ const foot = (centre, r, seed, ground, soil, lie) => {
   };
   const spot = (a, far, h) => {
     const [cx, , cz] = centre(ground + Math.max(0, h));
-    const [x, z] = [cx + Math.cos(a) * far, cz + Math.sin(a) * far];
-    // The roots follow the floor down over its edge; the wood above them stays round the trunk.
-    return [x, ground + h + drop(x, z) * Math.min(1, Math.max(0, (0.09 - h) / 0.07)), z];
+    const out = held(drop, cx, cz, a, far, Math.min(far, r));
+    const [x, z] = [cx + Math.cos(a) * out, cz + Math.sin(a) * out];
+    // Where even the bare stem stands past the edge, its foot goes down with the floor.
+    return [x, ground + Math.max(h, deepest) + drop(x, z) * Math.min(1, Math.max(0, (0.09 - h) / 0.07)), z];
   };
-  const wood = skin((u, v) => { const [h, far] = spread(u * Math.PI * 2, v); return spot(u * Math.PI * 2, far, h); }, around, FLARE.length - 1, [0, 0, 0, DETAIL_ROLE.bark]);
+  // Low down each column reaches its own distance, or the floor would meet the foot in long straight chords.
+  const ragged = (u, v) => 1 + 0.22 * Math.max(0, v - 0.5) * (luck(seed, (Math.round(u * around) % around) + 210) - 0.5) * 2;
+  const wood = skin((u, v) => { const [h, far] = spread(u * Math.PI * 2, v); return spot(u * Math.PI * 2, far * ragged(u, v), h); }, around, FLARE.length - 1, [0, 0, 0, DETAIL_ROLE.bark]);
   // The turn runs against the angle, as it does on the stem above.
   for (let i = 0; i < wood.length; i += 10) {
     const k = Math.floor(i / 60), corner = (i / 10) % 6;
@@ -508,13 +519,17 @@ export const stem = (path, seed, { sides = 5, fork = false, twigs = 0, kind = 0,
   // Inside its foot the stem runs straight on down into the ground, and sways only above it: swaying lower it would let
   // the foot's top show beside it, and a bend below the join would fold it back.
   const join = ground + 0.4;
-  const whole = flared ? [[x, y, z, r], [...above(join), r], ...bent.filter((p, i) => p[1] > join + 0.15 || i === bent.length - 1)]
+  // A raised floor has no face down its edge: from the low side one looks under it, and would see a stem that ran on
+  // down to the terrain. By an edge, one wholly on the floor stops just under it.
+  const covered = flared && lie && [0, 1, 2, 3, 4, 5, 6, 7].every((k) => Math.abs(lie(x + Math.cos((k * Math.PI) / 4) * 0.15, z + Math.sin((k * Math.PI) / 4) * 0.15) - ground) < 0.05);
+  const from = covered ? ground - 0.02 : y;
+  const whole = flared ? [[...above(from), r], [...above(join), r], ...bent.filter((p, i) => p[1] > join + 0.15 || i === bent.length - 1)]
     : [[x, y, z, r * 2.3], [...above(0.02), r * 1.6], [...above(0.12), r * 1.05], ...bent];
   const out = wooden(pointed(whole), sides);
   if (flared) {
     // The bark is measured from the floor on the stem as on the foot, or its grain would jump where one takes over.
-    for (let i = 7; i < out.length; i += 10) out[i] -= ground + FOOT_TOP - y;
-    out.push(...foot(above, r, seed, ground, soil, lie));
+    for (let i = 7; i < out.length; i += 10) out[i] -= ground + FOOT_TOP - from;
+    out.push(...foot(above, r, seed, ground, soil, lie, covered ? -0.02 : undefined));
   }
   if (fork) {
     const [px, py, pz, pr] = whole[flared ? 2 : 3];
