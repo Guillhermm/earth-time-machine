@@ -1,5 +1,5 @@
-import { DETAIL_ROLE, coat, front, luck, shade, tufts } from './detail.js';
-import { drift } from './lane.js';
+import { coat, front, luck, shade, tufts } from './detail.js';
+import { drift, mix, ramp, tinted } from './lane.js';
 import { ROADSIDE } from './roadside.js';
 import { plain, quad, tri } from './shapes.js';
 
@@ -11,16 +11,6 @@ const ALUMINUM = [0.47, 0.48, 0.5];
 const FRAME = [0.84, 0.85, 0.83];
 const RUST = [0.4, 0.24, 0.13];
 const GRIME = [0.33, 0.3, 0.26];
-
-const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-const ramp = (from, to, v) => Math.max(0, Math.min(1, (v - from) / (to - from)));
-
-// A quad whose corners each take their own color, so that wear runs across it instead of filling it.
-const tinted = (corners, colors, kind) => [[0, 1, 2], [0, 2, 3]].flatMap((three) => {
-  const made = tri(...three.map((i) => corners[i]), [...colors[three[0]], DETAIL_ROLE[kind]]);
-  three.forEach((corner, k) => colors[corner].forEach((v, c) => { made[k * 10 + 6 + c] = v; }));
-  return made;
-});
 
 // A roller shutter is a curtain of curved slats: each one throws its lower lip forward and leaves a shadowed groove under
 // the next. The foot takes splashes and rust, and what has struck it stays as a shallow dent.
@@ -117,9 +107,9 @@ const pier = (F, s0, s1, top, color, seed, light) => {
     const ring = Array.from({ length: 7 }, (_, k) => {
       const turn = (k / 7) * Math.PI * 2;
       const reach = r * (0.5 + luck(seed + i * 7 + k, 505));
-      return F.at(s + reach * Math.cos(turn), near + 0.003, y + reach * 1.3 * Math.sin(turn));
+      return F.at(s + reach * Math.cos(turn), near + 0.006, y + reach * 1.3 * Math.sin(turn));
     });
-    return ring.flatMap((p, k) => quad(F.at(s, near + 0.003, y), p, ring[(k + 1) % 7], F.at(s, near + 0.003, y), coat([0.58, 0.55, 0.5], 'concrete')));
+    return ring.flatMap((p, k) => quad(F.at(s, near + 0.006, y), p, ring[(k + 1) % 7], F.at(s, near + 0.006, y), coat([0.58, 0.55, 0.5], 'concrete')));
   }).flat();
   return [...body, ...splashed, ...flakes];
 };

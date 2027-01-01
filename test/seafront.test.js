@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SEAFRONT } from '../src/city/seafront.js';
 import { front } from '../src/city/detail.js';
+import { streetscape } from '../src/city/street.js';
 
 // A wall walked along x, so that how far a corner stands in front of it is minus its z.
 const path = [[0, 0], [20, 0]];
@@ -64,4 +65,41 @@ test('past the last shutter come two stone pillars taller than it, a gate betwee
   assert.ok(near.some((c) => c.y > 4.3 && c.s > 0.4 && c.s < 1.1) && near.some((c) => c.y > 3.4 && c.s > 3 && c.s < 3.6));
   assert.ok(near.some((c) => c.y > 3 && c.y < 3.4 && c.s > 1.5 && c.s < 2.5), 'sheets over the planks');
   assert.ok(SEAFRONT.gateway({ path, light: true }).length < SEAFRONT.gateway({ path }).length / 5);
+});
+
+// Two faces of different tones in one plane flicker as the eye moves. Only the faces toward the street or the lots are
+// looked at: where one piece butts against another the sides touch out of sight.
+test('no two faces of the front that look out share a plane in different tones', () => {
+  const list = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/landmarks.json', import.meta.url)));
+  const curve = list.find((e) => e.id === 'tabatingaSulCurva');
+  const meters = ([lon, lat]) => [(lon - curve.lon) * 111320 * Math.cos((curve.lat * Math.PI) / 180), (curve.lat - lat) * 110950];
+  const items = curve.items.slice(0, 6).map((i) => ({ ...i, path: i.path.map(meters) }));
+  assert.deepEqual(items.map((i) => i.kind), ['shed', 'garages', 'rear', 'coil', 'gateway', 'panel']);
+  const [a, b] = items[1].path;
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const across = [(b[1] - a[1]) / long, (a[0] - b[0]) / long];
+  const minus = (p, q) => p.map((v, i) => v - q[i]);
+  const cross = ([ax, ay, az], [bx, by, bz]) => [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+  const dot = (p, q) => p.reduce((sum, v, i) => sum + v * q[i], 0);
+  const faces = items.flatMap((item) => {
+    const mesh = streetscape({ items: [item] }).body;
+    return Array.from({ length: mesh.length / 30 }, (_, k) => {
+      const corners = [0, 10, 20].map((o) => mesh.slice(k * 30 + o, k * 30 + o + 10));
+      const at = corners.map((c) => c.slice(0, 3));
+      const wound = cross(minus(at[1], at[0]), minus(at[2], at[0]));
+      const twice = Math.hypot(...wound);
+      const normal = wound.map((v) => (v / twice) * (dot(wound, corners[0].slice(3, 6)) < 0 ? -1 : 1));
+      const middle = [0, 1, 2].map((i) => (at[0][i] + at[1][i] + at[2][i]) / 3);
+      return { at, normal, middle, area: twice / 2, tone: [6, 7, 8].map((c) => (corners[0][c] + corners[1][c] + corners[2][c]) / 3) };
+    });
+  }).filter((f) => f.area > 1e-5 && Math.abs(f.normal[0] * across[0] + f.normal[2] * across[1]) > 0.99);
+  assert.ok(faces.length > 4000);
+  const holds = (f, point) => f.at.every((p, i) => {
+    const edge = minus(f.at[(i + 1) % 3], p);
+    const side = (q) => dot(cross(edge, minus(q, p)), f.normal);
+    return side(point) * side(f.at[(i + 2) % 3]) > 1e-9 * Math.hypot(...edge);
+  });
+  const shared = faces.filter((f) => faces.some((g) => g !== f && g.area >= f.area && dot(f.normal, g.normal) > 0.999
+    && Math.abs(dot(g.normal, minus(f.middle, g.at[0]))) < 0.0015 && f.tone.some((v, i) => Math.abs(v - g.tone[i]) > 0.08) && holds(g, f.middle)));
+  assert.deepEqual(shared.map((f) => f.middle.map((v) => +v.toFixed(2))), []);
 });
