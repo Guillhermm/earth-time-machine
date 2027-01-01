@@ -488,6 +488,21 @@ const roofOver = (F, long, deep, tall, color, seed, light) => [
   })),
 ];
 
+// The sheets rise from front to back over walls cut level: this closes each wall up to them, on the sides along the slope.
+const gables = (walks, deep, tall, color, white, seed, light) => walks.flatMap((G, i) => {
+  // How far behind the front each end of the wall stands.
+  const [from, to] = [[0, 0], [0, deep], [deep, deep], [deep, 0]][i];
+  const top = (s) => tall + 0.075 + (0.32 * (0.55 + from + ((to - from) * s) / G.long)) / (0.85 + deep);
+  const n = light ? 1 : Math.max(1, Math.round(G.long / 0.17));
+  return list(n, (k) => {
+    const [a, b] = [(k / n) * G.long, ((k + 1) / n) * G.long];
+    const paint = coat(white || light ? color : shade(color, 0.76 + 0.5 * luck(seed + i * 60 + k, 2)), white ? 'plaster' : 'timber');
+    // On boards it laps their uneven tops.
+    const [out, low] = white ? [0, tall] : [0.015 + 0.003 * (k % 2), tall - 0.07];
+    return quad(G.at(a, out, low), G.at(b, out, low), G.at(b, out, top(b)), G.at(a, out, top(a)), paint);
+  });
+});
+
 // The four walls of a hut as walks that have the outside to their left.
 const walls = (a, b, deep) => {
   const F = front(a, b);
@@ -525,6 +540,7 @@ const closed = ({ a, b, deep, tall, color, look, sign, seed, light }) => {
   return [
     ...face(),
     ...others.flatMap((G, i) => (white || light ? G.face(0, G.long, 0, -1, tall, coat(color, white ? 'plaster' : 'timber')) : boarded(G, 0, G.long, -0.2, tall, color, seed + 200 + i * 60))),
+    ...gables([F, ...others], deep, tall, color, white, seed, light),
     ...posts,
     ...(light ? [] : [
       // A shallow step: the huts stand right by the sidewalk.

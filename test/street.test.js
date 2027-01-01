@@ -3011,3 +3011,12 @@ test('earth over the end of a sidewalk lies on its slab, falls with the ramp to 
   assert.ok(Math.min(...earth.map((c) => c[9])) < STREWN.soil + 0.05 && Math.max(...earth.map((c) => c[9])) > STREWN.soil + 0.9);
   assert.ok(body.length > earth.length, 'no grass through the earth');
 });
+
+test('a closed hut reaches its sheets on all four sides, along their slope', () => {
+  for (const look of ['plank', 'white']) {
+    const faces = triangles(boardHut(look));
+    const reach = (k, at) => Math.max(...faces.filter((t) => t.every((c) => Math.abs(c[k] - at) < 0.05)).flatMap((t) => t.map((c) => c[1])));
+    assert.ok(reach(2, 0) > 2.65 && reach(2, 3.8) > 2.9, `${look}: front and back`);
+    assert.ok(reach(0, 0) > 2.9 && reach(0, 7.2) > 2.9, `${look}: sides`);
+  }
+});
