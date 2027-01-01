@@ -46,7 +46,7 @@ test('bananas, boulders and puddles stay where they are put', () => {
 });
 
 test('the Estrada das Galhetas is shown from February 2021 and hides the estimated blocks of the houses it models', () => {
-  assert.equal(street.length, 2);
+  assert.equal(street.length, 3);
   assert.ok(street.every((one) => one.from === 2021.15));
   assert.ok(street[0].items.some((item) => item.kind === 'yard'));
   street.forEach((one) => Object.values(landmarkMesh(one)).forEach((mesh) => assert.ok(mesh.every(Number.isFinite), one.id)));
@@ -54,7 +54,7 @@ test('the Estrada das Galhetas is shown from February 2021 and hides the estimat
 
 const bytesOf = (meshes) => meshes.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
 
-test('the two entries weigh under 20 MB, meshes and sown shapes together', () => {
+test('the entries of the road weigh under 20 MB, meshes and sown shapes together', () => {
   const meshes = street.reduce((sum, one) => sum + bytesOf(Object.values(landmarkShapes(one)).flat()), 0);
   const shapes = bytesOf([...new Set(sow(street).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
   assert.ok(meshes + shapes < 20e6, `${meshes} ${shapes}`);
