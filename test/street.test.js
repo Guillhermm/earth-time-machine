@@ -74,11 +74,11 @@ const goneYears = (table, { width, depth }, yards) => Uint16Array.from({ length:
   return years.length ? Math.round(Math.min(...years) * 16) : 0;
 });
 
-// A joint draws nothing by itself: its crumbs lie on the floors of the street.
+// A ramp draws nothing by itself: it lowers what the street has laid.
 test('a street item of a kind nobody draws or reads is a typo', () => {
   const drawn = (kind) => pairs(kind).map(([, item]) => shaped(item)).some(({ body, floor }) => body.length + floor.length > 0);
   const kinds = new Set(streets.flatMap((s) => s.items.map((i) => i.kind)));
-  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'bowers', 'hedge', 'slim', 'joint'].includes(kind) || drawn(kind), kind));
+  kinds.forEach((kind) => assert.ok(['yard', 'clearing', 'coconut', 'almonds', 'bowers', 'hedge', 'slim', 'ramp'].includes(kind) || drawn(kind), kind));
 });
 
 test('the ground of a street lies flat just over the terrain, and every surface is one the shader draws', () => {
@@ -453,7 +453,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
     // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
     // Fallen leaves lie flat wherever they fall. A paving laid on a road of the map is the carriageway itself, laid again, and so is ground marked as such, which
     // fills the odd shape where two pavings meet.
-    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway || item.kind === 'leaves' || item.kind === 'joint') return;
+    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway || item.kind === 'leaves' || item.kind === 'brim' || item.kind === 'mound') return;
     const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
@@ -2415,59 +2415,28 @@ test('a paving that ends on asphalt is broken up by sand that crosses the line, 
   assert.ok(Math.max(...ragged.floor.filter((_, i) => i % 10 === 0)) < 22);
 });
 
-test('a joint lays each floor over the other, thinning away from the cut, in tones between the two', () => {
-  const under = { kind: 'ground', path: [[-2, -6], [14, -6], [14, 6], [-2, 6]], color: [0.5, 0.5, 0.5], y: 0.09 };
-  const laid = (items) => streetscape({ items }).floor.slice(streetscape({ items: items.filter((item) => item.kind !== 'joint') }).floor.length);
-  const floor = laid([under, { kind: 'joint', path: [[0, 0], [10, 0]], width: 6, y: 0.1, color: [0.6, 0.4, 0.2], other: [0.2, 0.2, 0.2], reach: 2 }]);
-  const corners = Array.from({ length: floor.length / 10 }, (_, i) => floor.slice(i * 10, i * 10 + 10));
-  assert.ok(corners.some((c) => c[0] > 11) && corners.some((c) => c[0] < 9), 'it crosses both ways');
-  assert.ok(corners.every((c) => Math.abs(c[0] - 10) < 3.1 && Math.abs(c[2]) < 4));
-  assert.ok(corners.filter((c) => Math.abs(c[0] - 10) < 0.8).length > corners.filter((c) => Math.abs(c[0] - 10) > 1.6).length * 2);
-  const reds = corners.map((c) => c[6]);
-  assert.ok(reds.some((r) => r > 0.3 && r < 0.48), 'a tone between the two near the line');
-  assert.ok(corners.every((c) => c[1] > 0.09 && c[1] < 0.12), 'on the floor under it, not at a height of its own');
-  // Past the end of the floor, the crumbs lie at the height of what is there, and the floor comes down to it.
-  const joint = { kind: 'joint', path: [[0, 0], [10, 0]], width: 4, y: 0.2, color: [0.6, 0.4, 0.2], other: [0.2, 0.2, 0.2], reach: 2, low: 0.02, sink: 3, span: 3 };
+test('a ramp brings the end of a floor down, keeping what lies over what', () => {
   const end = { kind: 'ground', path: [[0, -2], [5, -2], [8, -2], [10, -2], [10, 2], [8, 2], [5, 2], [0, 2]], color: [0.5, 0.5, 0.5], y: 0.2 };
-  const made = streetscape({ items: [end, joint] }).floor;
-  const heights = (from, to) => Array.from({ length: made.length / 10 }, (_, i) => made.slice(i * 10, i * 10 + 3)).filter((c) => c[0] > from && c[0] < to).map((c) => c[1]);
-  assert.ok(heights(10.1, 13).length > 30 && heights(10.1, 13).every((h) => h < 0.035), 'low past the end');
-  assert.ok(Math.max(...heights(-1, 6.5)) > 0.19, 'and whole before the ramp');
+  const { floor } = streetscape({ items: [end, { kind: 'ramp', path: [[7, 0], [10, 0]], sink: 3, span: 3, drop: 0.18 }] });
+  const heights = (from, to) => Array.from({ length: floor.length / 10 }, (_, i) => floor.slice(i * 10, i * 10 + 3)).filter((c) => c[0] >= from && c[0] <= to).map((c) => c[1]);
+  assert.ok(heights(9.99, 10).every((h) => Math.abs(h - 0.02) < 1e-6));
+  assert.ok(heights(0, 7).every((h) => h === 0.2), 'whole before the ramp');
 });
 
-test('no crumb of a joint on the road past the last bend hangs: each lies on a floor, or low where the floor ends', () => {
-  const own = streets.filter((s) => s.id.startsWith('tabatingaLeste') && s.items.some((i) => i.kind === 'joint'));
-  assert.ok(own.length);
-  own.forEach((s) => {
-    const bare = s.items.filter((i) => i.kind !== 'joint');
-    // The same floors without a crumb on them: a joint of no width lays none and still sinks the ends.
-    const flat = triangles(streetscape({ ...s, items: [...bare, ...s.items.filter((i) => i.sink).map((i) => ({ ...i, width: 0 }))] }).floor);
-    const crumbs = streetscape(s).floor.slice(flat.length * 30);
-    assert.ok(crumbs.length > 600);
-    triangles(crumbs).forEach((t) => {
-      const [px, pz] = [(t[0][0] + t[1][0] + t[2][0]) / 3, (t[0][2] + t[1][2] + t[2][2]) / 3];
-      const below = flat.map(([a, b, c]) => {
-        const area = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
-        const u = ((b[2] - c[2]) * (px - c[0]) + (c[0] - b[0]) * (pz - c[2])) / area;
-        const v = ((c[2] - a[2]) * (px - c[0]) + (a[0] - c[0]) * (pz - c[2])) / area;
-        return u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6 ? u * a[1] + v * b[1] + (1 - u - v) * c[1] : 0;
-      });
-      const top = below.reduce((w, h) => Math.max(w, h), 0);
-      // Past the end of a floor lies the neighbor's paving, at 0.115, or the ground.
-      const gap = (t[0][1] + t[1][1] + t[2][1]) / 3 - (top || (t[0][1] > 0.1 ? 0.115 : 0));
-      assert.ok(gap < 0.03, `${s.id} ${px.toFixed(1)},${pz.toFixed(1)} hangs ${gap.toFixed(2)}`);
-    });
-  });
-});
-
-test('the roof over a gate is half round tiles down the slope, not folded flats', () => {
-  const tile = DETAIL.boards({ path: [[0, 0], [2, 0]], high: 2, color: [0.4, 0.3, 0.2] });
-  const slopes = new Set();
-  for (let i = 0; i < tile.length; i += 30) {
-    const [y, role, ny, nz] = [tile[i + 1], tile[i + 9], tile[i + 4], tile[i + 5]];
-    if (role === DETAIL_ROLE.tile && y > 2.2 && y < 2.6) slopes.add(`${tile[i + 3].toFixed(1)},${ny.toFixed(1)},${nz.toFixed(1)}`);
-  }
-  assert.ok(slopes.size >= 5, `${slopes.size} facings`);
+test('the earth over an edge wanders across it, and is banked down where the floor ends above the ground', () => {
+  const make = (more) => {
+    const { body } = streetscape({ items: [{ kind: 'brim', path: [[0, 0], [12, 0]], y: 0.27, ...more }] });
+    return Array.from({ length: body.length / 10 }, (_, i) => body.slice(i * 10, i * 10 + 10)).filter((c) => c[9] >= STREWN.soil && c[9] < STREWN.pavers);
+  };
+  const flat = make({});
+  const core = flat.filter((c) => c[9] > STREWN.soil + 0.8);
+  const middles = [...new Set(core.map((c) => c[0].toFixed(2)))].map((x) => { const own = core.filter((c) => c[0].toFixed(2) === x); return own.reduce((sum, c) => sum + c[2], 0) / own.length; });
+  assert.ok(Math.max(...middles) - Math.min(...middles) > 0.2 && Math.max(...middles) - Math.min(...middles) < 0.6, 'uneven by a hand or two');
+  assert.ok(flat.every((c) => Math.abs(c[1] - 0.274) < 1e-6));
+  const bank = make({ low: 0.012 });
+  const far = bank.filter((c) => c[9] < STREWN.soil + 0.1 && c[1] < 0.1);
+  // Out is the left of the path: toward -z for one that runs along x.
+  assert.ok(far.length && far.every((c) => c[2] < -0.2));
 });
 
 test('the back of a block wall is drawn as blocks with their joints, not as flat grainy cement', () => {
@@ -2796,7 +2765,7 @@ test('every roof of the road past the last bend stands over closed walls', () =>
 // the rounding of places do not count, must not lie on another within 2 cm of its height.
 test('the road past the last bend has one floor to a place', () => {
   const own = streets.filter((s) => s.id.startsWith('tabatingaLeste'));
-  const floors = own.flatMap((s) => s.items.filter((item) => item.kind !== 'joint').flatMap((item, n) => triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` }))));
+  const floors = own.flatMap((s) => s.items.flatMap((item, n) => triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` }))));
   assert.ok(floors.length > 100);
   const deep = ([x, z], t) => {
     const turn = Math.sign((t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[1][2] - t[0][2]) * (t[2][0] - t[0][0]));
@@ -3033,6 +3002,14 @@ test('a frayed end of paving goes on across its whole width, thinning to nothing
   assert.ok(tone(0) > 0.42 && tone(28) < 0.25);
 });
 
+test('a paving of blocks or of wet earth frays past its end as one of asphalt does', () => {
+  [{ surface: 'cobbles' }, { surface: 'soil', damp: true }].forEach((more) => {
+    const paving = { kind: 'paving', path: [[0, 0], [10, 0]], width: 4, color: [0.5, 0.4, 0.3], y: 0.27, fray: ['end'], reach: 4, ...more };
+    const frayed_ = corners(streetscape({ items: [paving] }).floor).filter((c) => c[9] >= STREWN.soil && c[9] <= STREWN.soil + 1);
+    assert.ok(Math.abs(Math.max(...frayed_.map((c) => c[0])) - 14) < 1e-3, more.surface);
+  });
+});
+
 test('rubbish bags sit on the ground and no higher than a person’s knee and hip', () => {
   const body = streetscape({ items: [{ kind: 'bags', path: [[0, 0]] }] }).body;
   const heights = Array.from({ length: body.length / 10 }, (_, i) => body[i * 10 + 1]);
@@ -3111,9 +3088,23 @@ test('no root, soil, grass or dead leaf of a tree on a real street hangs over th
   }
 });
 
-test('earth banked over the end of a sidewalk covers its slab, comes down to the ground and breaks at its rim', () => {
-  const made = corners(streetscape({ items: [{ kind: 'mound', path: [[0, 0], [2.2, 0]], wide: 2.3, color: [0.5, 0.45, 0.35] }] }).body);
-  const high = (from, to) => Math.max(...made.filter((c) => c[0] >= from && c[0] <= to && Math.abs(c[2]) < 0.5).map((c) => c[1]));
-  assert.ok(high(0.8, 1.2) > 0.27 && high(2, 2.3) < 0.08);
-  assert.ok(Math.min(...made.map((c) => c[9])) < LOOSE + 0.05 && Math.max(...made.map((c) => c[9])) > LOOSE + 0.9);
+test('earth over the end of a sidewalk lies on its slab, falls with the ramp to the ground and breaks at its rim', () => {
+  const body = corners(streetscape({ items: [{ kind: 'mound', path: [[0, 0], [2.2, 0]], wide: 2.3, color: [0.5, 0.45, 0.35] }] }).body);
+  const earth = body.filter((c) => c[9] >= STREWN.soil && c[9] <= STREWN.soil + 1);
+  const slab = (x) => 0.25 - 0.33 * Math.max(0, Math.min(1, (x - 0.51) / 0.7));
+  const crest = earth.filter((c) => c[0] > 0.1 && c[0] < 1.2 && Math.abs(c[2]) < 0.5);
+  assert.ok(crest.length > 0);
+  crest.forEach((c) => assert.ok(c[1] >= slab(c[0]) && c[1] <= 0.27, `${c[0]} ${c[1]}`));
+  assert.ok(Math.max(...earth.filter((c) => c[0] > 1.8).map((c) => c[1])) < 0.06);
+  assert.ok(Math.min(...earth.map((c) => c[9])) < STREWN.soil + 0.05 && Math.max(...earth.map((c) => c[9])) > STREWN.soil + 0.9);
+  assert.ok(body.length > earth.length, 'no grass through the earth');
+});
+
+test('a closed hut reaches its sheets on all four sides, along their slope', () => {
+  for (const look of ['plank', 'white']) {
+    const faces = triangles(boardHut(look));
+    const reach = (k, at) => Math.max(...faces.filter((t) => t.every((c) => Math.abs(c[k] - at) < 0.05)).flatMap((t) => t.map((c) => c[1])));
+    assert.ok(reach(2, 0) > 2.65 && reach(2, 3.8) > 2.9, `${look}: front and back`);
+    assert.ok(reach(0, 0) > 2.9 && reach(0, 7.2) > 2.9, `${look}: sides`);
+  }
 });

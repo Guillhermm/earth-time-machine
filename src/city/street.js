@@ -117,6 +117,8 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
     const [l, r] = edge.at(end === 'start' ? 0 : -1);
     return Array.from({ length: Math.round(reach / 0.5) + 1 }, (_, k) => ({ l: [l[0] + dir[0] * k * 0.5, l[1] + dir[1] * k * 0.5], r: [r[0] + dir[0] * k * 0.5, r[1] + dir[1] * k * 0.5], i: (end === 'start' ? -100 : stations.length + 100) + k, past: (k * 0.5) / reach, on: end === 'start' ? -k * 0.5 : run.at(-1) + k * 0.5 }));
   };
+  // The grain of what breaks up, so that no change of surface shows where the fray begins.
+  const grains = surface === 'asphalt' ? STREWN.asphalt : STREWN.soil;
   const made = edge.map(([l, r], i) => ({ l, r, i, on: run[i] }));
   // Enough places across for the broken edge to be uneven.
   const across = lane.slice(1).flatMap((next, j) => [lane[j], lane[j].map((v, k) => (v + next[k]) / 2)]).concat([lane.at(-1)]);
@@ -133,7 +135,7 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
     // The first station stands where the paving ends, whole; the sides give way before the middle.
     const cover = past === undefined ? undefined : past === 0 ? 0.98 : Math.max(0, Math.min(0.98, 1 - past - 0.25 * past * Math.abs(at) + 0.7 * (roll(i * 3, j * 5) - 0.5) * Math.min(1, 3 * past) * (1 - past)));
     const lift = past === undefined ? 0 : 0.013 * Math.min(1, past * reach);
-    return [l[0] + (r[0] - l[0]) * t, y + lift, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...(cover === undefined ? paint(tone, surface) : [...tone, STREWN.asphalt + cover])];
+    return [l[0] + (r[0] - l[0]) * t, y + lift, l[1] + (r[1] - l[1]) * t, 0, 1, 0, ...(cover === undefined ? paint(tone, surface) : [...tone, grains + cover])];
   });
   const laid_ = (rows) => rows.slice(1).flatMap((next, i) => next.slice(1).flatMap((d, j) => {
     const [a, b, c] = [rows[i][j], rows[i][j + 1], next[j]];
@@ -711,23 +713,6 @@ const ragged = ({ path, width, y, ragged: ends = [] }) => ends.flatMap((end) => 
 return heaps;
 });
 
-// Where one floor gives way to another the line is worn away: crumbs of each lie on the other and thin out, and those
-// nearest the line take a tone between the two. Each is then laid on the floor under it (laidOn). path runs from our side to the cut, color is ours and other what lies past.
-const joint = ({ path: [from, cut], width, y, color, other, reach = 2.5, per = 2.4, seed = 1 }) => {
-  const { dir } = along(from, cut);
-  const at = (s, out) => [cut[0] - dir[1] * s + dir[0] * out, cut[1] + dir[0] * s + dir[1] * out];
-  return [1, -1].flatMap((way) => Array.from({ length: Math.round(width * reach * per) }, (_, i) => {
-    const n = seed * 131 + i + (way < 0 ? 4001 : 0);
-    const far = luck(n, 73) ** 1.7;
-    const s = width * (luck(n, 71) - 0.5);
-    const mix = 0.5 * (1 - far);
-    const [own, past] = way > 0 ? [color, other] : [other, color];
-    const size = (0.22 + 0.45 * luck(n, 74)) * (1 - 0.6 * far);
-    return loose(heap(at(s, way * reach * far), size, 0.5 + 0.7 * luck(n, 75), dir, n), y + 0.004 + 0.0004 * (i % 12) + (way < 0 ? 0.0002 : 0),
-      own.map((c, k) => (c + (past[k] - c) * mix) * (0.9 + 0.2 * luck(n, 76))));
-  }).flat());
-};
-
 // The ground of one side of a street: path is the edge toward the paving, side the hand the verge lies on, width how far it
 // reaches. gates and poles are distances along the path where the ground is worn bare.
 const vergeFloor = ({ path, side = 1, width = 2.1, seed = 1, gates = [], poles = [] }) => {
@@ -1053,7 +1038,6 @@ const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j
 const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...GALHETAS_LIGHTENS, ...LESTE_LIGHTENS, ...ROADSIDE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
 const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...GALHETAS, ...LESTE, ...ROADSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
-  joint,
   ...ALLEY_FLOOR,
   ...GALHETAS_FLOOR,
   villa: yardFloor,
@@ -1068,7 +1052,7 @@ const FLOOR = {
   },
   paving: (item) => {
     const { path, width, color, surface = 'pavers', y, damp } = item;
-    const band = surface === 'cobbles' || damp ? tracked(path, width, y, color, damp ? SODDEN : LANE, surface)
+    const band = surface === 'cobbles' || damp ? tracked(path, width, y, color, damp ? SODDEN : LANE, surface, item)
       : surface === 'asphalt' ? tracked(path, width, y, color, CAR_LANE, surface, item) : ribbon(path, width, y, paint(color, surface));
     return [...band, ...ragged(item)];
   },
@@ -1183,77 +1167,31 @@ const edgeOf = (floor, px, pz, reach) => {
   const level = [reach / 4, reach / 2, reach].every((far) => RIM.every(([c, s]) => Math.abs(heightOf(near, px + c * far, pz + s * far) - top) < 0.05));
   return level ? undefined : (x, z) => heightOf(near, x, z);
 };
-// A floor that stands above what lies past its end comes down to it over the last meters: a joint with a sink brings every
-// floor within span of its line from its own height to low.
-const sunk = (floor, joints) => {
-  const ramps = joints.filter(({ sink }) => sink).map(({ path: [from, cut], sink, span, low, reach = 2.5 }) => ({ cut, dir: along(from, cut).dir, sink, span, low, far: reach + 1 }));
-  if (!ramps.length) return floor;
-  const out = floor.slice();
+// A floor that stands above what lies past its end comes down to it over the last meters: a ramp brings everything laid
+// within span of its line, along path to the cut, from its own height to low.
+const sunk = (mesh, ramps) => {
+  if (!ramps.length) return mesh;
+  const down = ramps.map(({ path: [from, cut], sink, span, drop, reach = 3 }) => ({ cut, dir: along(from, cut).dir, sink, span, drop, far: reach + 1 }));
+  const out = mesh.slice();
   for (let i = 0; i < out.length; i += 10) {
-    ramps.forEach(({ cut: [x, z], dir: [u, v], sink, span, low, far }) => {
+    down.forEach(({ cut: [x, z], dir: [u, v], sink, span, drop, far }) => {
       const s = (out[i] - x) * u + (out[i + 2] - z) * v + sink;
-      if (s > 0 && s < sink + far && Math.abs((out[i + 2] - z) * u - (out[i] - x) * v) <= span) out[i + 1] += (low - out[i + 1]) * Math.min(1, s / sink);
+      if (s > 0 && s < sink + far && Math.abs((out[i + 2] - z) * u - (out[i] - x) * v) <= span) out[i + 1] -= drop * Math.min(1, s / sink);
     });
   }
   return out;
-};
-// The crumbs of the joints, each at the height of the floor under it: at one height they hung over the ground wherever a
-// floor ended. Where no floor is, a crumb lies at low, the height of what is past the edge, and without one it is left out.
-// The height a crumb was made at, over its item's, is kept above that.
-const REACH = 2;
-const filed = (floor) => {
-  const cells = new Map();
-  for (let i = 0; i < floor.length; i += 30) {
-    const [xs, zs] = [0, 2].map((a) => [floor[i + a], floor[i + 10 + a], floor[i + 20 + a]]);
-    for (let u = Math.floor(Math.min(...xs) / REACH); u <= Math.floor(Math.max(...xs) / REACH); u++) {
-      for (let v = Math.floor(Math.min(...zs) / REACH); v <= Math.floor(Math.max(...zs) / REACH); v++) {
-        const key = `${u} ${v}`;
-        if (!cells.has(key)) cells.set(key, []);
-        cells.get(key).push(i);
-      }
-    }
-  }
-  // The height of the highest floor at a spot, following its slope; 0 where there is none.
-  // A plain loop: this runs for every corner of every crumb, and arrays made on the way took a tenth of the build.
-  return (x, z) => {
-    let top = 0;
-    for (const i of cells.get(`${Math.floor(x / REACH)} ${Math.floor(z / REACH)}`) ?? []) {
-      const dx = x - floor[i + 20], dz = z - floor[i + 22];
-      const ux = floor[i] - floor[i + 20], uz = floor[i + 2] - floor[i + 22];
-      const vx = floor[i + 10] - floor[i + 20], vz = floor[i + 12] - floor[i + 22];
-      const area = ux * vz - vx * uz;
-      const a = (dx * vz - vx * dz) / area;
-      const b = (ux * dz - dx * uz) / area;
-      if (a >= -1e-6 && b >= -1e-6 && a + b <= 1 + 1e-6) top = Math.max(top, a * floor[i + 1] + b * floor[i + 11] + (1 - a - b) * floor[i + 21]);
-    }
-    return top;
-  };
-};
-const laidOn = (under, crumbs, { y, low }) => {
-  const kept = [];
-  for (let i = 0; i < crumbs.length; i += 30) {
-    const corners = [0, 10, 20].map((o) => [crumbs[i + o], crumbs[i + o + 2]]);
-    const middle = [0, 1].map((k) => (corners[0][k] + corners[1][k] + corners[2][k]) / 3);
-    const heights = [...corners, middle].map(([px, pz]) => under(px, pz) || low || 0);
-    // A crumb across the edge of a step, or bridging a dip, would stand off what is below it.
-    if (heights.includes(0) || Math.max(...heights) - Math.min(...heights) > 0.03 || (heights[0] + heights[1] + heights[2]) / 3 - heights[3] > 0.012) continue;
-    for (let o = 0; o < 30; o++) kept.push(o % 10 === 1 ? heights[o / 10 | 0] + crumbs[i + o] - y : crumbs[i + o]);
-  }
-  return kept;
 };
 export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // The plants of a sown street are not part of its mesh: sward.js draws them.
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
-  const lay = (item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? [];
-  const whole = items.flatMap((item) => (item.kind === 'joint' ? [] : lay(item)));
-  const joints = items.filter((item) => item.kind === 'joint');
-  const ground = sunk(whole, joints);
-  const under = joints.length && filed(ground);
-  const floor = ground.concat(...joints.map((item) => laidOn(under, lay(item), item)));
+  const ramps = items.filter((item) => item.kind === 'ramp');
+  const floor = sunk(items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []), ramps);
   // What gathers round a trunk lies on whatever the street has laid there.
   const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)), lie: item.path.map(([px, pz]) => edgeOf(floor, px, pz, item.kind === 'thicket' ? 1.3 : 0.65)) } : item));
-  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind]?.(sown ? { ...item, sown } : item))) ?? [])));
+  // The earth that lies over an edge follows the floor down its ramp.
+  const laid = (item, mesh) => (item.kind === 'brim' ? sunk(mesh, ramps) : mesh);
+  const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind] && laid(item, BODY[item.kind](sown ? { ...item, sown } : item)))) ?? [])));
   const [fine, light] = [body(rooted), items.some((item) => LIGHTENS.has(item.kind)) && body(rooted.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
   return {

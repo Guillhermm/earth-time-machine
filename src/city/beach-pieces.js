@@ -432,16 +432,31 @@ export const cradle = ({ path: [p], turn = 0, color = [0.36, 0.17, 0.09], size =
 const WHITE_WALL = [0.9, 0.9, 0.87];
 const WEATHERED = [0.45, 0.31, 0.18];
 
+// A quad of the paint low that fades into high toward its upper edge, c and d.
+const faded = (a, b, c, d, low, high) => {
+  const made = quad(a, b, c, d, low);
+  for (let i = 0; i < made.length; i += 10) if ([c, d].some((p) => p.every((v, k) => Math.abs(made[i + k] - v) < 1e-9))) made.splice(i + 6, 3, ...high.slice(0, 3));
+  return made;
+};
+
+// A wall from low up to top(s), in the plane out of the face of F.
+const band = (F, s0, s1, out, low, top, paint, n) => list(n, (i) => {
+  const [a, b] = [s0 + ((s1 - s0) * i) / n, s0 + ((s1 - s0) * (i + 1)) / n];
+  return quad(F.at(a, out, low), F.at(b, out, low), F.at(b, out, top(b)), F.at(a, out, top(a)), paint);
+});
+
 // Boards side by side from s0 to s1, no two of a tone, a length or a depth, with the dark of the inside between them.
-const boarded = (F, s0, s1, low, high, color, seed, light) => {
-  if (light) return F.face(s0, s1, 0, low, high, coat(color, 'timber'));
+const boarded = (F, s0, s1, low, high, color, seed, light, under) => {
+  if (light && !under) return F.face(s0, s1, 0, low, high, coat(color, 'timber'));
+  if (light) return band(F, s0, s1, 0, low, under, coat(color, 'timber'), 1);
   const n = Math.max(1, Math.round((s1 - s0) / 0.16));
   const wide = (s1 - s0) / n;
   return [
-    ...F.face(s0, s1, -0.03, low, high - 0.06, DARK),
+    ...(under ? band(F, s0, s1, -0.03, low, (s) => under(s) - 0.025, DARK, n * 4) : F.face(s0, s1, -0.03, low, high - 0.06, DARK)),
     ...list(n, (i) => {
       const tone = coat(shade(color, 0.76 + 0.5 * luck(seed + i, 2)), 'timber');
-      const [a, top, out] = [s0 + i * wide, high - 0.05 * luck(seed + i, 4), 0.012 * luck(seed + i, 6)];
+      const reach = under ? Math.min(...[0, 0.25, 0.5, 0.75, 1].map((k) => under(s0 + (i + k) * wide))) - 0.022 * luck(seed + i, 4) : high - 0.05 * luck(seed + i, 4);
+      const [a, top, out] = [s0 + i * wide, reach, 0.012 * luck(seed + i, 6)];
       const foot = low + 0.04 * luck(seed + i, 8);
       return [
         ...F.block(a + 0.006, a + wide - 0.006, out - 0.022, out, foot, top, tone),
@@ -468,25 +483,88 @@ export const splash = (F, s0, s1, out, low, rise, wall, seed) => {
   });
 };
 
-const corrugated = (F, s0, s1, [out0, y0], [out1, y1], color, seed, light) => {
-  const n = light ? 1 : Math.round((s1 - s0) / 0.045);
+// Each wave is cut in quarters, or in finer shares where its edge is looked at from close by.
+const corrugated = (F, s0, s1, [out0, y0], [out1, y1], color, seed, light, shares = 4) => {
+  const n = light ? 1 : Math.round((s1 - s0) / 0.18 * shares);
   const step = (s1 - s0) / n;
-  const rise = (i) => (light ? 0 : 0.022 * Math.sin((i / 4) * Math.PI * 2));
+  const rise = (i) => (light ? 0 : 0.022 * Math.sin((i / shares) * Math.PI * 2));
   return list(n, (i) => {
     const [a, b] = [s0 + i * step, s0 + (i + 1) * step];
-    const paint = coat(shade(color, 0.85 + 0.28 * luck(seed + Math.floor(i / 20), 12)), 'concrete');
+    const paint = coat(shade(color, 0.85 + 0.28 * luck(seed + Math.floor((i * 4) / shares / 20), 12)), 'concrete');
     return quad(F.at(a, out0, y0 + rise(i)), F.at(b, out0, y0 + rise(i + 1)), F.at(b, out1, y1 + rise(i + 1)), F.at(a, out1, y1 + rise(i)), paint);
   });
 };
 
-const roofOver = (F, long, deep, tall, color, seed, light) => [
-  ...corrugated(F, -0.3, long + 0.3, [0.55, tall + 0.1], [-deep - 0.3, tall + 0.42], color, seed, light),
-  ...F.block(-0.22, long + 0.22, 0.4, 0.45, tall, tall + 0.1, coat(shade(WEATHERED, 0.7), 'timber')),
+const roofOver = (F, long, deep, tall, color, seed, light, { side = 0.3, back = 0.3, shares } = {}) => [
+  ...corrugated(F, -side, long + side, [0.55, tall + 0.1], [-deep - back, tall + 0.42], color, seed, light, shares),
+  ...F.block(-side + 0.06, long + side - 0.06, 0.4, 0.45, tall, tall + 0.1, coat(shade(WEATHERED, 0.7), 'timber')),
   ...(light ? [] : list(Math.floor(long / 0.7) + 1, (i) => {
     const s = 0.08 + i * ((long - 0.22) / Math.floor(long / 0.7));
     return quad(F.at(s, 0.5, tall + 0.03), F.at(s + 0.07, 0.5, tall + 0.03), F.at(s + 0.07, -0.05, tall + 0.11), F.at(s, -0.05, tall + 0.11), coat(shade(WEATHERED, 0.8), 'timber'));
   })),
 ];
+
+// How far a closed hut's sheets pass its back and its sides.
+const EAVE = { back: 0.17, side: 0.15, shares: 8 };
+// The height of those sheets s along the front and d behind it, waves and all.
+const underSheets = (long, deep, tall, light) => {
+  const step = (long + 2 * EAVE.side) / Math.round((long + 2 * EAVE.side) / 0.18 * EAVE.shares);
+  const wave = (i) => (light ? 0 : 0.022 * Math.sin((i / EAVE.shares) * Math.PI * 2));
+  return (s, d) => {
+    const at = (s + EAVE.side) / step;
+    const i = Math.floor(at);
+    return tall + 0.1 + (0.32 * (0.55 + d)) / (0.55 + deep + EAVE.back) + mix(wave(i), wave(i + 1), at - i);
+  };
+};
+
+// Underside, lip and rust of the sheets where they pass the walls.
+const eaves = (F, long, deep, tall, seed, light) => {
+  if (light) return [];
+  const y = underSheets(long, deep, tall, light);
+  const rust = (k) => coat(shade([0.36, 0.22, 0.13], 0.75 + 0.5 * luck(seed + k, 93)), 'concrete');
+  const n = Math.round((long + 2 * EAVE.side) / 0.18 * EAVE.shares);
+  const at = (i) => -EAVE.side + ((long + 2 * EAVE.side) * i) / n;
+  const far = deep + EAVE.back;
+  return [
+    ...list(n, (i) => {
+      const [a, b] = [at(i), at(i + 1)];
+      return [
+        ...quad(F.at(a, -far, y(a, far) - 0.028), F.at(b, -far, y(b, far) - 0.028), F.at(b, -far, y(b, far)), F.at(a, -far, y(a, far)), rust(Math.floor(i / 6))),
+        ...quad(F.at(a, -deep + 0.02, y(a, deep) - 0.016), F.at(b, -deep + 0.02, y(b, deep) - 0.016), F.at(b, -far, y(b, far) - 0.016), F.at(a, -far, y(a, far) - 0.016), coat([0.24, 0.23, 0.22], 'concrete')),
+      ];
+    }),
+    ...[-EAVE.side, long + EAVE.side].flatMap((s, k) => list(8, (i) => {
+      const [p, q] = [-0.55 + ((far + 0.55) * i) / 8, -0.55 + ((far + 0.55) * (i + 1)) / 8];
+      return quad(F.at(s, -p, y(s, p) - 0.028), F.at(s, -q, y(s, q) - 0.028), F.at(s, -q, y(s, q)), F.at(s, -p, y(s, p)), rust(k * 9 + i));
+    })),
+  ];
+};
+
+// What the blank back of a whitewashed hut carries: a boarded window, a downpipe, a joint between its panels, damp from
+// the ground and rust run down from the nails of the sheets.
+const dressed = (G, long, top, color, seed) => {
+  const wood = (k) => coat(shade(WEATHERED, k), 'timber');
+  const [s0, s1] = [long * 0.56, long * 0.56 + 0.72];
+  const pipe = coat([0.5, 0.5, 0.48], 'plaster');
+  return [
+    ...G.face(s0, s1, 0.004, 1.35, 1.95, DARK),
+    ...list(4, (i) => G.block(s0 + 0.01, s1 - 0.01 - 0.03 * luck(seed + i, 94), 0.006, 0.024, 1.36 + i * 0.148, 1.49 + i * 0.148, wood(0.7 + 0.4 * luck(seed + i, 95)))),
+    ...[1.31, 1.95].flatMap((y) => G.block(s0 - 0.05, s1 + 0.05, 0, 0.05, y, y + 0.045, wood(0.62))),
+    ...[s0 - 0.05, s1].flatMap((s) => G.block(s, s + 0.05, 0, 0.045, 1.35, 1.95, wood(0.62))),
+    ...G.face(long * 0.38, long * 0.38 + 0.014, 0.004, 0, top, coat(shade(color, 0.6), 'plaster')),
+    ...G.block(long * 0.38 + 0.02, long * 0.38 + 0.075, 0, 0.016, 0.1, top - 0.02, coat(shade(color, 0.93), 'plaster')),
+    ...G.bar([[long * 0.17, 0.05, top - 0.03, 0.028], [long * 0.17, 0.05, 0.42, 0.028], [long * 0.17 + 0.07, 0.09, 0.3, 0.028]], 8, pipe),
+    ...[0.7, 1.9].flatMap((y) => G.block(long * 0.17 - 0.045, long * 0.17 + 0.045, 0, 0.085, y, y + 0.035, coat([0.3, 0.24, 0.18], 'concrete'))),
+    ...splash(G, 0, long, 0.005, 0, 0.42, color, seed + 11),
+    ...list(Math.floor(long / 0.36), (i) => {
+      if (luck(seed + i, 99) < 0.3) return [];
+      const at = 0.14 + i * 0.36 + 0.14 * luck(seed + i, 96);
+      const drop = 0.25 + 0.55 * luck(seed + i, 97) ** 2;
+      const tone = coat(color.map((c, k) => mix(c, [0.48, 0.29, 0.14][k], 0.45 + 0.4 * luck(seed + i, 98))), 'plaster');
+      return faded(G.at(at - 0.004, 0.003, top - drop), G.at(at + 0.004, 0.003, top - drop), G.at(at + 0.013, 0.003, top), G.at(at - 0.013, 0.003, top), coat(color, 'plaster'), tone);
+    }),
+  ];
+};
 
 // The four walls of a hut as walks that have the outside to their left.
 const walls = (a, b, deep) => {
@@ -509,22 +587,39 @@ const closed = ({ a, b, deep, tall, color, look, sign, seed, light }) => {
   const pane = { s: F.long * 0.5, wide: Math.min(1.1, F.long * 0.3), low: 1.0, high: 1.9 };
   const holes = sign ? [door] : [door, pane];
   const plaster = coat(color, 'plaster');
+  const y = underSheets(F.long, deep, tall, light);
+  // The sheets' height s along each walk: the front, a side, the back and the other side.
+  const tops = [(s) => y(s, 0), (s) => y(F.long, s), (s) => y(F.long - s, deep), (s) => y(0, deep - s)].map((f) => (s) => f(s) - 0.006);
+  const fine = (long) => (light ? 1 : Math.round(long / 0.0225));
+  // Plaster runs flat to tall and on up under every wave of the sheets.
+  // Under the edge of the sheets the wall sees little sky.
+  const crown = (G, top) => list(fine(G.long), (i) => {
+    const [p, q] = [i, i + 1].map((k) => (G.long * k) / fine(G.long));
+    const under = coat(shade(color, 0.62), 'plaster');
+    return [
+      ...quad(G.at(p, 0, tall), G.at(q, 0, tall), G.at(q, 0, top(q) - 0.14), G.at(p, 0, top(p) - 0.14), coat(color, 'plaster')),
+      ...faded(G.at(p, 0, top(p) - 0.14), G.at(q, 0, top(q) - 0.14), G.at(q, 0, top(q)), G.at(p, 0, top(p)), coat(color, 'plaster'), under),
+    ];
+  });
   const face = () => {
-    if (light) return F.face(0, F.long, 0, -1, tall, coat(color, white ? 'plaster' : 'timber'));
-    if (white) return pierced(F, 0, F.long, 0, -1, tall, holes, plaster);
+    if (light) return band(F, 0, F.long, 0, -1, tops[0], coat(color, white ? 'plaster' : 'timber'), 1);
+    if (white) return [...pierced(F, 0, F.long, 0, -1, tall, holes, plaster), ...crown(F, tops[0])];
     // The boards stop at each opening and go on under and over it.
     const cuts = [0, ...holes.flatMap((h) => [h.s, h.s + h.wide]), F.long];
     return cuts.slice(1).flatMap((right, i) => {
       const hole = holes.find((h) => h.s === cuts[i]);
       return hole
-        ? [...boarded(F, cuts[i], right, -0.2, hole.low, color, seed + i * 40), ...boarded(F, cuts[i], right, hole.high, tall, color, seed + i * 40)]
-        : boarded(F, cuts[i], right, -0.2, tall, color, seed + i * 40);
+        ? [...boarded(F, cuts[i], right, -0.2, hole.low, color, seed + i * 40), ...boarded(F, cuts[i], right, hole.high, tall, color, seed + i * 40, false, (s) => tops[0](s))]
+        : boarded(F, cuts[i], right, -0.2, tall, color, seed + i * 40, false, tops[0]);
     });
   };
-  const posts = [F, ...others].flatMap((G) => G.block(-0.04, 0.06, -0.06, 0.04, -0.3, tall + 0.05, coat(white ? shade(color, 0.92) : shade(WEATHERED, 0.8), white ? 'plaster' : 'timber')));
+  const posts = [F, ...others].flatMap((G, i) => G.block(-0.04, 0.06, -0.06, 0.04, -0.3, Math.min(tops[i](0), tops[i](0.06)), coat(white ? shade(color, 0.92) : shade(WEATHERED, 0.8), white ? 'plaster' : 'timber')));
   return [
     ...face(),
-    ...others.flatMap((G, i) => (white || light ? G.face(0, G.long, 0, -1, tall, coat(color, white ? 'plaster' : 'timber')) : boarded(G, 0, G.long, -0.2, tall, color, seed + 200 + i * 60))),
+    ...others.flatMap((G, i) => {
+      if (light) return band(G, 0, G.long, 0, -1, tops[i + 1], coat(color, white ? 'plaster' : 'timber'), 1);
+      return white ? [...G.face(0, G.long, 0, -1, tall, plaster), ...crown(G, tops[i + 1])] : boarded(G, 0, G.long, -0.2, tall, color, seed + 200 + i * 60, false, tops[i + 1]);
+    }),
     ...posts,
     ...(light ? [] : [
       // A shallow step: the huts stand right by the sidewalk.
@@ -533,8 +628,10 @@ const closed = ({ a, b, deep, tall, color, look, sign, seed, light }) => {
       // Dirt splashed up by the rain.
       ...(white ? [[0, door.s], [door.s + door.wide, F.long]].flatMap(([p, q]) => splash(F, p, q, 0.003, 0, 0.55, color, seed + 7)) : []),
     ]),
+    ...(white && !light ? dressed(others[1], others[1].long, tall + 0.34, color, seed) : []),
     ...(sign ? board(F, F.long * 0.42, F.long * 0.92, 1.35, 2.2, sign) : []),
-    ...roofOver(F, F.long, deep, tall, [0.55, 0.53, 0.5], seed, light),
+    ...roofOver(F, F.long, deep, tall, [0.55, 0.53, 0.5], seed, light, EAVE),
+    ...eaves(F, F.long, deep, tall, seed, light),
   ];
 };
 

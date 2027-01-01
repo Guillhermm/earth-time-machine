@@ -1,5 +1,5 @@
 // The pieces of the road past the last bend that no other street has: the water tank on its column and the traveler's palm.
-import { coat, front, lathe, luck, shade, tufts } from './detail.js';
+import { STREWN, coat, front, lathe, luck, shade, tufts } from './detail.js';
 import { blade } from './galhetas.js';
 import { toneOf, washed } from './lane.js';
 import { rod, tri } from './shapes.js';
@@ -167,5 +167,33 @@ const spill = ({ path, y = 0.274, color = [0.42, 0.34, 0.24], seed = 11, light =
   return [...washes, ...stones, ...tufts(F, -0.25, 0.25, 7, n, y - 0.004, 1.2, [0.95, 0.9, 0.8])];
 }));
 
-export const LESTE = { watertank, ravenala, pickets, spill };
-export const LESTE_LIGHTENS = ['watertank', 'ravenala', 'pickets', 'spill'];
+// Earth that has crept over the edge of a floor, so that no line of it is ruled: path is the edge, wandering 10 to 40 cm
+// across it, thinning into grains on both sides, with grass through it. With low, what lies past the floor is that far down
+// and the earth is banked to it, out being the left of the path.
+const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 1, light = false }) => {
+  const F = front(a, b);
+  const n = Math.max(1, Math.round(F.long / 0.3));
+  const rows = Array.from({ length: n + 1 }, (_, i) => {
+    const s = (i / n) * F.long;
+    const wave = 0.55 * Math.sin(s * 1.7 + seed) + 0.3 * Math.sin(s * 4.3 + seed * 2.3) + 0.3 * (luck(seed + i, 41) - 0.5);
+    const across = low === undefined
+      ? [[-0.46 + 0.26 * wave, 0, y], [-0.16 + 0.26 * wave, 0.98, y], [0.1 + 0.2 * wave, 0.98, y], [0.36 + 0.2 * wave, 0, y]]
+      : [[-0.35 + 0.12 * wave, 0, y], [-0.04 + 0.12 * wave, 0.98, y], [0.28 + 0.16 * wave, 0.75, (y + low) / 2], [0.55 + 0.28 * wave, 0.05, low]];
+    const tone = shade(color, 0.9 + 0.2 * luck(seed + i, 42));
+    return across.map(([out, cover, up]) => [...F.at(s, out, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover]);
+  });
+  const earth = rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
+    const [p, q, r] = [rows[i][j], row[j], rows[i][j + 1]];
+    return [...p, ...q, ...d, ...p, ...d, ...r];
+  }));
+  if (light) return earth;
+  return earth.concat(Array.from({ length: Math.round(F.long * 1.4) }, (_, k) => {
+    const s = luck(seed + k, 43) * (F.long - 0.2);
+    const out = (low === undefined ? 0 : 0.1) + 0.4 * (luck(seed + k, 44) - 0.5);
+    const [[x0, , z0], [x1, , z1]] = [F.at(s, out, 0), F.at(s + 0.2, out, 0)];
+    return tufts(front([x0, z0], [x1, z1]), -0.08, 0.08, 10, seed * 31 + k, y - 0.012, 0.5 + 0.7 * luck(seed + k, 45));
+  }).flat());
+};
+
+export const LESTE = { watertank, ravenala, pickets, spill, brim };
+export const LESTE_LIGHTENS = ['watertank', 'ravenala', 'pickets', 'spill', 'brim'];
