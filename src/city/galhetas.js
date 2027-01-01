@@ -1,6 +1,6 @@
 // The pieces of the Estrada das Galhetas that no other street has: the painted wall that steps down in curves with its gate,
 // the concrete box with slots and a railing, banana plants, boulders, the earth track and its puddles.
-import { coat, front, luck, shade, tufts } from './detail.js';
+import { STREWN, coat, front, litter, luck, shade, tufts } from './detail.js';
 import { drift, through, toneOf, washed } from './lane.js';
 import { quad, rod, tri } from './shapes.js';
 
@@ -159,7 +159,8 @@ const boulder = ([x, z], r, seed, light) => {
   const point = (i, j) => {
     const [u, v] = [(i / around) * Math.PI * 2, (j / up) * Math.PI];
     const n = [Math.cos(u) * Math.sin(v), Math.cos(v), Math.sin(u) * Math.sin(v)];
-    const lump = 0.72 + 0.5 * drift(n[0] * 1.7 + seed, n[2] * 1.7 + n[1] * 1.3) + 0.1 * drift(n[0] * 5 + n[1] * 4, n[2] * 5 + seed);
+    // Broken rock, not a ball: one slow swell and hollow and a rough face over it, flattened where it split.
+    const lump = Math.min(1.02, 0.5 + 0.85 * drift(n[0] * 2.1 + seed, n[2] * 2.1 + n[1] * 1.6) + 0.28 * drift(n[0] * 5 + n[1] * 4, n[2] * 5 + seed));
     return [x + n[0] * r * lump * 1.15, r * 0.3 + n[1] * r * lump * 0.75, z + n[2] * r * lump];
   };
   const tone = ([px, py, pz]) => {
@@ -167,7 +168,7 @@ const boulder = ([x, z], r, seed, light) => {
     return mix(mix(base, [0.22, 0.27, 0.12], Math.max(0, drift(px * 1.6, pz * 1.6 + seed) - 0.45) * 1.7), [0.33, 0.25, 0.16], Math.max(0, 1 - py / (r * 0.35)));
   };
   return many(around, (i) => many(up, (j) => [[point(i, j), point(i + 1, j), point(i + 1, j + 1)], [point(i, j), point(i + 1, j + 1), point(i, j + 1)]].flatMap((three) => {
-    const flat = tri(three[0], three[1], three[2], coat([1, 1, 1], 'concrete'));
+    const flat = tri(three[0], three[1], three[2], coat([1, 1, 1], 'boulder'));
     three.forEach((p, k) => tone(p).forEach((v, c) => { flat[k * 10 + 6 + c] = v; }));
     return flat;
   })));
@@ -190,64 +191,78 @@ const stations = (path, step) => path.slice(1).flatMap((b, i) => {
   });
 });
 
-// The earth of a track one car wide: two pale worn ruts, damp between and beside them, broken old concrete showing in
-// places, and dark litter and weeds toward the edges, which wander.
-const track = ({ path, half = 3.4, seed = 6, y = GROUND }) => {
-  const across = 18;
-  const rows = stations(path, 0.45).map(({ x, z, side }) => Array.from({ length: across + 1 }, (_, j) => {
-    const edge = half * (1 + 0.3 * (drift(x * 0.35 + j, z * 0.35) - 0.5));
-    const out = ((j / across) * 2 - 1) * (j === 0 || j === across ? edge : half);
-    const [px, pz] = [x + side[0] * out, z + side[1] * out];
-    const rut = Math.max(0, 1 - Math.abs(Math.abs(out + 0.35 * (drift(x * 0.1, z * 0.1) - 0.5)) - 0.8) / 0.45);
-    const patch = drift(px * 0.9 + seed, pz * 0.9);
-    let color = mix([0.45, 0.34, 0.22], [0.66, 0.55, 0.4], rut * (0.6 + 0.6 * drift(px * 2.1, pz * 2.1)));
-    color = mix(color, [0.29, 0.23, 0.15], Math.max(0, drift(px * 0.5 + 9, pz * 0.5) - 0.55) * 2.2);
-    // The old concrete of the road, in broken pieces.
-    if (drift(px * 0.23 + 3, pz * 0.23 + seed) > 0.62 && Math.abs(out) < 2.1) color = shade([0.62, 0.59, 0.52], 0.8 + 0.35 * patch);
-    color = mix(color, mix([0.2, 0.24, 0.1], [0.34, 0.26, 0.13], patch), ease(Math.min(1, Math.max(0, (Math.abs(out) - 1.6 - drift(px, pz)) / 0.9))));
-    return { at: [px, y + 0.004 * drift(px * 3, pz * 3) - 0.008 * rut, pz], color: shade(color, 0.86 + 0.28 * drift(px * 5.3, pz * 5.3)) };
-  }));
-  return rows.slice(1).flatMap((row, i) => many(across, (j) => {
-    const [p, q, r, s] = [rows[i][j], rows[i][j + 1], row[j + 1], row[j]];
-    return [[p, q, r], [p, r, s]].flatMap((three) => {
-      const [a, b, c] = three.map((v) => v.at);
-      const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0 ? three : [three[0], three[2], three[1]];
-      const flat = tri(up[0].at, up[1].at, up[2].at, coat([1, 1, 1], 'earth'));
-      up.forEach((v, k) => v.color.forEach((value, n) => { flat[k * 10 + 6 + n] = value; }));
-      return flat;
-    });
-  }));
+// A triangle of ground turned to look up, each corner with its own color and, where given, its own share of cover: a
+// corner with a share is beaten sand that thins out in grains over what lies under it.
+const lying = (three) => {
+  const [a, b, c] = three.map((v) => v.at);
+  const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0 ? three : [three[0], three[2], three[1]];
+  const flat = tri(up[0].at, up[1].at, up[2].at, coat([1, 1, 1], 'earth'));
+  up.forEach((v, k) => {
+    flat.splice(k * 10 + 3, 3, 0, 1, 0);
+    v.color.forEach((value, n) => { flat[k * 10 + 6 + n] = value; });
+    if (v.share !== undefined) flat[k * 10 + 9] = STREWN.soil + v.share * 0.98;
+  });
+  return flat;
 };
 
-// Puddles left by the rain: the sky in the middle of each, muddy water toward its ragged edge and wet earth around.
+// The earth of a track one car wide: gray beige where it is packed, two paler ruts, broken old concrete showing in
+// places and dead leaves lying on it, reddish only toward the sides. Its edges, and the ends asked to fade, thin out in
+// grains instead of stopping at a line.
+const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], light = false }) => {
+  const across = 12;
+  const along = stations(path, 0.5);
+  const RUN = 7;
+  const shareAt = (i) => Math.min(fade[0] ? i / RUN : 1, fade[1] ? (along.length - 1 - i) / RUN : 1, 1);
+  const rows = along.map(({ x, z, side }, i) => {
+    const edge = (j) => half * (1 + 0.34 * (drift(x * 0.6 + j, z * 0.6) - 0.5));
+    const at = (out) => {
+      const [px, pz] = [x + side[0] * out, z + side[1] * out];
+      const rut = Math.max(0, 1 - Math.abs(Math.abs(out + 0.35 * (drift(x * 0.1, z * 0.1) - 0.5)) - 0.8) / 0.45);
+      const patch = drift(px * 0.9 + seed, pz * 0.9);
+      let color = mix([0.41, 0.37, 0.3], [0.58, 0.55, 0.47], rut * (0.6 + 0.6 * drift(px * 2.1, pz * 2.1)));
+      color = mix(color, [0.28, 0.25, 0.2], Math.max(0, drift(px * 0.5 + 9, pz * 0.5) - 0.55) * 2.2);
+      // The old concrete of the road, in broken pieces.
+      if (drift(px * 0.23 + 3, pz * 0.23 + seed) > 0.62 && Math.abs(out) < 2.1) color = shade([0.6, 0.58, 0.53], 0.85 + 0.25 * patch);
+      color = mix(color, mix([0.39, 0.27, 0.17], [0.23, 0.24, 0.12], patch), ease(Math.min(1, Math.max(0, (Math.abs(out) - (half - 1.8) - drift(px, pz)) / 0.9))));
+      return { at: [px, y + 0.004 * drift(px * 3, pz * 3) - 0.008 * rut, pz], color: shade(color, 0.86 + 0.28 * drift(px * 5.3, pz * 5.3)) };
+    };
+    const inner = Array.from({ length: across + 1 }, (_, j) => at(((j / across) * 2 - 1) * (j === 0 || j === across ? edge(j) : half * 0.94)));
+    const fringe = [-1, 1].map((way) => at(way * (edge(way < 0 ? 0 : across) + 0.35 + 0.5 * drift(x * 1.7 + way, z * 1.7))));
+    return { inner, fringe, share: shareAt(i) };
+  });
+  const quadOf = (p, q, r, t) => [...lying([p, q, r]), ...lying([p, r, t])];
+  return rows.slice(1).flatMap((row, i) => {
+    const was = rows[i];
+    const thin = was.share < 1 || row.share < 1;
+    const held = (v, share) => (thin ? { ...v, share } : v);
+    return [
+      ...many(across, (j) => quadOf(held(was.inner[j], was.share), held(was.inner[j + 1], was.share), held(row.inner[j + 1], row.share), held(row.inner[j], row.share))),
+      ...[0, 1].flatMap((k) => quadOf({ ...was.inner[k * across], share: was.share }, { ...was.fringe[k], share: 0 }, { ...row.fringe[k], share: 0 }, { ...row.inner[k * across], share: row.share })),
+      // Dead leaves, seen as lying flat as the ground.
+      ...(light || y > 0.275 ? [] : litter([along[i].x, along[i].z], half, 5, seed * 7 + i, y + 0.006, 0.4).map((v, k) => (k % 10 === 3 || k % 10 === 5 ? 0 : k % 10 === 4 ? 1 : v))),
+    ];
+  });
+};
+
+// Puddles left by the rain: dark still water with a little of the sky in patches, inside a shore that wanders, and wet
+// earth around it that thins out into the ground.
 const puddles = ({ path, size = 0.7, seed = 8, y = GROUND }) => path.flatMap(([x, z], k) => {
-  const n = 26;
+  const n = 40;
   const turn = luck(seed + k, 1) * Math.PI;
-  const r = size * (0.6 + 0.8 * luck(seed + k, 2));
-  const ring = (scale, up) => Array.from({ length: n }, (_, i) => {
+  const r = size * (0.5 + 0.7 * luck(seed + k, 2));
+  const ring = (scale, up, paint, share) => Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2;
-    const wobble = 0.55 + 0.9 * drift(Math.cos(a) * 2 + seed + k, Math.sin(a) * 2);
+    const wobble = 0.35 + 0.9 * drift(Math.cos(a) * 2.2 + seed + k, Math.sin(a) * 2.2) + 0.28 * drift(Math.cos(a) * 7 + k, Math.sin(a) * 7 + seed);
     const [u, v] = [Math.cos(a) * r * wobble * scale * 1.5, Math.sin(a) * r * wobble * scale * 0.75];
-    return [x + u * Math.cos(turn) - v * Math.sin(turn), y + up, z + u * Math.sin(turn) + v * Math.cos(turn)];
+    const at = [x + u * Math.cos(turn) - v * Math.sin(turn), y + up, z + u * Math.sin(turn) + v * Math.cos(turn)];
+    return { at, color: shade(paint, 0.85 + 0.35 * drift(at[0] * 6, at[2] * 6)), ...(share !== undefined && { share }) };
   });
-  const [mud, rim, inner] = [ring(1.45, 0.012), ring(1, 0.016), ring(0.55, 0.018)];
-  const colors = { mud: [0.3, 0.23, 0.14], rim: [0.33, 0.28, 0.2], inner: [0.45, 0.52, 0.55], heart: [0.55, 0.66, 0.76] };
-  // A triangle of ground turned to look up, each corner its own color.
-  const lying = (three, paint) => {
-    const up = tri(...three.map(([p]) => p), paint)[4] > 0 ? three : [three[0], three[2], three[1]];
-    const flat = tri(...up.map(([p]) => p), paint);
-    up.forEach(([, c], m) => c.forEach((value, q) => { flat[m * 10 + 6 + q] = value; }));
-    return flat;
-  };
-  const band = (a, b, ca, cb) => many(n, (i) => {
-    const j = (i + 1) % n;
-    return [[[a[i], ca], [a[j], ca], [b[j], cb]], [[a[i], ca], [b[j], cb], [b[i], cb]]].flatMap((three) => {
-      return lying(three, coat([1, 1, 1]));
-    });
-  });
-  const heart = [x, y + 0.019, z];
-  return [...band(mud, rim, colors.mud, colors.rim), ...band(rim, inner, colors.rim, colors.inner),
-    ...many(n, (i) => lying([[inner[i], colors.heart], [inner[(i + 1) % n], colors.heart], [heart, colors.heart]], coat(colors.heart)))];
+  const band = (a, b) => many(n, (i) => [...lying([a[i], a[(i + 1) % n], b[(i + 1) % n]]), ...lying([a[i], b[(i + 1) % n], b[i]])]);
+  // The wet rim takes the tone of the road as it goes out, so that no line shows where it ends.
+  const [outer, halo, damp] = [ring(2.5, 0.011, [0.49, 0.45, 0.37], 0), ring(1.75, 0.012, [0.43, 0.39, 0.31], 0.6), ring(1.2, 0.013, [0.34, 0.3, 0.23], 1)];
+  const [mud, shore, middle] = [ring(1.2, 0.013, [0.34, 0.3, 0.23]), ring(0.9, 0.015, [0.25, 0.23, 0.18]), ring(0.45, 0.016, [0.24, 0.26, 0.24])];
+  const heart = { at: [x, y + 0.017, z], color: [0.27, 0.3, 0.29] };
+  return [...band(outer, halo), ...band(halo, damp), ...band(mud, shore), ...band(shore, middle), ...many(n, (i) => lying([middle[i], middle[(i + 1) % n], heart]))];
 });
 
 export const GALHETAS = { sweptwall, slotbox, bananas, boulders };

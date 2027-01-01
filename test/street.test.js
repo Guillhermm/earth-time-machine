@@ -2646,7 +2646,7 @@ test('the road past the last bend has one floor to a place', () => {
 });
 
 test('a road of the map drawn narrower is covered from side to side and from end to end', () => {
-  const floors = streets.flatMap((s) => floorsOf(s, ['paving', 'ground']));
+  const floors = streets.flatMap((s) => floorsOf(s, ['paving', 'ground', 'track']));
   // Every stretch of the map that some street narrows, not one to a street.
   const narrowed = roads.filter((r) => halfFor(r) !== r.half);
   assert.ok(narrows.length && narrowed.length);

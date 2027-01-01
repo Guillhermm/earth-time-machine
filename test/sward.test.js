@@ -99,8 +99,8 @@ test('plants are whole up close, simple and fewer farther off, and grass gives w
 });
 
 test('the sown streets of the creek weigh under 20 MB, meshes and shapes together', () => {
-  // The school block and the streets north of it are sown too and have budgets of their own (street.test.js).
-  const creek = sownStreets.filter(({ id }) => !/^tabatinga(Escola|Pereira|EscolaBacks|NorteTravessa|NorteBeco)$/.test(id));
+  // The school block and the streets north of it are sown too and and the road of the Galhetas have budgets of their own (street.test.js, galhetas.test.js).
+  const creek = sownStreets.filter(({ id }) => !/^tabatinga(Escola|Pereira|EscolaBacks|NorteTravessa|NorteBeco|GalhetasRua)$/.test(id));
   const bytes = creek.reduce((sum, one) => sum + Object.values(landmarkShapes(one)).flat()
     .reduce((s, { points, order }) => s + points.byteLength + order.byteLength, 0), 0);
   const shapes = [...new Set(sow(creek).map(({ name }) => name))].flatMap(shapeOf)
