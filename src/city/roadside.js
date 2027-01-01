@@ -1,4 +1,4 @@
-import { LOOSE, coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
+import { STREWN, tufts, LOOSE, coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
 import { blob, plain, quad, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
@@ -377,28 +377,37 @@ const bags = ({ path: [[x, z]], light = false }) => [[0, 0, 0.34, 0], [0.5, 0.18
   return [...made, ...knot, ...ears];
 });
 
-// Earth banked over the broken end of a sidewalk: path runs from on the slab to past its end. It lies on the slab, heaps
-// over the ramp at its end and comes down to the ground, in a ragged oval that breaks into crumbs at its rim.
+// Earth left over the broken end of a sidewalk: path runs from on the slab to past its end. It is a thin spread that
+// follows the slab down the ramp at its end and runs out on the ground, in a ragged oval with grass through it.
 const mound = ({ path: [a, b], wide = 3.2, color, light = false }) => {
   const F = front(a, b);
   const [nu, nv] = light ? [8, 6] : [22, 20];
   const end = F.long * 0.55;
+  const height = (s, out) => {
+    // The slab stands 25 cm up and goes down into the soil over its last 70 cm.
+    const ramp = Math.max(0, Math.min(1, (s - end + 0.7) / 0.7));
+    const over = s <= end ? 0.265 - 0.17 * ramp ** 1.7 : 0.095 * Math.max(0, 1 - (s - end) / (F.long - end));
+    return Math.max(0.012, over * Math.max(0, Math.min(1, 1 - (Math.abs(out) - 0.95) / 0.45)));
+  };
   const point = (i, j) => {
     const u = Math.max(0, Math.min(1, (i + (i % nu ? 0.7 * (luck(i + j * 31, 392) - 0.5) : 0)) / nu));
     const v = ((j + (j % nv ? 0.7 * (luck(i * 31 + j, 393) - 0.5) : 0)) / nv) * 2 - 1;
     const [s, out, turn] = [u * F.long, (v * wide) / 2, Math.atan2(v, 2 * u - 1)];
-    const reach = Math.hypot(2 * u - 1, v) * (1 + 0.14 * Math.sin(3 * turn + F.long * 7) + 0.1 * Math.sin(7 * turn + wide));
+    const reach = (Math.abs(2 * u - 1) ** 3 + Math.abs(v) ** 3) ** (1 / 3) * (1 + 0.14 * Math.sin(3 * turn + F.long * 7) + 0.1 * Math.sin(7 * turn + wide));
     const cover = Math.max(0, Math.min(0.98, 2.4 * (1 - reach) + 0.5 * (luck(i * 7 + j, 394) - 0.5) * Math.min(1, 2 * reach)));
-    // The slab stands 25 cm up and goes down into the soil at its end: the heap stays level over both.
-    const over = s <= end ? 0.29 + 0.05 * (s / end) * Math.max(0, 1 - v * v * 3) : 0.29 * Math.max(0, 1 - (s - end) / (F.long - end)) ** 1.3;
-    // Past the sides of the slab it slopes down to the ground.
-    const y = Math.max(0.012, over * Math.max(0, Math.min(1, 1 - (Math.abs(out) - 1.05) / 0.4)) + 0.03 * (luck(i + j * 7, 391) - 0.5));
-    return [...F.at(s, out, y), 0, 1, 0, ...shade(color, 0.9 + 0.2 * luck(i * 11 + j * 5, 395)), LOOSE + cover];
+    return [...F.at(s, out, height(s, out)), 0, 1, 0, ...shade(color, 0.95 + 0.1 * luck(i * 11 + j * 5, 395)), STREWN.soil + cover];
   };
-  return Array.from({ length: nu }, (_, i) => Array.from({ length: nv }, (__, j) => {
+  const earth = Array.from({ length: nu }, (_, i) => Array.from({ length: nv }, (__, j) => {
     const [p, q, r, t] = [point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)];
     return [...p, ...q, ...r, ...p, ...r, ...t];
   }).flat()).flat();
+  if (light) return earth;
+  const grass = Array.from({ length: 22 }, (_, k) => {
+    const [s, out] = [F.long * (0.12 + 0.76 * luck(k, 396)), wide * 0.6 * (luck(k, 397) - 0.5)];
+    const [[x0, , z0], [x1, , z1]] = [F.at(s - 0.08, out, 0), F.at(s + 0.08, out, 0)];
+    return tufts(front([x0, z0], [x1, z1]), -0.06, 0.06, 13, 400 + k, height(s, out) - 0.01, 0.6 + 0.6 * luck(k, 398));
+  }).flat();
+  return earth.concat(grass);
 };
 
 export const ROADSIDE = { mound, bags, casement, tenement, shedfront, scrawl, spalls, emblem, weathered };

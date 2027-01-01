@@ -3369,8 +3369,8 @@ void main() {
       vec2 g = dot(a, a) < dot(b, b) ? a : b;
       held = smoothstep(0.03, 0.008, 0.13 - max(abs(g.x), dot(abs(g), vec2(0.5, 0.866)))) * step(0.04, cover);
     }
-    if (cover * 1.5 - 0.22 + 0.45 * held < grain) discard;
-    if (thrown > 0.0) { color = vec4(0.0); return; }
+    // A skin on the ground throws no shadow: its depth would only darken itself and a hand around it.
+    if (thrown > 0.0 || cover * 1.5 - 0.22 + 0.45 * held < grain) discard;
     vec3 n = vec3(0.0, 1.0, 0.0);
     vec3 c = detailed(dye.rgb, ${DETAIL_ROLE.earth.toFixed(2)}, spot, n);
     c *= daylight(spot, n);

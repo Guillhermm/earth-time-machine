@@ -3000,9 +3000,14 @@ test('no root, soil, grass or dead leaf of a tree on a real street hangs over th
   }
 });
 
-test('earth banked over the end of a sidewalk covers its slab, comes down to the ground and breaks at its rim', () => {
-  const made = corners(streetscape({ items: [{ kind: 'mound', path: [[0, 0], [2.2, 0]], wide: 2.3, color: [0.5, 0.45, 0.35] }] }).body);
-  const high = (from, to) => Math.max(...made.filter((c) => c[0] >= from && c[0] <= to && Math.abs(c[2]) < 0.5).map((c) => c[1]));
-  assert.ok(high(0.8, 1.2) > 0.27 && high(2, 2.3) < 0.08);
-  assert.ok(Math.min(...made.map((c) => c[9])) < LOOSE + 0.05 && Math.max(...made.map((c) => c[9])) > LOOSE + 0.9);
+test('earth over the end of a sidewalk lies on its slab, falls with the ramp to the ground and breaks at its rim', () => {
+  const body = corners(streetscape({ items: [{ kind: 'mound', path: [[0, 0], [2.2, 0]], wide: 2.3, color: [0.5, 0.45, 0.35] }] }).body);
+  const earth = body.filter((c) => c[9] >= STREWN.soil && c[9] <= STREWN.soil + 1);
+  const slab = (x) => 0.25 - 0.33 * Math.max(0, Math.min(1, (x - 0.51) / 0.7));
+  const crest = earth.filter((c) => c[0] > 0.1 && c[0] < 1.2 && Math.abs(c[2]) < 0.5);
+  assert.ok(crest.length > 0);
+  crest.forEach((c) => assert.ok(c[1] >= slab(c[0]) && c[1] <= 0.27, `${c[0]} ${c[1]}`));
+  assert.ok(Math.max(...earth.filter((c) => c[0] > 1.8).map((c) => c[1])) < 0.06);
+  assert.ok(Math.min(...earth.map((c) => c[9])) < STREWN.soil + 0.05 && Math.max(...earth.map((c) => c[9])) > STREWN.soil + 0.9);
+  assert.ok(body.length > earth.length, 'no grass through the earth');
 });
