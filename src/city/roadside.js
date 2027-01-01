@@ -106,7 +106,7 @@ const tenement = ({ path: [a, b], deep = 11, floors = 4, story = 2.85, color = [
     ...(light ? [] : [
       ...F.bar([[tank[0] + 0.5, -deep * 0.5, top + 2.4, 0.02], [tank[0] + 0.5, -deep * 0.5, top + 4.1, 0.015]], 4, plain([0.3, 0.3, 0.31])),
       ...[3.4, 3.7, 4].flatMap((y) => F.bar([[tank[0] + 0.1, -deep * 0.5, top + y, 0.008], [tank[0] + 0.9, -deep * 0.5, top + y, 0.008]], 3, plain([0.3, 0.3, 0.31]))),
-      ...[[0.3, 1], [0.9, 2], [0.72, 3]].flatMap(([k, f]) => F.block(L * k, L * k + 0.7, 0, 0.28, f * story + 0.35, f * story + 0.85, coat([0.8, 0.8, 0.77], 'painted'))),
+      ...[[0.3, 1], [0.9, 2], [0.72, 3]].flatMap(([k, f]) => F.block(L * k, L * k + 0.7, 0, 0.28, f * story + 0.35, f * story + 0.85, coat([0.8, 0.8, 0.77], 'clean'))),
     ]),
   ];
 };
@@ -145,9 +145,9 @@ const shedfront = ({ path: [a, b], out = 0.11, high, color, roof = [0.3, 0.25, 0
         ...[0.8, 2.6, high - 0.7].flatMap((y) => F.block(s - 0.08, s + 0.08, out, out + 0.15, y, y + 0.04, iron))];
     }).flat()),
     // The eave: a sheet slope with ribs past the wall, a board along its edge and the rafter ends under it.
-    ...quad(F.at(0, out - 0.5, high + 0.5), F.at(F.long, out - 0.5, high + 0.5), F.at(F.long, out + 0.55, high + 0.02), F.at(0, out + 0.55, high + 0.02), coat(roof, 'painted')),
+    ...quad(F.at(0, out - 0.5, high + 0.5), F.at(F.long, out - 0.5, high + 0.5), F.at(F.long, out + 0.55, high + 0.02), F.at(0, out + 0.55, high + 0.02), coat(roof, 'clean')),
     ...F.block(0, F.long, out + 0.5, out + 0.55, high - 0.1, high + 0.02, coat(shade(roof, 0.8), 'timber')),
-    ...(light ? [] : Array.from({ length: Math.floor(F.long / 0.28) }, (_, i) => F.bar([[i * 0.28 + 0.1, out - 0.45, high + 0.5, 0.025], [i * 0.28 + 0.1, out + 0.55, high + 0.04, 0.025]], 3, coat(shade(roof, 0.75 + 0.4 * luck(i, 302)), 'painted'))).flat()),
+    ...(light ? [] : Array.from({ length: Math.floor(F.long / 0.28) }, (_, i) => F.bar([[i * 0.28 + 0.1, out - 0.45, high + 0.5, 0.025], [i * 0.28 + 0.1, out + 0.55, high + 0.04, 0.025]], 3, coat(shade(roof, 0.75 + 0.4 * luck(i, 302)), 'clean'))).flat()),
     ...(light ? [] : Array.from({ length: Math.floor(F.long / 1.2) }, (_, i) => F.block(i * 1.2 + 0.3, i * 1.2 + 0.38, out, out + 0.5, high - 0.09, high + 0.01, coat([0.24, 0.17, 0.11], 'timber'))).flat()),
   ];
 };
@@ -168,7 +168,7 @@ const scrawl = ({ path: [a, b], out = 0.13, low = 0.45, high = 1.9, color = [0.0
       // The line swells where the can lingered and thins where it was swung.
       const half = thick * (0.5 + luck(n + i, 10));
       const [ws, wy] = [(-(y1 - y0) / long) * half, ((s1 - s0) / long) * half];
-      return quad(F.at(s0 - ws, out + lift, y0 - wy), F.at(s1 - ws, out + lift, y1 - wy), F.at(s1 + ws, out + lift, y1 + wy), F.at(s0 + ws, out + lift, y0 + wy), coat(paint, 'painted'));
+      return quad(F.at(s0 - ws, out + lift, y0 - wy), F.at(s1 - ws, out + lift, y1 - wy), F.at(s1 + ws, out + lift, y1 + wy), F.at(s0 + ws, out + lift, y0 + wy), coat(paint, 'clean'));
     });
   };
   if (light) return [];
@@ -208,7 +208,7 @@ const emblem = ({ path: [a, b], out = 0.13, up = 1.9, radius = 0.62, light = fal
   const F = front(a, b);
   const middle = F.long / 2;
   const sides = light ? 10 : 28;
-  const paint = (color) => coat(color, 'painted');
+  const paint = (color) => coat(color, 'clean');
   const at = (turn, r) => F.at(middle + r * Math.cos(turn), out, up + r * Math.sin(turn));
   return [
     ...Array.from({ length: sides }, (_, i) => {
