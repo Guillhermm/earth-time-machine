@@ -36,6 +36,7 @@ export const LAYER = [0, 4, 2, 3, 6, 7, 8];
 
 // Where the model being made stands in the city, so that two made alike do not crack alike.
 let ground = [0, 0];
+export const whereabouts = () => ground;
 export const standingAt = (at, build) => {
   const was = ground;
   ground = at;

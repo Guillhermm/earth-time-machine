@@ -453,7 +453,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
     // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
     // Fallen leaves lie flat wherever they fall. A paving laid on a road of the map is the carriageway itself, laid again, and so is ground marked as such, which
     // fills the odd shape where two pavings meet.
-    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway || item.kind === 'leaves' || item.kind === 'brim' || item.kind === 'mound') return;
+    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway || item.kind === 'leaves' || item.kind === 'brim' || item.kind === 'setts' || item.kind === 'mound') return;
     const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
@@ -461,7 +461,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
     raised.forEach((t) => {
       const ring = t.map((c) => [c[0], c[2]]);
       const middle = [0, 1].map((k) => (ring[0][k] + ring[1][k] + ring[2][k]) / 3);
-      assert.ok(!onto([middle[0], 0, middle[1]], -0.4), `${s.id} sidewalk ${(middle[0] - s.x).toFixed(1)},${(middle[1] - s.z).toFixed(1)}`);
+      assert.ok(!onto([middle[0], 0, middle[1]], -0.4), `${s.id} sidewalk ${item.kind} ${(middle[0] - s.x).toFixed(1)},${(middle[1] - s.z).toFixed(1)}`);
     });
   }));
 });
@@ -2765,7 +2765,9 @@ test('every roof of the road past the last bend stands over closed walls', () =>
 // the rounding of places do not count, must not lie on another within 2 cm of its height.
 test('the road past the last bend has one floor to a place', () => {
   const own = streets.filter((s) => s.id.startsWith('tabatingaLeste'));
-  const floors = own.flatMap((s) => s.items.flatMap((item, n) => triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` }))));
+    // Single blocks are laid over a paving, and the asphalt that comes out of the map's road over the earth.
+  const laidOver = (item) => item.kind === 'setts' || (item.surface === 'asphalt' && item.fray);
+  const floors = own.flatMap((s) => s.items.flatMap((item, n) => (laidOver(item) ? [] : triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` })))));
   assert.ok(floors.length > 100);
   const deep = ([x, z], t) => {
     const turn = Math.sign((t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[1][2] - t[0][2]) * (t[2][0] - t[0][0]));
@@ -3000,6 +3002,21 @@ test('a frayed end of paving goes on across its whole width, thinning to nothing
   }
   const tone = (x) => { const own = corners_.filter((c) => Math.abs(c[0] - x) < 0.5 && Math.abs(c[2]) < 2); return own.reduce((sum, c) => sum + c[6], 0) / own.length; };
   assert.ok(tone(0) > 0.42 && tone(28) < 0.25);
+});
+
+test('the blocks that give way one by one sit on the lattice of their paving and thin toward the far end', () => {
+  const item = { kind: 'setts', path: [[0, 0], [2, 0]], width: 4, color: [0.5, 0.5, 0.5], paving: 'cobbles', kept: [1, 0], y: 0.27, grass: true };
+  const { floor, body } = streetscape({ items: [item] });
+  const centers = Array.from({ length: floor.length / 30 }, (_, i) => floor.slice(i * 30, i * 30 + 3));
+  centers.forEach(([x, , z]) => assert.ok(Math.abs(x / 0.13 - Math.round(x / 0.13)) < 1e-6 && Math.abs(z / 0.225 - Math.round(z / 0.225)) < 1e-6));
+  assert.ok(centers.filter(([x]) => x < 0.7).length > 3 * centers.filter(([x]) => x > 1.3).length);
+  assert.ok(body.length > 0, 'grass where blocks have gone');
+});
+
+test('the sides of a paving with a rim take the tone of what lies beside it', () => {
+  const tones = (rim) => corners(streetscape({ items: [{ kind: 'paving', path: [[0, 0], [10, 0]], width: 4, color: [0.3, 0.2, 0.1], surface: 'soil', damp: true, y: 0.27, rim }] }).floor).filter((c) => Math.abs(Math.abs(c[2]) - 2) < 1e-6).map((c) => c[6]);
+  const mean = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
+  assert.ok(mean(tones([0.6, 0.5, 0.4])) > 1.5 * mean(tones()));
 });
 
 test('a paving of blocks or of wet earth frays past its end as one of asphalt does', () => {

@@ -1,5 +1,5 @@
 // The pieces of the road past the last bend that no other street has: the water tank on its column and the traveler's palm.
-import { STREWN, coat, front, lathe, luck, shade, tufts } from './detail.js';
+import { DETAIL_ROLE, STREWN, coat, front, lathe, luck, shade, tufts, whereabouts } from './detail.js';
 import { blade } from './galhetas.js';
 import { toneOf, washed } from './lane.js';
 import { rod, tri } from './shapes.js';
@@ -170,7 +170,7 @@ const spill = ({ path, y = 0.274, color = [0.42, 0.34, 0.24], seed = 11, light =
 // Earth that has crept over the edge of a floor, so that no line of it is ruled: path is the edge, wandering 10 to 40 cm
 // across it, thinning into grains on both sides, with grass through it. With low, what lies past the floor is that far down
 // and the earth is banked to it, out being the left of the path.
-const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 1, light = false }) => {
+const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 1, wide = 1, light = false }) => {
   const F = front(a, b);
   const n = Math.max(1, Math.round(F.long / 0.3));
   const rows = Array.from({ length: n + 1 }, (_, i) => {
@@ -180,20 +180,60 @@ const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 
       ? [[-0.46 + 0.26 * wave, 0, y], [-0.16 + 0.26 * wave, 0.98, y], [0.1 + 0.2 * wave, 0.98, y], [0.36 + 0.2 * wave, 0, y]]
       : [[-0.35 + 0.12 * wave, 0, y], [-0.04 + 0.12 * wave, 0.98, y], [0.28 + 0.16 * wave, 0.75, (y + low) / 2], [0.55 + 0.28 * wave, 0.05, low]];
     const tone = shade(color, 0.9 + 0.2 * luck(seed + i, 42));
-    return across.map(([out, cover, up]) => [...F.at(s, out, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover]);
+    return across.map(([out, cover, up]) => [...F.at(s, out * wide, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover]);
   });
   const earth = rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
     const [p, q, r] = [rows[i][j], row[j], rows[i][j + 1]];
     return [...p, ...q, ...d, ...p, ...d, ...r];
   }));
   if (light) return earth;
-  return earth.concat(Array.from({ length: Math.round(F.long * 1.4) }, (_, k) => {
+  return earth.concat(Array.from({ length: Math.round(F.long * 1.4 * wide * wide) }, (_, k) => {
     const s = luck(seed + k, 43) * (F.long - 0.2);
-    const out = (low === undefined ? 0 : 0.1) + 0.4 * (luck(seed + k, 44) - 0.5);
+    const out = (low === undefined ? 0 : 0.1) + 0.4 * wide * (luck(seed + k, 44) - 0.5);
     const [[x0, , z0], [x1, , z1]] = [F.at(s, out, 0), F.at(s + 0.2, out, 0)];
     return tufts(front([x0, z0], [x1, z1]), -0.08, 0.08, 10, seed * 31 + k, y - 0.012, 0.5 + 0.7 * luck(seed + k, 45));
   }).flat());
 };
 
-export const LESTE = { watertank, ravenala, pickets, spill, brim };
-export const LESTE_LIGHTENS = ['watertank', 'ravenala', 'pickets', 'spill', 'brim'];
+// The blocks of a paving that gives way one by one: hexagons on the same lattice the shader draws that paving with, so that
+// those left carry on from it. along a to b each is kept with a chance that goes from kept[0] to kept[1], less at the sides.
+const LATTICE = { cobbles: [0.26, 0.45], pavers: [0.3, 0.52] };
+const ROLE = { cobbles: DETAIL_ROLE.cobbles, pavers: 9 };
+const blocks = ({ path: [a, b], width, paving = 'cobbles', kept = [1, 0], seed = 1 }) => {
+  const F = front(a, b);
+  const [x, z] = whereabouts();
+  const [cx, cz] = LATTICE[paving];
+  const far = Math.hypot(F.long, width / 2);
+  const [mx, mz] = [x + (a[0] + b[0]) / 2, z + (a[1] + b[1]) / 2];
+  const [ux, uz] = [(b[0] - a[0]) / F.long, (b[1] - a[1]) / F.long];
+  return [0, 0.5].flatMap((half) => Array.from({ length: Math.ceil((2 * far) / cx) }, (_, i) => Array.from({ length: Math.ceil((2 * far) / cz) }, (__, j) => {
+    const [u, v] = [Math.floor((mx - far) / cx) + i, Math.floor((mz - far) / cz) + j];
+    const [px, pz] = [(u + half) * cx - x - a[0], (v + half) * cz - z - a[1]];
+    const [s, out] = [px * ux + pz * uz, pz * ux - px * uz];
+    if (s < 0 || s > F.long || Math.abs(out) > width / 2) return [];
+    const n = seed + u * 131 + v * 17 + half * 2;
+    const t = s / F.long;
+    const chance_ = kept[0] + (kept[1] - kept[0]) * t - 1.4 * t * (1 - t) * Math.max(0, Math.abs(out) / (width / 2) - 0.5);
+    return [{ center: [a[0] + px, a[1] + pz], held: luck(n, 51) < chance_, n }];
+  }).flat()).flat());
+};
+const setts = (item) => {
+  const { y = 0.27, color, paving = 'cobbles' } = item;
+  const r = LATTICE[paving][0] / 2;
+  const rim = [[1, 0.5774], [0, 1.1547], [-1, 0.5774], [-1, -0.5774], [0, -1.1547], [1, -0.5774]];
+  return blocks(item).filter(({ held }) => held).flatMap(({ center: [px, pz], n }) => {
+    const tone = [...shade(color, 0.93 + 0.14 * luck(n, 52)), ROLE[paving]];
+    const at = ([u, v]) => [px + u * r, y + 0.0015 * (n % 3), pz + v * r, 0, 1, 0, ...tone];
+    return rim.flatMap((p, k) => [...at([0, 0]), ...at(rim[(k + 1) % 6]), ...at(p)]);
+  });
+};
+// Grass in the places the blocks have left.
+const settGrass = (item) => {
+  const { y = 0.27, seed = 1, grass = false, light = false } = item;
+  if (light || !grass) return [];
+  return blocks(item).filter(({ held, n }) => !held && luck(n, 53) < 0.5).flatMap(({ center: [px, pz], n }) => tufts(front([px - 0.1, pz], [px + 0.1, pz]), -0.08, 0.08, 8, seed + n, y - 0.012, 0.4 + 0.6 * luck(n, 54)));
+};
+
+export const LESTE_FLOOR = { setts };
+export const LESTE = { setts: settGrass, watertank, ravenala, pickets, spill, brim };
+export const LESTE_LIGHTENS = ['watertank', 'ravenala', 'pickets', 'spill', 'brim', 'setts'];

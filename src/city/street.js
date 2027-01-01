@@ -7,7 +7,7 @@ import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
 import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS } from './galhetas.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
-import { LESTE, LESTE_LIGHTENS } from './leste.js';
+import { LESTE, LESTE_LIGHTENS, LESTE_FLOOR } from './leste.js';
 import { ROADSIDE, ROADSIDE_LIGHTENS } from './roadside.js';
 import { sowable } from './sward.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
@@ -100,7 +100,7 @@ const SODDEN = [[-1, 0.9, 0.08], [-0.82, 1.04, 0.05], [-0.55, 1.14, 0], [-0.36, 
 // A worn roadway for cars: a pair of wheel tracks each way, paler between them, and dust along both edges.
 const CAR_LANE = [[-1, 1.04, 0.6], [-0.86, 1.0, 0.25], [-0.68, 0.98, 0], [-0.56, 0.87, 0], [-0.44, 1.03, 0], [-0.24, 0.89, 0], [-0.1, 1.02, 0], [0, 1.1, 0.06], [0.1, 1.02, 0], [0.24, 0.89, 0], [0.44, 1.03, 0], [0.56, 0.87, 0], [0.68, 0.98, 0], [0.86, 1.0, 0.25], [1, 1.04, 0.6]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
-const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8 } = {}) => {
+const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to = color, ease, fray = [], reach = 8, rim } = {}) => {
   const points = distinct(path);
   const stations = points.slice(1).flatMap((b, i) => {
     const a = points[i];
@@ -127,7 +127,9 @@ const tracked = (path, width, y, color, lane = LANE, surface = 'cobbles', { to =
     const drift = sand * (0.3 + 1.4 * luck) * (1 - Math.min(1, 3 * (past ?? 0)));
     // A paving that runs into another takes its tone along the way.
     const turned = Math.max(0, Math.min(1, (on - (run.at(-1) + (fray.includes('end') ? reach : 0) - (ease ?? run.at(-1)))) / (ease ?? (run.at(-1) || 1))));
-    const own = color.map((c, k) => c + (to[k] - c) * turned);
+    // With rim the sides take the tone of what lies beside, so that no step shows between the two.
+    const side = rim ? Math.min(1, Math.max(0, (Math.abs(at) - 0.3) / 0.7)) : 0;
+    const own = color.map((c, k) => c + (to[k] - c) * turned).map((c, k) => (side ? c + (rim[k] - c) * side : c));
     // A road for cars wears less evenly than a paved lane: its tracks come and go.
     const fade = 1 + (stain - 1) * (surface === 'asphalt' ? 0.1 + 1.8 * luck : 0.5 + luck) + 0.06 * (luck - 0.5);
     const t = (at + 1) / 2;
@@ -1050,6 +1052,7 @@ const FLOOR = {
     const ring = ragged ? frayed(path, ragged) : path;
     return broken ? loose(ring, y, color) : patch(ring, y, paint(color, surface));
   },
+  ...LESTE_FLOOR,
   paving: (item) => {
     const { path, width, color, surface = 'pavers', y, damp } = item;
     const band = surface === 'cobbles' || damp ? tracked(path, width, y, color, damp ? SODDEN : LANE, surface, item)
@@ -1190,7 +1193,7 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // What gathers round a trunk lies on whatever the street has laid there.
   const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)), lie: item.path.map(([px, pz]) => edgeOf(floor, px, pz, item.kind === 'thicket' ? 1.3 : 0.65)) } : item));
   // The earth that lies over an edge follows the floor down its ramp.
-  const laid = (item, mesh) => (item.kind === 'brim' ? sunk(mesh, ramps) : mesh);
+  const laid = (item, mesh) => (item.kind === 'brim' || item.kind === 'setts' ? sunk(mesh, ramps) : mesh);
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind] && laid(item, BODY[item.kind](sown ? { ...item, sown } : item)))) ?? [])));
   const [fine, light] = [body(rooted), items.some((item) => LIGHTENS.has(item.kind)) && body(rooted.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
