@@ -554,7 +554,7 @@ const bentsheets = ({ path: [a, b], sheets, color, light }) => {
   const F = front(a, b);
   const rust = [0.4, 0.24, 0.14];
   return sheets.flatMap(([s0, s1, high, lean, belly], k) => {
-    const [across, up] = [Math.max(2, Math.round((s1 - s0) / (light ? 0.3 : 0.0225))), light ? 2 : 20];
+    const [across, up] = [Math.max(2, Math.round((s1 - s0) / (light ? 0.3 : 0.0225))), light ? 2 : 10];
     const wave = (s) => (light ? 0 : Math.sin((s - s0) * 70));
     const where = (i) => s0 + ((s1 - s0) * i) / across;
     // The rows crowd toward the ground, where the rust is.

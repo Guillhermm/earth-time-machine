@@ -3141,3 +3141,39 @@ test('a closed hut reaches its sheets on all four sides, along their slope', () 
     assert.ok(reach(0, 0) > 2.9 && reach(0, 7.2) > 2.9, `${look}: sides`);
   }
 });
+
+test('no painted band of João Manoel runs across a gate, and no air unit hangs over a window', () => {
+  const list = json('landmarks.json');
+  for (const one of placed.filter((_, i) => list[i].id.startsWith('tabatingaJoaoManoel'))) {
+    // Where something stands along a line and how far from it.
+    const beside = ({ path: [a, b] }) => {
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [dx, dz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+      return { long, on: ([x, z]) => [(x - a[0]) * dx + (z - a[1]) * dz, Math.abs((z - a[1]) * dx - (x - a[0]) * dz)] };
+    };
+    const overlap = (line, path, near) => {
+      const ends = path.map(line.on);
+      if (ends.some(([, off]) => off > near)) return 0;
+      const [from, to] = ends.map(([s]) => s).sort((p, q) => p - q);
+      return Math.min(to, line.long) - Math.max(from, 0);
+    };
+    for (const gate of one.items.filter((i) => i.kind === 'steelgate')) {
+      const line = beside(gate);
+      for (const band of one.items.filter((i) => i.kind === 'panel' && (i.low ?? 0) < gate.high)) {
+        // One that crosses the gate's line, as a pilaster's side or a flank does not.
+        if (overlap(line, band.path, 0.3) > 0.02) assert.fail(`${list.find((l) => l.items === one.items)?.id ?? ''} band across a gate at ${JSON.stringify(gate.path)}`);
+      }
+    }
+    for (const units of one.items.filter((i) => i.kind === 'aircons')) {
+      const line = beside(units);
+      for (const window of one.items.filter((i) => i.kind === 'casement')) {
+        const [from, to] = window.path.map(line.on).map(([s]) => s).sort((p, q) => p - q);
+        if (window.path.map(line.on).some(([, off]) => off > 0.4)) continue;
+        for (const s of units.at) {
+          const clear = s + 0.58 <= from - 0.06 || s >= to + 0.06 || units.y + 0.6 <= window.low || units.y - 0.06 >= window.high;
+          assert.ok(clear, `air unit at ${s} over a window ${window.low} to ${window.high}`);
+        }
+      }
+    }
+  }
+});
