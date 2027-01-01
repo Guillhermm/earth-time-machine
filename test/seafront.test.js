@@ -56,3 +56,12 @@ test('the back of the row has windows and pipes close to its wall', () => {
   assert.ok(back.some((c) => c.out > 0.06 && c.y > 2.6), 'the pipes reach the roof');
   assert.ok(SEAFRONT.rear({ path, light: true }).length < SEAFRONT.rear({ path }).length / 10);
 });
+
+test('past the last shutter come two stone pillars taller than it, a gate between them and grass at the foot', () => {
+  const path = [[0, 0], [3.6, 0]];
+  const near = corners(SEAFRONT.gateway({ path }));
+  assert.ok(near.every((c) => c.out > -0.35 && c.out < 2 && c.s > -0.2 && c.s < 5 && c.y < 5.6));
+  assert.ok(near.some((c) => c.y > 4.3 && c.s > 0.4 && c.s < 1.1) && near.some((c) => c.y > 3.4 && c.s > 3 && c.s < 3.6));
+  assert.ok(near.some((c) => c.y > 3 && c.y < 3.4 && c.s > 1.5 && c.s < 2.5), 'sheets over the planks');
+  assert.ok(SEAFRONT.gateway({ path, light: true }).length < SEAFRONT.gateway({ path }).length / 5);
+});

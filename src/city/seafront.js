@@ -1,13 +1,13 @@
-import { DETAIL_ROLE, coat, front, luck, shade } from './detail.js';
+import { DETAIL_ROLE, coat, front, luck, shade, tufts } from './detail.js';
 import { drift } from './lane.js';
 import { ROADSIDE } from './roadside.js';
-import { quad, tri } from './shapes.js';
+import { plain, quad, tri } from './shapes.js';
 
 const PIER = 0.38;
 const DOOR = 1.65;
 const HEAD = 2.72;
 const SILL = 0.2;
-const ALUMINUM = [0.5, 0.52, 0.54];
+const ALUMINUM = [0.47, 0.48, 0.5];
 const FRAME = [0.84, 0.85, 0.83];
 const RUST = [0.4, 0.24, 0.13];
 const GRIME = [0.33, 0.3, 0.26];
@@ -31,12 +31,12 @@ const curtain = (F, s0, s1, out, low, high, seed, light) => {
   const dent = (s, y) => (light ? 0 : 0.022 * ramp(0.72, 1, drift(s * 1.9 + seed, y * 2.3)));
   const own = 0.9 + 0.2 * luck(seed, 506);
   const tone = (s, y, k) => {
-    const foot = ramp(0.12 + 0.6 * drift(s * 1.7, seed) ** 2 + 0.12 * drift(s * 7, y * 5), 0, y - low);
-    const streak = ramp(0.6, 0.85, drift(s * 8, seed + 3)) * ramp(0.25, 0.9, drift(s * 2, y * 0.8));
+    const foot = ramp(0.06 + 0.22 * drift(s * 1.7, seed) ** 2 + 0.06 * drift(s * 7, y * 5), 0, y - low);
+    const streak = ramp(0.65, 0.9, drift(s * 8, seed + 3)) * ramp(0.35, 0.9, drift(s * 2, y * 0.8));
     const chalk = ramp(0.35, 0.85, drift(s * 0.8 + seed, y * 0.7));
-    const base = mix(shade(ALUMINUM, own * (0.93 + 0.12 * drift(s * 0.7 + seed, y * 0.9))), [0.62, 0.63, 0.62], 0.3 * chalk);
-    const dirty = mix(base, GRIME, Math.min(0.75, 0.7 * foot + 0.55 * streak));
-    return shade(mix(dirty, RUST, 0.7 * foot * ramp(0.55, 0.8, drift(s * 6, y * 9 + seed))), k);
+    const base = mix(shade(ALUMINUM, own * (0.96 + 0.07 * drift(s * 0.7 + seed, y * 0.9))), [0.56, 0.57, 0.57], 0.25 * chalk);
+    const dirty = mix(base, GRIME, Math.min(0.55, 0.5 * foot + 0.22 * streak));
+    return shade(mix(dirty, RUST, 0.3 * foot * ramp(0.65, 0.85, drift(s * 6, y * 9 + seed))), k);
   };
   return Array.from({ length: rows }, (_, i) => {
     const y = low + (i * (high - low)) / rows;
@@ -47,8 +47,9 @@ const curtain = (F, s0, s1, out, low, high, seed, light) => {
         [F.at(p, out + o0 - dent(p, y0), y0), F.at(q, out + o0 - dent(q, y0), y0), F.at(q, out + o1 - dent(q, y1), y1), F.at(p, out + o1 - dent(p, y1), y1)],
         [tone(p, y0, k), tone(q, y0, k), tone(q, y1, k), tone(p, y1, k)], 'concrete');
       if (light) return band(y, y + h, 0.018, 0, 1);
-      // Groove, lower lip, belly.
-      return [...band(y, y + 0.16 * h, 0, 0, 0.42), ...band(y + 0.16 * h, y + 0.36 * h, 0, 0.028, 0.86), ...band(y + 0.36 * h, y + h, 0.028, 0, 1.08)];
+      // A rounded rib: up out of the shallow joint, over the crown and back.
+      return [...band(y, y + 0.14 * h, 0.002, 0.007, 0.74), ...band(y + 0.14 * h, y + 0.38 * h, 0.007, 0.018, 0.93),
+        ...band(y + 0.38 * h, y + 0.7 * h, 0.018, 0.018, 1.02), ...band(y + 0.7 * h, y + h, 0.018, 0.002, 0.98)];
     }).flat();
   }).flat();
 };
@@ -82,7 +83,14 @@ const door = (F, s0, s1, out, seed, light) => {
     ...curtain(F, s0 + 0.14, s1 - 0.14, out + 0.012, transom + 0.12, HEAD - 0.12, seed + 7, light)];
   if (light) return [...jambs, ...rails, ...leaves];
   const inner = [s0 + 0.09, s1 - 0.14].flatMap((s) => F.block(s, s + 0.05, out, out + 0.055, transom + 0.08, HEAD - 0.08, paint));
-  const knob = F.bar([[s1 - 0.22, out + 0.03, 1.05, 0.012], [s1 - 0.22, out + 0.09, 1.05, 0.02]], 8, coat([0.55, 0.43, 0.2], 'concrete'));
+  // A brass knob on its plate, with the cylinder of the lock under it.
+  const brass = coat([0.55, 0.43, 0.2], 'concrete');
+  const knob = [
+    ...F.block(s1 - 0.265, s1 - 0.175, out + 0.02, out + 0.045, 0.93, 1.13, coat([0.3, 0.31, 0.32], 'concrete')),
+    ...F.bar([[s1 - 0.22, out + 0.045, 1.07, 0.012], [s1 - 0.22, out + 0.08, 1.07, 0.012], [s1 - 0.22, out + 0.1, 1.07, 0.027], [s1 - 0.22, out + 0.112, 1.07, 0.016]], 10, brass),
+    ...F.bar([[s1 - 0.22, out + 0.045, 0.98, 0.018], [s1 - 0.22, out + 0.055, 0.98, 0.017]], 10, brass),
+    ...F.block(s1 - 0.224, s1 - 0.216, out + 0.055, out + 0.058, 0.966, 0.994, coat([0.05, 0.05, 0.05], 'concrete')),
+  ];
   return [...jambs, ...rails, ...leaves, ...inner, ...knob];
 };
 
@@ -104,8 +112,8 @@ const pier = (F, s0, s1, top, color, seed, light) => {
     const mud = mix(color, [0.5, 0.45, 0.37], 0.45);
     return tinted([F.at(p, near + 0.002, 0), F.at(q, near + 0.002, 0), F.at(q, near + 0.002, reach(q)), F.at(p, near + 0.002, reach(p))], [mud, mud, color, color], 'paint');
   }).flat();
-  const flakes = Array.from({ length: 5 }, (_, i) => {
-    const [s, y, r] = [s0 + 0.07 + (s1 - s0 - 0.14) * luck(seed + i, 502), 0.3 + 2.1 * luck(seed + i, 503) ** 2, 0.012 + 0.035 * luck(seed + i, 504) ** 2];
+  const flakes = Array.from({ length: luck(seed, 500) < 0.6 ? 1 : 0 }, (_, i) => {
+    const [s, y, r] = [s0 + 0.07 + (s1 - s0 - 0.14) * luck(seed + i, 502), 0.28 + 0.5 * luck(seed + i, 503) ** 2, 0.01 + 0.018 * luck(seed + i, 504) ** 2];
     const ring = Array.from({ length: 7 }, (_, k) => {
       const turn = (k / 7) * Math.PI * 2;
       const reach = r * (0.5 + luck(seed + i * 7 + k, 505));
@@ -198,5 +206,80 @@ const rear = ({ path: [a, b], color = [0.3, 0.2, 0.18], seed = 1, light = false 
   return [...plinth, ...windows, ...pipes, ...stains];
 };
 
-export const SEAFRONT = { garages, rear };
+// A column of rough pale stone: every ring of it a little out of true, the joints and lumps left to the shader.
+const column = (F, s0, s1, out0, out1, top, seed, light) => {
+  const rise = light ? top : 0.22;
+  const rows = Math.ceil(top / rise);
+  const across = light ? 1 : 3;
+  const ring = (j) => {
+    const y = Math.min(top, j * (top / rows));
+    const at = (s, out, k) => {
+      const jog = light ? 0 : 0.035;
+      return F.at(s + jog * (luck(seed + j * 17 + k, 531) - 0.5), out + jog * (luck(seed + j * 19 + k, 532) - 0.5), y + (j && j < rows ? 0.05 * (luck(seed + j * 23 + k, 533) - 0.5) : 0));
+    };
+    const side = (a, b) => Array.from({ length: across }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / across, a[1] + ((b[1] - a[1]) * i) / across]);
+    const corners = [[s0, out0], [s0, out1], [s1, out1], [s1, out0]];
+    return corners.flatMap((c, i) => side(c, corners[(i + 1) % 4])).map(([s, out], k) => at(s, out, k));
+  };
+  const rings = Array.from({ length: rows + 1 }, (_, j) => ring(j));
+  const n = rings[0].length;
+  const stones = rings.slice(1).flatMap((high, j) => high.flatMap((_, i) => {
+    const k = (i + 1) % n;
+    const tone = shade([0.68, 0.66, 0.62], 0.8 + 0.3 * luck(seed + j * 31 + i, 534));
+    return quad(rings[j][i], rings[j][k], high[k], high[i], coat(tone, 'roughcast'));
+  }));
+  const cap = rings[rows].flatMap((p, i) => tri(F.at((s0 + s1) / 2, (out0 + out1) / 2, top + 0.04), rings[rows][(i + 1) % n], p, coat([0.6, 0.58, 0.54], 'roughcast')));
+  return [...stones, ...cap];
+};
+
+// Where the shutters end: the post with its meter box, two stone pillars with a gate of old planks under reddish sheets, a
+// wooden stand and a strip of grass. path runs on from the end of the row, the street on its left.
+const gateway = ({ path: [a, b], seed = 3, light = false }) => {
+  const F = front(a, b);
+  const concrete = coat([0.58, 0.57, 0.54], 'concrete');
+  const post = [
+    ...F.bar([[0.18, 0.1, -0.1, 0.13], [0.18, 0.1, 5.4, 0.095]], light ? 4 : 10, concrete),
+    ...F.block(0.04, 0.34, 0.2, 0.34, 1.15, 1.62, coat([0.66, 0.67, 0.66], 'paint')),
+    ...(light ? [] : [
+      ...F.block(0.08, 0.3, 0.34, 0.345, 1.28, 1.5, coat([0.12, 0.16, 0.19], 'glass')),
+      ...F.bar([[0.19, 0.25, 1.62, 0.022], [0.19, 0.23, 4.9, 0.022]], 6, coat([0.16, 0.16, 0.17], 'concrete')),
+    ]),
+  ];
+  const pillars = [...column(F, 0.45, 1.05, -0.2, 0.2, 4.5, seed, light), ...column(F, 3.05, 3.55, -0.2, 0.2, 3.6, seed + 9, light)];
+  const planks = Array.from({ length: light ? 1 : 13 }, (_, i) => {
+    const wide = 2 / (light ? 1 : 13);
+    const [p, top] = [1.05 + i * wide, 1.8 + 0.12 * luck(seed + i, 541)];
+    return F.block(p + 0.008, p + wide - 0.008, -0.03, 0.005 + 0.014 * luck(seed + i, 542), 0.16, top, coat(shade([0.43, 0.39, 0.32], 0.75 + 0.45 * luck(seed + i, 543)), 'timber'));
+  }).flat();
+  const sheets = Array.from({ length: light ? 3 : 10 }, (_, i) => {
+    const pitch = light ? 0.45 : 0.135;
+    const y = 1.94 + i * pitch;
+    const tone = coat(shade([0.55, 0.24, 0.17], 0.82 + 0.36 * luck(seed + i, 544)), 'paint');
+    return quad(F.at(1.05, 0, y), F.at(3.05, 0, y + 0.006), F.at(3.05, 0.035, y + pitch * 0.75), F.at(1.05, 0.035, y + pitch * 0.75), tone);
+  }).flat();
+  const rails = [1.05, 2.02, 2.98].flatMap((p) => F.block(p, p + 0.07, -0.08, -0.02, 0, 3.3, coat([0.3, 0.24, 0.18], 'timber')));
+  const wood = coat([0.33, 0.23, 0.15], 'timber');
+  const stand = [
+    ...F.bar([[0.75, 0.85, 0, 0.05], [0.75, 0.85, 0.98, 0.042]], light ? 4 : 8, wood),
+    ...F.block(0.45, 1.08, 0.68, 1.02, 0.98, 1.035, wood),
+  ];
+  // Grass that has crept over the walk: a ragged patch fanned from its middle, its blades spilling past the edge.
+  const rim = Array.from({ length: 34 }, (_, i) => {
+    const turn = (i / 34) * Math.PI * 2;
+    const reach = 0.72 + 0.4 * luck(seed + i, 545) + 0.12 * Math.sin(turn * 3 + seed);
+    return [2.9 + 1.55 * reach * Math.cos(turn), Math.max(0.2, 0.78 + 0.62 * reach * Math.sin(turn))];
+  });
+  const grass = rim.flatMap(([s, out], i) => {
+    const [t, next] = rim[(i + 1) % rim.length];
+    return tri(F.at(2.9, 0.78, 0.207), F.at(s, out, 0.205), F.at(t, next, 0.205), plain(shade([0.34, 0.38, 0.19], 0.85 + 0.3 * luck(seed + i, 546))));
+  });
+  const blades = light ? [] : rim.concat(rim.map(([s, out]) => [(s + 2.9) / 2, (out + 0.78) / 2])).flatMap(([s, out], i) => {
+    const [x0, , z0] = F.at(s - 0.11, 0, 0);
+    const [x1, , z1] = F.at(s + 0.11, 0, 0);
+    return tufts(front([x0, z0], [x1, z1]), out - 0.12, out + 0.1, 48, seed + i, 0.2, 0.75 + 0.5 * luck(seed + i, 547));
+  });
+  return [...post, ...pillars, ...planks, ...sheets, ...rails, ...stand, ...grass, ...blades];
+};
+
+export const SEAFRONT = { garages, rear, gateway };
 export const SEAFRONT_LIGHTENS = Object.keys(SEAFRONT);
