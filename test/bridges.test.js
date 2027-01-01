@@ -298,3 +298,18 @@ test('each row of the roads hands the shader its joints, its highway ends and wh
   assert.match(scene, /vertexAttribPointer\(6, 1, gl\.FLOAT, false, 28, first \* 28 \+ 24\)/);
   assert.match(scene, /cutter\.postMessage\(\{ roads: roadRows, noSidewalk,/);
 });
+
+test('the approach beside the paving comes down into it with a lip of uneven width', () => {
+  const [one, earlier] = crossings.filter((b) => b.look);
+  assert.equal(earlier.lip, undefined);
+  const side = (made) => {
+    const points = bridge(made).body;
+    return Array.from({ length: points.length / 10 }, (_, i) => points.slice(i * 10, i * 10 + 3))
+      .filter(([x, , z]) => x > made.long / 2 - 0.3 && z > made.wide / 2 + 0.05 || x > made.long / 2 - 0.3 && z < -made.wide / 2 - 0.05);
+  };
+  const edge = one.look.lip.edge;
+  const down = side(one).filter(([, y, z]) => z * edge < 0 && y > 0.25 && y < 0.27);
+  assert.ok(down.length > 10, `${down.length}`);
+  const reaches = down.map(([, , z]) => Math.abs(z) - one.wide / 2);
+  assert.ok(Math.max(...reaches) - Math.min(...reaches) > 0.25, `${Math.min(...reaches)} ${Math.max(...reaches)}`);
+});
