@@ -94,7 +94,7 @@ const ribbon = (path, width, y, coat) => {
 const LANE = [[-1, 1.1, 0.5], [-0.82, 1.02, 0.2], [-0.55, 0.84, 0], [-0.36, 0.8, 0], [-0.17, 1.0, 0], [0, 1.06, 0.12], [0.17, 1.0, 0], [0.36, 0.8, 0], [0.55, 0.84, 0], [0.82, 1.02, 0.2], [1, 1.1, 0.5]];
 const SAND = [0.66, 0.58, 0.43];
 // A lane of earth or old concrete under trees: the damp stays along its middle and the wheels have bleached two tracks.
-const SODDEN = [[-1, 0.9, 0.4], [-0.82, 1.04, 0.25], [-0.55, 1.14, 0], [-0.36, 1.04, 0], [-0.17, 0.8, 0], [0, 0.7, 0], [0.17, 0.78, 0], [0.36, 1.0, 0], [0.55, 1.12, 0], [0.82, 1.02, 0.25], [1, 0.9, 0.4]];
+const SODDEN = [[-1, 0.9, 0.08], [-0.82, 1.04, 0.05], [-0.55, 1.14, 0], [-0.36, 1.04, 0], [-0.17, 0.8, 0], [0, 0.7, 0], [0.17, 0.78, 0], [0.36, 1.0, 0], [0.55, 1.12, 0], [0.82, 1.02, 0.05], [1, 0.9, 0.08]];
 // Worn paving, colored corner by corner so that the tracks and the drifts of sand have soft edges and come and go along it.
 const tracked = (path, width, y, color, surface, lane = LANE) => {
   const points = distinct(path);
@@ -400,7 +400,9 @@ const poles = ({ path, concrete = false }) => {
   };
   // A pole that leans has its head, with all it carries, that far from its foot.
   const heads = path.map(([x, z, { lean = [0, 0] } = {}]) => [x + lean[0], z + lean[1]]);
-  const stands = path.flatMap(([footX, footZ, { lamp, base, transformer } = {}], i) => {
+  const stands = path.flatMap(([footX, footZ, { lamp, base, transformer, bare } = {}], i) => {
+    // Where two lines of wire share a post, one of them draws it.
+    if (bare) return [];
     const [nx, nz] = crossways(i);
     const [x, z] = heads[i];
     const timber = (from, to, r0, r1, tone) => rod([[...from, r0], [...to, r1]], 7, coat(tone, 'timber'));
@@ -682,6 +684,23 @@ const ragged = ({ path, width, y, ragged: ends = [] }) => ends.flatMap((end) => 
   }).flat();
 return heaps;
 });
+
+// Where one floor gives way to another the line is worn away: each lies over the other in crumbs that thin out, and those
+// nearest the line take a tone between the two. path runs from our side to the cut, color is ours and other what lies past.
+const joint = ({ path: [from, cut], width, y, color, other, reach = 2.5, per = 2.4, seed = 1 }) => {
+  const { dir } = along(from, cut);
+  const at = (s, out) => [cut[0] - dir[1] * s + dir[0] * out, cut[1] + dir[0] * s + dir[1] * out];
+  return [1, -1].flatMap((way) => Array.from({ length: Math.round(width * reach * per) }, (_, i) => {
+    const n = seed * 131 + i + (way < 0 ? 4001 : 0);
+    const far = luck(n, 73) ** 1.7;
+    const s = width * (luck(n, 71) - 0.5);
+    const mix = 0.5 * (1 - far);
+    const [own, past] = way > 0 ? [color, other] : [other, color];
+    const size = (0.22 + 0.45 * luck(n, 74)) * (1 - 0.6 * far);
+    return loose(heap(at(s, way * reach * far), size, 0.5 + 0.7 * luck(n, 75), dir, n), y + 0.004 + 0.0004 * (i % 12) + (way < 0 ? 0.0002 : 0),
+      own.map((c, k) => (c + (past[k] - c) * mix) * (0.9 + 0.2 * luck(n, 76))));
+  }).flat());
+};
 
 // The ground of one side of a street: path is the edge toward the paving, side the hand the verge lies on, width how far it
 // reaches. gates and poles are distances along the path where the ground is worn bare.
@@ -1008,6 +1027,7 @@ const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j
 const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...GALHETAS_LIGHTENS, ...LESTE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
 const BODY = { ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...GALHETAS, ...LESTE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
+  joint,
   ...ALLEY_FLOOR,
   ...GALHETAS_FLOOR,
   villa: yardFloor,

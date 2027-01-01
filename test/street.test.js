@@ -440,9 +440,9 @@ test('no building of any street stands on a road of the map or on its sidewalk',
 test('no furniture of any street stands on the asphalt, and no sidewalk of its own covers it', () => {
   streets.forEach((s) => s.items.forEach((item) => {
     // What earth lays in the body is loose stones of a few centimeters, part of the ground it paves (lane.test.js).
-    // A paving laid on a road of the map is the carriageway itself, laid again, and so is ground marked as such, which
+    // Fallen leaves lie flat wherever they fall. A paving laid on a road of the map is the carriageway itself, laid again, and so is ground marked as such, which
     // fills the odd shape where two pavings meet.
-    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway) return;
+    if (BUILDINGS.includes(item.kind) || item.kind === 'gable' || item.kind === 'earth' || item.kind === 'paving' || item.carriageway || item.kind === 'leaves' || item.kind === 'joint') return;
     const [body, floor] = [shaped(item).body, shaped(item).floor].map((points) => stood(s, points));
     // A wall may not take any of the carriageway; a curb or a parked thing may lap its edge.
     low(body, 2.5).forEach((p) => assert.ok(!onto(p, item.kind === 'rendered' ? 0 : -0.4), `${s.id} ${item.kind} ${(p[0] - s.x).toFixed(1)},${(p[2] - s.z).toFixed(1)}`));
@@ -2324,6 +2324,16 @@ test('a paving that ends on asphalt is broken up by sand that crosses the line, 
   assert.ok(Math.max(...ragged.floor.filter((_, i) => i % 10 === 0)) < 22);
 });
 
+test('a joint lays each floor over the other, thinning away from the cut, in tones between the two', () => {
+  const { floor } = streetscape({ items: [{ kind: 'joint', path: [[0, 0], [10, 0]], width: 6, y: 0.1, color: [0.6, 0.4, 0.2], other: [0.2, 0.2, 0.2], reach: 2 }] });
+  const corners = Array.from({ length: floor.length / 10 }, (_, i) => floor.slice(i * 10, i * 10 + 10));
+  assert.ok(corners.some((c) => c[0] > 11) && corners.some((c) => c[0] < 9), 'it crosses both ways');
+  assert.ok(corners.every((c) => Math.abs(c[0] - 10) < 3.1 && Math.abs(c[2]) < 4));
+  assert.ok(corners.filter((c) => Math.abs(c[0] - 10) < 0.8).length > corners.filter((c) => Math.abs(c[0] - 10) > 1.6).length * 2);
+  const reds = corners.map((c) => c[6]);
+  assert.ok(reds.some((r) => r > 0.3 && r < 0.48), 'a tone between the two near the line');
+});
+
 test('the roof over a gate is half round tiles down the slope, not folded flats', () => {
   const tile = DETAIL.boards({ path: [[0, 0], [2, 0]], high: 2, color: [0.4, 0.3, 0.2] });
   const slopes = new Set();
@@ -2475,6 +2485,16 @@ test('each of the two streets of the school block weighs under 20 MB, meshes and
   });
 });
 
+test('each of the two streets of the road past the last bend weighs under 20 MB, meshes and shapes together', () => {
+  const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
+  ['tabatingaLeste', 'tabatingaLesteRua'].forEach((id) => {
+    const one = streets.find((s) => s.id === id);
+    const meshes = weigh(Object.values(landmarkShapes(one)).flat());
+    const shapes = weigh([...new Set(sow([one]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
+    assert.ok(one.sown && meshes + shapes < 20e6, `${id}: ${meshes} ${shapes}`);
+  });
+});
+
 test('a face shut against a larger one is left out, and the two faces of a sheet stay', () => {
   const at = (mesh) => mesh.length / 30;
   const wall = quad([0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [1, 1, 1, 0]);
@@ -2615,11 +2635,32 @@ const side = (p, q, r) => (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] 
 const covers = ([i, j, k], p) => { const d = [side(i, j, p), side(j, k, p), side(k, i, p)]; return d.every((n) => n >= 0) || d.every((n) => n <= 0); };
 const floorsOf = (s, kinds) => s.items.filter((i) => kinds.includes(i.kind)).flatMap((i) => triangles(stood(s, shaped(i).floor)));
 
+// A roof seen from the road must not show daylight under it: past a gate or on the cap of a wall aside, each of its four
+// sides stands over a wall.
+test('every roof of the road past the last bend stands over closed walls', () => {
+  const own = streets.filter((s) => s.id.startsWith('tabatingaLeste'));
+  const lines = own.flatMap((s) => s.items.filter((i) => ['limewall', 'rendered', 'boards', 'pickets', 'palings', 'sliding', 'stones'].includes(i.kind))
+    .map((i) => ({ kind: i.kind, a: [i.path[0][0] + s.x, i.path[0][1] + s.z], b: [i.path.at(-1)[0] + s.x, i.path.at(-1)[1] + s.z] })));
+  const roofs = own.flatMap((s) => s.items.filter((i) => i.kind === 'hip').map((i) => ({ half: i.half, a: [i.path[0][0] + s.x, i.path[0][1] + s.z], b: [i.path[1][0] + s.x, i.path[1][1] + s.z] })));
+  const closed = roofs.filter(({ a, b, half }) => {
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const at = (s, o) => [a[0] + u * s - v * o, a[1] + v * s + u * o];
+    const gate = lines.some((w) => ['sliding', 'palings', 'pickets', 'stones'].includes(w.kind) && away(at(long / 2, 0), w.a, w.b) < 0.8
+      && Math.abs((w.b[0] - w.a[0]) * u + (w.b[1] - w.a[1]) * v) > 0.9 * Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]));
+    if (gate) return false;
+    const sides = [[at(long / 2, half), 'front'], [at(long / 2, -half), 'back'], [at(0, 0), 'end'], [at(long, 0), 'end']];
+    sides.forEach(([p, side]) => assert.ok(lines.some((w) => away(p, w.a, w.b) < 0.65), `open ${side} under the roof at ${a.map((c) => c.toFixed(1))}`));
+    return true;
+  });
+  assert.ok(closed.length >= 2);
+});
+
 // Floors millimeters apart break into shards on screen. A point 3 cm inside a triangle of one floor, so that joins and
 // the rounding of places do not count, must not lie on another within 2 cm of its height.
 test('the road past the last bend has one floor to a place', () => {
   const own = streets.filter((s) => s.id.startsWith('tabatingaLeste'));
-  const floors = own.flatMap((s) => s.items.flatMap((item, n) => triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` }))));
+  const floors = own.flatMap((s) => s.items.filter((item) => item.kind !== 'joint').flatMap((item, n) => triangles(stood(s, shaped(item).floor)).map((t) => ({ t, name: `${item.kind} ${n}` }))));
   assert.ok(floors.length > 100);
   const deep = ([x, z], t) => {
     const turn = Math.sign((t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[1][2] - t[0][2]) * (t[2][0] - t[0][0]));
