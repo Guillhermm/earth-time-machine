@@ -211,8 +211,15 @@ const lying = (three) => {
 // places and dead leaves lying on it, reddish only toward the sides. Its edges, and the ends asked to fade, thin out in
 // grains instead of stopping at a line. on is what a fading end lies on: the bare ground, or a floor or asphalt that runs
 // on past it, no wider to each side than past at the far end: what stands out of that comes down to the ground.
-const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], on = LAID_ON, past = Infinity, light = false }) => {
+// Under its puddles (hollows: where and how far) the road sinks, so that it cannot cut through their water.
+// How deep the road lies under a puddle at a place: all of it under the water, none of it a step outside.
+const HOLLOW = 0.035;
+const sinkOf = (hollows) => (x, z) => hollows.reduce((deep, [hx, hz, reach]) => Math.max(deep, HOLLOW * ease(Math.min(1, Math.max(0, (reach + 0.7 - Math.hypot(x - hx, z - hz)) / 0.7)))), 0);
+// Where the water of the puddles of a street lies and how far it reaches.
+export const hollowsOf = (items) => items.filter((i) => i.kind === 'puddles').flatMap(({ path, size = 0.7, seed = 8 }) => path.map(([x, z], k) => [x, z, radiusOf(size, seed + k) * 2.2]));
+const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], on = LAID_ON, past = Infinity, hollows = [], light = false }) => {
   const across = 12;
+  const sunk = sinkOf(hollows);
   const along = stations(path, 0.5);
   const RUN = 7;
   const shareAt = (i) => Math.min(fade[0] ? i / RUN : 1, fade[1] ? (along.length - 1 - i) / RUN : 1, 1);
@@ -227,7 +234,7 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
       // The old concrete of the road, in broken pieces.
       if (drift(px * 0.23 + 3, pz * 0.23 + seed) > 0.62 && Math.abs(out) < 2.1) color = shade([0.6, 0.58, 0.53], 0.85 + 0.25 * patch);
       color = mix(color, mix([0.39, 0.27, 0.17], [0.23, 0.24, 0.12], patch), ease(Math.min(1, Math.max(0, (Math.abs(out) - (half - 1.8) - drift(px, pz)) / 0.9))));
-      return { at: [px, y + 0.004 * drift(px * 3, pz * 3) - 0.008 * rut, pz], color: shade(color, 0.86 + 0.28 * drift(px * 5.3, pz * 5.3)) };
+      return { at: [px, y + 0.004 * drift(px * 3, pz * 3) - 0.008 * rut - sunk(px, pz), pz], color: shade(color, 0.86 + 0.28 * drift(px * 5.3, pz * 5.3)) };
     };
     const share = shareAt(i);
     // The floor stands a step over the bare ground, so where it thins out it is banked down to it, or it would hang there.
@@ -266,10 +273,15 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
 
 // Puddles left by the rain: dark still water with a little of the sky in patches, inside a shore that wanders, and wet
 // earth around it that thins out into the ground.
+// The longest step from the edge of a puddle to its middle in one face.
+const STEP = 0.35;
+const between = (a, b, t) => (t === 0 ? a : t === 1 ? b
+  : { at: mix(a.at, b.at, t), color: mix(a.color, b.color, t), ...(a.share !== undefined && { share: a.share + (b.share - a.share) * t }) });
+const radiusOf = (size, n) => size * (0.5 + 0.7 * luck(n, 2));
 const puddles = ({ path, size = 0.7, seed = 8, y = GROUND }) => path.flatMap(([x, z], k) => {
   const n = 40;
   const turn = luck(seed + k, 1) * Math.PI;
-  const r = size * (0.5 + 0.7 * luck(seed + k, 2));
+  const r = radiusOf(size, seed + k);
   const ring = (scale, up, paint, share) => Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2;
     // Broad, shallow bays: sharp lobes read as a star.
@@ -278,12 +290,18 @@ const puddles = ({ path, size = 0.7, seed = 8, y = GROUND }) => path.flatMap(([x
     const at = [x + u * Math.cos(turn) - v * Math.sin(turn), y + up, z + u * Math.sin(turn) + v * Math.cos(turn)];
     return { at, color: shade(paint, 0.85 + 0.35 * drift(at[0] * 6, at[2] * 6)), ...(share !== undefined && { share }) };
   });
-  const band = (a, b) => many(n, (i) => [...lying([a[i], a[(i + 1) % n], b[(i + 1) % n]]), ...lying([a[i], b[(i + 1) % n], b[i]])]);
+  // The water and the road under it are draped on a ground that folds, each by its own corners: faces longer than a hand
+  // or two cut through one another there, and the road showed through the water in the shape of a star.
+  const band = (a, b) => {
+    const steps = Math.ceil(Math.hypot(a[0].at[0] - b[0].at[0], a[0].at[2] - b[0].at[2]) / STEP) || 1;
+    const rows = Array.from({ length: steps + 1 }, (_, k) => a.map((v, i) => between(v, b[i], k / steps)));
+    return rows.slice(1).flatMap((next, k) => many(n, (i) => [...lying([rows[k][i], rows[k][(i + 1) % n], next[(i + 1) % n]]), ...(next[i].at === next[(i + 1) % n].at ? [] : lying([rows[k][i], next[(i + 1) % n], next[i]]))]));
+  };
   // The wet rim takes the tone of the road as it goes out, so that no line shows where it ends.
-  const [outer, halo, damp] = [ring(2.5, 0.011, [0.49, 0.45, 0.37], 0), ring(1.75, 0.012, [0.43, 0.39, 0.31], 0.6), ring(1.2, 0.013, [0.34, 0.3, 0.23], 1)];
-  const [mud, shore, middle] = [ring(1.2, 0.013, [0.34, 0.3, 0.23]), ring(0.9, 0.015, [0.25, 0.23, 0.18]), ring(0.45, 0.016, [0.24, 0.26, 0.24])];
-  const heart = { at: [x, y + 0.017, z], color: [0.27, 0.3, 0.29] };
-  return [...band(outer, halo), ...band(halo, damp), ...band(mud, shore), ...band(shore, middle), ...many(n, (i) => lying([middle[i], middle[(i + 1) % n], heart]))];
+  const [outer, halo, damp] = [ring(2.5, 0.019, [0.49, 0.45, 0.37], 0), ring(1.75, 0.02, [0.43, 0.39, 0.31], 0.6), ring(1.2, 0.021, [0.34, 0.3, 0.23], 1)];
+  const [mud, shore, middle] = [ring(1.2, 0.021, [0.34, 0.3, 0.23]), ring(0.9, 0.023, [0.25, 0.23, 0.18]), ring(0.45, 0.024, [0.24, 0.26, 0.24])];
+  const heart = Array(n).fill({ at: [x, y + 0.025, z], color: [0.27, 0.3, 0.29] });
+  return [...band(outer, halo), ...band(halo, damp), ...band(mud, shore), ...band(shore, middle), ...band(middle, heart)];
 });
 
 export const GALHETAS = { sweptwall, slotbox, bananas, boulders };

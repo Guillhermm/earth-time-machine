@@ -7,6 +7,7 @@ import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
 import { STREWN, front, tufts } from '../src/city/detail.js';
 import { streetscape } from '../src/city/street.js';
+import { surfaceAt } from '../src/city/relief.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 const corners = (list) => Array.from({ length: list.length / 10 }, (_, i) => list.slice(i * 10, i * 10 + 10));
@@ -144,4 +145,53 @@ test('grass raised to the foot of a wall has a floor under each of its blades', 
     const near = floor.filter((t) => t.some((p) => Math.hypot(p[0] - a[0] - e.x, p[2] - a[1] - e.z) < 12));
     roots.forEach(([x, , z]) => assert.ok(height(x, z, near) > y - 0.06, `${e.id} ${(x - e.x).toFixed(1)},${(z - e.z).toFixed(1)}`));
   }));
+});
+
+test('the road does not show through a puddle where the ground under both bends', () => {
+  const city = data('city.json');
+  const { cols, rows } = city.ground;
+  const bytes = readFileSync(new URL('../data/city/caraguatatuba/ground.bin', import.meta.url));
+  const ground = Float32Array.from(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), (v) => v / 10);
+  // The height a floor is draped on by its vertex shader: the smooth ground or the triangles of the terrain, the higher.
+  const terrain = (x, z) => {
+    const [u, v] = [(x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5];
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    const at = (a, b) => ground[(j + b) * cols + i + a];
+    const smooth = (at(0, 0) * (1 - u + i) + at(1, 0) * (u - i)) * (1 - v + j) + (at(0, 1) * (1 - u + i) + at(1, 1) * (u - i)) * (v - j);
+    return Math.max(smooth, surfaceAt(ground, cols, rows, u, v, -1e4));
+  };
+  const draped = (e, item) => {
+    // With the puddles of its street, which the road sinks under.
+    const made = streetscape({ items: [item, ...(item.kind === 'track' ? e.items.filter((i) => i.kind === 'puddles') : [])], sown: e.sown, x: e.x, z: e.z }).floor;
+    return Array.from({ length: made.length / 30 }, (_, t) => [0, 10, 20].map((k) => {
+      const [x, z] = [made[t * 30 + k] + e.x, made[t * 30 + k + 2] + e.z];
+      return [x, terrain(x, z) + made[t * 30 + k + 1], z];
+    }));
+  };
+  const height = (faces, x, z) => faces.reduce((top, [a, b, c]) => {
+    const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+    const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+    return u >= 0 && v >= 0 && u + v <= 1 ? Math.max(top, u * a[1] + v * b[1] + (1 - u - v) * c[1]) : top;
+  }, -1e9);
+  street.filter((e) => e.items.some((i) => i.kind === 'puddles')).forEach((e) => {
+    const pools = e.items.filter((i) => i.kind === 'puddles');
+    // The road alone: the water that comes with it is taken out by its height.
+    const roads = e.items.filter((i) => i.kind === 'track').flatMap((i) => draped(e, i).slice(0, streetscape({ items: [i], sown: e.sown, x: e.x, z: e.z }).floor.length / 30));
+    pools.forEach((item) => item.path.forEach((spot, k) => {
+      const water = draped(e, { ...item, path: [spot], seed: (item.seed ?? 8) + k });
+      const [x, z] = [spot[0] + e.x, spot[1] + e.z];
+      const near = (faces) => faces.filter((f) => f.some((p) => Math.hypot(p[0] - x, p[2] - z) < 4));
+      const [under, over] = [near(roads), near(water)];
+      let shows = 0;
+      for (let i = -20; i <= 20; i++) {
+        for (let j = -20; j <= 20; j++) {
+          const [px, pz] = [x + i * 0.03, z + j * 0.03];
+          const top = height(over, px, pz);
+          if (top > -1e9 && height(under, px, pz) > top - 0.002) shows++;
+        }
+      }
+      assert.equal(shows, 0, `${e.id} puddle ${k} of ${item.path.length}`);
+    }));
+  });
 });
