@@ -816,7 +816,7 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
   const way = { s: door.s, wide: door.wide, low: -0.1, high: 2.1 };
   const glass = { s: pane.s, wide: pane.wide, low: 1.15, high: 1.95 };
   const wall = light ? G.face(0, L, 0, -0.1, tall, coat(color, 'timber')) : [
-    ...lining(G, 0, L, -0.05, tall - 0.08, [way, glass], seed + 140),
+    ...lining(G, 0.015, L - 0.015, -0.05, tall - 0.08, [way, glass], seed + 140),
     ...lining(G, door.s, door.s + door.wide, -0.5, 2.1, [], seed + 160),
     ...[door.s - 0.03, door.s + door.wide].flatMap((s) => G.block(s, s + 0.03, -0.51, -0.05, -0.1, 2.12, INSIDE)),
     ...G.block(door.s, door.s + door.wide, -0.51, -0.05, 2.1, 2.12, INSIDE),
@@ -847,11 +847,11 @@ const porch = ({ a, b, deep, tall, color, seed, light }) => {
     ...wall,
     ...gable(G, 0, L, tall, [eave(back), eave(back)], color, seed + 180, light),
     ...shell(F, 0, L, deep, tall, eave, color, seed, light),
-    // The side walls of the porch, lined with the same boards.
+    // The side walls of the porch, lined with the same boards, in front of the posts of the wall behind.
     ...(light ? [] : [[[0, 0], [0, back]], [[L, back], [L, 0]]].flatMap((ends, i) => {
       const [u, v] = ends.map(([s, out]) => F.at(s, out, 0)).map(([x, , z]) => [x, z]);
       const H = front(u, v);
-      return planks(H, 0.02, H.long - 0.02, 0.07, -0.1, tall - 0.04, color, seed + 110 + i * 20);
+      return planks(H, 0.02, H.long - 0.02, 0.115, -0.1, tall - 0.04, color, seed + 110 + i * 20);
     })),
     ...[0.09, L * 0.36, L * 0.68, L - 0.09].flatMap((s, i) => pole(F, s, -0.08, tall + 0.06, shade(WEATHERED, 0.9), seed + i, light)),
     ...roof(F, -0.25, L + 0.3, eaves, ridge, [0.4, 0.37, 0.34], seed, light),
@@ -881,7 +881,7 @@ const whitewash = ({ a, b, deep, tall, seed, light }) => {
   const eave = (out) => under(eaves, ridge, out) + 0.03;
   return [
     ...(light ? [...F.face(0, join, 0, -0.1, tall, coat(WHITEWASH, 'timber')), ...F.face(join, L, -0.12, -0.1, 2.0, coat(WHITEWASH, 'timber'))] : [
-      ...lining(F, 0, join, -0.085, tall - 0.08, [], seed + 140),
+      ...lining(F, 0.015, join - 0.015, -0.085, tall - 0.08, [], seed + 140),
       ...planks(F, 0, door.s, 0, -0.1, tall, WHITEWASH, seed, LIMED),
       ...planks(F, door.s + door.wide, join, 0, -0.1, tall, WHITEWASH, seed + 30, LIMED),
       ...planks(F, door.s, door.s + door.wide, -0.035, 0.02, 2.05, shade(WHITEWASH, 0.9), seed + 50),
@@ -931,7 +931,7 @@ const redHut = ({ a, b, deep, tall, seed, light }) => {
   const eave = (out) => under(eaves, ridge, out) + 0.03;
   return [
     ...(light ? F.face(join, L, 0, -0.1, tall, coat(BARN, 'timber')) : [
-      ...lining(F, join, L, -0.09, tall - 0.08, [pane], seed + 140),
+      ...lining(F, join + 0.015, L - 0.015, -0.09, tall - 0.08, [pane], seed + 140),
       ...planks(F, join, pane.s, 0, -0.1, tall, BARN, seed, WORN),
       ...planks(F, pane.s, pane.s + pane.wide, 0, -0.1, pane.low, BARN, seed + 25, WORN),
       ...planks(F, pane.s, pane.s + pane.wide, 0, pane.high, tall, BARN, seed + 35, WORN),

@@ -220,6 +220,21 @@ test('a board hut is closed up to its sheets, and no wall shows a black back ins
   }
 });
 
+test('no post of a lining ends in the plane of a side wall, and no board lies on a black sheet', () => {
+  const walls = { porch: [0.22, 0.16, 0.11], whitewash: [0.86, 0.85, 0.8], red: [0.27, 0.07, 0.08] };
+  for (const [look, wall] of Object.entries(walls)) {
+    const upright = triangles(boardHut(look)).filter((t) => t.every(([x]) => Math.abs(x - t[0][0]) < 1e-6) && Math.max(...t.map((c) => c[1])) - Math.min(...t.map((c) => c[1])) > 2);
+    // Every tint of a paint keeps the proportions of its red, green and blue.
+    const painted = ([r, g, b]) => upright.filter(([c]) => Math.abs(c[6] * g - c[7] * r) < 1e-6 && Math.abs(c[7] * b - c[8] * g) < 1e-6)
+      .map((t) => ({ x: t[0][0], from: Math.min(...t.map((c) => c[2])), to: Math.max(...t.map((c) => c[2])) }));
+    const fight = (one, other, apart) => Math.abs(one.x - other.x) < apart && Math.min(one.to, other.to) - Math.max(one.from, other.from) > 0.02;
+    const [sides, posts, boards, sheets] = [wall, [0.45, 0.31, 0.18], [0.3, 0.21, 0.13], [0.07, 0.07, 0.07]].map(painted);
+    assert.ok(sides.length > 0 && posts.length > 0 && boards.length > 0, look);
+    for (const post of posts) assert.ok(!sides.some((side) => fight(post, side, 0.0025)), `${look}: post at ${post.x}`);
+    for (const sheet of sheets) assert.ok(!boards.some((board) => fight(sheet, board, 0.004)), `${look}: sheet at ${sheet.x}`);
+  }
+});
+
 test('no hole in the sand where two frayed pieces meet before the whitewashed hut', () => {
   const list = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/landmarks.json', import.meta.url)));
   const placed = placeLandmarks(list, JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/city.json', import.meta.url))));
