@@ -1,4 +1,4 @@
-import { STREWN, tufts, LOOSE, coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
+import { STREWN, tufts, coat, cracks, front, luck, pierced, shade, windowIn } from './detail.js';
 import { blob, plain, quad, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];

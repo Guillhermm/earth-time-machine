@@ -121,6 +121,13 @@ const carried = (list, by) => list.map((i) => {
   return [[x, z], [u, v], [u + dx, v + dz], [x + dx, z + dz]];
 });
 
+// The ground a roof covers: its ridge path, half the span to either side.
+const roofed = ({ path: [a, b], half }) => {
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [x, z] = [(-(b[1] - a[1]) / long) * half, ((b[0] - a[0]) / long) * half];
+  return [[a[0] + x, a[1] + z], [b[0] + x, b[1] + z], [b[0] - x, b[1] - z], [a[0] - x, a[1] - z]];
+};
+
 test('the estimated blocks give way to the modeled sheds, from 2021 on, and nothing else does', () => {
   const rows = numbers('buildings.bin');
   const spots = Array.from({ length: rows.length / 8 }, (_, i) => [(rows[i * 8] / 65535) * city.width, (rows[i * 8 + 1] / 65535) * city.depth]);
@@ -129,7 +136,7 @@ test('the estimated blocks give way to the modeled sheds, from 2021 on, and noth
   yards.forEach(({ from }) => assert.ok(from > 2000 && from <= 2026));
   const sheds = items('shed').map((s) => s.path);
   const built = [...['tinshed', 'skillion'].flatMap(items).map((s) => s.path),
-    ...carried(items('tenement'), (i) => -i.deep), ...carried(items('awning'), (i) => i.out)];
+    ...carried(items('tenement'), (i) => -i.deep), ...carried(items('awning'), (i) => i.out), ...items('gable').map(roofed)];
   const years = goneYears(rows, city, yards);
   const gone = spots.filter((_, i) => years[i]);
   assert.ok(gone.length >= 4);
@@ -268,6 +275,14 @@ test('no hole in the sand where two frayed pieces meet before the whitewashed hu
   assert.deepEqual(holes, []);
 });
 
+test('the boards under the kiosk rail end inside it, not flush with its underside', () => {
+  const { body } = streetscape({ items: [{ kind: 'hut', path: [[0, 0], [6, 0]], deep: 4, tall: 3, color: [0.3, 0.2, 0.1], look: 'kiosk' }] });
+  const flush = Array.from({ length: body.length / 30 }, (_, i) => [0, 10, 20].map((k) => body.slice(i * 30 + k, i * 30 + k + 10)))
+    .filter((t) => t.every((c) => Math.abs(c[1] - 0.98) < 1e-4) && Math.abs(t[0][4]) > 0.9);
+  // Only the rail's own underside lies there.
+  assert.equal(new Set(flush.map((t) => `${t[0].slice(6, 9)}`)).size, 1);
+});
+
 test('the kiosk is an open frame: nothing fills it at chest height between its posts', () => {
   const path = [[0, 0], [6, 0]];
   const { body } = streetscape({ items: [{ kind: 'hut', path, deep: 4, tall: 3, color: [0.3, 0.2, 0.1], look: 'kiosk' }] });
@@ -301,7 +316,7 @@ test('each swapped street hides the blocks under its own sheds, so it never leav
   modeled.forEach((s) => {
     const sheds = of(s.id, 'shed').map((i) => i.path);
     const built = [...['tinshed', 'skillion'].flatMap((kind) => of(s.id, kind)).map((i) => i.path),
-      ...carried(of(s.id, 'tenement'), (i) => -i.deep), ...carried(of(s.id, 'awning'), (i) => i.out)];
+      ...carried(of(s.id, 'tenement'), (i) => -i.deep), ...carried(of(s.id, 'awning'), (i) => i.out), ...of(s.id, 'gable').map(roofed)];
     const own = new Set(hidden([s]));
     own.forEach((i) => assert.ok([...footprints(sheds, [...of(s.id, 'villa'), ...of(s.id, 'flats')]), ...built].some((ring) => inside(spots[i], ring) || distance(spots[i], [...ring, ring[0]]) < 6), `${s.id} hides ${spots[i]}`));
     spots.forEach((p, i) => { if (sheds.some((ring) => inside(p, ring))) assert.ok(own.has(i), `${s.id} stands on ${p}`); });
@@ -2563,7 +2578,7 @@ test('each of the two streets of the school block weighs under 20 MB, meshes and
 
 test('each stretch of João Manoel weighs under 20 MB, meshes and shapes together', () => {
   const weigh = (list) => list.reduce((sum, { points, order }) => sum + points.byteLength + order.byteLength, 0);
-  for (const id of ['tabatingaJoaoManoelSul', 'tabatingaJoaoManoelNorte']) {
+  for (const id of ['tabatingaJoaoManoelSul', 'tabatingaJoaoManoelNorte', 'tabatingaJoaoManoelMeio', 'tabatingaJoaoManoelDezesseis']) {
     const one = streets.find((s) => s.id === id);
     const meshes = weigh(Object.values(landmarkShapes(one)).flat());
     const shapes = weigh([...new Set(sow([one]).map(({ name }) => name))].flatMap(shapeOf).map((points) => shareCorners(new Float32Array(points), 10)));
@@ -2834,7 +2849,8 @@ test('every warehouse and house of João Manoel is closed under its roof, ends a
       const own = ([x, z]) => [(x - a[0]) * dx + (z - a[1]) * dz, -(x - a[0]) * dz + (z - a[1]) * dx];
       const at = (s, out, y) => [a[0] + dx * s - dz * out, y, a[1] + dz * s + dx * out];
       // The outline under this roof, as its walls draw it: an end may stand on the skew, short of where the roof begins.
-      const outline = one.items.filter((i) => i.kind === 'limewall' || i.kind === 'rendered').map((i) => i.path.map(own))
+      // A neighbor's lower wall is none of this roof's.
+      const outline = one.items.filter((i) => (i.kind === 'limewall' || i.kind === 'rendered') && i.high >= tall - 0.5).map((i) => i.path.map(own))
         .filter((ends) => ends.every(([s, out]) => s > -4.5 && s < long + 0.5 && Math.abs(out) < half + 0.5));
       assert.ok(outline.length >= 4);
       const off = ([s, out], [[s0, o0], [s1, o1]]) => {
@@ -2863,7 +2879,7 @@ test('every warehouse and house of João Manoel is closed under its roof, ends a
     }
   }
   // The warehouse the marina's shed already stands for has no roof of its own.
-  assert.equal(sheds, 4);
+  assert.equal(sheds, 12);
   assert.ok(skewed >= 1, 'no skewed end was found under any roof');
 });
 
