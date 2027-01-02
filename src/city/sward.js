@@ -154,7 +154,9 @@ export const supply = (street, lawns) => lawns.forEach(([i, list]) => found.set(
 // Every plant of the sown streets, in city meters, with a rank that says which give way first as they thin out.
 export const sow = (placed) => placed.filter(hasSward).flatMap((street) => grows(street)
   // What stands where decides how the back of a house is laid out.
-  .flatMap((item) => plantsOf(item, street).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to }))))
+  .flatMap((item) => plantsOf(item, street).map(([name, x, z, ...rest]) => ({ name, row: [street.x + x, street.z + z, ...rest], from: street.from, to: street.to })))
+  // The eighth number of a row is 1 on a piece of a bridge, and -1 on a plant of a street laid on the terrain.
+  .map((plant) => { if (street.laid === 'terrain') plant.row[7] = -1; return plant; }))
   .concat(placed.filter(({ model }) => model === 'bridge').flatMap(bridgePieces))
   .map((plant, i) => Object.assign(plant, { rank: luck(i, 77) }));
 

@@ -67,8 +67,9 @@ const mod = (x, y) => x - y * Math.floor(x / y);
 const [, marking] = /float highway = (.*?);\n/.exec(ROAD_VERTEX);
 const [, decoding] = /\n  earth = (.*?);\n/.exec(ROAD_VERTEX);
 // Whether the shader draws as earth a stretch with this width code.
-const decode = new Function('code', 'fromCenter', 'year', 'surfaced', 'step', 'mod', `const moment = { x: year }; const highway = ${marking}; return ${decoding};`);
-const earth = (code, fromCenter, year) => decode(code, fromCenter, year, surfaced, step, mod);
+const decode = new Function('code', 'fromCenter', 'year', 'noSidewalk', 'surfaced', 'step', 'mod', 'max', `const moment = { x: year }; const highway = ${marking}; return ${decoding};`);
+// noSidewalk is 2 on a road a street says is of earth, and 0 on the rest.
+const earth = (code, fromCenter, year, noSidewalk = 0) => decode(code, fromCenter, year, noSidewalk, surfaced, step, mod, Math.max);
 
 test('the mark of the highway does not widen it', () => {
   const [, expression] = /float broad = (.*?);\n/.exec(ROAD_VERTEX);
@@ -136,7 +137,8 @@ test('today roads and sidewalks are as see-through as before there were earth on
     assert.equal(there(close, 0, 1, mix), 1, 'road in the past');
     assert.ok(Math.abs(there(close, 1, 1, mix) - close) < 1e-9, 'sidewalk in the past');
   });
-  assert.equal(earth(700, 5000, 2026), 0, 'and today no road is earth');
+  assert.equal(earth(700, 5000, 2026), 0, 'and today no road of the map is earth by its year');
+  assert.equal(earth(700, 5000, 2026, 2), 1, 'one a street says is of earth stays so');
 });
 
 test('in the past the earth is laid under the sidewalks and the asphalt, and today in one go as before', () => {

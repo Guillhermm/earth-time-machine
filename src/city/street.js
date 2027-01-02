@@ -4,7 +4,7 @@
 import { boat, cradle, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
 import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, STREWN, luck, cracks, litter, pierced, tufts, windowIn, backsOf } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
-import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS } from './galhetas.js';
+import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS, hollowsOf } from './galhetas.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
 import { LESTE, LESTE_LIGHTENS, LESTE_FLOOR } from './leste.js';
@@ -1263,7 +1263,8 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   // concat copies whole arrays: flatMap over some million numbers is several times slower. The trees of a sown street
   // keep their wood here.
   const ramps = items.filter((item) => item.kind === 'ramp');
-  const floor = sunk(items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item)) ?? []), ramps);
+  const hollows = hollowsOf(items);
+  const floor = sunk(items.flatMap((item) => standingAt([x, z], () => FLOOR[item.kind]?.(item.kind === 'track' ? { ...item, hollows } : item)) ?? []), ramps);
   // What gathers round a trunk lies on whatever the street has laid there.
   const rooted = items.map((item) => (item.kind === 'crowns' || item.kind === 'thicket' ? { ...item, under: item.path.map(([px, pz]) => heightOf(floor, px, pz)), lie: item.path.map(([px, pz]) => edgeOf(floor, px, pz, item.kind === 'thicket' ? 1.3 : 0.65)) } : item));
   // The earth that lies over an edge follows the floor down its ramp.

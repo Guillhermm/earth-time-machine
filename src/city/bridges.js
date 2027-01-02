@@ -11,8 +11,13 @@ const SINCE = 1901;
 // The footbridge of the creek street is first seen with that street, in frames of 23 February 2021.
 const SEEN = [{ lon: -45.275303, lat: -23.575376, from: 2021.15 }];
 // Bridges whose own form is known from street photos, found by their middle. The one past the last bend, seen on 23 February
-// 2021, is one car wide, hardly higher than the road, with rails of round tube that were once painted turquoise.
-const LOOKS = [{ lon: -45.273548, lat: -23.577244, wide: 4.8, lift: 0.3, rails: 'tubes', paved: [0.56, 0.54, 0.49], strewn: [0.36, 0.29, 0.18] }];
+// 2021, is one car wide, hardly higher than the road, with rails of round tube that were once painted turquoise. Nothing
+// says how it looked before that, and the earth road led to it: until then it is a plain narrow deck of earth. bare is
+// where the paving that leaves it turns across the line of its approach, and no weed or stone stands there. lip is the end
+// and the edge of that approach beside which the paving runs, lower than the approach (-1 or 1 along and across it).
+const LOOKS = [{ lon: -45.273548, lat: -23.577244, wide: 4.8, lift: 0.3, since: 2021.15, rails: 'tubes', lip: { end: 1, edge: 1 }, paved: [0.56, 0.54, 0.49], strewn: [0.36, 0.29, 0.18],
+  bare: { width: 4.4, path: [[-45.2737648, -23.5772589], [-45.2737454, -23.5772409], [-45.2737209, -23.5772273], [-45.2736963, -23.5772246], [-45.2736723, -23.5772254]] } }];
+const PLAIN = { earth: true, rails: undefined, lip: undefined, paved: [0.46, 0.36, 0.24], strewn: [0.34, 0.31, 0.18] };
 const TURQUOISE = [0.13, 0.47, 0.47];
 const FADED = [0.4, 0.58, 0.55];
 const RUST = [0.4, 0.23, 0.13];
@@ -41,6 +46,13 @@ export const LONG_BRIDGE = 60;
 const TRACK = 14;
 // A road on the ground is painted this high over it.
 const ON_ROAD = 0.262;
+// Where the ground of a bedded approach is read: along it as shares of its length, and this far past its edges.
+const BED = [0, 0.25, 0.5, 0.75, 1];
+const BEDDED_OUT = 0.8;
+// Over the ground, above the road and the highest paving laid on it.
+const ON_BED = 0.29;
+// Just over the paving of a street, which lies at 0.255.
+const ON_PAVING = 0.259;
 const FORM = {
   foot: { lift: 0.62, thick: 0.16, ramp: 2.4, rail: 1, every: 1.5 },
   road: { lift: 0.62, thick: 0.34, ramp: 6, rail: 0.92, every: 2.2 },
@@ -108,19 +120,32 @@ export const deckedRoads = (roads, city) => {
   return out;
 };
 
-// One number to a row of the table, 1 where the deck over it has no room for the map's sidewalk.
-export const noSidewalkRows = (table, city) => Float32Array.from({ length: table.length / 6 }, (_, row) => (lookUnder(table, row * 6, city) ? 1 : 0));
+// One number to a row of the table: 1 where the deck over it has no room for the map's sidewalk, 2 where street frames show
+// a road of earth, which the map draws as paved. unpaved has those roads as lines of longitude and latitude. covered
+// has the floors laid along them, and a road wholly under one takes the year from which it is there, and is not drawn.
+export const noSidewalkRows = (table, city, unpaved = [], covered = []) => {
+  const inCity = (line) => line.map(([lon, lat]) => [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth]);
+  const lines = unpaved.map(inCity);
+  const floors = covered.map(({ line, from }) => ({ line: inCity(line), from }));
+  const near = (x, z, line, most) => line.slice(1).some((b, k) => off(x, z, [...line[k], ...b]) < most);
+  return Float32Array.from({ length: table.length / 6 }, (_, row) => {
+    const [ax, az, bx, bz] = endsOf(table.subarray(row * 6, row * 6 + 4), city);
+    const [x, z] = [(ax + bx) / 2, (az + bz) / 2];
+    if (lines.some((line) => near(x, z, line, 0.5))) return floors.find(({ line }) => near(ax, az, line, 1.5) && near(bx, bz, line, 1.5))?.from ?? 2;
+    return lookUnder(table, row * 6, city) ? 1 : 0;
+  });
+};
 
 // Each bridge of bridges.bin as a landmark: its middle, its heading and the ground under the places that shape it, all
 // heights from the ground at the middle, which is where the shader stands it.
 export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) => {
   const built = rowsOf(data).map((row) => ({ row, at: endsOf(row, city) }));
   const around = roadsBy(roads, city, built.filter(({ row, at }) => row[4] > FOOT_WIDE * 100 && longOf(at) <= LONG_BRIDGE).flatMap(({ at: [ax, az, bx, bz] }) => [[ax, az], [bx, bz]]));
-  return built.map(({ row, at: [ax, az, bx, bz] }, i) => {
+  return built.flatMap(({ row, at: [ax, az, bx, bz] }, i) => {
   const [x, z, long] = [(ax + bx) / 2, (az + bz) / 2, longOf([ax, az, bx, bz])];
   const look = LOOKS.find(by(city, x, z));
   const wide = look?.wide ?? row[4] / 100;
-  if (long < 1 || long > LONG_BRIDGE) return null;
+  if (long < 1 || long > LONG_BRIDGE) return [];
   const turn = Math.atan2(bz - az, bx - ax);
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
   const foot = wide <= FOOT_WIDE;
@@ -138,15 +163,31 @@ export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) =>
     && !near[e].some((road) => off(tips[e][0] + cos * 7 * side, tips[e][1] + sin * 7 * side, road) < wide / 2));
   const items = [{ kind: 'span', path: [[-cos * (half + ramps[0]), -sin * (half + ramps[0])], [cos * (half + ramps[1]), sin * (half + ramps[1])]] }];
   const seen = SEEN.find(by(city, x, z));
-  return {
-    model: 'bridge', ...(look && { look }), sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead, turned,
+  const bare = look?.bare.path.map(([lon, lat]) => {
+    const [dx, dz] = [((lon - city.west) / (city.east - city.west)) * city.width - x, ((city.north - lat) / (city.north - city.south)) * city.depth - z];
+    return [dx * cos + dz * sin, dx * sin - dz * cos];
+  });
+  const made = {
+    model: 'bridge', ...(look && { look, bare: { path: bare, half: look.bare.width / 2 } }), sown: true, within: BRIDGE_WITHIN, near: APPROACH_NEAR, seed: i + 1, x, z, turn, wide, long, base, ramps, dead, turned,
     // The year the road along it opens (mark_highway.py), or the one it is first seen in.
     from: seen?.from ?? (row[5] || SINCE), to: Infinity, items,
     under: Array.from({ length: steps + 1 }, (_, k) => at((k / steps) * long - half)),
     approach: [-1, 1].map((side, e) => [0, 0.5, 1].map((f) => at(side * (half + f * ramps[e])))),
     beyond: [at(-half - 12), at(half + 12)],
   };
-  }).filter(Boolean);
+  // The ground under the outer side of that lip, which is not the ground under the middle of the way.
+  const lip = look?.lip && [0, 0.5, 1].map((f) => {
+    const [s, o] = [look.lip.end * (half + f * ramps[(look.lip.end + 1) / 2]), look.lip.edge * (wide / 2 + 0.7)];
+    return heightAt(x + cos * s + sin * o, z + sin * s - cos * o) - base;
+  });
+  // Beside that paving the approach is bedded on the ground at every corner, and needs it on both its sides.
+  const bed = look && [-1, 1].map((side, e) => BED.map((f) => [-1, 0, 1].map((k) => {
+    const [s, o] = [side * (half + f * ramps[e]), k * (wide / 2 + BEDDED_OUT)];
+    return heightAt(x + cos * s + sin * o, z + sin * s - cos * o) - base;
+  })));
+  // The look as seen comes first: whoever asks for the bridge at a place means that one.
+  return look ? [{ ...made, bed, lip, from: look.since }, { ...made, bed, from: made.from, to: look.since, look: { ...look, ...PLAIN } }] : [made];
+  });
 };
 
 // The deck rests on the higher bank, and higher still when the road beyond it climbs.
@@ -179,12 +220,28 @@ const slope = (one, side, deck) => {
   const long = one.ramps?.[e] ?? FORM[one.wide <= FOOT_WIDE ? 'foot' : 'road'].ramp;
   // A road comes level with the road on the ground; a path and a track come down to the ground itself.
   const lifted = one.wide > FOOT_WIDE && !one.dead?.[e];
-  return (f) => {
+  const beneath = (f, o) => {
+    const j = Math.min(BED.length - 2, Math.floor(f * (BED.length - 1)));
+    const t = f * (BED.length - 1) - j;
+    const v = Math.max(-1, Math.min(1, o / (one.wide / 2 + BEDDED_OUT)));
+    const k = v < 0 ? 0 : 1;
+    const at = (row) => row[k] + (row[k + 1] - row[k]) * (v - k + 1);
+    return at(one.bed[e][j]) + (at(one.bed[e][j + 1]) - at(one.bed[e][j])) * t;
+  };
+  return (f, o = 0) => {
+    const s = side * (one.long / 2 + f * long);
+    if (one.bed) {
+      // Down from the deck to lie a finger over the road and the paving, all of which lie on the ground: lower, it would
+      // cross them and flicker.
+      const ground = beneath(f, o);
+      const rise = Math.max(0, deck - beneath(0, o) - ON_BED);
+      return { s, ground, long, top: ground + ON_BED + rise * (1 - smooth(0, 0.6, f)) };
+    }
     const k = f < 0.5 ? 0 : 1;
     const ground = heights[k] + (heights[k + 1] - heights[k]) * (f * 2 - k);
     const end = heights[2] + (lifted ? ON_ROAD : 0.03);
     const slant = deck + (end - deck) * f;
-    return { s: side * (one.long / 2 + f * long), ground, long, top: lifted ? Math.max(slant, ground + ON_ROAD) : slant };
+    return { s, ground, long, top: lifted ? Math.max(slant, ground + ON_ROAD) : slant };
   };
 };
 
@@ -218,10 +275,13 @@ const worn = (one, s, o) => {
 
 const vertex = (place, color, role) => [...place, 0, 1, 0, ...color, role];
 const ASPHALT_ROLE = coat(ASPHALT, 'asphalt')[3];
+const EARTH_ROLE = coat(EARTH, 'earth')[3];
 // Two rows of corners, each a list of place and color, sewn into faces of one role.
 const sewn = (near, far, role, turned) => near.slice(1).flatMap((_, i) => {
   const [a, b, c, d] = [near[i], near[i + 1], far[i], far[i + 1]];
-  return (turned ? [d, b, a, c, d, a] : [a, b, d, a, d, c]).flatMap(([place, color]) => vertex(place, color, role));
+  // Two roles are one for each side of the strip, so that a cover can thin out across it.
+  const of = (corner) => (Array.isArray(role) ? role[corner === b || corner === d ? 1 : 0] : role);
+  return (turned ? [d, b, a, c, d, a] : [a, b, d, a, d, c]).flatMap((corner) => vertex(corner[0], corner[1], of(corner)));
 });
 
 // The wearing course over the slab, the joint at each end of it and the middle line, so that the road runs on over the
@@ -236,8 +296,9 @@ const course = (one, F, deck, light) => {
     const s = (r / count) * one.long - long;
     return across.map((f) => [F.at(s, f * half, y), worn(one, s, f * half)]);
   });
-  const parts = rows.slice(1).flatMap((next, r) => sewn(rows[r], next, ASPHALT_ROLE, false));
-  if (light) return parts;
+  const earth = one.look?.earth;
+  const parts = rows.slice(1).flatMap((next, r) => sewn(rows[r], next, earth ? EARTH_ROLE : ASPHALT_ROLE, false));
+  if (light || earth) return parts;
   // A road of two ways has its middle parted by a broken line, rubbed thin here and there.
   if (one.wide > 7.5) {
     for (let s = -long + 1; s < long - 0.5; s += 6) {
@@ -294,6 +355,7 @@ const ramp = (one, F, side, deck, light) => {
       const lump = foot ? jitter(k + 16, 0.05) : 0;
       const green = (k === 0 || k === across.length - 1) && luck(seed + r, k * 3 + 1) > 0.35;
       if (foot) return [F.at(s, o, p.top + lump), green ? GRASS : shade(EARTH, (k === 0 || k === across.length - 1 ? 1 : 1.14) * (0.88 + 0.22 * luck(seed + r * 7, k)))];
+      const { top } = at(f, o);
       let color = worn(one, p.s, o);
       if (dead) {
         const earth = shade(EARTH, 0.85 + 0.3 * luck(seed + r * 3, k));
@@ -305,17 +367,18 @@ const ramp = (one, F, side, deck, light) => {
         const soil = mix(shade(SAND, 0.9 + 0.2 * luck(seed + r, k + 3)), shade(EARTH, 0.85 + 0.3 * luck(seed + r * 3, k)), smooth(0.68, 0.85, ragged));
         color = mix(mix(color, soil, smooth(0.5, 0.7, ragged)), GRASS, smooth(0.85, 1.05, ragged));
       }
-      return [F.at(s, o, p.top + (light ? 0.03 : turned ? 0.035 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
+      // A bedded approach stands over the paving as it is, with no need of the lift.
+      return [F.at(s, o, top + (!one.bed && light ? 0.03 : !one.bed && turned ? 0.035 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
     });
-    const bank = (edge, k) => [F.at(p.s + jitter(30 + k, 0.4), edge * (wide + spread), p.ground - 0.12), shade(GRASS, 0.88 + 0.22 * luck(seed + r * 7, k + 20))];
+    const bank = (edge, k) => [F.at(p.s + jitter(30 + k, 0.4), edge * (wide + spread), at(f, edge * (wide + spread)).ground - 0.12), shade(GRASS, 0.88 + 0.22 * luck(seed + r * 7, k + 20))];
     return [bank(-1, 0), ...surface, bank(1, 1)];
   });
   const loose = (cover) => LOOSE + cover;
-  return grid.slice(1).flatMap((next, r) => {
+  const faces = grid.slice(1).flatMap((next, r) => {
     const [a, b] = [grid[r], next];
     const f = (r + 0.5) / rows;
     // Over a track the faces are loose, and less of them hold the farther it goes.
-    const paved = !foot && f <= end;
+    const paved = !foot && !one.look?.earth && f <= end;
     const middle = paved ? ASPHALT_ROLE : foot ? coat(WORN, 'concrete')[3] : loose(0.98 * (1 - smooth(turned ? 0.7 : 0.55, 1.02, f)));
     const last = a.length - 1;
     const shoulder = dead ? loose(0.9 * (1 - smooth(0.5, 1, f))) : loose(0);
@@ -326,11 +389,46 @@ const ramp = (one, F, side, deck, light) => {
     // Where the road turns away the asphalt gives out column by column, so that no line across it ends it.
     const broken = () => Array.from({ length: last - 2 }, (_, k) => {
       const reach = f - 0.3 * (luck(seed + k * 7, 3) - 0.5);
-      const role = reach <= end ? ASPHALT_ROLE : loose(0.98 * (1 - smooth(0.68, 1.02, reach)));
+      const held = reach <= end && !one.look?.earth ? ASPHALT_ROLE : loose(0.98 * (1 - smooth(0.68, 1.02, reach)));
+      // A bedded approach lies over other floors, and its outer strips give out in grains: solid, its sides were ruled lines.
+      const beside = one.lip && one.look.lip.end === side && one.look.lip.edge === (k ? 1 : -1);
+      const thinning = one.bed && !beside && (k === 0 ? [0.05, 0.98] : k === last - 3 && [0.98, 0.05]);
+      const role = thinning ? thinning.map(loose) : held;
       return sewn(a.slice(k + 1, k + 3), b.slice(k + 1, k + 3), role, side < 0);
     }).flat();
-    const walked = foot ? sewn(a.slice(2, last - 1), b.slice(2, last - 1), middle, side < 0) : turned ? broken() : sewn(a.slice(1, last), b.slice(1, last), middle, side < 0);
+    const walked = foot ? sewn(a.slice(2, last - 1), b.slice(2, last - 1), middle, side < 0) : turned || one.bed ? broken() : sewn(a.slice(1, last), b.slice(1, last), middle, side < 0);
     return [...sewn(a.slice(0, 2), b.slice(0, 2), shoulder, side < 0), ...edges, ...walked, ...sewn(a.slice(last - 1), b.slice(last - 1), shoulder, side < 0)];
+  });
+  return one.lip && one.look.lip.end === side ? faces.concat(lipped(one, F, side, deck, rows)) : faces;
+};
+
+// Where paving runs beside an approach and under its level, the side comes down into it: a rounded edge of worn asphalt,
+// then grit that thins out over the paving, never twice as wide.
+const lipped = (one, F, side, deck, rows) => {
+  const edge = one.look.lip.edge;
+  const at = slope(one, side, deck);
+  const seed = one.seed * 13 + side * 5 + 9;
+  const lines = Array.from({ length: rows + 1 }, (_, r) => {
+    const f = r / rows;
+    const p = at(f, edge * one.wide / 2);
+    const k = f < 0.5 ? 0 : 1;
+    const foot = Math.min(p.top, one.lip[k] + (one.lip[k + 1] - one.lip[k]) * (f * 2 - k) + ON_PAVING);
+    const reach = 0.5 + 0.7 * drift(Math.abs(p.s) / 0.8, seed + 71) + 0.25 * (luck(seed + r, 72) - 0.5);
+    const out = (share, fall, color) => [F.at(p.s + (r && share ? 0.2 * (luck(seed + r * 7, 73 + Math.round(share * 4)) - 0.5) : 0),
+      edge * (one.wide / 2 - 0.02 + share * reach), p.top + 0.012 * (1 - share) + (foot - p.top) * fall), color];
+    const grit = shade(SAND, 0.72 + 0.3 * luck(seed + r * 5, 74));
+    return [out(0, 0, worn(one, p.s, edge * one.wide / 2)), out(0.35, 0.3, mix(worn(one, p.s, edge * one.wide / 2), grit, 0.35)),
+      out(0.65, 0.75, grit), out(1, 1, shade(EARTH, 0.95 + 0.3 * luck(seed + r * 3, 75)))];
+  });
+  // The asphalt of the edge goes on as far as that of the approach. Past it the whole edge thins out with the rest, or a
+  // strip of it ran on alone, ruled straight along its inner side.
+  return lines.slice(1).flatMap((next, r) => {
+    const f = (r + 0.5) / rows;
+    const left = 0.98 * (1 - smooth(0.68, 1.02, f));
+    const roles = f <= 0.64 ? [ASPHALT_ROLE, LOOSE + 0.97, LOOSE + 0.6] : [LOOSE + left, LOOSE + 0.9 * left, LOOSE + 0.6 * left];
+    return roles.flatMap((role, j) => sewn(
+      edge < 0 ? [lines[r][j + 1], lines[r][j]] : [lines[r][j], lines[r][j + 1]],
+      edge < 0 ? [next[j + 1], next[j]] : [next[j], next[j + 1]], role, side < 0));
   });
 };
 
@@ -341,18 +439,22 @@ const overgrown = (one, put, side, deck) => {
   const half = one.wide / 2;
   const seed = one.seed * 13 + side * 5 + 9;
   const along = slope(one, side, deck);
+  const clear = (s, o) => !one.bare || !one.bare.path.slice(1).some((b, i) => off(s, o, [...one.bare.path[i], ...b]) < one.bare.half);
   [-1, 1].forEach((edge) => Array.from({ length: Math.round(form.ramp * (foot ? 22 : 14)) }, (_, i) => {
     const n = seed * 101 + i + edge * 37;
     const [u, v] = [luck(n, 61), luck(n, 62)];
     const p = along(u);
     const spread = 0.35 + 0.8 * Math.max(0, p.top - p.ground);
-    put.weed(p.s, edge * (half - 0.04 + v * spread), p.top + (p.ground - p.top) * v - 0.05, (foot ? 1.2 : 1.6) * (0.7 + 0.8 * luck(n, 63)), n);
+    const o = edge * (half - 0.04 + v * spread);
+    const here = along(u, o);
+    if (clear(p.s, o)) put.weed(p.s, o, here.top + (here.ground - here.top) * v - 0.05, (foot ? 1.2 : 1.6) * (0.7 + 0.8 * luck(n, 63)), n);
   }));
   Array.from({ length: Math.round(form.ramp * Math.min(one.wide, 5)) }, (_, i) => {
     const p = along(luck(seed, i + 300));
     // Pebbles lie at the sides: the wheels throw them off the middle.
     const off = (luck(seed, i + 302) - 0.5) * 2;
-    put.stone(p.s, Math.sign(off) * half * (0.88 + 0.2 * Math.abs(off)), p.top - 0.01, 0.04 + 0.07 * luck(seed, i + 301) ** 2, seed * 71 + i);
+    const o = Math.sign(off) * half * (0.88 + 0.2 * Math.abs(off));
+    if (clear(p.s, o)) put.stone(p.s, o, along(luck(seed, i + 300), o).top - 0.01, 0.04 + 0.07 * luck(seed, i + 301) ** 2, seed * 71 + i);
   });
 };
 
@@ -585,13 +687,20 @@ const tubeRails = (one, F, deck, light) => {
   }));
 };
 
-const approaches = (one, light) => {
+const approaches = (one, light, cast = false) => {
   const whole = front([-one.long / 2, 0], [one.long / 2, 0]);
   // Along and across from the middle of the bridge, not from one end of it.
   const F = { ...whole, at: (s, out, up) => whole.at(s + one.long / 2, out, up) };
   const deck = deckOf(one);
-  return [...(one.wide > FOOT_WIDE ? course(one, F, deck, light) : []), ...[-1, 1].flatMap((side) => ramp(one, F, side, deck, light)),
+  return [...(one.wide > FOOT_WIDE ? course(one, F, deck, light) : []), ...[-1, 1].flatMap((side) => (cast ? solid(ramp(one, F, side, deck, light)) : ramp(one, F, side, deck, light))),
     ...(one.look?.rails === 'tubes' ? tubeRails(one, F, deck, light) : [])];
 };
 
-export const bridge = (one) => ({ body: approaches(one, false), far: approaches(one, true) });
+// The approach of a bridge with a look of its own lies on the road and throws no shadow there: seen through the grains
+// its edges give out in, that shadow was black.
+export const bridge = (one) => ({ body: approaches(one, false), far: approaches(one, true), ...(one.look && { caster: approaches(one, true, true) }) });
+
+const solid = (faces) => faces.filter((_, i) => {
+  const role = faces[i - (i % 30) + 9];
+  return role < LOOSE - 0.5 && role !== ASPHALT_ROLE;
+});

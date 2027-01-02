@@ -239,16 +239,17 @@ const castCoping = (F, high, half, color, seed, cast = color.map((c) => c * 0.25
 
 // A painted wall with its thickness. holes gives it a band of openings, dark behind; blocks lets the courses show through
 // the paint; clean leaves it nearly untouched and worn breaks its paint low down.
-const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 : 0.22, blocks = false, clean = false, worn = false, old = false, cap, stripe, moldy, slab, runs = false, seed = 3, light = false }) => {
+const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 : 0.22, blocks = false, clean = false, worn = false, damp = false, old = false, cap, stripe, moldy, slab, runs = false, seed = 3, light = false }) => {
   const F = front(a, b);
   const half = thick / 2;
   const kind = clean ? 'clean' : moldy ? 'roughcast' : 'paint';
-  const tone = toneOf(color, { high: () => high, seed, ...(clean ? { foot: 0.4, top: 0.05 } : blocks && { foot: 1.5, bare: 0.8, top: worn ? 1.6 : 0.4 }) });
+  const tone = toneOf(color, { high: () => high, seed, ...(clean ? { foot: 0.4, top: 0.05 } : blocks && { foot: 1.5, bare: damp ? 0 : 0.8, top: damp ? 3 : worn ? 1.6 : 0.4 }) });
   const holes = band ? lattice({ from: 0.2, to: F.long - 0.2, ...band }) : [];
   const caps = [0, F.long].flatMap((s) => quad(F.at(s, -half, -0.3), F.at(s, half, -0.3), F.at(s, half, high), F.at(s, -half, high), coat(shade(color, 0.92), 'plaster')));
   const n = Math.max(1, Math.round(F.long / 0.55));
   // The mortar along the top, laid by hand.
-  const coping = old && !light ? castCoping(F, high, half, color, seed, slab) : cap === 'tiles' ? [[0.1, 0.04], [-0.1, 0.04], [0, 0.12]].flatMap(([out, up]) => capping(F, 0, F.long, out, high + up, [0.66, 0.33, 0.2], 0.09, light)) : many(n, (i) => F.block((i * F.long) / n, ((i + 1) * F.long) / n, -half - 0.015 - 0.02 * luck(seed + i, 24), half + 0.015 + 0.02 * luck(seed + i, 25), high, high + 0.03 + 0.04 * luck(seed + i, 26), coat(shade(color, (clean ? 0.82 : 0.66) + 0.16 * luck(seed + i, 27)), 'concrete')));
+  // cap 'cast' seats the cast coping of an old wall on one that is not.
+  const coping = (old || cap === 'cast') && !light ? castCoping(F, high, half, color, seed, slab) : cap === 'tiles' ? [[0.1, 0.04], [-0.1, 0.04], [0, 0.12]].flatMap(([out, up]) => capping(F, 0, F.long, out, high + up, [0.66, 0.33, 0.2], 0.09, light)) : many(n, (i) => F.block((i * F.long) / n, ((i + 1) * F.long) / n, -half - 0.015 - 0.02 * luck(seed + i, 24), half + 0.015 + 0.02 * luck(seed + i, 25), high, high + 0.03 + 0.04 * luck(seed + i, 26), coat(shade(color, (clean ? 0.82 : damp ? 0.3 : 0.66) + 0.16 * luck(seed + i, 27)), 'concrete')));
   if (light) {
     // From afar each hole is still its own dark.
     const spots = holes.flatMap((h, i) => F.face(h.s, h.s + h.wide, half + 0.006, h.low, h.high, coat(shade(behind(i, seed), 1.8), 'concrete')));

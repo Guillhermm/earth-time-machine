@@ -77,7 +77,7 @@ const paling = ({ path: [a, b], high = 1.9, color = [0.52, 0.5, 0.46], seed = 1,
 
 // A masonry wall painted on both faces: the sun has faded it unevenly and the foot is darker where it is splashed. A cast
 // coping caps it, unless cap is false: then the paint goes over a top that is not quite level. pale is a stretch painted
-// another color, [from, to, color], with the marks the rain leaves down it; runs are pale ones near the foot of the whole
+// another color, [from, to, color], which the shader marks with upright grime; runs are pale ones near the foot of the whole
 // wall; piers stiffens it every few meters.
 const gardenwall = ({ path: [a, b], high = 2.1, color, pale, cap = true, runs = false, piers = false, seed = 1, light = false }) => {
   const [F, back] = faces(a, b);
@@ -90,8 +90,7 @@ const gardenwall = ({ path: [a, b], high = 2.1, color, pale, cap = true, runs = 
       const base = painted ? pale[2] : own(along, y);
       const faded = mix(base, [0.86, 0.8, 0.74], 0.22 * ramp(0.35, 0.85, drift(s * 0.8 + seed + n, y * 1.1)));
       const streak = ramp(0.58, 0.8, drift(s * 11 + seed, y * 0.35));
-      const marked = painted ? mix(faded, [0.46, 0.43, 0.38], 0.55 * streak * ramp(0.1, 0.7, drift(s * 2, y * 0.9)))
-        : runs ? mix(faded, [0.88, 0.8, 0.6], 0.65 * streak * ramp(1.1, 0.35, y)) : faded;
+      const marked = runs && !painted ? mix(faded, [0.88, 0.8, 0.6], 0.65 * streak * ramp(1.1, 0.35, y)) : faded;
       const edge = 0.26 + 0.14 * drift(s * 2.3, seed + n);
       const footed = mix(marked, shade(color, 0.55), 0.75 * ramp(edge + 0.07, edge - 0.07, y));
       return mix(footed, DUST, 0.6 * ramp(0.16, 0, y));
@@ -99,8 +98,8 @@ const gardenwall = ({ path: [a, b], high = 2.1, color, pale, cap = true, runs = 
     // Laid along G from one distance to another, so that a change of paint is a clean edge and a pier is its own face.
     const length = (from, to, out, painted) => {
       const [[x0, , z0], [x1, , z1]] = [G.at(from, 0, 0), G.at(to, 0, 0)];
-      const step = light ? 2.5 : painted || runs ? 0.07 : 0.22;
-      return washed(front([x0, z0], [x1, z1]), out, (along) => top(turned ? F.long - from - along : from + along), (along, y) => tone(from + along, y, painted), { step, rise: light ? 1.2 : 0.14, low: -0.1, kind: 'plaster' });
+      const step = light ? 2.5 : runs ? 0.07 : 0.22;
+      return washed(front([x0, z0], [x1, z1]), out, (along) => top(turned ? F.long - from - along : from + along), (along, y) => tone(from + along, y, painted), { step, rise: light ? 1.2 : 0.14, low: -0.1, kind: painted ? 'grimed' : 'plaster' });
     };
     const span = pale && (turned ? [F.long - pale[1], F.long - pale[0]] : pale.slice(0, 2));
     const cuts = [0, ...(span ?? []), F.long].filter((s, i, all) => s >= 0 && s <= F.long && (!i || s - all[i - 1] > 0.05));
