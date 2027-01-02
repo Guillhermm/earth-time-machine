@@ -515,7 +515,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     }
     return held;
   };
-  const noSidewalk = noSidewalkRows(roadRows, city, landmarks.flatMap((one) => (one.items ?? []).flatMap((item) => (item.unpaved ? [item.unpaved] : []))));
+  const noSidewalk = noSidewalkRows(roadRows, city, landmarks.flatMap((one) => (one.items ?? []).flatMap((item) => (item.unpaved ? [item.unpaved] : []))), landmarks.flatMap((one) => (one.items ?? []).flatMap((item) => (item.kind === 'track' ? [{ line: item.path, from: one.from }] : []))));
   const roadJoints = jointed(withSidewalks(onDrawnGround(roadRows, markLooseEnds(roadRows, jointsOf([{ table: roadRows, stride: 6, unit: 1 }], city)[0], bridges, city)), noSidewalk), 28);
   // The strips read the same joints: inRuns points them at its buffer, so they only need enabling.
   gl.bindVertexArray(strips.array);
@@ -663,7 +663,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
     const leafy = Object.values(parts).some((list) => list.some(({ cards }) => cards));
     // Those laid along a way reach far from their middle, so they are kept while any part of them may be seen.
     const reach = reachOf(one);
-    return { floors, monument: { ...one, ...parts, place: one, rank: floorRank(placed.indexOf(one)), swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? 1 : AT_SEA.has(one.model) ? 2 : 0, names: Object.keys(parts) } };
+    return { floors, monument: { ...one, ...parts, place: one, rank: floorRank(placed.indexOf(one)), swaps: swapped(one), reach, leafy, box: parts.far && boxOf(one), lies: LAID.has(one.model) ? (one.laid === 'terrain' ? 3 : 1) : AT_SEA.has(one.model) ? 2 : 0, names: Object.keys(parts) } };
   };
   const groundsOf = (one, shapes) => (shapes.floor ?? []).map((mesh) => Float64Array.from(coverage(mesh, one)));
   const hang = (one, shapes) => assemble(one, Object.fromEntries(Object.entries(shapes).map(([name, list]) => [name, list.map(weave)])), groundsOf(one, shapes));
@@ -1009,7 +1009,7 @@ export const createScene = async (canvas, { city, ground: measured, growth, buil
             gl.uniform4f(at('band'), ...band);
             gl.uniform3f(at('place'), x, z, turn);
             gl.uniform3f(at('shift'), ...(casting ? [x, 0, z] : [x - eye[0], -eye[1], z - eye[2]]));
-            gl.uniform1f(at('lies'), part === 'floor' ? 1 : lies);
+            gl.uniform1f(at('lies'), part === 'floor' && lies !== 3 ? 1 : lies);
             gl.uniform1f(at('floored'), part === 'floor' ? 1 + (one.rank ?? 0) : 0);
             runs.forEach(([array, first, length]) => {
               gl.bindVertexArray(array);

@@ -323,3 +323,14 @@ test('the roads the frames show in earth are marked so and lose the sidewalk of 
   assert.ok(noSidewalkRows(rows, city).every((v) => v < 2));
   assert.match(ROAD_VERTEX, /earth = max\(step\(1\.5, noSidewalk\)/);
 });
+
+test('a road of earth wholly under the floor of a street is not drawn once the floor is there', () => {
+  const marks = JSON.parse(readFileSync(at('landmarks.json')));
+  const items = marks.flatMap((one) => (one.items ?? []).map((item) => ({ item, from: one.from })));
+  const unpaved = items.flatMap(({ item }) => (item.unpaved ? [item.unpaved] : []));
+  const covered = items.flatMap(({ item, from }) => (item.kind === 'track' ? [{ line: item.path, from }] : []));
+  const marked = noSidewalkRows(deckedRoads(roads, city), city, unpaved, covered);
+  assert.ok(marked.filter((v) => v > 2000).length > 20, 'rows under the Galhetas floors');
+  assert.ok(marked.some((v) => v === 2), 'the road goes on past the end of the floors');
+  assert.match(ROAD_VERTEX, /noSidewalk > 3\.5 && moment\.x >= noSidewalk\) wide = 0\.0/);
+});

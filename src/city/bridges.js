@@ -116,13 +116,17 @@ export const deckedRoads = (roads, city) => {
 };
 
 // One number to a row of the table: 1 where the deck over it has no room for the map's sidewalk, 2 where street frames show
-// a road of earth, which the map draws as paved. unpaved has those roads as lines of longitude and latitude.
-export const noSidewalkRows = (table, city, unpaved = []) => {
-  const lines = unpaved.map((line) => line.map(([lon, lat]) => [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth]));
+// a road of earth, which the map draws as paved. unpaved has those roads as lines of longitude and latitude. covered
+// has the floors laid along them, and a road wholly under one takes the year from which it is there, and is not drawn.
+export const noSidewalkRows = (table, city, unpaved = [], covered = []) => {
+  const inCity = (line) => line.map(([lon, lat]) => [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth]);
+  const lines = unpaved.map(inCity);
+  const floors = covered.map(({ line, from }) => ({ line: inCity(line), from }));
+  const near = (x, z, line, most) => line.slice(1).some((b, k) => off(x, z, [...line[k], ...b]) < most);
   return Float32Array.from({ length: table.length / 6 }, (_, row) => {
     const [ax, az, bx, bz] = endsOf(table.subarray(row * 6, row * 6 + 4), city);
     const [x, z] = [(ax + bx) / 2, (az + bz) / 2];
-    if (lines.some((line) => line.slice(1).some((b, k) => off(x, z, [...line[k], ...b]) < 0.5))) return 2;
+    if (lines.some((line) => near(x, z, line, 0.5))) return floors.find(({ line }) => near(ax, az, line, 1.5) && near(bx, bz, line, 1.5))?.from ?? 2;
     return lookUnder(table, row * 6, city) ? 1 : 0;
   });
 };

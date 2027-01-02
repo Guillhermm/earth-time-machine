@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GALHETAS, GALHETAS_FLOOR, profile, trackBank } from '../src/city/galhetas.js';
+import { GALHETAS, GALHETAS_FLOOR, profile } from '../src/city/galhetas.js';
 import { landmarkMesh, landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
 import { STREWN, front, tufts } from '../src/city/detail.js';
 import { streetscape } from '../src/city/street.js';
 import { surfaceAt } from '../src/city/relief.js';
+import { SOWN_VERTEX } from '../src/city/shaders.js';
 import { deckedRoads, noSidewalkRows } from '../src/city/bridges.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
@@ -48,7 +49,7 @@ test('bananas, boulders and puddles stay where they are put', () => {
 });
 
 test('the Estrada das Galhetas is shown from February 2021 and hides the estimated blocks of the houses it models', () => {
-  assert.equal(street.length, 3);
+  assert.equal(street.length, 4);
   assert.ok(street.every((one) => one.from === 2021.15));
   assert.ok(street[0].items.some((item) => item.kind === 'yard'));
   street.forEach((one) => Object.values(landmarkMesh(one)).forEach((mesh) => assert.ok(mesh.every(Number.isFinite), one.id)));
@@ -153,20 +154,21 @@ test('the road does not show through a puddle where the ground under both bends'
   const { cols, rows } = city.ground;
   const bytes = readFileSync(new URL('../data/city/caraguatatuba/ground.bin', import.meta.url));
   const ground = Float32Array.from(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), (v) => v / 10);
-  // The height a floor is draped on by its vertex shader: the smooth ground or the triangles of the terrain, the higher.
-  const terrain = (x, z) => {
+  // The height a floor is draped on by its vertex shader: the triangles of the terrain where the street is laid on them,
+  // or else the smooth ground or the triangles, the higher.
+  const terrain = (x, z, laid) => {
     const [u, v] = [(x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5];
     const [i, j] = [Math.floor(u), Math.floor(v)];
     const at = (a, b) => ground[(j + b) * cols + i + a];
     const smooth = (at(0, 0) * (1 - u + i) + at(1, 0) * (u - i)) * (1 - v + j) + (at(0, 1) * (1 - u + i) + at(1, 1) * (u - i)) * (v - j);
-    return Math.max(smooth, surfaceAt(ground, cols, rows, u, v, -1e4));
+    return laid === 'terrain' ? surfaceAt(ground, cols, rows, u, v, -1e4) : Math.max(smooth, surfaceAt(ground, cols, rows, u, v, -1e4));
   };
   const draped = (e, item) => {
     // With the puddles of its street, which the road sinks under.
     const made = streetscape({ items: [item, ...(item.kind === 'track' ? e.items.filter((i) => i.kind === 'puddles') : [])], sown: e.sown, x: e.x, z: e.z }).floor;
     return Array.from({ length: made.length / 30 }, (_, t) => [0, 10, 20].map((k) => {
       const [x, z] = [made[t * 30 + k] + e.x, made[t * 30 + k + 2] + e.z];
-      return [x, terrain(x, z) + made[t * 30 + k + 1], z];
+      return [x, terrain(x, z, e.laid) + made[t * 30 + k + 1], z];
     }));
   };
   const height = (faces, x, z) => faces.reduce((top, [a, b, c]) => {
@@ -224,24 +226,51 @@ test('no wall, pillar or house of the road stands on a paved road of the map or 
   }));
 });
 
-test('the bank under each edge of the track goes down past the terrain', () => {
+test('no leaf or stem of the climber comes through the wall it grows behind', () => {
+  street.flatMap((e) => e.items.filter((i) => i.kind === 'climber').map((i) => streetscape({ items: [i], sown: e.sown, x: e.x, z: e.z }).body)).forEach((mesh) => {
+    assert.ok(mesh.length > 0);
+  });
+  const path = [[0, 0], [-6, -3], [-14, -10]];
+  const mesh = GALHETAS.climber({ path, top: 1.75, back: 1 });
+  let over = 0;
+  for (let i = 0; i < mesh.length; i += 10) {
+    // The side it grows on, measured from the stretch of wall beside the corner.
+    const sides = path.slice(1).map((b, k) => {
+      const a = path[k];
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [ux, uz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+      const s = (mesh[i] - a[0]) * ux + (mesh[i + 2] - a[1]) * uz;
+      return { gap: Math.max(0, -s, s - long), d: -(mesh[i] - a[0]) * uz + (mesh[i + 2] - a[1]) * ux };
+    }).sort((p, q) => p.gap - q.gap || Math.abs(p.d) - Math.abs(q.d));
+    if (mesh[i + 1] < 1.8) assert.ok(sides[0].d > 0.1, `${mesh[i].toFixed(2)},${mesh[i + 1].toFixed(2)},${mesh[i + 2].toFixed(2)} ${sides[0].d.toFixed(2)}`);
+    else if (sides[0].d < 0) over++;
+  }
+  assert.ok(over > 0, 'some of it spills over the top');
+});
+
+test('where the smooth ground stands high over the terrain, the road is laid on the triangles the camera walks', () => {
   const city = data('city.json');
   const { cols, rows } = city.ground;
   const bytes = readFileSync(new URL('../data/city/caraguatatuba/ground.bin', import.meta.url));
   const ground = Float32Array.from(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), (v) => v / 10);
-  let deepest = 0;
-  street.forEach((e) => e.items.filter((i) => i.kind === 'track').forEach((item) => {
-    const bank = trackBank(item);
-    for (let i = 0; i < bank.length; i += 10) {
-      if (bank[i + 1] > -2.2) continue;
-      const [u, v] = [((bank[i] + e.x) / city.width) * cols - 0.5, ((bank[i + 2] + e.z) / city.depth) * rows - 0.5];
-      const [a, b] = [Math.floor(u), Math.floor(v)];
-      const at = (c, d) => ground[(b + d) * cols + a + c];
-      const smooth = (at(0, 0) * (1 - u + a) + at(1, 0) * (u - a)) * (1 - v + b) + (at(0, 1) * (1 - u + a) + at(1, 1) * (u - a)) * (v - b);
-      const drawn = surfaceAt(ground, cols, rows, u, v, -1e4);
-      assert.ok(Math.max(smooth, drawn) + bank[i + 1] < drawn, `${e.id} ${(bank[i]).toFixed(1)},${(bank[i + 2]).toFixed(1)} drop ${(smooth - drawn).toFixed(2)}`);
-      deepest = Math.max(deepest, smooth - drawn);
+  // How far the smooth ground stands over the terrain's triangles at a place in meters.
+  const lift = (x, z) => {
+    const [u, v] = [(x / city.width) * cols - 0.5, (z / city.depth) * rows - 0.5];
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    const at = (a, b) => ground[(j + b) * cols + i + a];
+    const smooth = (at(0, 0) * (1 - u + i) + at(1, 0) * (u - i)) * (1 - v + j) + (at(0, 1) * (1 - u + i) + at(1, 1) * (u - i)) * (v - j);
+    return smooth - surfaceAt(ground, cols, rows, u, v, -1e4);
+  };
+  let worst = 0;
+  street.forEach((e) => {
+    const { floor } = streetscape(e);
+    for (let i = 0; i < floor.length; i += 10) {
+      const up = lift(floor[i] + e.x, floor[i + 2] + e.z);
+      if (e.laid === 'terrain') worst = Math.max(worst, up);
+      else assert.ok(up < 0.2, `${e.id} stands ${up.toFixed(2)} over the terrain`);
     }
-  }));
-  assert.ok(deepest > 1, `the track does hang somewhere: ${deepest}`);
+  });
+  assert.ok(worst > 1, `the corner is still where the two grounds part: ${worst}`);
+  assert.match(SOWN_VERTEX, /grown\.w < -0\.5 \? surfaceOver/);
+  assert.ok(sow(street.filter((e) => e.laid)).every((plant) => plant.row[7] === -1));
 });

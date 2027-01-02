@@ -4,7 +4,7 @@
 import { boat, cradle, hut, noticeBoard as board, posts, tractor } from './beach-pieces.js';
 import { DETAIL, DETAIL_ROLE, LIGHTENS as CLOSE, LOOSE, coat, shade, front, leanly, standingAt, STREWN, luck, cracks, litter, pierced, tufts, windowIn, backsOf } from './detail.js';
 import { ALLEY, ALLEY_FLOOR, ALLEY_LIGHTENS } from './lane.js';
-import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS, hollowsOf, trackBank } from './galhetas.js';
+import { GALHETAS, GALHETAS_FLOOR, GALHETAS_LIGHTENS, hollowsOf } from './galhetas.js';
 import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
 import { LESTE, LESTE_LIGHTENS, LESTE_FLOOR } from './leste.js';
@@ -1198,12 +1198,10 @@ export const streetscape = ({ items, sown, x = 0, z = 0 }) => {
   const body = (list) => [].concat(...list.map((item) => (sown && sowable(item) ? [] : standingAt([x, z], () => leanly(sown, () => BODY[item.kind] && laid(item, BODY[item.kind](sown ? { ...item, sown } : item)))) ?? [])));
   const [fine, light] = [body(rooted), items.some((item) => LIGHTENS.has(item.kind)) && body(rooted.map((item) => ({ ...item, light: true, ...(sown && { afar: true }) })))];
   const thrift = sown ? (mesh) => unburied(seen(mesh)) : (mesh) => mesh;
-  // Added after the thrift, which would take what lies under the ground for faces never seen.
-  const banks = items.flatMap((item) => (item.kind === 'track' ? standingAt([x, z], () => trackBank(item)) : []));
   return {
     floor,
-    body: thrift(fine).concat(banks),
+    body: thrift(fine),
     // What stands for the close pieces once the eye has moved off, where that is any lighter.
-    ...(light && light.length < fine.length && { far: thrift(light).concat(banks) }),
+    ...(light && light.length < fine.length && { far: thrift(light) }),
   };
 };

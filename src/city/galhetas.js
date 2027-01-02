@@ -2,7 +2,7 @@
 // the concrete box with slots and a railing, banana plants, boulders, the earth track and its puddles.
 import { BANK, STREWN, coat, front, litter, luck, shade, tufts } from './detail.js';
 import { drift, through, toneOf, washed } from './lane.js';
-import { quad, rod, tri } from './shapes.js';
+import { plain, quad, rod, tri } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -271,37 +271,6 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
   });
 };
 
-// The floor is draped on the smooth ground or the terrain's triangles, the higher, so where the triangles fall away
-// from the smooth ground its edge hangs. A bank of earth goes down and out from both edges, deeper than they ever fall:
-// where the ground meets the edge it is buried, and it shows only as far as the drop.
-const SLOPE = [[0, LAID_ON - 0.002], [0.45, -0.22], [1.2, -0.9], [2.4, -2.3]];
-export const trackBank = ({ path, half = 3.4, seed = 6 }) => {
-  const along = stations(path, 1.5);
-  const rows = (way) => along.map(({ x, z, side }, i) => SLOPE.map(([off, y], k) => {
-    const out = way * (half * (1 + 0.34 * (drift(x * 0.6 + (way < 0 ? 0 : 12), z * 0.6) - 0.5)) + off * (0.75 + 0.5 * luck(seed + i * 7 + way, k)));
-    return [x + side[0] * out, y - (k ? 0.22 * luck(seed + i * 5 + way, k + 9) : 0), z + side[1] * out];
-  }));
-  const tone = (p, k) => shade(mix(mix([0.39, 0.28, 0.17], [0.3, 0.22, 0.14], k / 3), [0.2, 0.26, 0.11], ease(Math.min(1, Math.max(0, drift(p[0] * 0.8, p[2] * 0.8) * 2.4 - 0.9)))), 0.8 + 0.4 * drift(p[0] * 2.7, p[2] * 2.7));
-  return [-1, 1].flatMap((way) => {
-    const made = rows(way);
-    return made.slice(1).flatMap((row, i) => {
-      const was = made[i];
-      const faces = SLOPE.slice(1).flatMap((_, k) => {
-        const [a, b, c, d] = [was[k], row[k], row[k + 1], was[k + 1]];
-        const paint = coat(tone(b, k), 'earth');
-        return [[a, b, c], [a, c, d]].flatMap(([e, f, g]) => {
-          const up = (f[2] - e[2]) * (g[0] - e[0]) - (f[0] - e[0]) * (g[2] - e[2]) > 0;
-          return tri(e, up ? f : g, up ? g : f, paint);
-        });
-      });
-      const [p, q] = [was[1], row[1]];
-      const long = Math.hypot(q[0] - p[0], q[2] - p[2]);
-      const F = { long, at: (s, o, y) => [p[0] + (q[0] - p[0]) * (s / long) + o, p[1] + (q[1] - p[1]) * (s / long) + y, p[2] + (q[2] - p[2]) * (s / long) + o * 0.5] };
-      return faces.concat(tufts(F, -0.25, 0.2, 3, seed * 31 + i * 3 + way, 0.01, 1.3, [0.9, 0.9, 0.9]));
-    });
-  });
-};
-
 // Puddles left by the rain: dark still water with a little of the sky in patches, inside a shore that wanders, and wet
 // earth around it that thins out into the ground.
 // The longest step from the edge of a puddle to its middle in one face.
@@ -335,6 +304,151 @@ const puddles = ({ path, size = 0.7, seed = 8, y = GROUND }) => path.flatMap(([x
   return [...band(outer, halo), ...band(halo, damp), ...band(mud, shore), ...band(shore, middle), ...band(middle, heart)];
 });
 
-export const GALHETAS = { sweptwall, slotbox, bananas, boulders };
-export const GALHETAS_LIGHTENS = ['sweptwall', 'slotbox', 'bananas', 'boulders'];
+// One leaf bent along its midrib, from its foot toward a way it points, its sides lifted or dropped by fold: flat cards
+// of one size in one plane read as paper.
+const folded = (foot, way, side, long, wide, fold, paint) => {
+  const at = (t, out) => [0, 1, 2].map((k) => foot[k] + way[k] * long * t + side[k] * wide * out - (k === 1 ? fold * wide * Math.abs(out) : 0));
+  const tip = at(1, 0);
+  const mid = at(0.45, 0);
+  return [...tri(foot, at(0.4, 1), mid, paint), ...tri(mid, at(0.4, 1), tip, paint), ...tri(foot, mid, at(0.4, -1), shade(paint.slice(0, 3), 0.82).concat(0)), ...tri(mid, tip, at(0.4, -1), shade(paint.slice(0, 3), 0.82).concat(0))];
+};
+const aim = (turn, rise) => [Math.cos(turn) * Math.cos(rise), Math.sin(rise), Math.sin(turn) * Math.cos(rise)];
+
+// A clump of red cordylines: ringed canes, each under a head of long folded leaves, the young ones upright and red, the
+// old ones hanging and going to green and brown.
+const cordyline = ({ path: [[x, z]], tall = 4.2, seed = 12, light = false }) => many(5, (c) => {
+  const n = seed * 61 + c * 7;
+  const turn = c * 2.4 + luck(n, 1);
+  const high = tall * (c === 0 ? 0.92 : 0.45 + 0.4 * luck(n, 2));
+  const lean = 0.15 + 0.35 * luck(n, 3);
+  const at = (t) => [x + Math.cos(turn) * (0.08 + lean * t * t), high * t, z + Math.sin(turn) * (0.08 + lean * t * t)];
+  const cane = rod([-0.04, 0.35, 0.7, 1].map((t) => [...at(t), 0.04 - 0.018 * Math.max(0, t)]), light ? 3 : 6, coat([0.42, 0.37, 0.28], 'timber'));
+  const scars = light ? [] : many(Math.floor(high / 0.11), (j) => {
+    const p = at((j * 0.11) / high);
+    return rod([[p[0], p[1], p[2], 0.044 - (0.018 * j * 0.11) / high], [p[0], p[1] + 0.018, p[2], 0.04 - (0.018 * j * 0.11) / high]], 6, coat([0.28, 0.23, 0.17], 'timber'));
+  });
+  const top = at(1);
+  const leaves = many(light ? 14 : 34, (i) => {
+    const m = n * 53 + i;
+    const age = i / (light ? 14 : 34);
+    const a = i * 2.4 + luck(m, 4);
+    const rise = 1.35 - 2 * age + 0.4 * (luck(m, 5) - 0.5);
+    const color = shade(age > 0.72 ? mix([0.17, 0.27, 0.09], [0.35, 0.22, 0.1], luck(m, 6) * 0.7) : luck(m, 7) < 0.22 ? [0.2, 0.31, 0.11] : mix([0.56, 0.08, 0.16], [0.3, 0.05, 0.09], luck(m, 8)), 0.8 + 0.4 * luck(m, 9));
+    const long = 0.36 + 0.28 * luck(m, 10);
+    const foot = [top[0], top[1] - 0.3 * age, top[2]];
+    const half = long * 0.55;
+    const way = aim(a, rise);
+    const side = [-Math.sin(a), 0, Math.cos(a)];
+    // In two lengths, the outer one bent further down.
+    const knee = foot.map((v, k) => v + way[k] * half);
+    return [...folded(foot, way, side, half * 1.25, 0.04 + 0.02 * luck(m, 11), -0.7, plain(color)), ...folded(knee, aim(a, rise - 0.45 - 0.4 * luck(m, 12)), side, half, 0.035 + 0.02 * luck(m, 13), -0.5, plain(color))];
+  });
+  return [...cane, ...scars, ...leaves];
+});
+
+// A leaf with a rounded outline, cupped along its midrib and turned to face a way of its own.
+const leaflet = (foot, way, side, long, wide, paint) => {
+  const at = (t, out) => [0, 1, 2].map((k) => foot[k] + way[k] * long * t + side[k] * wide * out - (k === 1 ? 0.22 * wide * Math.abs(out) : 0));
+  const half = shade(paint.slice(0, 3), 0.86).concat(0);
+  const tip = at(1, 0);
+  return [1, -1].flatMap((hand) => {
+    const rim = [at(0.18, 0.7 * hand), at(0.48, hand), at(0.78, 0.68 * hand), tip];
+    return rim.slice(1).flatMap((q, i) => tri(foot, rim[i], q, hand > 0 ? paint : half));
+  });
+};
+
+// Climbers heaped on the crest of a wall, with tails that hang over its face, above everything a hand behind it. back is
+// the side of the way they grow on: below the top no leaf comes nearer the wall than a hand, so none shows through it.
+const climber = ({ path, top = 1.75, back = 1, seed = 4, light = false }) => many(path.length - 1, (k) => {
+  const [a, b] = [path[k], path[k + 1]];
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [ux, uz] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+  const [nx, nz] = [-uz * back, ux * back];
+  const place = (s, off, y) => [a[0] + ux * s + nx * off, y, a[1] + uz * s + nz * off];
+  const kept = (mesh) => {
+    for (let i = 0; i < mesh.length; i += 10) {
+      const d = (mesh[i] - a[0]) * nx + (mesh[i + 2] - a[1]) * nz;
+      if (mesh[i + 1] < top + 0.1 && d < 0.18) { mesh[i] += nx * (0.18 - d); mesh[i + 2] += nz * (0.18 - d); }
+    }
+    return mesh;
+  };
+  // A spray of leaves about a place, all of one green.
+  const spray = (at, many_, reach, m) => {
+    const tone = GREENERY[Math.floor(luck(m, 10) * GREENERY.length)];
+    return many(light ? Math.ceil(many_ / 3) : many_, (j) => {
+      const l = m * 31 + j;
+      const foot = at.map((v, q) => v + (luck(l, 12 + q) - 0.5) * reach);
+      const turn = luck(l, 15) * Math.PI * 2;
+      const size = (0.07 + 0.07 * luck(l, 16)) * (light ? 1.7 : 1);
+      return leaflet(foot, aim(turn, -0.7 + 1.1 * luck(l, 17)), aim(turn + Math.PI / 2, (luck(l, 18) - 0.5) * 1.3), size, size * 0.4, plain(shade(tone, 0.7 + 0.65 * luck(l, 20))));
+    });
+  };
+  return kept(many(Math.round(long / 0.28), (i) => {
+    const n = seed * 997 + k * 211 + i * 13;
+    const s = (i + 0.5) * (long / Math.round(long / 0.28));
+    const full = drift((k * 9 + s) * 0.7, seed + 3);
+    // Bare coping shows between one heap and the next.
+    if (full < 0.34) return [];
+    const crest = top + 0.08 + 0.75 * (full - 0.34) * drift((k * 9 + s) * 1.9, seed);
+    const off = 0.16 + 0.24 * luck(n, 1);
+    const heap = [...spray(place(s, off, crest), 16, 0.34, n * 3), ...spray(place(s + 0.12, off + 0.22, top - 0.2 - 0.5 * luck(n, 2)), 13, 0.42, n * 3 + 1)];
+    if (luck(n, 3) > 0.4) return heap;
+    const drop = top + 0.16 + 0.2 * luck(n, 4);
+    const tail = [place(s, off, crest), place(s + 0.05, -0.02, crest + 0.05), place(s + 0.1, -0.17, crest - 0.06), place(s + 0.14, -0.18, drop)];
+    const wood = light ? [] : rod(tail.map((q) => [...q, 0.007]), 3, coat([0.24, 0.22, 0.12], 'timber'));
+    return [...heap, ...wood, ...many(3, (t) => spray(tail[t + 1], 5, 0.13, n * 5 + t))];
+  }));
+});
+const GREENERY = [[0.19, 0.33, 0.1], [0.26, 0.41, 0.12], [0.14, 0.25, 0.09], [0.33, 0.43, 0.13], [0.22, 0.34, 0.17]];
+
+// A lone pier of blockwork: each block laid proud of the mortar, a footing, a coping with a weathered cap, moss where
+// the damp stays and pale lichen.
+const pier = ({ path: [a, b], high = 4.3, color = [0.42, 0.41, 0.36], seed = 9, deep = 0.44, light = false }) => {
+  const F = front(a, b);
+  const half = deep / 2;
+  const mortar = coat([0.6, 0.57, 0.48], 'concrete');
+  const course = 0.2;
+  const rows = Math.floor((high - 0.15) / course);
+  const blocks = many(rows, (j) => {
+    const y = 0.15 + j * course;
+    const cut = 0.5 + 0.16 * (luck(seed + j, 1) - 0.5) + (j % 2 ? 0.12 : -0.12);
+    const paint = () => coat(shade(color, 0.78 + 0.45 * luck(seed + j, 2)), 'concrete');
+    const proud = (q) => 0.006 + 0.012 * luck(seed + j * 3 + q, 3);
+    const parts = j % 2
+      ? [[0, F.long * cut - 0.008, -half, half], [F.long * cut + 0.008, F.long, -half, half]]
+      : [[0, F.long, -half, -half + deep * cut - 0.008], [0, F.long, -half + deep * cut + 0.008, half]];
+    return parts.flatMap(([s0, s1, o0, o1], q) => F.block(s0 - proud(q), s1 + proud(q + 1), o0 - proud(q + 2), o1 + proud(q + 3), y + 0.007, y + course - 0.007, paint()));
+  });
+  const top = 0.15 + rows * course;
+  // Flat blots of uneven outline, a little off a face.
+  const blot = (i, y, size, paint) => {
+    const face = Math.floor(luck(i, 11) * 4);
+    const wide = face < 2 ? F.long : deep;
+    const u = (0.1 + 0.8 * luck(i, 12)) * wide;
+    const pts = Array.from({ length: 9 }, (_, q) => {
+      const t = (q / 9) * Math.PI * 2;
+      const r = size * (0.45 + 0.75 * luck(i * 9 + q, 13));
+      const s = Math.max(0, Math.min(wide, u + Math.cos(t) * r));
+      const h = y + Math.sin(t) * r * 1.3;
+      return face < 2 ? F.at(s, (face ? 1 : -1) * (half + 0.022), h) : F.at(face === 2 ? -0.022 : F.long + 0.022, s - half, h);
+    });
+    return pts.slice(2).flatMap((p, q) => tri(pts[0], pts[q + 1], p, paint));
+  };
+  return [
+    ...F.block(0.012, F.long - 0.012, -half + 0.012, half - 0.012, -0.3, top, mortar),
+    ...blocks,
+    ...F.block(-0.09, F.long + 0.09, -half - 0.09, half + 0.09, -0.3, 0.1, coat(shade(color, 0.9), 'concrete')),
+    ...F.block(-0.05, F.long + 0.05, -half - 0.05, half + 0.05, 0.1, 0.17, coat(shade(color, 1.1), 'concrete')),
+    ...F.block(-0.07, F.long + 0.07, -half - 0.07, half + 0.07, top, top + 0.07, coat(shade(color, 1.25), 'concrete')),
+    ...F.block(-0.04, F.long + 0.04, -half - 0.04, half + 0.04, top + 0.07, top + 0.11, coat(shade(color, 0.95), 'concrete')),
+    ...(light ? [] : [
+      ...many(46, (i) => blot(seed * 101 + i, i % 3 ? 0.14 + 1.1 * luck(i, seed) ** 2 : top - 0.04 - 0.5 * luck(i, seed + 1) ** 2, 0.05 + 0.08 * luck(i, seed + 2), plain(shade([0.24, 0.36, 0.08], 0.7 + 0.7 * luck(i, seed + 3))))),
+      ...many(44, (i) => blot(seed * 307 + i, 0.6 + (top - 0.8) * luck(i, seed + 4), 0.025 + 0.05 * luck(i, seed + 5), plain(shade([0.66, 0.71, 0.56], 0.8 + 0.3 * luck(i, seed + 6))))),
+      ...tufts(F, -half - 0.16, half + 0.16, 20, seed + 2, 0.02, 1.2),
+    ]),
+  ];
+};
+
+export const GALHETAS = { sweptwall, slotbox, bananas, boulders, cordyline, climber, pier };
+export const GALHETAS_LIGHTENS = ['sweptwall', 'slotbox', 'bananas', 'boulders', 'cordyline', 'climber', 'pier'];
 export const GALHETAS_FLOOR = { track, puddles };
