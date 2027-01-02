@@ -234,7 +234,10 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
       // Past woods, in meters along the way, the way is brown earth: no concrete is left, which read as asphalt in the shade.
       const wooded = ease(Math.min(1, Math.max(0, (i * 0.5 - woods) / 12)));
       // The old concrete of the road, in broken pieces.
-      if (!wooded && drift(px * 0.23 + 3, pz * 0.23 + seed) > 0.62 && Math.abs(out) < 2.1) color = shade([0.6, 0.58, 0.53], 0.85 + 0.25 * patch);
+      // Worn unevenly into the earth, so that no piece ends on a straight side.
+      const whole = ease(Math.min(1, Math.max(0, (drift(px * 0.23 + 3, pz * 0.23 + seed) - 0.6 + 0.2 * (drift(px * 1.9, pz * 1.9 + seed) - 0.5)) / 0.08)));
+      const within = ease(Math.min(1, Math.max(0, (1.7 + 2.2 * (drift(px * 0.8 + 7, pz * 0.8) - 0.5) - Math.abs(out)) / 0.8)));
+      color = mix(color, shade([0.6, 0.58, 0.53], 0.85 + 0.25 * patch), wooded ? 0 : whole * within * (0.45 + 0.55 * drift(px * 1.3 + 5, pz * 1.3)));
       color = mix(color, mix([0.39, 0.27, 0.17], [0.23, 0.24, 0.12], patch), ease(Math.min(1, Math.max(0, (Math.abs(out) - (half - 1.8) - drift(px, pz)) / 0.9))));
       color = mix(color, shade([0.38, 0.28, 0.17], 0.8 + 0.4 * patch), wooded);
       return { at: [px, y + 0.004 * drift(px * 3, pz * 3) - 0.008 * rut - sunk(px, pz), pz], color: shade(color, 0.86 + 0.28 * drift(px * 5.3, pz * 5.3)) };
