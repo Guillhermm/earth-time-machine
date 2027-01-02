@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GALHETAS, GALHETAS_FLOOR, profile } from '../src/city/galhetas.js';
+import { GALHETAS, GALHETAS_FLOOR, profile, trackBank } from '../src/city/galhetas.js';
 import { landmarkMesh, landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
@@ -222,4 +222,26 @@ test('no wall, pillar or house of the road stands on a paved road of the map or 
       if (y < 2.5) paved.forEach((r) => assert.ok(away(x, z, r) > r.half + 1.8, `${e.id} ${n} ${item.kind} ${(x - e.x).toFixed(1)},${(z - e.z).toFixed(1)}`));
     }
   }));
+});
+
+test('the bank under each edge of the track goes down past the terrain', () => {
+  const city = data('city.json');
+  const { cols, rows } = city.ground;
+  const bytes = readFileSync(new URL('../data/city/caraguatatuba/ground.bin', import.meta.url));
+  const ground = Float32Array.from(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), (v) => v / 10);
+  let deepest = 0;
+  street.forEach((e) => e.items.filter((i) => i.kind === 'track').forEach((item) => {
+    const bank = trackBank(item);
+    for (let i = 0; i < bank.length; i += 10) {
+      if (bank[i + 1] > -2.2) continue;
+      const [u, v] = [((bank[i] + e.x) / city.width) * cols - 0.5, ((bank[i + 2] + e.z) / city.depth) * rows - 0.5];
+      const [a, b] = [Math.floor(u), Math.floor(v)];
+      const at = (c, d) => ground[(b + d) * cols + a + c];
+      const smooth = (at(0, 0) * (1 - u + a) + at(1, 0) * (u - a)) * (1 - v + b) + (at(0, 1) * (1 - u + a) + at(1, 1) * (u - a)) * (v - b);
+      const drawn = surfaceAt(ground, cols, rows, u, v, -1e4);
+      assert.ok(Math.max(smooth, drawn) + bank[i + 1] < drawn, `${e.id} ${(bank[i]).toFixed(1)},${(bank[i + 2]).toFixed(1)} drop ${(smooth - drawn).toFixed(2)}`);
+      deepest = Math.max(deepest, smooth - drawn);
+    }
+  }));
+  assert.ok(deepest > 1, `the track does hang somewhere: ${deepest}`);
 });

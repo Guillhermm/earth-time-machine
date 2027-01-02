@@ -271,6 +271,37 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
   });
 };
 
+// The floor is draped on the smooth ground or the terrain's triangles, the higher, so where the triangles fall away
+// from the smooth ground its edge hangs. A bank of earth goes down and out from both edges, deeper than they ever fall:
+// where the ground meets the edge it is buried, and it shows only as far as the drop.
+const SLOPE = [[0, LAID_ON - 0.002], [0.45, -0.22], [1.2, -0.9], [2.4, -2.3]];
+export const trackBank = ({ path, half = 3.4, seed = 6 }) => {
+  const along = stations(path, 1.5);
+  const rows = (way) => along.map(({ x, z, side }, i) => SLOPE.map(([off, y], k) => {
+    const out = way * (half * (1 + 0.34 * (drift(x * 0.6 + (way < 0 ? 0 : 12), z * 0.6) - 0.5)) + off * (0.75 + 0.5 * luck(seed + i * 7 + way, k)));
+    return [x + side[0] * out, y - (k ? 0.22 * luck(seed + i * 5 + way, k + 9) : 0), z + side[1] * out];
+  }));
+  const tone = (p, k) => shade(mix(mix([0.39, 0.28, 0.17], [0.3, 0.22, 0.14], k / 3), [0.2, 0.26, 0.11], ease(Math.min(1, Math.max(0, drift(p[0] * 0.8, p[2] * 0.8) * 2.4 - 0.9)))), 0.8 + 0.4 * drift(p[0] * 2.7, p[2] * 2.7));
+  return [-1, 1].flatMap((way) => {
+    const made = rows(way);
+    return made.slice(1).flatMap((row, i) => {
+      const was = made[i];
+      const faces = SLOPE.slice(1).flatMap((_, k) => {
+        const [a, b, c, d] = [was[k], row[k], row[k + 1], was[k + 1]];
+        const paint = coat(tone(b, k), 'earth');
+        return [[a, b, c], [a, c, d]].flatMap(([e, f, g]) => {
+          const up = (f[2] - e[2]) * (g[0] - e[0]) - (f[0] - e[0]) * (g[2] - e[2]) > 0;
+          return tri(e, up ? f : g, up ? g : f, paint);
+        });
+      });
+      const [p, q] = [was[1], row[1]];
+      const long = Math.hypot(q[0] - p[0], q[2] - p[2]);
+      const F = { long, at: (s, o, y) => [p[0] + (q[0] - p[0]) * (s / long) + o, p[1] + (q[1] - p[1]) * (s / long) + y, p[2] + (q[2] - p[2]) * (s / long) + o * 0.5] };
+      return faces.concat(tufts(F, -0.25, 0.2, 3, seed * 31 + i * 3 + way, 0.01, 1.3, [0.9, 0.9, 0.9]));
+    });
+  });
+};
+
 // Puddles left by the rain: dark still water with a little of the sky in patches, inside a shore that wanders, and wet
 // earth around it that thins out into the ground.
 // The longest step from the edge of a puddle to its middle in one face.
