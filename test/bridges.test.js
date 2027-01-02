@@ -365,3 +365,13 @@ test('a road of earth wholly under the floor of a street is not drawn once the f
   assert.ok(marked.some((v) => v === 2), 'the road goes on past the end of the floors');
   assert.match(ROAD_VERTEX, /noSidewalk > 3\.5 && moment\.x >= noSidewalk\) wide = 0\.0/);
 });
+
+test('the approach of that bridge, in either look, throws no shadow of its own', () => {
+  crossings.filter((c) => c.look).forEach((one) => {
+    const { caster, far } = bridge(one);
+    const past = (points) => corners(points).filter((p) => p[0] > one.long / 2 + 1 && (p[9] === coat([0, 0, 0], 'asphalt')[3] || p[9] >= 40));
+    assert.ok(past(far).length > 0);
+    assert.equal(past(caster).length, 0);
+    assert.ok(corners(caster).length > 0, 'the course over the deck still casts');
+  });
+});

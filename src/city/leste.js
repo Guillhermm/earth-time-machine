@@ -173,8 +173,8 @@ const spill = ({ path, y = 0.274, color = [0.42, 0.34, 0.24], seed = 11, light =
 const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 1, wide = 1, light = false, joined = [false, false] }) => {
   const F = front(a, b);
   const n = Math.max(1, Math.round(F.long / 0.3));
-  const rows = Array.from({ length: n + 1 }, (_, i) => {
-    const s = (i / n) * F.long;
+  // shrink and held narrow and thin a row of the rounded tail past an end.
+  const row = (i, s, shrink = 1, held = 1) => {
     const wave = 0.55 * Math.sin(s * 1.7 + seed) + 0.3 * Math.sin(s * 4.3 + seed * 2.3) + 0.3 * (luck(seed + i, 41) - 0.5);
     const across = low === undefined
       ? [[-0.46 + 0.26 * wave, 0, y], [-0.16 + 0.26 * wave, 0.98, y], [0.1 + 0.2 * wave, 0.98, y], [0.36 + 0.2 * wave, 0, y]]
@@ -182,8 +182,16 @@ const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 
     const tone = shade(color, 0.9 + 0.2 * luck(seed + i, 42));
     // Thin at a free end too, or it stops there on a square cut. Where another seam goes on from it, thinning would pinch.
     const end = (i === 0 && !joined[0]) || (i === n && !joined[1]) ? 0.3 : 1;
-    return across.map(([out, cover, up]) => [...F.at(s, out * wide, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover * end]);
-  });
+    return across.map(([out, cover, up]) => [...F.at(s, out * wide * shrink, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover * end * held]);
+  };
+  // Where two seams turn a corner their square ends leave the outer side of it open, with the gray ground cut square
+  // there, so a joined end runs on in a rounded tail.
+  const tail = (i, s, way) => [0.4, 0.75, 1].map((t) => row(i, s + way * 0.55 * wide * t, Math.sqrt(1 - 0.85 * t * t), 1 - 0.4 * t));
+  const rows = [
+    ...(joined[0] ? tail(0, 0, -1).reverse() : []),
+    ...Array.from({ length: n + 1 }, (_, i) => row(i, (i / n) * F.long)),
+    ...(joined[1] ? tail(n, F.long, 1) : []),
+  ];
   const earth = rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
     const [p, q, r] = [rows[i][j], row[j], rows[i][j + 1]];
     return [...p, ...q, ...d, ...p, ...d, ...r];

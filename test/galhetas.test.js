@@ -423,3 +423,37 @@ test('a seam keeps full cover where another goes on from it, and thins where it 
   });
   assert.ok(joined > 100 && free > 10, `${joined} joined, ${free} free`);
 });
+
+const over = ([a, b, c], x, z) => {
+  const q = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+  const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / q;
+  const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / q;
+  return u >= 0 && v >= 0 && u + v <= 1 ? u * a[1] + v * b[1] + (1 - u - v) * c[1] : undefined;
+};
+const faces = (list) => Array.from({ length: list.length / 30 }, (_, i) => corners(list.slice(i * 30, i * 30 + 30)));
+
+test('two seams that turn a corner leave no square notch on its outer side', () => {
+  const pair = [[[0, 0], [4, 0]], [[4, 0], [4, 4]]].flatMap((path, k) =>
+    faces(LESTE.brim({ path, wide: 1.5, seed: k + 3, joined: [k === 1, k === 0], light: true })));
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([i, j]) => {
+    const [x, z] = [4 + 0.2 * i, 0.2 * j];
+    assert.ok(pair.some((face) => over(face, x, z) !== undefined), `${x} ${z}`);
+  });
+});
+
+test('the soft seams of the join lie above the paving and the verges they cover', () => {
+  const { x, z, sown, items } = placeLandmarks(data('landmarks.json'), data('city.json')).find((one) => one.id === 'tabatingaLestePonte');
+  const floors = items.filter((i) => i.kind === 'paving' || (i.kind === 'ground' && i.carriageway))
+    .flatMap((item) => faces(streetscape({ items: [item], sown, x, z }).floor));
+  const full = items.filter((i) => i.kind === 'brim' && i.seed > 9200 && i.seed < 9210)
+    .flatMap((item) => corners(LESTE.brim({ ...item, light: true }))).filter((c) => c[9] % 1 > 0.9);
+  assert.ok(full.length > 50, `${full.length}`);
+  let met = 0;
+  full.forEach(([px, py, pz]) => floors.forEach((face) => {
+    const floor = over(face, px, pz);
+    if (floor === undefined) return;
+    met++;
+    assert.ok(py - floor > 0.003, `${px} ${pz}: ${py} over ${floor}`);
+  }));
+  assert.ok(met > 20, `${met}`);
+});

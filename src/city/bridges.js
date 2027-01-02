@@ -687,13 +687,20 @@ const tubeRails = (one, F, deck, light) => {
   }));
 };
 
-const approaches = (one, light) => {
+const approaches = (one, light, cast = false) => {
   const whole = front([-one.long / 2, 0], [one.long / 2, 0]);
   // Along and across from the middle of the bridge, not from one end of it.
   const F = { ...whole, at: (s, out, up) => whole.at(s + one.long / 2, out, up) };
   const deck = deckOf(one);
-  return [...(one.wide > FOOT_WIDE ? course(one, F, deck, light) : []), ...[-1, 1].flatMap((side) => ramp(one, F, side, deck, light)),
+  return [...(one.wide > FOOT_WIDE ? course(one, F, deck, light) : []), ...[-1, 1].flatMap((side) => (cast ? solid(ramp(one, F, side, deck, light)) : ramp(one, F, side, deck, light))),
     ...(one.look?.rails === 'tubes' ? tubeRails(one, F, deck, light) : [])];
 };
 
-export const bridge = (one) => ({ body: approaches(one, false), far: approaches(one, true) });
+// The approach of a bridge with a look of its own lies on the road and throws no shadow there: seen through the grains
+// its edges give out in, that shadow was black.
+export const bridge = (one) => ({ body: approaches(one, false), far: approaches(one, true), ...(one.look && { caster: approaches(one, true, true) }) });
+
+const solid = (faces) => faces.filter((_, i) => {
+  const role = faces[i - (i % 30) + 9];
+  return role < LOOSE - 0.5 && role !== ASPHALT_ROLE;
+});
