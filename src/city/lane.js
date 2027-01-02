@@ -1,7 +1,7 @@
 // The pieces of a back lane seen from arm's length: walls with their thickness, holes, cracks and dirt, ribbed sheet, a tin
 // shed with its sliding door, a low house under one slope of tiles, and what lies about. Set out along fronts as detail.js does.
-import { STREWN, capping, coat, front, luck, pierced, shade, tiles, tinted } from './detail.js';
-import { plain, quad, rod, tri } from './shapes.js';
+import { DETAIL_ROLE, STREWN, blackened, capping, coat, front, luck, pierced, shade, tiles, tinted } from './detail.js';
+import { lobed, plain, quad, rod, tri } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 
@@ -88,35 +88,45 @@ const coursed = (F, out, side, from, to, low, high, tone, seed) => {
 
 // Where the paint has come away: an uneven patch with a thin raised rim, the paint of years before inside it and, in the
 // middle of some, the wall itself.
-const peel = (F, out, side, [s, up], radius, tone, seed) => {
-  const around = 26;
+const peel = (F, out, side, [s, up], radius, tone, seed, kind) => {
+  const around = 48;
   const ring = (k, lift) => Array.from({ length: around }, (_, i) => {
     const a = (i / around) * Math.PI * 2;
-    const r = radius * k * (0.45 + 0.8 * drift(Math.cos(a) * 2.2 + seed, Math.sin(a) * 2.2) + 0.25 * luck(seed + i, 8));
+    const r = radius * k * lobed(a, seed);
     return [s + Math.cos(a) * r * 1.5, Math.max(0.02, up + Math.sin(a) * r * 0.75), out + side * lift];
   });
   const [skirt, rim, inner, core] = [ring(1.16, 0.004), ring(1, 0.009), ring(0.9, 0.006), ring(0.45, 0.007)];
-  const old = (p) => mix(tone(p[0], p[1]), [0.55, 0.63, 0.61], 0.75 + 0.25 * drift(p[0] * 9, p[1] * 9));
-  const bare = (p) => mix(old(p), [0.56, 0.54, 0.48], luck(seed, 61) > 0.5 ? 0.8 : 0.1);
+  const old = (p) => mix(tone(p[0], p[1]), [0.55, 0.63, 0.61], 0.22 + 0.2 * drift(p[0] * 9, p[1] * 9));
+  const bare = (p) => mix(old(p), [0.56, 0.54, 0.48], luck(seed, 61) > 0.5 ? 0.35 : 0.1);
+  // The edge is of the same stuff as the wall round it, and gathers the same dirt.
   const band = (a, b, ca, cb) => many(around, (i) => {
     const j = (i + 1) % around;
     const at = [a[i], a[j], b[j], b[i]];
-    return tinted(at.map((p) => F.at(p[0], p[2], p[1])), [ca(a[i]), ca(a[j]), cb(b[j]), cb(b[i])], 'plaster');
+    return tinted(at.map((p) => F.at(p[0], p[2], p[1])), [ca(a[i]), ca(a[j]), cb(b[j]), cb(b[i])], kind);
   });
-  const lit = (p) => shade(tone(p[0], p[1]), 1.06);
-  const under = (p) => shade(old(p), 0.82);
+  const lit = (p) => shade(tone(p[0], p[1]), 1.01);
+  const under = (p) => shade(old(p), 0.92);
   return [...band(skirt, rim, (p) => tone(p[0], p[1]), lit), ...band(rim, inner, lit, under), ...band(inner, core, under, old),
     ...many(around, (i) => {
       const at = [core[i], core[(i + 1) % around], [s, Math.max(0.02, up), out + side * 0.007]];
       return tinted(at.map((p) => F.at(p[0], p[2], p[1])), at.map(bare), 'concrete');
+    }),
+    // Crumbs that came away just outside the edge.
+    ...many(9, (i) => {
+      const a = (i + luck(seed + i, 62)) * 0.7;
+      const r = radius * lobed(a, seed) * (1.22 + 0.16 * luck(seed + i, 63));
+      const [x, y, size] = [s + Math.cos(a) * r * 1.5, up + Math.sin(a) * r * 0.75, 0.006 + 0.01 * luck(seed + i, 64)];
+      if (x < size || x > F.long - size || y < 0.03) return [];
+      const at = many(5, (k) => [[x + size * Math.cos((k / 5) * Math.PI * 2), y + size * 0.7 * Math.sin((k / 5) * Math.PI * 2)]]);
+      return many(5, (k) => tinted([at[k], at[(k + 1) % 5], [x, y]].map(([u, v]) => F.at(u, out + side * 0.005, v)), [0, 1, 2].map(() => shade(tone(x, y), 0.86)), 'concrete'));
     })];
 };
 
 // A hair of a crack that wanders down and along.
-const crack = (F, out, side, [from, height], tone, seed) => {
-  let [s, up] = [from, height];
+const crack = (F, out, side, [from, height], tone, seed, top = Infinity) => {
+  let [s, up] = [from, Math.min(height, top - 0.04)];
   return many(12, (j) => {
-    const [s1, up1] = [s + 0.07 + 0.07 * luck(seed + j, 15), Math.max(0.05, up + 0.16 * (luck(seed + j, 16) - 0.64))];
+    const [s1, up1] = [s + 0.07 + 0.07 * luck(seed + j, 15), Math.max(0.05, Math.min(top - 0.03, up + 0.16 * (luck(seed + j, 16) - 0.64)))];
     const thick = 0.009 * (1 - j / 14);
     const at = [[s, up], [s1, up1], [s1, up1 + thick * 0.8], [s, up + thick]];
     [s, up] = [s1, up1];
@@ -150,11 +160,15 @@ const split = (F, out, side, from, to, tone, seed) => {
 };
 
 // Damage gathered low on a wall, a place every few meters.
-const harm = (F, out, side, tone, seed, every = 5.5) => many(Math.floor(F.long / every), (i) => {
+// A patch that would pass the top or an end of its wall, or lie over an opening, is left out.
+const harm = (F, out, side, tone, seed, every = 5.5, { top = Infinity, holes = [], kind = 'paint' } = {}) => many(Math.floor(F.long / every), (i) => {
   const k = seed + 37 * i;
   const [s, up] = [i * every + 0.8 + (every - 1.6) * luck(k, 9), 0.25 + 0.8 * luck(k, 10) ** 2];
-  return [...peel(F, out, side, [s, up], 0.14 + 0.22 * luck(k, 11) ** 2, tone, k),
-    ...(luck(k, 12) > 0.4 ? crack(F, out, side, [s + 0.1, up + 0.5 + luck(k, 14)], tone, k + 5) : [])];
+  const radius = 0.14 + 0.22 * luck(k, 11) ** 2;
+  const [wide, tall] = [radius * 1.5 * 1.7, radius * 0.75 * 1.7];
+  const fits = s - wide > 0 && s + wide < F.long && up + tall < top && !holes.some((h) => s + wide > h.s && s - wide < h.s + h.wide && up + tall > h.low && up - tall < h.high);
+  return [...(fits ? peel(F, out, side, [s, up], radius, tone, k, kind) : []),
+    ...(luck(k, 12) > 0.4 ? crack(F, out, side, [s + 0.1, up + 0.5 + luck(k, 14)], tone, k + 5, top) : [])];
 });
 
 // Loose stones and crumbs of mortar, each its own.
@@ -221,7 +235,7 @@ const castCoping = (F, high, half, color, seed, cast = color.map((c) => c * 0.25
 
 // A painted wall with its thickness. holes gives it a band of openings, dark behind; blocks lets the courses show through
 // the paint; clean leaves it nearly untouched and worn breaks its paint low down.
-const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 : 0.22, blocks = false, clean = false, worn = false, old = false, cap, stripe, moldy, slab, seed = 3, light = false }) => {
+const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 : 0.22, blocks = false, clean = false, worn = false, old = false, cap, stripe, moldy, slab, runs = false, seed = 3, light = false }) => {
   const F = front(a, b);
   const half = thick / 2;
   const kind = clean ? 'clean' : moldy ? 'roughcast' : 'paint';
@@ -239,9 +253,11 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
   const [low, top] = band ? [band.low, band.high] : [high, high];
   const front_ = old ? aged(F, half, high, color, seed, moldy) : !blocks ? washed(F, half, () => high, tone, { holes, kind })
     : [...coursed(F, half, 1, 0, F.long, -0.3, low, tone, seed), ...(band ? [...washed(F, half, () => top, tone, { holes, low, step: 0.6 }), ...coursed(F, half, 1, 0, F.long, top, high, tone, seed + 7)] : [])];
+  const faces = [...front_, ...washed(F, -half, () => high, tone, { holes: holes.filter((h, i) => open(i, seed)), step: 0.5, rise: 0.4, kind })];
+  // Runs are drawn by the plaster, so a wall that has them is laid as plaster.
+  if (runs) for (let at = 9; at < faces.length; at += 10) if (faces[at] === DETAIL_ROLE.paint) faces[at] = DETAIL_ROLE.plaster;
   return [
-    ...front_,
-    ...washed(F, -half, () => high, tone, { holes: holes.filter((h, i) => open(i, seed)), step: 0.5, rise: 0.4, kind }),
+    ...(runs ? blackened(faces, () => high) : faces),
     ...holes.flatMap((hole, i) => [
       ...through(F, hole, half, open(i, seed) ? -half : -half + 0.03, shade(color, 0.56), open(i, seed) ? 0.7 : 0.12 + 0.2 * luck(seed + i, 36)),
       ...(open(i, seed) ? [] : F.face(hole.s, hole.s + hole.wide, -half + 0.03, hole.low, hole.high, coat(behind(i, seed), 'concrete'))),
@@ -252,7 +268,7 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
     ...coping,
     // A painted stripe under the top, proud of the plaster on both faces.
     ...(stripe ? [half, -half - 0.006].flatMap((out) => F.block(0, F.long, out, out + 0.006, high - 0.24, high - 0.1, coat(stripe, 'paint'))) : []),
-    ...(clean ? [] : worn ? [half, -half].flatMap((out, k) => harm(F, out, Math.sign(out), tone, seed + 211 * k, 3)) : []),
+    ...(clean ? [] : worn ? [half, -half].flatMap((out, k) => harm(F, out, Math.sign(out), tone, seed + 211 * k, 3, { top: high, holes, kind })) : []),
     ...many(Math.round(F.long * 7), (i) => pebble(F.at(luck(seed + i, 28) * F.long, (i % 2 ? 1 : -1) * (half + 0.03 + 0.22 * luck(seed + i, 29) ** 2), GROUND), 0.012 + 0.03 * luck(seed + i, 30) ** 3, [0.66, 0.58, 0.45], seed * 7 + i)),
   ];
 };
@@ -364,7 +380,7 @@ const tinshed = ({ path: [a, b, c, d], tall, rise = 1.1, base = 5.2, color, shee
   const end = outward(b, c);
   const lane = [
     ...washed(side, 0, () => base, tone, { kind: 'flaked', ...(light && { step: 4, rise: 1.4 }) }),
-    ...(light ? [] : harm(side, 0, 1, tone, 11, 7)),
+    ...(light ? [] : harm(side, 0, 1, tone, 11, 7, { top: base, kind: 'flaked' })),
     // Placed as s from a toward b, whichever way the face was walked.
     ...(light ? [] : [[[32.5, 3.9], [18, 0.9], 71], [[13, 3.0], [6.5, 1.7], 72]].flatMap(([p, q, seed]) => {
       const flip = ([s, y]) => [Math.hypot(side.at(0, 0, 0)[0] - a[0], side.at(0, 0, 0)[2] - a[1]) < 1 ? s : side.long - s, y];

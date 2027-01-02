@@ -1279,7 +1279,7 @@ const villaShell = (item) => {
 
 // A wall of plaster with its plinth, uneven top and coping of clay tiles. A rough one was thrown on by hand, and has
 // blackened in runs under its top.
-const rendered = ({ path: [a, b], high, color, level = false, rough = false, light = false }) => {
+const rendered = ({ path: [a, b], high, color, level = false, rough = false, runs = false, light = false }) => {
   const F = front(a, b);
   const paint = coat(color, 'plaster');
   const n = Math.max(1, Math.round(F.long / 0.5));
@@ -1331,12 +1331,12 @@ const rendered = ({ path: [a, b], high, color, level = false, rough = false, lig
     ]),
   ];
   if (!light && !rough) wall.push(...[0.108, -0.108].flatMap((out) => cracks(F, out, { foot: 0.3, top: high - 0.02, tone: color })));
-  return rough ? blackened(wall, () => high) : wall;
+  return rough || runs ? blackened(wall, () => high) : wall;
 };
 
 // Plaster blackens in runs under its top, which the shader draws: each corner says how high the top is above it.
-const blackened = (wall, under) => {
-  for (let at = 0; at < wall.length; at += 10) if (wall[at + 9] === DETAIL_ROLE.plaster) wall[at + 9] = DETAIL_ROLE.eaved + under(wall[at], wall[at + 2]) / 32;
+export const blackened = (wall, under) => {
+  for (let at = 0; at < wall.length; at += 10) if (wall[at + 9] === DETAIL_ROLE.plaster) wall[at + 9] = DETAIL_ROLE.eaved + Math.min(7.9, under(wall[at], wall[at + 2])) / 32;
   return wall;
 };
 
