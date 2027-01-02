@@ -1607,9 +1607,9 @@ export const tinted = (corners, colors, kind) => {
 
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
-// tone stains the timber another color, pale up to the height of foot; arm carries the lamp high and far on a long curve toward
-// turn.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, arm, tilt = [0, 0], sleeve }) => {
+// tone stains the timber another color, and it is painted footTone up to the height of foot; arm carries the lamp high
+// and far on a long curve toward turn.
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, footTone = [0.66, 0.64, 0.58], arm, tilt = [0, 0], sleeve, box }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
@@ -1627,7 +1627,7 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       });
       const rings = Array.from({ length: 13 }, (_, j) => ring(j));
       return [
-        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % 11], high[(i + 1) % 11], p, coat(shade((j / 12) * tall < foot ? [0.66, 0.64, 0.58] : tone ?? (j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45]), 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
+        ...rings.slice(1).flatMap((high, j) => high.flatMap((p, i) => quad(rings[j][i], rings[j][(i + 1) % 11], high[(i + 1) % 11], p, coat(shade((j / 12) * tall < foot ? footTone : tone ?? (j < 4 && luck(i * 7 + j, 23) > 0.55 ? [0.36, 0.38, 0.27] : [0.56, 0.52, 0.45]), 0.8 + 0.25 * luck(i, 26) + 0.12 * luck(i + j * 11, 27)), 'timber')))),
         ...rings[12].slice(2).flatMap((p, i) => tri(rings[12][0], rings[12][i + 1], p, timber)),
         ...Array.from({ length: 7 }, (_, i) => {
           const [turned_, y] = [luck(i, 28) * Math.PI * 2, 0.6 + luck(i, 29) * (tall - 2)];
@@ -1645,6 +1645,17 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     return [
       ...low.flatMap((p, i) => quad(p, low[(i + 1) % 8], high[(i + 1) % 8], high[i], concrete)),
       ...high.slice(2).flatMap((p, i) => tri(high[0], high[i + 1], p, concrete)),
+      // A foot painted over the concrete, its upper edge brushed on unevenly.
+      ...(foot ? low.flatMap((p, i) => {
+        const out = ([x0, y0, z0], y) => {
+          const [cx, , cz] = F.at(0, 0, 0);
+          const taper = 1 - (1 - at(1) / at(0)) * (y / tall);
+          return [cx + (x0 - cx) * taper * 1.02, y, cz + (z0 - cz) * taper * 1.02];
+        };
+        const q = low[(i + 1) % 8];
+        const [h0, h1] = [i, (i + 1) % 8].map((k) => foot + 0.16 * (luck(k, 66) - 0.5));
+        return quad(out(p, -0.1), out(q, -0.1), out(q, h1), out(p, h0), coat(shade(footTone, 0.92 + 0.12 * luck(i, 67)), 'plaster'));
+      }) : []),
       ...Array.from({ length: 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
     ];
   };
@@ -1708,7 +1719,9 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       ...lathe(F.at(0, 1.78, tall - 1.97), [[0, 0], [0.08, 0.02], [0.1, 0.08]], 10, coat([0.75, 0.78, 0.72], 'glass')),
     ] : []),
     ...F.bar([[0.05, at(0) + 0.02, -0.1, 0.028], [0.05, at(0.55) + 0.02, 5.2, 0.028], [0.12, at(0.6) + 0.05, 5.6, 0.028]], 6, coat([0.42, 0.42, 0.42], 'concrete')),
-    ...meter(F, -0.12, at(0.15), 1.35),
+    ...(box === 'none' ? [] : meter(F, -0.12, at(0.15), 1.35)),
+    // The painted stub some meters are set on, up against the pole.
+    ...(box === 'stub' ? F.block(-0.17, 0.25, at(0) - 0.02, at(0.15) + 0.03, -0.1, 1.4, coat([0.88, 0.87, 0.83], 'plaster')) : []),
   ];
   // A pole knocked out of true leans from its foot.
   return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x + tilt[0] * Math.max(0, corners[i + 1]) : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z + tilt[1] * Math.max(0, corners[i - 1]) : v));
