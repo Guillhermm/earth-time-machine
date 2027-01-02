@@ -19,7 +19,7 @@ const along = ([a, b], body) => {
 
 test('a patch of wear swells and narrows slowly, with no point standing out as a star', () => {
   for (const seed of [1, 5, 66, 913]) {
-    const radius = Array.from({ length: 40 }, (_, i) => lobed((i / 48) * Math.PI * 2, seed));
+    const radius = Array.from({ length: 48 }, (_, i) => lobed((i / 48) * Math.PI * 2, seed));
     assert.ok(radius.every((r, i) => r > 0.55 && r < 1.45 && Math.abs(r - radius[(i + 1) % 48]) < 0.19));
   }
 });
