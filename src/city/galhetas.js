@@ -217,7 +217,7 @@ const HOLLOW = 0.035;
 const sinkOf = (hollows) => (x, z) => hollows.reduce((deep, [hx, hz, reach]) => Math.max(deep, HOLLOW * ease(Math.min(1, Math.max(0, (reach + 0.7 - Math.hypot(x - hx, z - hz)) / 0.7)))), 0);
 // Where the water of the puddles of a street lies and how far it reaches.
 export const hollowsOf = (items) => items.filter((i) => i.kind === 'puddles').flatMap(({ path, size = 0.7, seed = 8 }) => path.map(([x, z], k) => [x, z, radiusOf(size, seed + k) * 2.2]));
-const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], on = LAID_ON, past = Infinity, hollows = [], light = false }) => {
+const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], on = LAID_ON, past = Infinity, hollows = [], woods = Infinity, light = false }) => {
   const across = 12;
   const sunk = sinkOf(hollows);
   const along = stations(path, 0.5);
@@ -231,9 +231,12 @@ const track = ({ path, half = 3.4, seed = 6, y = GROUND, fade = [false, false], 
       const patch = drift(px * 0.9 + seed, pz * 0.9);
       let color = mix([0.41, 0.37, 0.3], [0.58, 0.55, 0.47], rut * (0.6 + 0.6 * drift(px * 2.1, pz * 2.1)));
       color = mix(color, [0.28, 0.25, 0.2], Math.max(0, drift(px * 0.5 + 9, pz * 0.5) - 0.55) * 2.2);
+      // Past woods, in meters along the way, the way is brown earth: no concrete is left, which read as asphalt in the shade.
+      const wooded = ease(Math.min(1, Math.max(0, (i * 0.5 - woods) / 12)));
       // The old concrete of the road, in broken pieces.
-      if (drift(px * 0.23 + 3, pz * 0.23 + seed) > 0.62 && Math.abs(out) < 2.1) color = shade([0.6, 0.58, 0.53], 0.85 + 0.25 * patch);
+      if (!wooded && drift(px * 0.23 + 3, pz * 0.23 + seed) > 0.62 && Math.abs(out) < 2.1) color = shade([0.6, 0.58, 0.53], 0.85 + 0.25 * patch);
       color = mix(color, mix([0.39, 0.27, 0.17], [0.23, 0.24, 0.12], patch), ease(Math.min(1, Math.max(0, (Math.abs(out) - (half - 1.8) - drift(px, pz)) / 0.9))));
+      color = mix(color, shade([0.38, 0.28, 0.17], 0.8 + 0.4 * patch), wooded);
       return { at: [px, y + 0.004 * drift(px * 3, pz * 3) - 0.008 * rut - sunk(px, pz), pz], color: shade(color, 0.86 + 0.28 * drift(px * 5.3, pz * 5.3)) };
     };
     const share = shareAt(i);
@@ -372,32 +375,57 @@ const climber = ({ path, top = 1.75, back = 1, seed = 4, light = false }) => man
     }
     return mesh;
   };
-  // A spray of leaves about a place, all of one green.
-  const spray = (at, many_, reach, m) => {
+  const wood = (points, thick, thin, sides = 3) => rod(points.map((q, i) => [...q, thick + ((thin - thick) * i) / (points.length - 1)]), sides, coat([0.24, 0.22, 0.12], 'timber'));
+  // Leaves along a stem, each with its foot on it.
+  const leafy = (points, count, m) => {
     const tone = GREENERY[Math.floor(luck(m, 10) * GREENERY.length)];
-    return many(light ? Math.ceil(many_ / 3) : many_, (j) => {
+    const each = light ? Math.ceil(count / 3) : count;
+    return many(each, (j) => {
       const l = m * 31 + j;
-      const foot = at.map((v, q) => v + (luck(l, 12 + q) - 0.5) * reach);
-      const turn = luck(l, 15) * Math.PI * 2;
-      const size = (0.07 + 0.07 * luck(l, 16)) * (light ? 1.7 : 1);
-      return leaflet(foot, aim(turn, -0.7 + 1.1 * luck(l, 17)), aim(turn + Math.PI / 2, (luck(l, 18) - 0.5) * 1.3), size, size * 0.4, plain(shade(tone, 0.7 + 0.65 * luck(l, 20))));
+      const t = ((j + 0.7) / each) * (points.length - 1);
+      const i = Math.min(points.length - 2, Math.floor(t));
+      const foot = points[i].map((v, q) => v + (points[i + 1][q] - v) * (t - i));
+      const turn = j * 2.4 + luck(l, 15) * 2;
+      const size = (0.08 + 0.08 * luck(l, 16)) * (light ? 1.7 : 1);
+      return leaflet(foot, aim(turn, -0.6 + 0.9 * luck(l, 17)), aim(turn + Math.PI / 2, (luck(l, 18) - 0.5) * 1.3), size, size * 0.42, plain(shade(tone, 0.7 + 0.65 * luck(l, 20))));
     });
   };
-  return kept(many(Math.round(long / 0.28), (i) => {
+  // Twigs that leave one node, each with its leaves.
+  const spray = (node, twigs, reach, m) => many(twigs, (i) => {
+    const l = m * 17 + i;
+    const end = node.map((v, q) => v + (luck(l, 12 + q) - (q === 1 ? 0.4 : 0.5)) * reach);
+    const bend = node.map((v, q) => (v + end[q]) / 2 + (q === 1 ? 0.06 : 0));
+    return [...(light ? [] : wood([node, bend, end], 0.007, 0.003)), ...leafy([node, bend, end], 6, l)];
+  });
+  // The stem that runs the whole coping, which every heap grows from.
+  const steps = Math.ceil(long / 0.28);
+  const along = (i) => place((i / steps) * long, 0.17 + 0.08 * luck(seed + k * 31 + i, 7), top + 0.02 + 0.07 * luck(seed + k * 31 + i, 8));
+  const vine = light ? [] : wood(Array.from({ length: steps + 1 }, (_, i) => along(i)), 0.012, 0.012, 4);
+  return kept([...vine, ...many(steps, (i) => {
     const n = seed * 997 + k * 211 + i * 13;
-    const s = (i + 0.5) * (long / Math.round(long / 0.28));
+    const s = (i + 0.5) * (long / steps);
     const full = drift((k * 9 + s) * 0.7, seed + 3);
-    // Bare coping shows between one heap and the next.
-    if (full < 0.34) return [];
+    const from = along(i).map((v, q) => (v + along(i + 1)[q]) / 2);
+    // Bare coping shows between one heap and the next, with a few leaves on the stem.
+    if (full < 0.34) return leafy([along(i), along(i + 1)], 4, n);
     const crest = top + 0.08 + 0.75 * (full - 0.34) * drift((k * 9 + s) * 1.9, seed);
     const off = 0.16 + 0.24 * luck(n, 1);
-    const heap = [...spray(place(s, off, crest), 16, 0.34, n * 3), ...spray(place(s + 0.12, off + 0.22, top - 0.2 - 0.5 * luck(n, 2)), 13, 0.42, n * 3 + 1)];
-    if (luck(n, 3) > 0.4) return heap;
-    const drop = top + 0.16 + 0.2 * luck(n, 4);
-    const tail = [place(s, off, crest), place(s + 0.05, -0.02, crest + 0.05), place(s + 0.1, -0.17, crest - 0.06), place(s + 0.14, -0.18, drop)];
-    const wood = light ? [] : rod(tail.map((q) => [...q, 0.007]), 3, coat([0.24, 0.22, 0.12], 'timber'));
-    return [...heap, ...wood, ...many(3, (t) => spray(tail[t + 1], 5, 0.13, n * 5 + t))];
-  }));
+    const node = place(s, off, crest);
+    // Here and there one roots behind the wall and winds up it, no two the same way.
+    const wind = (j, by) => (luck(n, 20 + j) - 0.5) * by;
+    const climb = (j) => place(s + wind(j, 0.7), off + 0.26 + wind(j + 5, 0.24), top * (0.22 * j + wind(j + 10, 0.16)) - 0.1);
+    const stem = [climb(0), climb(1), climb(2), climb(3), from, node];
+    const rooted = luck(n, 5) < 0.28;
+    const low = place(s + wind(1, 0.4), off + 0.2 + 0.2 * luck(n, 6), top - 0.25 - 0.5 * luck(n, 2));
+    // The shoot that hangs behind sags in a bend of its own, with leaves all the way down it.
+    const sag = [from, from.map((v, q) => (v * 2 + low[q]) / 3 + wind(30 + q, 0.3) + (q === 1 ? 0.12 : 0)), from.map((v, q) => (v + low[q] * 2) / 3 + wind(33 + q, 0.3)), low];
+    const heap = [...(rooted && !light ? wood(stem, 0.016, 0.005, 4) : []), ...(light ? [] : wood(sag, 0.004, 0.002)), ...leafy(sag, 9, n * 7),
+      ...spray(node, 5, 0.42, n * 3), ...spray(low, 4, 0.55, n * 3 + 1), ...(rooted ? leafy(stem.slice(0, 5), 16, n * 3 + 2) : [])];
+    if (luck(n, 3) > 0.45) return heap;
+    const drop = top + 0.15 + 0.15 * luck(n, 4);
+    const tail = [node, place(s + 0.05, -0.02, crest + 0.05), place(s + 0.1, -0.17, crest - 0.06), place(s + 0.14, -0.18, drop)];
+    return [...heap, ...(light ? [] : wood(tail, 0.008, 0.004)), ...leafy(tail, 18, n * 5)];
+  })]);
 });
 const GREENERY = [[0.19, 0.33, 0.1], [0.26, 0.41, 0.12], [0.14, 0.25, 0.09], [0.33, 0.43, 0.13], [0.22, 0.34, 0.17]];
 
@@ -412,7 +440,7 @@ const pier = ({ path: [a, b], high = 4.3, color = [0.42, 0.41, 0.36], seed = 9, 
   const blocks = many(rows, (j) => {
     const y = 0.15 + j * course;
     const cut = 0.5 + 0.16 * (luck(seed + j, 1) - 0.5) + (j % 2 ? 0.12 : -0.12);
-    const paint = () => coat(shade(color, 0.78 + 0.45 * luck(seed + j, 2)), 'concrete');
+    const paint = () => coat(shade(color, 0.93 + 0.14 * luck(seed + j, 2)), 'concrete');
     const proud = (q) => 0.006 + 0.012 * luck(seed + j * 3 + q, 3);
     const parts = j % 2
       ? [[0, F.long * cut - 0.008, -half, half], [F.long * cut + 0.008, F.long, -half, half]]
@@ -420,19 +448,28 @@ const pier = ({ path: [a, b], high = 4.3, color = [0.42, 0.41, 0.36], seed = 9, 
     return parts.flatMap(([s0, s1, o0, o1], q) => F.block(s0 - proud(q), s1 + proud(q + 1), o0 - proud(q + 2), o1 + proud(q + 3), y + 0.007, y + course - 0.007, paint()));
   });
   const top = 0.15 + rows * course;
-  // Flat blots of uneven outline, a little off a face.
-  const blot = (i, y, size, paint) => {
+  // A colony of small uneven specks on one face, thick at its middle and scattered toward its rim.
+  const colony = (i, y, spread, count, speck, tone) => {
     const face = Math.floor(luck(i, 11) * 4);
     const wide = face < 2 ? F.long : deep;
     const u = (0.1 + 0.8 * luck(i, 12)) * wide;
-    const pts = Array.from({ length: 9 }, (_, q) => {
-      const t = (q / 9) * Math.PI * 2;
-      const r = size * (0.45 + 0.75 * luck(i * 9 + q, 13));
-      const s = Math.max(0, Math.min(wide, u + Math.cos(t) * r));
-      const h = y + Math.sin(t) * r * 1.3;
-      return face < 2 ? F.at(s, (face ? 1 : -1) * (half + 0.022), h) : F.at(face === 2 ? -0.022 : F.long + 0.022, s - half, h);
+    return many(count, (j) => {
+      const l = i * 41 + j;
+      const [turn, out] = [luck(l, 13) * Math.PI * 2, spread * luck(l, 14)];
+      const [cu, cy] = [u + Math.cos(turn) * out, y + Math.sin(turn) * out * 1.4];
+      const size = speck * (0.5 + luck(l, 15));
+      // Each a hair farther out than the last, so that two never lie in one plane.
+      const off = 0.021 + 0.0004 * (j % 7);
+      const pts = Array.from({ length: 5 }, (_, q) => {
+        const t = (q / 5) * Math.PI * 2 + luck(l, 16);
+        const r = size * (0.5 + 0.9 * luck(l * 5 + q, 17));
+        const s = Math.max(0, Math.min(wide, cu + Math.cos(t) * r));
+        const h = cy + Math.sin(t) * r;
+        return face < 2 ? F.at(s, (face ? 1 : -1) * (half + off), h) : F.at(face === 2 ? -off : F.long + off, s - half, h);
+      });
+      const paint = plain(shade(tone, 0.8 + 0.4 * luck(l, 18)));
+      return pts.slice(2).flatMap((p, q) => tri(pts[0], pts[q + 1], p, paint));
     });
-    return pts.slice(2).flatMap((p, q) => tri(pts[0], pts[q + 1], p, paint));
   };
   return [
     ...F.block(0.012, F.long - 0.012, -half + 0.012, half - 0.012, -0.3, top, mortar),
@@ -442,8 +479,9 @@ const pier = ({ path: [a, b], high = 4.3, color = [0.42, 0.41, 0.36], seed = 9, 
     ...F.block(-0.07, F.long + 0.07, -half - 0.07, half + 0.07, top, top + 0.07, coat(shade(color, 1.25), 'concrete')),
     ...F.block(-0.04, F.long + 0.04, -half - 0.04, half + 0.04, top + 0.07, top + 0.11, coat(shade(color, 0.95), 'concrete')),
     ...(light ? [] : [
-      ...many(46, (i) => blot(seed * 101 + i, i % 3 ? 0.14 + 1.1 * luck(i, seed) ** 2 : top - 0.04 - 0.5 * luck(i, seed + 1) ** 2, 0.05 + 0.08 * luck(i, seed + 2), plain(shade([0.24, 0.36, 0.08], 0.7 + 0.7 * luck(i, seed + 3))))),
-      ...many(44, (i) => blot(seed * 307 + i, 0.6 + (top - 0.8) * luck(i, seed + 4), 0.025 + 0.05 * luck(i, seed + 5), plain(shade([0.66, 0.71, 0.56], 0.8 + 0.3 * luck(i, seed + 6))))),
+      // Moss keeps to the foot, the bed joints and the shade under the coping, lichen spreads over the faces.
+      ...many(22, (i) => colony(seed * 101 + i, i % 3 ? 0.15 + course * Math.floor(7 * luck(i, seed) ** 2) : top - 0.03 - 0.2 * luck(i, seed + 1), 0.11, 34, 0.026, [0.27, 0.4, 0.1])),
+      ...many(26, (i) => colony(seed * 307 + i, 0.5 + (top - 0.7) * luck(i, seed + 4), 0.1, 18, 0.017, [0.68, 0.72, 0.56])),
       ...tufts(F, -half - 0.16, half + 0.16, 20, seed + 2, 0.02, 1.2),
     ]),
   ];
