@@ -20,8 +20,8 @@ const lattice = ({ from, to, low, high, step = 0.34, wide = 0.17 }) => many(Math
   return Array.from({ length: Math.floor((to - from - off - wide) / step) + 1 }, (_, i) => ({ s: from + off + i * step, wide, low: low + row * step, high: low + row * step + wide }));
 });
 
-const ramp = (from, to, v) => Math.max(0, Math.min(1, (v - from) / (to - from)));
-const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+export const ramp = (from, to, v) => Math.max(0, Math.min(1, (v - from) / (to - from)));
+export const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 // Noise that changes smoothly, about once for each unit.
 export const drift = (x, y = 0) => {
   const [i, j] = [Math.floor(x), Math.floor(y)];

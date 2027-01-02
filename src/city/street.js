@@ -9,6 +9,7 @@ import { GATES, GATES_LIGHTEN } from './gates.js';
 import { RIVERSIDE } from './riverside.js';
 import { LESTE, LESTE_LIGHTENS, LESTE_FLOOR } from './leste.js';
 import { ROADSIDE, ROADSIDE_LIGHTENS } from './roadside.js';
+import { SEAFRONT, SEAFRONT_LIGHTENS } from './seafront.js';
 import { sowable } from './sward.js';
 import { WIRE, blob, box, ears, plain, quad, rod, tri, turned } from './shapes.js';
 
@@ -1040,7 +1041,7 @@ const yardGrass = ({ path, y, weedy, light, seed = 1 }) => (weedy && !light ? pa
 }) : []);
 const lotGrass = (item) => (item.light ? [] : lotSpots(item).filter(({ j }) => j % 3 === 0).flatMap(({ at: [x, z], j }) => tufts(front([x - 0.5, z], [x + 0.5, z]), -0.3, 0.3, 16, (item.seed ?? 1) + j, (item.y ?? 0.124) + 0.002, 1.6)));
 
-const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...GALHETAS_LIGHTENS, ...LESTE_LIGHTENS, ...ROADSIDE_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
+const LIGHTENS = new Set([...CLOSE, ...ALLEY_LIGHTENS, ...GATES_LIGHTEN, ...GALHETAS_LIGHTENS, ...LESTE_LIGHTENS, ...ROADSIDE_LIGHTENS, ...SEAFRONT_LIGHTENS, 'verge', 'foot', 'lot', 'ground', 'leaves', 'stones', 'hut', 'boat', 'tractor']);
 // A walk poured in bays: each slab a little off in tone and level, dark earth in the joints, the edge by the road knocked
 // about, and cracks across some. path runs along the side away from the road, which lies to its left.
 const poured = ({ path: [a, b], wide = 2, color = [0.55, 0.54, 0.5], bay = 2.3, y = 0.138, seed = 1, worn = 0.07 }) => {
@@ -1088,7 +1089,7 @@ const poured = ({ path: [a, b], wide = 2, color = [0.55, 0.54, 0.5], bay = 2.3, 
   ];
 };
 
-const BODY = { poured: () => [], ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...GALHETAS, ...LESTE, ...ROADSIDE, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
+const BODY = { poured: () => [], ...DETAIL, ...ALLEY, ...GATES, ...RIVERSIDE, ...GALHETAS, ...LESTE, ...ROADSIDE, ...SEAFRONT, verge: vergeGrass, foot: footGrass, lot: lotGrass, ground: yardGrass, leaves, foliage, bloom, stones, tables, shed, gable, panel, lean, hut, curb, posts, bollards, hedge: () => [], slim: () => [], board, signpost, noParking, poles, boat, cradle, dish, tractor, rocks, hip, canopy, slats, coil, shelter, bins, diamond, pile, tires, rubble };
 const FLOOR = {
   ...ALLEY_FLOOR,
   ...GALHETAS_FLOOR,
