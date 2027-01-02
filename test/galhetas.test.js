@@ -10,7 +10,7 @@ import { shapeOf, sow } from '../src/city/sward.js';
 import { STREWN, front, tufts } from '../src/city/detail.js';
 import { streetscape } from '../src/city/street.js';
 import { surfaceAt } from '../src/city/relief.js';
-import { SOWN_VERTEX } from '../src/city/shaders.js';
+import { LANDMARK_FRAGMENT, SOWN_VERTEX } from '../src/city/shaders.js';
 import { deckedRoads, noSidewalkRows } from '../src/city/bridges.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
@@ -324,4 +324,23 @@ test('the only plants of the city that the road takes away stand inside the circ
       assert.deepEqual(far, [], `${name} in ${year}`);
     });
   });
+});
+
+test('a floor that climbs above the eye keeps its normal up, and turns it only when seen from beneath', () => {
+  const [, body] = /vec3 n = normalize\(facing\);\n([\s\S]*?)#ifndef FLOOR/.exec(LANDMARK_FRAGMENT);
+  // The lines the floor program compiles between the two, then those of the others.
+  const compiled = (floor) => body.replace(/#ifdef FLOOR\n([\s\S]*?)#else\n([\s\S]*?)#endif\n/g, (_, yes, no) => (floor ? yes : no));
+  // up: the normal's y; faces: its dot with the way to the eye; triangle: the y of the drawn triangle's normal on the
+  // side the eye is on.
+  const turned = (floor, up, faces, triangle) => {
+    const code = compiled(floor);
+    const [, condition] = /if \((.*)\) n = -n;/.exec(code);
+    const beneath = /bool beneath = (.*);/.exec(code)?.[1];
+    const dot = (a) => (a === 'n' ? faces : -1);
+    return new Function('n', 'eye', 'spot', 'side', 'ray', 'dot', `const beneath = ${beneath ?? false}; return ${condition};`)({ y: up }, null, null, { y: triangle }, null, (a) => dot(a?.y === up ? 'n' : 'side'));
+  };
+  assert.equal(turned(true, 1, -0.2, 0.9), false, 'a floor higher than the eye, seen from above its slope');
+  assert.equal(turned(true, 1, -0.2, -1), true, 'a floor seen from beneath');
+  assert.equal(turned(true, 0, -0.2, 0.9), true, 'the side of a paving seen from behind');
+  assert.equal(turned(false, 1, -0.2, 0.9), true, 'the other programs are as they were');
 });

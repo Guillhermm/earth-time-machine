@@ -3453,7 +3453,15 @@ void main() {
     return;
   }
   vec3 n = normalize(facing);
+#ifdef FLOOR
+  // A floor carries an upward normal whatever its slope, so one that climbs above the eye would be turned over and go unlit
+  // from the horizon up. Only its triangle tells whether it is seen from beneath.
+  vec3 side = normalize(cross(dFdx(ray), dFdy(ray)));
+  bool beneath = dot(side, ray) > 0.0 ? side.y > 0.5 : side.y < -0.5;
+  if (n.y > 0.9 ? beneath : dot(n, eye - spot) < 0.0) n = -n;
+#else
   if (dot(n, eye - spot) < 0.0) n = -n;
+#endif
 #ifndef FLOOR
   if (dye.a > 21.1) {
     // A stem of a street plant, its color the angle round it, the meters up it and its radius. Going round a circle leaves no
