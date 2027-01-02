@@ -13,6 +13,8 @@ export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, conc
   // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
   // to the role as meters / 32.
   ribbed: 15.625, eaved: 15.75,
+  // The same runs on a wall of lane.js, over its own grain and dirt, the height added the same way.
+  rained: 16.5,
   // Field stone laid in mortar, the shader cutting the joints; and one loose stone of the same wall, with none across it.
   stone: 17.375, boulder: 17.625,
   // Plaster thrown on rough and left in its lumps: the shader raises them, so they cost no triangles.
@@ -1282,7 +1284,7 @@ const villaShell = (item) => {
 
 // A wall of plaster with its plinth, uneven top and coping of clay tiles. A rough one was thrown on by hand, and has
 // blackened in runs under its top.
-const rendered = ({ path: [a, b], high, color, level = false, rough = false, light = false }) => {
+const rendered = ({ path: [a, b], high, color, level = false, rough = false, runs = false, aged = false, light = false }) => {
   const F = front(a, b);
   const paint = coat(color, 'plaster');
   const n = Math.max(1, Math.round(F.long / 0.5));
@@ -1334,12 +1336,20 @@ const rendered = ({ path: [a, b], high, color, level = false, rough = false, lig
     ]),
   ];
   if (!light && !rough) wall.push(...[0.108, -0.108].flatMap((out) => cracks(F, out, { foot: 0.3, top: high - 0.02, tone: color })));
-  return rough ? blackened(wall, () => high) : wall;
+  // A tall front under an eave gathers no runs: its age is a tone of its own at each corner, dimmer under the top.
+  if (aged) for (let at = 0; at < wall.length; at += 10) {
+    if (wall[at + 9] !== DETAIL_ROLE.plaster) continue;
+    const own = luck(Math.round(wall[at] * 7) + Math.round(wall[at + 2] * 11), 88);
+    const dim = wall[at + 1] > high - 0.5 ? 0.8 + 0.12 * own : 0.93 + 0.1 * own;
+    for (let c = 6; c < 9; c++) wall[at + c] *= dim;
+  }
+  return rough || runs ? blackened(wall, () => high) : wall;
 };
 
 // Plaster blackens in runs under its top, which the shader draws: each corner says how high the top is above it.
-const blackened = (wall, under) => {
-  for (let at = 0; at < wall.length; at += 10) if (wall[at + 9] === DETAIL_ROLE.plaster) wall[at + 9] = DETAIL_ROLE.eaved + under(wall[at], wall[at + 2]) / 32;
+export const blackened = (wall, under) => {
+  const rains = { [DETAIL_ROLE.plaster]: DETAIL_ROLE.eaved, [DETAIL_ROLE.paint]: DETAIL_ROLE.rained };
+  for (let at = 0; at < wall.length; at += 10) if (rains[wall[at + 9]]) wall[at + 9] = rains[wall[at + 9]] + Math.min(7.9, under(wall[at], wall[at + 2])) / 32;
   return wall;
 };
 
@@ -1582,11 +1592,24 @@ const boards = ({ path: [a, b], high = 2.2, color, chevron = false, light = fals
 // A point of a pole's path may say how far its top has gone out of plumb, east and south, in meters.
 const leant = ([x, z, dx = 0, dz = 0], up, tall) => [x + (dx * up) / tall, z + (dz * up) / tall];
 
+// A triangle or a quad whose corners each have their own color.
+export const tinted = (corners, colors, kind) => {
+  const role = DETAIL_ROLE[kind] ?? 0;
+  const order = corners.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]];
+  return order.flatMap((three) => {
+    const flat = tri(corners[three[0]], corners[three[1]], corners[three[2]], [...colors[three[0]], role]);
+    three.forEach((corner, k) => {
+      for (let c = 0; c < 3; c++) flat[k * 10 + 6 + c] = colors[corner][c];
+    });
+    return flat;
+  });
+};
+
 // A street pole, of square concrete with the openings of its web or of weathered round timber: crossarms with glass
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
 // tone stains the timber another color, pale up to the height of foot; arm carries the lamp high and far on a long curve toward
 // turn.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, arm }) => {
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, arm, tilt = [0, 0], sleeve }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
@@ -1625,8 +1648,33 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
       ...Array.from({ length: 9 }, (_, i) => F.block(-0.035, 0.035, at((i + 1) / 11) - 0.004, at((i + 1) / 11) + 0.004, 1.2 + i * 0.75, 1.55 + i * 0.75, coat([0.24, 0.23, 0.2], 'concrete'))).flat(),
     ];
   };
+  // Old paint round the foot: faded by patches, scuffed down to the timber, its upper edge brushed on unevenly and the
+  // dirt of the ground on it.
+  const painted = () => {
+    const [sides, rows] = [14, 20];
+    const top = (i) => 1.85 + 0.32 * luck(i % sides, 61);
+    const point = (i, j) => {
+      const y = (top(i) * j) / rows;
+      const r = at(y / tall) * 1.15;
+      return [x + r * Math.cos((i / sides) * Math.PI * 2), y, z + r * Math.sin((i / sides) * Math.PI * 2)];
+    };
+    // Shared by the quads that meet at a corner, so the paint wears in blends and not in squares.
+    const worn = (i, j) => {
+      const [k, dirt] = [i % sides, Math.max(0, 1 - j / 5)];
+      const scuffed = luck(k * 31 + j, 62) < (j > rows - 4 ? 0.22 : 0.07);
+      const fade = 0.25 + 0.5 * luck(k * 17 + (j >> 2), 63);
+      const base = scuffed ? [0.47, 0.41, 0.3] : sleeve.map((c, n) => c + ([0.72, 0.67, 0.5][n] - c) * fade);
+      return base.map((c, n) => (c + ([0.34, 0.28, 0.2][n] - c) * dirt * (0.55 + 0.4 * luck(k * 7 + j, 64))) * (0.93 + 0.1 * luck(k * 5 + j * 3, 65)));
+    };
+    return Array.from({ length: sides }, (_, i) => Array.from({ length: rows }, (__, j) => {
+      const ring = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+      return tinted(ring.map(([p, q]) => point(p, q)), ring.map(([p, q]) => worn(p, q)), 'concrete');
+    })).flat(2);
+  };
   const corners = [
     ...shaft(),
+    // A band of paint round the foot, where drivers must see it.
+    ...(sleeve ? painted() : []),
     ...[tall - 0.3, tall - 1.45].flatMap((y) => [
       ...F.block(-0.85, 0.85, 0.12, 0.21, y, y + 0.1, timber),
       ...[-0.76, -0.42, 0.42, 0.76].flatMap((s) => insulator(s, 0.165, y + 0.1)),
@@ -1662,7 +1710,8 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     ...F.bar([[0.05, at(0) + 0.02, -0.1, 0.028], [0.05, at(0.55) + 0.02, 5.2, 0.028], [0.12, at(0.6) + 0.05, 5.6, 0.028]], 6, coat([0.42, 0.42, 0.42], 'concrete')),
     ...meter(F, -0.12, at(0.15), 1.35),
   ];
-  return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z : v));
+  // A pole knocked out of true leans from its foot.
+  return corners.map((v, i) => (i % 10 === 0 ? v + leant(point, corners[i + 1], tall)[0] - x + tilt[0] * Math.max(0, corners[i + 1]) : i % 10 === 2 ? v + leant(point, corners[i - 1], tall)[1] - z + tilt[1] * Math.max(0, corners[i - 1]) : v));
 };
 
 // The wires of a street from pole to pole: the bare conductors on the two crossarms and, below, the tangle of telephone and

@@ -15,12 +15,23 @@ const world = ([lon, lat]) => {
 };
 const streets = read('landmarks.json').filter((l) => l.model === 'street');
 const items = streets.flatMap((l) => l.items.map((item, k) => ({ ...item, sown: l.sown, name: `${l.id} ${k}` })));
-const poles = items.flatMap((i) => (i.kind === 'pylon' || i.kind === 'poles' ? i.path.map(world) : []));
-const atPole = ([x, z]) => poles.some(([px, pz]) => Math.hypot(px - x, pz - z) < 0.5);
+// A pylon's path gives the offset of its head after the point, and a tilt for every meter; a run of poles gives a lean of
+// the head in meters.
+const poles = items.filter((i) => i.kind === 'pylon' || i.kind === 'poles')
+  .flatMap(({ kind, path, tall = 9.6, tilt = [0, 0] }) => path.map((p) => ({ foot: world(p), lean: kind === 'poles'
+    ? (p[2]?.lean ?? [0, 0]).map((v) => v / 10) : [(p[2] ?? 0) / tall + tilt[0], (p[3] ?? 0) / tall + tilt[1]] })));
+// A line is tied to the axis of the pole at its own height, which a leaning pole has carried away from its foot.
+const atPole = ([x, z], y, near = 0.5) => poles.some(({ foot, lean }) => Math.hypot(foot[0] + lean[0] * (y ?? 0) - x, foot[1] + lean[1] * (y ?? 0) - z) < near);
 
 // What a line may be tied to besides a pole: the walls of a building, no higher than they stand.
-const buildings = items.flatMap(({ name, kind, path, deep = kind === 'flats' ? 9 : 6, tall, floors = 4 }) => {
+const buildings = items.flatMap(({ name, kind, path, half, deep = kind === 'flats' ? 9 : 6, tall, floors = 4 }) => {
   if (kind === 'shed') return [{ name, ring: path.map(world), tall }];
+  // A roof of its own has a building under it: its ridge path, half the span to either side.
+  if (kind === 'gable') {
+    const F = front(...path.map(world));
+    const ring = [[0, half], [F.long, half], [F.long, -half], [0, -half]].map(([s, out]) => [F.at(s, out, 0)[0], F.at(s, out, 0)[2]]);
+    return [{ name, ring, tall }];
+  }
   if ((kind !== 'villa' && kind !== 'flats') || path.length !== 2) return [];
   const F = front(...path.map(world));
   const ring = [[0, 0], [F.long, 0], [F.long, -deep], [0, -deep]].map(([s, out]) => [F.at(s, out, 0)[0], F.at(s, out, 0)[2]]);
@@ -45,7 +56,7 @@ test('every run of wire on every street starts, turns and ends at a pole', () =>
 test('every line a street drops ends at a pole or on the wall of a building', () => {
   const loose = items.filter((i) => i.kind === 'cables').flatMap((i) => i.lines
     .flatMap(([from, up, to, down]) => [[from, up], [to, down]])
-    .filter(([k, y]) => !atPole(world(i.path[k])) && !atHouse(world(i.path[k]), y))
+    .filter(([k, y]) => !atPole(world(i.path[k]), y, 0.16) && !atHouse(world(i.path[k]), y))
     .map(([k, y]) => `${i.name} point ${k} at ${y} m`));
   assert.deepEqual(loose, []);
 });
@@ -70,7 +81,7 @@ test('no wall about the school block runs through a house', () => {
 });
 
 test('no pole stands inside a wall about the school block', () => {
-  assert.deepEqual(walls.flatMap(({ name, a, b }) => poles.filter(([x, z]) => offSegment(x, z, a, b) < 0.2).map(() => name)), []);
+  assert.deepEqual(walls.flatMap(({ name, a, b }) => poles.filter(({ foot: [x, z] }) => offSegment(x, z, a, b) < 0.2).map(() => name)), []);
 });
 
 // Whether a spot is under a wall or the skip, seen from above, between its two ends.

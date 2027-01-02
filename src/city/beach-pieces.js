@@ -646,7 +646,7 @@ const kiosk = ({ a, b, deep, tall, color, seed, light }) => {
   const rails = [F, side, back, other].flatMap((G) => [
     ...G.block(0, G.long, -0.09, -0.02, 0.98, 1.05, wood(1.05)), ...G.block(0, G.long, -0.07, -0.03, 0.45, 0.5, wood(0.9)),
     // Below the rail it is boarded up, but for the way in at the front.
-    ...(light ? [] : list(Math.floor((G.long - 0.15) / 0.13), (i) => (G === F && i > 14 && i < 23 ? [] : G.block(0.1 + i * 0.13, 0.222 + i * 0.13, -0.07, -0.045, 0.16 + 0.02 * luck(seed + i, 25), 0.98, wood(0.62 + 0.4 * luck(seed + i, 23)))))),
+    ...(light ? [] : list(Math.floor((G.long - 0.15) / 0.13), (i) => (G === F && i > 14 && i < 23 ? [] : G.block(0.1 + i * 0.13, 0.222 + i * 0.13, -0.064, -0.042, 0.16 + 0.02 * luck(seed + i, 25), 1.0, wood(0.62 + 0.4 * luck(seed + i, 23)))))),
   ]);
   const counter = [
     ...F.block(0.5, F.long * 0.62, -deep + 0.75, -deep + 1.15, 0.16, 1.05, wood(1)),
