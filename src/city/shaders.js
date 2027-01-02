@@ -3303,6 +3303,10 @@ vec3 detailed(vec3 base, float kind, vec3 p, inout vec3 n) {
     under = (kind - ${DETAIL_ROLE.eaved.toFixed(2)}) * 32.0 - (p.y - heightAt(p.xz));
     kind = ${DETAIL_ROLE.plaster.toFixed(1)};
   }
+  if (kind > ${(DETAIL_ROLE.rained - 0.01).toFixed(2)} && kind < ${(DETAIL_ROLE.rained + 0.26).toFixed(2)}) {
+    under = (kind - ${DETAIL_ROLE.rained.toFixed(2)}) * 32.0 - (p.y - heightAt(p.xz));
+    kind = ${DETAIL_ROLE.paint.toFixed(2)};
+  }
 #endif
   if (abs(kind - ${DETAIL_ROLE.asphalt.toFixed(5)}) < 0.02) return asphalted(base, p);
   bool flat_ = abs(n.y) > 0.7;

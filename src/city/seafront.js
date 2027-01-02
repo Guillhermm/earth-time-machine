@@ -1,5 +1,5 @@
-import { DETAIL_ROLE, coat, front, luck, meter, shade, tufts } from './detail.js';
-import { drift, mix, ramp, tinted } from './lane.js';
+import { DETAIL_ROLE, coat, front, luck, meter, shade, tinted, tufts } from './detail.js';
+import { drift, mix, ramp } from './lane.js';
 import { ROADSIDE } from './roadside.js';
 import { plain, quad, tri } from './shapes.js';
 

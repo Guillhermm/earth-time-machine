@@ -90,3 +90,14 @@ test('behind Rua Serafim no block stands taller than its street photos show', ()
   assert.ok(near.length >= 6);
   assert.ok(near.every(([, tall]) => tall < 16), `${Math.max(...near.map(([, tall]) => tall))} m`);
 });
+
+test('behind the east side of Rua João Manoel, before Fábio de Oliveira, no block stands over one low floor and its roof', () => {
+  const place = (lon, lat) => [((lon - city.west) / (city.east - city.west)) * city.width, ((city.north - lat) / (city.north - city.south)) * city.depth];
+  const ring = [[-45.27463, -23.57340], [-45.27385, -23.57300], [-45.27405, -23.57275], [-45.27483, -23.57315]].map(([lon, lat]) => place(lon, lat));
+  const near = boxes.map((box, i) => [box, b[i * 8 + 5] / 100]).filter(([box]) => ring.reduce((inside, [ax, az], k) => {
+    const [bx, bz] = ring[(k + 1) % ring.length];
+    return az > box.z !== bz > box.z && box.x < ax + ((bx - ax) * (box.z - az)) / (bz - az) ? !inside : inside;
+  }, false));
+  assert.ok(near.length >= 6, `${near.length}`);
+  assert.ok(near.every(([, tall]) => tall <= 5), `${Math.max(...near.map(([, tall]) => tall))} m`);
+});
