@@ -88,11 +88,13 @@ const gardenwall = ({ path: [a, b], high = 2.1, color, pale, cap = true, runs = 
     const tone = (along, y, painted) => {
       const s = turned ? F.long - along : along;
       const base = painted ? pale[2] : own(along, y);
-      const faded = mix(base, [0.86, 0.8, 0.74], 0.22 * ramp(0.35, 0.85, drift(s * 0.8 + seed + n, y * 1.1)));
+      // Small worn patches, broken by a finer grain so that no edge of one is round or soft.
+      const faded = mix(base, [0.86, 0.8, 0.74], 0.2 * ramp(0.62, 0.8, drift(s * 2.3 + seed + n, y * 2.9)) * (0.3 + 1.4 * drift(s * 7 + n, y * 8)));
       const streak = ramp(0.58, 0.8, drift(s * 11 + seed, y * 0.35));
       const marked = runs && !painted ? mix(faded, [0.88, 0.8, 0.6], 0.65 * streak * ramp(1.1, 0.35, y)) : faded;
       const edge = 0.26 + 0.14 * drift(s * 2.3, seed + n);
-      const footed = mix(marked, shade(color, 0.55), 0.75 * ramp(edge + 0.07, edge - 0.07, y));
+      // The splash is of the paint's own shade, but on the pale stretch it is the walk's gray brown.
+      const footed = mix(marked, painted ? [0.38, 0.34, 0.29] : shade(color, 0.55), 0.75 * ramp(edge + 0.07, edge - 0.07, y));
       return mix(footed, DUST, 0.6 * ramp(0.16, 0, y));
     };
     // Laid along G from one distance to another, so that a change of paint is a clean edge and a pier is its own face.
@@ -117,12 +119,12 @@ const gardenwall = ({ path: [a, b], high = 2.1, color, pale, cap = true, runs = 
       ];
     })];
   };
-  const ends = [0, F.long].flatMap((s) => quad(F.at(s, -thick / 2, -0.1), F.at(s, thick / 2, -0.1), F.at(s, thick / 2, top(s)), F.at(s, -thick / 2, top(s)), coat(shade(color, 0.85), 'plaster')));
+  const under = (s) => (pale && s >= pale[0] && s <= pale[1] ? pale[2] : color);
+  const ends = [0, F.long].flatMap((s) => quad(F.at(s, -thick / 2, -0.1), F.at(s, thick / 2, -0.1), F.at(s, thick / 2, top(s)), F.at(s, -thick / 2, top(s)), coat(shade(under(s), 0.85), 'plaster')));
   const pieces = light ? 1 : Math.ceil(F.long / 0.22);
   const head = cap ? coping(F, high - 0.01, -thick / 2 - 0.035, thick / 2 + 0.035, seed, light) : list(pieces, (i) => {
     const [p, q] = [(i * F.long) / pieces, ((i + 1) * F.long) / pieces];
-    const under = pale && (p + q) / 2 > pale[0] && (p + q) / 2 < pale[1] ? pale[2] : color;
-    return quad(F.at(p, -thick / 2, top(p)), F.at(q, -thick / 2, top(q)), F.at(q, thick / 2, top(q)), F.at(p, thick / 2, top(p)), coat(shade(under, 0.96), 'plaster'));
+    return quad(F.at(p, -thick / 2, top(p)), F.at(q, -thick / 2, top(q)), F.at(q, thick / 2, top(q)), F.at(p, thick / 2, top(p)), coat(shade(under((p + q) / 2), 0.96), 'plaster'));
   });
   return [...side(F, 0, false), ...side(back, 1, true), ...ends, ...head];
 };

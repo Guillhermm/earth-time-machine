@@ -1978,6 +1978,14 @@ test('no trunk or stem of a street plant starts inside a building or a landmark 
   const within = ([x, z], b) => Math.abs((x - b.x) * b.c + (z - b.z) * b.s) < b.wide / 2 && Math.abs((z - b.z) * b.c - (x - b.x) * b.s) < b.deep / 2;
   const caught = [...trees, ...bushes].filter(([, p]) => rings.some((ring) => inside(p, ring)) || blocks.some((b) => within(p, b)));
   assert.deepEqual(caught.map(([kind, [x, z]]) => `${kind} ${(city.west + (x / city.width) * (city.east - city.west)).toFixed(6)},${(city.north - (z / city.depth) * (city.north - city.south)).toFixed(6)}`), []);
+  // A hip roof reaches half its width to either side of its ridge line, past the walls under it: no palm rises through one.
+  // Checked along this stretch of the seafront; elsewhere some palms stand under eaves and lean out from below them.
+  const eaves = streets.filter((s) => s.id.startsWith('tabatingaSulMeio')).flatMap((s) => s.items.filter((i) => i.kind === 'hip').map((i) => over(s, i))).map(({ path: [a, b], half }) => {
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [u, v] = [((a[1] - b[1]) / long) * half, ((b[0] - a[0]) / long) * half];
+    return [[a[0] + u, a[1] + v], [b[0] + u, b[1] + v], [b[0] - u, b[1] - v], [a[0] - u, a[1] - v]];
+  });
+  assert.deepEqual(trees.filter(([kind, p]) => kind === 'coconut' && eaves.some((ring) => inside(p, ring))), []);
 });
 
 test('the boughs of a crown leave the trunk one by one, each with leaves along it', () => {
