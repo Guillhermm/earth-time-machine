@@ -237,8 +237,11 @@ const rear = ({ path: [a, b], color = [0.72, 0.62, 0.55], seed = 1, light = fals
     const sit = 0.008 * luck(seed + i, 523);
     const cast = coat(shade([0.6, 0.57, 0.52], 0.86 + 0.22 * luck(seed + i, 524)), 'plaster');
     return [
-      ...F.block(s0, s1, -0.04, 0.125, 3.15 + sit, 3.23 + sit, cast),
+      // Its back stays behind the wall's line, where the shed under the same roof shows its inner face.
+      ...F.block(s0, s1, 0.005, 0.125, 3.15 + sit, 3.23 + sit, cast),
       ...(light ? [] : F.block(s0, s1, 0.095, 0.11, 3.132 + sit, 3.15 + sit, coat([0.3, 0.28, 0.25], 'plaster'))),
+      // Mortar fills the joint, set back a little: an open one showed the sky through.
+      ...(light ? [] : F.block(s1, s1 + 0.007, 0.007, 0.121, 3.15 + sit, 3.23 + sit, coat([0.36, 0.33, 0.29], 'plaster'))),
     ];
   }).flat();
   return [...render(F, 3.16, 0.04, color, seed, light), ...coping, ...windows, ...pipes];

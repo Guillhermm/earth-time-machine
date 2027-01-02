@@ -167,27 +167,32 @@ const boards = (F, out, high, color, holes, seed, light) => {
     return spans.flatMap(([from, to]) => {
       // Boards of no one length, so that no two rows break in the same places.
       const cuts = [from];
-      for (let k = 0; !light && cuts.at(-1) + 1.1 < to; k++) cuts.push(Math.min(to - 0.4, cuts.at(-1) + (k ? 1.4 : 0.5) + 1.3 * luck(seed + r * 31 + k, 644)));
+      for (let k = 0; !light && cuts.at(-1) + 5.5 < to; k++) cuts.push(Math.min(to - 1.5, cuts.at(-1) + (k ? 4.2 : 1.8) + 2.6 * luck(seed + r * 31 + k, 644)));
       const n = cuts.length;
       return list(n, (i) => {
         const [p, q] = [cuts[i], i === n - 1 ? to : cuts[i + 1] - 0.003];
-        const own = 0.9 + 0.18 * luck(seed + r * 13 + Math.floor((p + r) / 1.9), 641);
+        const own = 0.97 + 0.06 * luck(seed + r * 13 + i, 641);
         const tone = (s, y) => {
-          const foot = ramp(0.2 + 0.45 * drift(s * 1.8, seed), 0, y);
-          const fade = ramp(0.45, 0.85, drift(s * 0.9 + seed, y * 1.4));
-          return mix(mix(shade(color, own), [0.5, 0.68, 0.66], 0.35 * fade), DUST, 0.55 * foot);
+          const damp = ramp(0.5 + 0.4 * drift(s * 0.9, seed), 0.2, y);
+          const fade = ramp(0.45, 0.9, drift(s * 0.35 + seed, y * 0.7));
+          return mix(mix(shade(color, own), [0.5, 0.6, 0.58], 0.28 * fade), [0.14, 0.2, 0.17], 0.5 * damp);
         };
         const proud = out + 0.022;
         // Each board leans out at its foot; its head is dark under the one above.
         const [under, lip] = [y1 - 0.012, out + 0.012];
-        const face = tinted([F.at(p, proud, y0), F.at(q, proud, y0), F.at(q, lip, under), F.at(p, lip, under)], [tone(p, y0), tone(q, y0), tone(q, under), tone(p, under)], 'plaster');
+        // Cut along its length only so that the fading and the damp have places to change.
+        const parts = light ? 1 : Math.max(1, Math.ceil((q - p) / 0.6));
+        const face = list(parts, (k) => {
+          const [m, n] = [k, k + 1].map((j) => p + ((q - p) * j) / parts);
+          return tinted([F.at(m, proud, y0), F.at(n, proud, y0), F.at(n, lip, under), F.at(m, lip, under)], [tone(m, y0), tone(n, y0), tone(n, under), tone(m, under)], 'plaster');
+        });
         if (light) return face;
         const nails = [p + 0.035, q - 0.035].flatMap((s, end) => {
           if (luck(seed + r * 29 + i * 3 + end, 642) < 0.6) return [];
           const up = 0.05 + 0.1 * luck(seed + r * 29 + i + end, 643);
           return F.block(s - 0.004, s + 0.004, out + 0.012, proud + 0.004 - (up / 0.23) * 0.01, y0 + up, y0 + up + 0.008, coat(shade(color, 0.65), 'plaster'));
         });
-        const shaded = [shade(tone(p, under), 0.82), shade(tone(q, under), 0.82), shade(tone(q, y1), 0.74), shade(tone(p, y1), 0.74)];
+        const shaded = [shade(tone(p, under), 0.88), shade(tone(q, under), 0.88), shade(tone(q, y1), 0.82), shade(tone(p, y1), 0.82)];
         return [...face, ...nails, ...tinted([F.at(p, lip, under), F.at(q, lip, under), F.at(q, out + 0.004, y1), F.at(p, out + 0.004, y1)], shaded, 'plaster'),
           ...quad(F.at(p, out, y0), F.at(q, out, y0), F.at(q, proud, y0), F.at(p, proud, y0), coat(shade(color, 0.75), 'plaster'))];
       });
@@ -200,8 +205,8 @@ const rosette = (F, s, y, r, out, light) => {
   const sides = light ? 10 : 48;
   const at = (radius, k, lift) => F.at(s + radius * Math.cos((k / sides) * Math.PI * 2), out + lift, y + radius * Math.sin((k / sides) * Math.PI * 2));
   const disc = (radius, lift, color) => list(sides, (k) => tri(F.at(s, out + lift, y), at(radius, k, lift), at(radius, k + 1, lift), coat(color, 'paint')));
-  const spokes = light ? [] : list(4, (i) => {
-    const turn = ((i + 0.12) / 4) * sides;
+  const spokes = light ? [] : list(5, (i) => {
+    const turn = ((i + 0.95) / 5) * sides;
     return quad(at(r * 0.7, turn - sides / 22, 0.009), at(r * 0.7, turn + sides / 22, 0.009), at(r * 0.16, turn + sides / 9, 0.009), at(r * 0.16, turn - sides / 9, 0.009), coat([0.09, 0.14, 0.18], 'paint'));
   });
   return [...disc(r, 0, [0.04, 0.07, 0.09]), ...disc(r * 0.86, 0.003, [0.06, 0.11, 0.15]), ...disc(r * 0.76, 0.006, [0.03, 0.05, 0.07]), ...spokes, ...disc(r * 0.2, 0.012, [0.1, 0.16, 0.2])];
@@ -232,6 +237,24 @@ const plank = (F, [s, y, wide, tall, name, tip = 0], out, seed) => {
       return quad(at(d, u, 0.003), at(d + 0.022, v, 0.003), at(d + 0.022, v + 0.01, 0.003), at(d, u + 0.01, 0.003), ink);
     }),
     ...F.block(s + wide / 2 - 0.007, s + wide / 2 + 0.007, out, out + 0.012, y + tall - 0.012, y + tall + 0.02, coat(STEEL, 'plaster')),
+  ];
+};
+
+// A parasol furled and tied: its stick and ferrule, the cloth hanging in folds from the top and the band round them.
+const parasol = (F, s, out, seed) => {
+  const [x, , z] = F.at(s, out, 0);
+  const rings = [[0.44, 0.03], [0.52, 0.1], [0.68, 0.085], [0.76, 0.05], [0.8, 0.062], [0.94, 0.045], [1.1, 0.012]];
+  const at = (i, k) => {
+    const [y, r] = rings[i];
+    const turn = (k / 18) * Math.PI * 2;
+    const fold = r * (k % 2 ? 0.55 : 1) * (0.88 + 0.24 * luck(seed + (k % 18), 741 + i));
+    return [x + fold * Math.cos(turn), y + (i ? 0 : 0.05 * luck(seed + (k % 18), 749)), z + fold * Math.sin(turn)];
+  };
+  const cloth = rings.slice(1).flatMap((_, i) => list(18, (k) => quad(at(i, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k), coat(shade([0.74, 0.2, 0.36], k % 2 ? 0.72 : 1), 'plaster'))));
+  return [
+    ...cloth,
+    ...rod([[x, 0.2, z, 0.012], [x, 1.2, z, 0.01]], 6, coat([0.45, 0.33, 0.2], 'timber')),
+    ...rod([[x, 0.75, z, 0.058], [x, 0.79, z, 0.066]], 12, coat([0.82, 0.8, 0.72], 'plaster')),
   ];
 };
 
@@ -309,7 +332,7 @@ const boardwall = ({ path: [a, b], high = 2.55, color = TURQUOISE, tail, windows
     ...(light ? [] : [
       ...[[-0.16, 1.82, 0.36, 0.11, 'blue', -1], [-0.24, 1.6, 0.46, 0.12, 'pink', 1], [-0.17, 1.4, 0.34, 0.1, 'pale', -1], [-0.32, 1.17, 0.64, 0.13, 'dark', 1], [-0.13, 0.94, 0.28, 0.11, 'yellow', -1]]
         .flatMap(([d, y, ...more], i) => plank(F, [post + d, y, ...more], out + 0.07 + 0.002 * i, seed + i)),
-      ...rod([[...F.at(post, out + 0.13, 0.2), 0.08], [...F.at(post, out + 0.13, 0.46), 0.055], [...F.at(post, out + 0.13, 0.58), 0.022]], 12, coat([0.82, 0.18, 0.38], 'plaster')),
+      ...parasol(F, post + 0.03, out + 0.16, seed),
       ...F.block(post - 0.72, post - 0.52, out + 0.028, out + 0.036, 1.9, 2.14, white),
     ]),
   ];
@@ -335,17 +358,28 @@ const boardwall = ({ path: [a, b], high = 2.55, color = TURQUOISE, tail, windows
       return quad(F.at(s0, out + 0.036, y0), F.at(s1, out + 0.036, y1), F.at(s1, out + 0.036, y1 + 0.007), F.at(s0, out + 0.036, y0 + 0.007), coat([0.3, 0.42, 0.55], 'paint'));
     }),
   ];
+  const cased = coat([0.8, 0.79, 0.74], 'plaster');
   const metering = meter === undefined ? [] : [
     ...F.block(meter, meter + 0.46, out + 0.022, out + 0.05, 1.05, 1.95, coat([0.42, 0.33, 0.22], 'timber')),
-    ...F.block(meter + 0.08, meter + 0.38, out + 0.05, out + 0.17, 1.3, 1.82, coat([0.8, 0.79, 0.74], 'plaster')),
-    ...F.block(meter + 0.15, meter + 0.31, out + 0.17, out + 0.176, 1.52, 1.68, coat([0.18, 0.22, 0.26], 'glass')),
-    ...(light ? [] : F.bar([[meter + 0.23, out + 0.09, 1.3, 0.018], [meter + 0.23, out + 0.06, 0.6, 0.018], [meter + 0.23, out + 0.05, 0, 0.018]], 6, coat([0.4, 0.4, 0.4], 'plaster'))),
+    ...F.block(meter + 0.08, meter + 0.38, out + 0.05, out + 0.17, 1.3, 1.78, cased),
+    ...F.block(meter + 0.06, meter + 0.4, out + 0.05, out + 0.2, 1.78, 1.82, coat([0.66, 0.65, 0.6], 'plaster')),
+    ...F.block(meter + 0.1, meter + 0.36, out + 0.17, out + 0.184, 1.33, 1.75, coat([0.72, 0.71, 0.66], 'plaster')),
+    ...F.face(meter + 0.16, meter + 0.3, out + 0.186, 1.52, 1.66, coat([0.07, 0.09, 0.11], 'glass')),
+    ...[[0.14, 0.32, 1.5, 1.52], [0.14, 0.32, 1.66, 1.68], [0.14, 0.16, 1.52, 1.66], [0.3, 0.32, 1.52, 1.66]].flatMap(([d0, d1, y0, y1]) => F.block(meter + d0, meter + d1, out + 0.184, out + 0.2, y0, y1, coat([0.5, 0.5, 0.47], 'plaster'))),
+    ...(light ? [] : [
+      ...F.bar([[meter + 0.23, out + 0.09, 1.82, 0.022], [meter + 0.23, out + 0.07, 2.48, 0.022]], 8, coat([0.45, 0.45, 0.45], 'plaster')),
+      ...F.bar([[meter + 0.23, out + 0.09, 1.3, 0.018], [meter + 0.23, out + 0.06, 0.6, 0.018], [meter + 0.23, out + 0.05, 0, 0.018]], 6, coat([0.4, 0.4, 0.4], 'plaster')),
+      ...[2.05, 2.32].flatMap((y) => F.block(meter + 0.19, meter + 0.27, out + 0.05, out + 0.1, y, y + 0.03, coat(STEEL, 'plaster'))),
+    ]),
   ];
+  const lining = coat(shade(color, 0.55), 'timber');
   const opening = hatch === undefined ? [] : [
-    ...F.face(hatch, hatch + 0.85, out + 0.028, 0.06, 0.82, coat([0.05, 0.05, 0.05], 'plaster')),
-    ...[[-0.06, 0, 0, 0.9], [0.85, 0.91, 0, 0.9], [0, 0.85, 0.82, 0.9], [0, 0.85, 0, 0.07]].flatMap(([d0, d1, y0, y1]) => F.block(hatch + d0, hatch + d1, out + 0.02, out + 0.08, y0, y1, coat(shade(color, 0.6), 'timber'))),
+    ...F.face(hatch, hatch + 0.85, out + 0.028, 0.06, 0.82, coat([0.025, 0.025, 0.025], 'plaster')),
+    ...[[-0.08, 0, 0, 0.9], [0.85, 0.93, 0, 0.9], [0, 0.85, 0.82, 0.9]].flatMap(([d0, d1, y0, y1]) => F.block(hatch + d0, hatch + d1, out + 0.02, out + 0.17, y0, y1, lining)),
+    ...F.block(hatch - 0.1, hatch + 0.95, out + 0.02, out + 0.21, -0.02, 0.07, coat([0.5, 0.48, 0.44], 'plaster')),
+    ...F.block(hatch - 0.1, hatch + 0.95, out + 0.02, out + 0.2, 0.9, 0.93, coat(shade(color, 0.8), 'timber')),
   ];
-  const drum = pot === undefined ? [] : rod([[...F.at(pot, out + 0.26, -0.03), 0.15], [...F.at(pot, out + 0.26, 0.42), 0.21], [...F.at(pot, out + 0.26, 0.6), 0.18], [...F.at(pot, out + 0.26, 0.66), 0.1]], light ? 6 : 18, coat([0.36, 0.07, 0.06], 'plaster'));
+  const drum = pot === undefined ? [] : [0.31, 0.47].flatMap((y) => { const [x, , z] = F.at(pot, out + 0.4, 0); return lyingTire([x, y, z], [0.38, 0.06, 0.05], light); });
   const tails = brackets.flatMap((s) => [
     ...F.block(s - 0.04, s + 0.04, 0.03, 0.5, high - 0.12, high - 0.02, white),
     ...(light ? [] : F.bar([[s, out + 0.03, high - 0.36, 0.022], [s, 0.4, high - 0.11, 0.022]], 4, white)),
@@ -464,11 +498,12 @@ const hutporch = ({ path: [a, b], deep = 4.6, tall = 2.55, seed = 1, light = fal
   const white = [0.84, 0.83, 0.78];
   const stands = [[0.08, -0.08], [L / 2, -0.08], [L - 0.08, -0.08], [L - 0.08, -deep / 2], [L - 0.08, -deep + 0.08], [L / 2, -deep + 0.08], [0.08, -deep + 0.08]];
   const posts = stands.flatMap(([s, out], i) => [
-    ...F.block(s - 0.05, s + 0.05, out - 0.05, out + 0.05, -0.05, tall + 0.08, coat(shade(white, 0.9 + 0.12 * luck(seed + i, 691)), 'plaster')),
+    ...F.block(s - 0.05, s + 0.05, out - 0.05, out + 0.05, -0.05, tall - 0.05, coat(shade(white, 0.9 + 0.12 * luck(seed + i, 691)), 'plaster')),
     ...(light ? [] : F.block(s - 0.08, s + 0.08, out - 0.08, out + 0.08, -0.05, 0.09, coat([0.5, 0.48, 0.44], 'plaster'))),
   ]);
   const beam = coat(shade(white, 0.86), 'timber');
-  const beams = [F.block(0, L, -0.12, -0.04, tall - 0.02, tall + 0.1, beam), F.block(0, L, -deep + 0.04, -deep + 0.12, tall - 0.02, tall + 0.1, beam), F.block(L - 0.12, L - 0.04, -deep + 0.08, -0.08, tall - 0.02, tall + 0.1, beam)].flat();
+  // Under the eaves of the porch's own gable, which comes down to tall at its two ends.
+  const beams = [[0, L, -0.12, -0.04], [0, L, -deep + 0.04, -deep + 0.12], [L - 0.12, L - 0.04, -deep + 0.08, -0.08]].flatMap(([s0, s1, o0, o1]) => F.block(s0, s1, o0, o1, tall - 0.14, tall - 0.03, beam));
   const wood = coat(shade(white, 0.8), 'timber');
   // The street side stays open, where one steps in.
   const rails = light ? [] : [

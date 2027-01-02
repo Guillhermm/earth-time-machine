@@ -1,11 +1,11 @@
 {
   "tabatingaRampa": {"floor": 0, "body": 67923, "far": 1667},
   "tabatingaOrla": {"floor": 4893, "body": 92886, "far": 17015},
-  "tabatingaSulNorte": {"floor": 0, "body": 31707, "far": 2136},
+  "tabatingaSulNorte": {"floor": 0, "body": 33871, "far": 2302},
   "tabatingaSulNorteRua": {"floor": 4785, "body": 6157, "far": 1138},
   "tabatingaSulMeio": {"floor": 0, "body": 17278, "far": 1560},
   "tabatingaSulMeioRua": {"floor": 1832, "body": 4560, "far": 1338},
-  "tabatingaSulCurva": {"floor": 0, "body": 77182, "far": 4658},
+  "tabatingaSulCurva": {"floor": 0, "body": 77350, "far": 4658},
   "tabatingaSulCurvaRua": {"floor": 3552, "body": 11202, "far": 3580},
   "tabatingaMunizMata-0": {"floor": 0, "body": 16280, "far": 1048},
   "tabatingaMunizMata-1": {"floor": 0, "body": 12960, "far": 864},

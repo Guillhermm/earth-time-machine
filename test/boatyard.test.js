@@ -63,3 +63,21 @@ test('the planted edge keeps to the foot of the wall and every piece has a light
   }
   assert.ok(BOATYARD.benches({ path: [[0, 0], [2, 0]], light: true }).length < BOATYARD.benches({ path: [[0, 0], [2, 0]] }).length);
 });
+
+test('no corner of the porch stands above the gable that roofs it', () => {
+  const items = entry('tabatingaSulNorte').items;
+  const at = items.findIndex((i) => i.kind === 'hutporch');
+  const porch = items[at], roof = items[at + 1];
+  assert.equal(roof.kind, 'gable');
+  const meters = ([lon, lat]) => [(lon - porch.path[0][0]) * 102029, (porch.path[0][1] - lat) * 110574];
+  const [a, b] = roof.path.map(meters);
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const dir = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+  const mesh = BOATYARD.hutporch({ ...porch, path: porch.path.map(meters) });
+  for (let i = 0; i < mesh.length; i += 10) {
+    const [x, y, z] = [mesh[i] - a[0], mesh[i + 1], mesh[i + 2] - a[1]];
+    const across = Math.abs(x * dir[1] - z * dir[0]);
+    if (y < roof.tall - 0.3) continue;
+    assert.ok(across <= roof.half && y < roof.tall + roof.rise * (1 - across / roof.half), `${y.toFixed(2)} at ${across.toFixed(2)} from the ridge`);
+  }
+});
