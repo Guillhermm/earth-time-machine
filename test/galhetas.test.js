@@ -8,6 +8,7 @@ import { shapeOf, sow } from '../src/city/sward.js';
 import { STREWN, front, tufts } from '../src/city/detail.js';
 import { streetscape } from '../src/city/street.js';
 import { surfaceAt } from '../src/city/relief.js';
+import { deckedRoads, noSidewalkRows } from '../src/city/bridges.js';
 
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url)));
 const corners = (list) => Array.from({ length: list.length / 10 }, (_, i) => list.slice(i * 10, i * 10 + 10));
@@ -194,4 +195,31 @@ test('the road does not show through a puddle where the ground under both bends'
       assert.equal(shows, 0, `${e.id} puddle ${k} of ${item.path.length}`);
     }));
   });
+});
+
+test('no wall, pillar or house of the road stands on a paved road of the map or on its sidewalk', () => {
+  const city = data('city.json');
+  const raw = readFileSync(new URL('../data/city/caraguatatuba/roads.bin', import.meta.url));
+  const rows = deckedRoads(new Uint16Array(raw.buffer, raw.byteOffset, raw.length / 2), city);
+  // The roads of earth have no sidewalk, and their width is that of the floors laid on them.
+  const marked = noSidewalkRows(rows, city, street.flatMap((e) => e.items.flatMap((i) => (i.unpaved ? [i.unpaved] : []))));
+  const [sx, sz] = [city.width / 65535, city.depth / 65535];
+  const paved = Array.from({ length: rows.length / 6 }, (_, i) => ({ a: [rows[i * 6] * sx, rows[i * 6 + 1] * sz], b: [rows[i * 6 + 2] * sx, rows[i * 6 + 3] * sz], half: rows[i * 6 + 4] / 200 }))
+    .filter((r, i) => marked[i] < 2 && street.some((e) => Math.hypot(r.a[0] - e.x, r.a[1] - e.z) < 300));
+  const away = (x, z, { a, b }) => {
+    const [vx, vz] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz || 1)));
+    const far = Math.hypot(x - a[0] - vx * t, z - a[1] - vz * t);
+    // Past the end of a stretch the sidewalk of the next one is measured by its own: here only the asphalt counts.
+    return t > 0 && t < 1 ? far : far + 1.8;
+  };
+  const built = /wall|pillar|stones|boulders|hip|shed|slotbox|blockwork/;
+  street.forEach((e) => e.items.forEach((item, n) => {
+    if (!built.test(item.kind)) return;
+    const made = streetscape({ items: [item], sown: e.sown, x: e.x, z: e.z }).body ?? [];
+    for (let i = 0; i < made.length; i += 10) {
+      const [x, y, z] = [made[i] + e.x, made[i + 1], made[i + 2] + e.z];
+      if (y < 2.5) paved.forEach((r) => assert.ok(away(x, z, r) > r.half + 1.8, `${e.id} ${n} ${item.kind} ${(x - e.x).toFixed(1)},${(z - e.z).toFixed(1)}`));
+    }
+  }));
 });
