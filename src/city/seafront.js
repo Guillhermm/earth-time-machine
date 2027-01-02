@@ -179,7 +179,7 @@ const garages = ({ path: [a, b], color = [0.3, 0.2, 0.18], bays = ['roll'], seed
 
 // An old rendered wall of blocks: its tone wanders over meters, the courses of the blocks show faintly through and damp
 // climbs from the foot. Its role is that of plaster under an eave, so the shader draws the runs down from its top.
-const render = (F, high, out, color, seed, light) => {
+export const render = (F, high, out, color, seed, light) => {
   const course = 0.2;
   const levels = light ? [-0.1, 0.5, 1.4, high] : [-0.1, ...Array.from({ length: Math.floor(high / course) }, (_, j) => [0.014, 0.045, 0.184].map((d) => j * course + d)).flat(), high];
   const stops = light ? Array.from({ length: Math.ceil(F.long / 1.4) }, (_, i) => i * 1.4) : Array.from({ length: Math.ceil(F.long / 0.2) }, (_, i) => [0, 0.03, 0.17].map((d) => i * 0.2 + d)).flat();
@@ -211,6 +211,22 @@ const render = (F, high, out, color, seed, light) => {
   return [...face, ...ends];
 };
 
+// A coping cast in lengths from out0 to out1 across a wall's top at y, with the drip under its outer lip in shadow.
+export const coping = (F, y, out0, out1, seed, light) => {
+  const run = light ? F.long : 1.2;
+  return Array.from({ length: Math.ceil(F.long / run) }, (_, i) => {
+    const [s0, s1] = [i * run, Math.min(F.long, (i + 1) * run) - (light ? 0 : 0.007)];
+    const sit = y + 0.008 * luck(seed + i, 523);
+    const cast = coat(shade([0.6, 0.57, 0.52], 0.86 + 0.22 * luck(seed + i, 524)), 'plaster');
+    return [
+      ...F.block(s0, s1, out0, out1, sit, sit + 0.08, cast),
+      ...(light ? [] : F.block(s0, s1, out1 - 0.03, out1 - 0.015, sit - 0.018, sit, coat([0.3, 0.28, 0.25], 'plaster'))),
+      // Mortar fills the joint, set back a little: an open one showed the sky through.
+      ...(light ? [] : F.block(s1, s1 + 0.007, out0 + 0.002, out1 - 0.004, sit, sit + 0.08, coat([0.36, 0.33, 0.29], 'plaster'))),
+    ];
+  }).flat();
+};
+
 // The back of the same row, toward the lots behind: high windows, the pipes that bring the rain down and the old render.
 // path runs with the open side on its left.
 const rear = ({ path: [a, b], color = [0.72, 0.62, 0.55], seed = 1, light = false }) => {
@@ -230,21 +246,8 @@ const rear = ({ path: [a, b], color = [0.72, 0.62, 0.55], seed = 1, light = fals
       ...[0.6, 1.7, 2.8].flatMap((y) => F.block(s - 0.07, s + 0.07, 0.03, 0.155, y, y + 0.035, coat([0.25, 0.25, 0.26], 'concrete'))),
     ];
   }).flat();
-  // A coping cast in lengths, standing out past the render, with the drip under its lip in shadow.
-  const run = light ? F.long : 1.2;
-  const coping = Array.from({ length: Math.ceil(F.long / run) }, (_, i) => {
-    const [s0, s1] = [i * run, Math.min(F.long, (i + 1) * run) - (light ? 0 : 0.007)];
-    const sit = 0.008 * luck(seed + i, 523);
-    const cast = coat(shade([0.6, 0.57, 0.52], 0.86 + 0.22 * luck(seed + i, 524)), 'plaster');
-    return [
-      // Its back stays behind the wall's line, where the shed under the same roof shows its inner face.
-      ...F.block(s0, s1, 0.005, 0.125, 3.15 + sit, 3.23 + sit, cast),
-      ...(light ? [] : F.block(s0, s1, 0.095, 0.11, 3.132 + sit, 3.15 + sit, coat([0.3, 0.28, 0.25], 'plaster'))),
-      // Mortar fills the joint, set back a little: an open one showed the sky through.
-      ...(light ? [] : F.block(s1, s1 + 0.007, 0.007, 0.121, 3.15 + sit, 3.23 + sit, coat([0.36, 0.33, 0.29], 'plaster'))),
-    ];
-  }).flat();
-  return [...render(F, 3.16, 0.04, color, seed, light), ...coping, ...windows, ...pipes];
+  // Its back stays behind the wall's line, where the shed under the same roof shows its inner face.
+  return [...render(F, 3.16, 0.04, color, seed, light), ...coping(F, 3.15, 0.005, 0.125, seed, light), ...windows, ...pipes];
 };
 
 // One stone standing proud of a pillar, knocked out of round and lit as a round thing.
