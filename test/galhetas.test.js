@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GALHETAS, GALHETAS_FLOOR, profile } from '../src/city/galhetas.js';
-import { landmarkMesh, landmarkShapes, placeLandmarks } from '../src/city/landmarks.js';
+import { keptClear, landmarkMesh, landmarkShapes, palmFree, placeLandmarks } from '../src/city/landmarks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
 import { STREWN, front, tufts } from '../src/city/detail.js';
@@ -273,4 +273,11 @@ test('where the smooth ground stands high over the terrain, the road is laid on 
   assert.ok(worst > 1, `the corner is still where the two grounds part: ${worst}`);
   assert.match(SOWN_VERTEX, /grown\.w < -0\.5 \? surfaceOver/);
   assert.ok(sow(street.filter((e) => e.laid)).every((plant) => plant.row[7] === -1));
+});
+
+test('every circle kept clear has a place and a radius, since one with none would take every palm of the city', () => {
+  const placed = placeLandmarks(data('landmarks.json'), data('city.json'));
+  const circles = [...keptClear(placed), ...palmFree(placed)];
+  assert.ok(circles.length > 1000);
+  assert.deepEqual(circles.filter((c) => ![c.x, c.z, c.clear].every(Number.isFinite)), []);
 });
