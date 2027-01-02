@@ -2047,13 +2047,18 @@ float noise3(vec3 p) {
   return mix(noise(p.xy + step_ * low), noise(p.xy + step_ * (low + 1.0)), t * t * (3.0 - 2.0 * t));
 }
 vec3 barkColor(vec2 q, float fine, out float furrow, out float flake) {
-  float wander = noise(q * vec2(9.0, 6.0)) - 0.5;
-  furrow = abs(noise(vec2(q.x * 34.0 + wander * 1.5, q.y * 9.0 + wander * 2.0)) * 2.0 - 1.0);
-  // Fissures are short: plates close them here and there, or they read as stripes painted up the trunk.
-  furrow = max(furrow, smoothstep(0.55, 0.8, noise(q * vec2(11.0, 17.0) + 3.0)));
+  // Tight upright scales a few centimeters wide, as on a sea almond, each column started at its own height and the whole
+  // warped, or they would lie like bricks.
+  vec2 scale = q * vec2(30.0, 13.0) + (noise(q * vec2(21.0, 17.0)) - 0.5) * vec2(1.1, 0.8);
+  scale.y += noise(vec2(floor(scale.x) * 17.3, 0.5)) * 3.0;
+  vec2 within = fract(scale);
+  vec2 edge = min(within, 1.0 - within);
+  furrow = smoothstep(0.0, 0.2, min(edge.x, edge.y * 2.2));
   flake = noise(q * vec2(60.0, 34.0));
   float patch_ = noise(q * vec2(7.0, 2.6) + 11.0);
-  vec3 c = mix(vec3(0.27, 0.23, 0.19), vec3(0.41, 0.37, 0.31), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
+  vec3 c = mix(vec3(0.27, 0.23, 0.19), vec3(0.42, 0.385, 0.33), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
+  // Each scale has its own tone.
+  c *= mix(1.0, 0.86 + 0.28 * noise(floor(scale) * 7.31 + 0.5), fine);
   // Lichen lies pale in patches and moss dark green near the ground.
   c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
   return mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, q.y)));
