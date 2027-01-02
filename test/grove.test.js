@@ -317,3 +317,13 @@ test('a furrow in bark is only a little darker than the plate beside it, or a tr
   const ratio = tone(1) / tone(0);
   assert.ok(ratio > 1.15 && ratio < 1.45, `${ratio}`);
 });
+
+test('two scales of bark take one tone where they meet, and none of their own where the crack between them has closed', () => {
+  const lines = LEAFY_FRAGMENT.match(/float tone = mix\([\s\S]*?noise\(q \* vec2\(110\.0, 70\.0\)\)\), fine\);/)[0];
+  const shade = (own, beside, apart, closed) => compile(LEAFY_FRAGMENT, [], { hash: ([h]) => h, noise: () => 0.5 })
+    .run(lines, { own: [own, 0], beside: [beside, 0], apart, closed, soft: 0.1, fine: 1, q: [0, 0], c: [1, 1, 1] }, ['c']).c[0];
+  // The same pixel of the crack, reckoned from the one scale and from the other.
+  assert.ok(Math.abs(shade(-5, -4.6, 0, 0) - shade(-4.6, -5, 0, 0)) < 1e-9);
+  assert.ok(Math.abs(shade(-5, -4.6, 1, 0) - shade(-4.6, -5, 1, 0)) > 0.1);
+  assert.ok(Math.abs(shade(-5, -4.6, 1, 1) - shade(-4.6, -5, 1, 1)) < 1e-9);
+});

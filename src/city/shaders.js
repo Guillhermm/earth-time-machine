@@ -2048,26 +2048,40 @@ float noise3(vec3 p) {
   vec2 step_ = vec2(17.3, 41.7);
   return mix(noise(p.xy + step_ * low), noise(p.xy + step_ * (low + 1.0)), t * t * (3.0 - 2.0 * t));
 }
-vec3 barkColor(vec2 q, float fine, out float furrow, out float flake) {
+// soft is half a pixel in cells, and relief comes back as the slope of the furrows' depth over q, which taken from pixel to
+// pixel would jump at every crack.
+vec3 barkColor(vec2 q, float fine, float soft, out float furrow, out float flake, out vec2 relief) {
   // Tight scales a few centimeters across and taller than wide, as on a sea almond: one around each point strewn over the
   // trunk, cracked where two meet. The slight warp keeps their sides from running straight.
   vec2 p = q * vec2(58.0, 25.0) + (noise(q * vec2(47.0, 31.0)) - 0.5) * 0.8;
   vec2 home = floor(p);
-  vec2 own = home;
+  vec2 own = home, beside = home, toOwn = vec2(1.0), toBeside = vec2(1.0);
   float near_ = 8.0, next = 8.0;
   for (int i = 0; i < 9; i++) {
     vec2 cell = home + vec2(float(i - i / 3 * 3), float(i / 3)) - 1.0;
-    float d = length(cell + vec2(hash(cell), hash(cell + 19.7)) - p);
-    if (d < near_) { next = near_; near_ = d; own = cell; } else next = min(next, d);
+    // Kept off the sides of its cell, or the second nearest could lie beyond the nine looked at.
+    vec2 to = cell + 0.15 + 0.7 * vec2(hash(cell), hash(cell + 19.7)) - p;
+    float d = length(to);
+    if (d < near_) {
+      next = near_, beside = own, toBeside = toOwn;
+      near_ = d, own = cell, toOwn = to;
+    } else if (d < next) next = d, beside = cell, toBeside = to;
   }
-  furrow = smoothstep(0.0, 0.45, next - near_);
   // Some cracks have closed, so that scales run into one another and no net shows.
-  furrow = max(furrow, smoothstep(0.48, 0.82, noise(q * vec2(28.0, 13.0) + 3.0)));
+  float closed = smoothstep(0.48, 0.82, noise(q * vec2(28.0, 13.0) + 3.0));
+  float apart = next - near_;
+  furrow = mix(smoothstep(-soft, 0.4 + soft, apart), 1.0, closed);
+  float t = clamp((apart + soft) / (0.4 + 2.0 * soft), 0.0, 1.0);
+  vec2 away = toOwn / max(near_, 0.001) - toBeside / max(next, 0.001);
+  relief = away * vec2(58.0, 25.0) * (6.0 * t * (1.0 - t) / (0.4 + 2.0 * soft)) * (1.0 - closed);
   flake = noise(q * vec2(60.0, 34.0));
   float patch_ = noise(q * vec2(7.0, 2.6) + 11.0);
   vec3 c = mix(vec3(0.29, 0.26, 0.22), vec3(0.47, 0.44, 0.39), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.55 + 0.45 * flake, fine));
   // Each scale has its own tone.
-  c *= mix(1.0, (0.82 + 0.36 * hash(own + 5.3)) * (0.86 + 0.28 * noise(q * vec2(190.0, 120.0))), fine);
+  // Two scales meet halfway between their tones, and where the crack has closed the tones have too, or flat shapes with
+  // sharp sides would show.
+  float tone = mix(hash(beside + 5.3), hash(own + 5.3), 0.5 + 0.5 * smoothstep(0.0, 0.35 + soft, apart));
+  c *= mix(1.0, (1.0 + 0.36 * (tone - 0.5) * (1.0 - closed)) * (0.9 + 0.2 * noise(q * vec2(110.0, 70.0))), fine);
   // Lichen lies pale in patches and moss dark green near the ground.
   c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
   return mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, q.y)));
@@ -2239,18 +2253,26 @@ void main() {
     vec2 at_ = vec2(bark.x, bark.y);
     float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(at_.x) + fwidth(at_.y));
     float furrow, flake;
-    vec3 wood = barkColor(at_, fine, furrow, flake);
-    float height = (smoothstep(0.0, 0.9, furrow) * 0.0025 + flake * 0.002) * fine * smoothstep(0.02, 0.12, bark.z);
-    vec3 dx = dFdx(spot), dy = dFdy(spot);
+    vec2 relief;
+    vec2 along = dFdx(at_), down = dFdy(at_);
+    float soft = 0.5 * length((abs(along) + abs(down)) * vec2(58.0, 25.0));
+    vec3 wood = barkColor(at_, fine, soft, furrow, flake, relief);
+    float deep = fine * smoothstep(0.02, 0.12, bark.z);
+    float height = flake * 0.002 * deep;
+    relief *= 0.0022 * deep;
+    // From the eye, not from the map's corner: tens of kilometers out a float steps by millimeters, as much as a pixel
+    // covers, and the bumps came out as black and white grains.
+    vec3 dx = dFdx(ray), dy = dFdy(ray);
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
     float det = dot(dx, r1);
     vec3 round_ = normalize(n * sign(dot(n, look) + 0.3));
-    vec3 lit = normalize(abs(det) * round_ - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
+    vec3 lit = normalize(abs(det) * round_ - sign(det) * ((dFdx(height) + dot(relief, along)) * r1 + (dFdy(height) + dot(relief, down)) * r2));
     c = wood;
     if (species > 6.5 && species < 7.5) c = vec3(0.64, 0.63, 0.58) * (0.8 + 0.25 * flake) * (1.0 - 0.35 * smoothstep(0.8, 1.0, fract(at_.y * 2.6)) * fine);
     // The sky and the ground light the undersides too.
-    // The maps are read with the smooth normal, so the bumps do not speckle the shadow.
-    float sunlit = dot(lit, sun) > 0.0 ? sunAt(spot, round_) : 0.0;
+    // The maps and the turn from the sun are both read with the smooth normal: taken with the bumps, a crack's wall put
+    // single pixels in shadow on the lit side and in sun on the other.
+    float sunlit = dot(round_, sun) > 0.0 ? sunAt(spot, round_) : 0.0;
     c *= lightOn(spot, lit, sunlit);
   } else {
     own *= sign(dot(own, look) + 0.0001);
