@@ -2049,16 +2049,19 @@ float noise3(vec3 p) {
 vec3 barkColor(vec2 q, float fine, out float furrow, out float flake) {
   // Tight upright scales a few centimeters wide, as on a sea almond, each column started at its own height and the whole
   // warped, or they would lie like bricks.
-  vec2 scale = q * vec2(30.0, 13.0) + (noise(q * vec2(21.0, 17.0)) - 0.5) * vec2(1.1, 0.8);
+  vec2 scale = q * vec2(40.0, 19.0) + (noise(q * vec2(24.0, 21.0)) - 0.5) * vec2(1.7, 1.3);
+  scale.x += (noise(q * vec2(6.0, 11.0)) - 0.5) * 1.5;
   scale.y += noise(vec2(floor(scale.x) * 17.3, 0.5)) * 3.0;
   vec2 within = fract(scale);
   vec2 edge = min(within, 1.0 - within);
-  furrow = smoothstep(0.0, 0.2, min(edge.x, edge.y * 2.2));
+  furrow = smoothstep(0.0, 0.46, min(edge.x, edge.y * 1.8));
+  // Some cracks have closed, so that scales run into one another and no net shows.
+  furrow = max(furrow, smoothstep(0.62, 0.9, noise(q * vec2(28.0, 13.0) + 3.0)));
   flake = noise(q * vec2(60.0, 34.0));
   float patch_ = noise(q * vec2(7.0, 2.6) + 11.0);
-  vec3 c = mix(vec3(0.27, 0.23, 0.19), vec3(0.42, 0.385, 0.33), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
+  vec3 c = mix(vec3(0.27, 0.23, 0.19), vec3(0.42, 0.385, 0.33), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.55 + 0.45 * flake, fine));
   // Each scale has its own tone.
-  c *= mix(1.0, 0.86 + 0.28 * noise(floor(scale) * 7.31 + 0.5), fine);
+  c *= mix(1.0, 0.8 + 0.4 * noise(floor(scale) * 7.31 + 0.5), fine);
   // Lichen lies pale in patches and moss dark green near the ground.
   c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
   return mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, q.y)));
@@ -2231,7 +2234,7 @@ void main() {
     float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(at_.x) + fwidth(at_.y));
     float furrow, flake;
     vec3 wood = barkColor(at_, fine, furrow, flake);
-    float height = (smoothstep(0.0, 0.55, furrow) * 0.006 + flake * 0.003) * fine * smoothstep(0.02, 0.12, bark.z);
+    float height = (smoothstep(0.0, 0.8, furrow) * 0.007 + flake * 0.003) * fine * smoothstep(0.02, 0.12, bark.z);
     vec3 dx = dFdx(spot), dy = dFdy(spot);
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
     float det = dot(dx, r1);
