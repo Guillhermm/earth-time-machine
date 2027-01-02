@@ -155,7 +155,7 @@ const TURQUOISE = [0.17, 0.52, 0.53];
 // Boards laid one lapping the next, each length its own coat: the lower edge of every board stands proud and shades the one
 // below. holes are [s, wide, low, high].
 const boards = (F, out, high, color, holes, seed, light) => {
-  const rise = light ? high / 2 : 0.17;
+  const rise = light ? high / 2 : 0.23;
   const rows = Math.round(high / rise);
   return list(rows, (r) => {
     const [y0, y1] = [r, r + 1].map((j) => (j * high) / rows);
@@ -170,26 +170,26 @@ const boards = (F, out, high, color, holes, seed, light) => {
       for (let k = 0; !light && cuts.at(-1) + 1.1 < to; k++) cuts.push(Math.min(to - 0.4, cuts.at(-1) + (k ? 1.4 : 0.5) + 1.3 * luck(seed + r * 31 + k, 644)));
       const n = cuts.length;
       return list(n, (i) => {
-        const [p, q] = [cuts[i], i === n - 1 ? to : cuts[i + 1] - 0.006];
+        const [p, q] = [cuts[i], i === n - 1 ? to : cuts[i + 1] - 0.003];
         const own = 0.9 + 0.18 * luck(seed + r * 13 + Math.floor((p + r) / 1.9), 641);
         const tone = (s, y) => {
           const foot = ramp(0.2 + 0.45 * drift(s * 1.8, seed), 0, y);
           const fade = ramp(0.45, 0.85, drift(s * 0.9 + seed, y * 1.4));
           return mix(mix(shade(color, own), [0.5, 0.68, 0.66], 0.35 * fade), DUST, 0.55 * foot);
         };
-        const proud = out + 0.026;
+        const proud = out + 0.022;
         // Each board leans out at its foot; its head is dark under the one above.
-        const [under, lip] = [y1 - 0.028, out + 0.008];
+        const [under, lip] = [y1 - 0.012, out + 0.012];
         const face = tinted([F.at(p, proud, y0), F.at(q, proud, y0), F.at(q, lip, under), F.at(p, lip, under)], [tone(p, y0), tone(q, y0), tone(q, under), tone(p, under)], 'plaster');
         if (light) return face;
         const nails = [p + 0.035, q - 0.035].flatMap((s, end) => {
           if (luck(seed + r * 29 + i * 3 + end, 642) < 0.6) return [];
-          const up = 0.035 + 0.07 * luck(seed + r * 29 + i + end, 643);
-          return F.block(s - 0.004, s + 0.004, out + 0.012, proud + 0.004 - (up / 0.17) * 0.018, y0 + up, y0 + up + 0.008, coat(shade(color, 0.45), 'plaster'));
+          const up = 0.05 + 0.1 * luck(seed + r * 29 + i + end, 643);
+          return F.block(s - 0.004, s + 0.004, out + 0.012, proud + 0.004 - (up / 0.23) * 0.01, y0 + up, y0 + up + 0.008, coat(shade(color, 0.65), 'plaster'));
         });
-        const shaded = [shade(tone(p, under), 0.55), shade(tone(q, under), 0.55), shade(tone(q, y1), 0.45), shade(tone(p, y1), 0.45)];
+        const shaded = [shade(tone(p, under), 0.82), shade(tone(q, under), 0.82), shade(tone(q, y1), 0.74), shade(tone(p, y1), 0.74)];
         return [...face, ...nails, ...tinted([F.at(p, lip, under), F.at(q, lip, under), F.at(q, out + 0.004, y1), F.at(p, out + 0.004, y1)], shaded, 'plaster'),
-          ...quad(F.at(p, out, y0), F.at(q, out, y0), F.at(q, proud, y0), F.at(p, proud, y0), coat(shade(color, 0.45), 'plaster'))];
+          ...quad(F.at(p, out, y0), F.at(q, out, y0), F.at(q, proud, y0), F.at(p, proud, y0), coat(shade(color, 0.75), 'plaster'))];
       });
     });
   });
@@ -200,76 +200,158 @@ const rosette = (F, s, y, r, out, light) => {
   const sides = light ? 10 : 48;
   const at = (radius, k, lift) => F.at(s + radius * Math.cos((k / sides) * Math.PI * 2), out + lift, y + radius * Math.sin((k / sides) * Math.PI * 2));
   const disc = (radius, lift, color) => list(sides, (k) => tri(F.at(s, out + lift, y), at(radius, k, lift), at(radius, k + 1, lift), coat(color, 'paint')));
-  const points = light ? [] : list(8, (i) => {
-    const turn = (i / 8) * sides;
-    return tri(at(r * 0.72, turn, 0.009), at(r * 0.24, turn - sides / 16, 0.009), at(r * 0.24, turn + sides / 16, 0.009), coat([0.16, 0.25, 0.3], 'paint'));
+  const spokes = light ? [] : list(4, (i) => {
+    const turn = ((i + 0.12) / 4) * sides;
+    return quad(at(r * 0.7, turn - sides / 22, 0.009), at(r * 0.7, turn + sides / 22, 0.009), at(r * 0.16, turn + sides / 9, 0.009), at(r * 0.16, turn - sides / 9, 0.009), coat([0.09, 0.14, 0.18], 'paint'));
   });
-  return [...disc(r, 0, [0.04, 0.07, 0.09]), ...disc(r * 0.86, 0.003, [0.08, 0.14, 0.18]), ...disc(r * 0.76, 0.006, [0.03, 0.05, 0.07]), ...points, ...disc(r * 0.22, 0.012, [0.12, 0.2, 0.24])];
+  return [...disc(r, 0, [0.04, 0.07, 0.09]), ...disc(r * 0.86, 0.003, [0.06, 0.11, 0.15]), ...disc(r * 0.76, 0.006, [0.03, 0.05, 0.07]), ...spokes, ...disc(r * 0.2, 0.012, [0.1, 0.16, 0.2])];
 };
 
-// One side of the board hut. motif and rack place the round painting and the white frame of laths, by s; windows are [s,
-// wide]; plaques are small blank painted boards, by s and height.
-const boardwall = ({ path: [a, b], high = 2.55, color = TURQUOISE, windows = [], door, motif, rack, plaques = [], seed = 1, out = 0.03, light = false }) => {
+// One side of the board hut, every place given by s along the walk. motif is the round painting, ladder the white ladder
+// with its climber, post the thin post of arrow boards, cards the small rectangular boards, crate the wooden box and sheet
+// the drawn paper; a meter on its board, a low hatch, a red pot and the rafter ends under the eave. tail repaints the wall
+// from s = tail.from on. windows are [s, wide].
+const DOOR = 0.7;
+const PAINTS = { blue: [0.14, 0.24, 0.55], pink: [0.75, 0.2, 0.3], pale: [0.82, 0.8, 0.72], dark: [0.16, 0.14, 0.13], yellow: [0.85, 0.64, 0.14], red: [0.66, 0.1, 0.09], brown: [0.42, 0.25, 0.12], sand: [0.74, 0.6, 0.3], olive: [0.38, 0.4, 0.18] };
+
+// A small painted board: pointed toward tip (-1 back along the walk, 1 onward, 0 square), a few brushed strokes on it that
+// spell nothing, and the nail it hangs from.
+const plank = (F, [s, y, wide, tall, name, tip = 0], out, seed) => {
+  const color = PAINTS[name];
+  const tilt = 0.06 * (luck(seed, 652) - 0.5);
+  const at = (d, up, lift = 0) => F.at(s + d, out + lift, y + up + tilt * (d / wide - 0.5));
+  const worn = [0, 1, 2, 3].map((k) => mix(color, [0.46, 0.36, 0.25], 0.55 * luck(seed * 11 + k, 653) ** 2));
+  const [from, to] = [tip < 0 ? 0.08 : 0, wide - (tip > 0 ? 0.08 : 0)];
+  const ink = coat(luck(seed, 654) < 0.5 || name === 'pale' || name === 'sand' || name === 'yellow' ? [0.14, 0.12, 0.1] : [0.86, 0.84, 0.76], 'paint');
+  return [
+    ...tinted([at(from, 0), at(to, 0.004), at(to, tall), at(from, tall - 0.004)], worn, 'timber'),
+    ...(tip ? tri(...(tip > 0 ? [at(to, 0.004), at(wide, tall / 2), at(to, tall)] : [at(from, tall - 0.004), at(0, tall / 2), at(from, 0)]), coat(color, 'timber')) : []),
+    ...list(6, (k) => {
+      const d = from + 0.02 + (k * (to - from - 0.06)) / 6;
+      const [u, v] = [luck(seed + k, 655), luck(seed + k, 658)].map((n) => tall * (0.28 + 0.4 * n));
+      return quad(at(d, u, 0.003), at(d + 0.022, v, 0.003), at(d + 0.022, v + 0.01, 0.003), at(d, u + 0.01, 0.003), ink);
+    }),
+    ...F.block(s + wide / 2 - 0.007, s + wide / 2 + 0.007, out, out + 0.012, y + tall - 0.012, y + tall + 0.02, coat(STEEL, 'plaster')),
+  ];
+};
+
+// A narrow white ladder stood upright against the wall, leaning a little, dark between its close rungs, small pots on it and a
+// climber hanging down the side toward the end of the walk.
+const ladder = (F, s, out, seed, light) => {
+  const [wide, foot, head, lean] = [0.62, 0.48, 2.18, 0.045];
+  const white = coat([0.84, 0.84, 0.8], 'plaster');
+  const shift = (y) => (y - foot) * lean;
+  const bar = (d0, d1, y0, y1, out0, out1, tone) => {
+    const corners = [[d0, y0], [d1, y0], [d1, y1], [d0, y1]];
+    const [back, face] = [out0, out1].map((o) => corners.map(([d, y]) => F.at(s + d + shift(y), o, y)));
+    return [...quad(...face, tone), ...corners.flatMap((c, i) => quad(back[i], back[(i + 1) % 4], face[(i + 1) % 4], face[i], tone))];
+  };
+  const dark = coat([0.1, 0.15, 0.16], 'plaster');
+  const frame = [
+    ...bar(0.05, wide - 0.05, foot + 0.1, head - 0.08, out + 0.02, out + 0.028, dark),
+    ...[0, wide - 0.065].flatMap((d) => bar(d, d + 0.065, foot, head, out + 0.028, out + 0.075, white)),
+    ...list(light ? 3 : 12, (i) => bar(0, wide, foot + 0.12 + i * (light ? 0.6 : 0.133), foot + 0.18 + i * (light ? 0.6 : 0.133), out + 0.06, out + 0.085, white)),
+  ];
+  if (light) return frame;
+  const pots = [[0.16, 0.85], [0.44, 1.25], [0.2, 1.65]].flatMap(([d, y], i) => {
+    const [x, , z] = F.at(s + d + shift(y), out + 0.14, 0);
+    return [
+      ...rod([[x, y, z, 0.04], [x, y + 0.085, z, 0.058]], 10, coat([0.55, 0.28, 0.17], 'plaster')),
+      ...list(22, (k) => blade([x, y + 0.08 + 0.05 * luck(seed + k, 701 + i), z], luck(seed + k, 702 + i) * Math.PI * 2, 0.05 + 0.04 * luck(seed + k, 703), 0.06 - 0.09 * luck(seed + k, 704), shade([0.17, 0.34, 0.11], 0.7 + 0.7 * luck(seed + k, 705)))),
+    ];
+  });
+  const stem = F.bar([[s + wide + 0.06 + shift(2.25), out + 0.03, 2.25, 0.008], [s + wide + 0.1 + shift(1.6), out + 0.07, 1.6, 0.006], [s + wide + 0.02 + shift(0.8), out + 0.09, 0.8, 0.003]], 4, coat([0.22, 0.18, 0.12], 'timber'));
+  const climber = list(420, (k) => {
+    const t = luck(seed + k, 711);
+    const y = 2.28 - 1.5 * t;
+    const spread = 0.17 * (1 - 0.6 * t) + 0.03;
+    const p = F.at(s + wide + 0.05 + shift(y) + (luck(seed + k, 712) - 0.5) * spread * 2, out + 0.05 + 0.09 * luck(seed + k, 713), y);
+    return blade(p, luck(seed + k, 714) * Math.PI * 2, 0.06 + 0.05 * luck(seed + k, 715), -0.07 * luck(seed + k, 716), shade([0.17, 0.33, 0.1], 0.6 + 0.8 * luck(seed + k, 717)));
+  });
+  return [...frame, ...pots, ...stem, ...climber];
+};
+
+const boardwall = ({ path: [a, b], high = 2.55, color = TURQUOISE, tail, windows = [], door, motif, ladder: rack, post, cards = [], crate, sheet, meter, hatch, pot, brackets = [], seed = 1, out = 0.03, light = false }) => {
   const F = front(a, b);
-  const holes = [...windows.map(([s, wide]) => [s, wide, 0.95, 1.9]), ...(door === undefined ? [] : [[door, 0.86, 0, 2.08]])];
-  const wall = boards(F, out, high, color, holes, seed, light);
+  const holes = [...windows.map(([s, wide]) => [s, wide, 0.95, 1.9]), ...(door === undefined ? [] : [[door, DOOR, 0, 2.3]])];
+  const painted = tail ? [...holes, [tail.from, F.long - tail.from, 0, high]] : holes;
+  const rest = () => {
+    const [x, , z] = F.at(tail.from, 0, 0);
+    return boards(front([x, z], b), out, high, tail.color, holes.map(([s, ...more]) => [s - tail.from, ...more]), seed + 5, light);
+  };
+  const wall = [...boards(F, out, high, color, painted, seed, light), ...(tail ? rest() : [])];
   const glazed = windows.flatMap(([s, wide]) => {
     const [[x0, , z0], [x1, , z1]] = [F.at(s, 0, 0), F.at(s + wide, 0, 0)];
     return ROADSIDE.casement({ path: [[x0, z0], [x1, z1]], out, low: 0.95, high: 1.9, frame: [0.85, 0.84, 0.76], light });
   });
-  const corner = coat(shade(color, 0.7), 'timber');
-  const posts = [-0.05, F.long - 0.05].flatMap((s) => F.block(s, s + 0.1, out - 0.03, out + 0.05, -0.05, high, corner));
+  const corner = coat(shade(color, 0.8), 'timber');
+  const posts = [-0.05, F.long - 0.05].flatMap((s) => F.block(s, s + 0.1, out - 0.03, out + 0.04, -0.05, high, corner));
   const white = coat([0.84, 0.84, 0.8], 'plaster');
-  // Hung from one nail, it leans to a side.
-  const lean = 0.13;
-  const hang = ([s, y]) => [rack + 0.32 + (s - 0.32) * Math.cos(lean) - (y - 1.3) * Math.sin(lean), 1.3 + (s - 0.32) * Math.sin(lean) + (y - 1.3) * Math.cos(lean)];
-  const lath = (s0, s1, y0, y1, out0, out1) => {
-    const corners = [[s0, y0], [s1, y0], [s1, y1], [s0, y1]].map(hang);
-    const [back, face] = [out0, out1].map((o) => corners.map(([s, y]) => F.at(s, o, y)));
-    return [...quad(...face, white), ...corners.flatMap((c, i) => quad(back[i], back[(i + 1) % 4], face[(i + 1) % 4], face[i], white))];
-  };
-  const laths = rack === undefined ? [] : [
-    ...[0, 0.58].flatMap((s) => lath(s, s + 0.055, 0.75, 1.9, out + 0.03, out + 0.06)),
-    ...(light ? [] : [0.21, 0.39].flatMap((s) => lath(s, s + 0.028, 0.78, 1.87, out + 0.075, out + 0.088))),
-    ...list(light ? 2 : 6, (i) => lath(0, 0.635, 0.83 + i * (light ? 0.9 : 0.19), 0.885 + i * (light ? 0.9 : 0.19), out + 0.06, out + 0.075)),
-  ];
   // A door of upright boards in its frame, on a sill.
   const leaf = [0.4, 0.17, 0.12];
+  const boardsOfLeaf = light ? 1 : 3;
   const entry = door === undefined ? [] : [
-    ...list(light ? 1 : 5, (i) => {
-      const [p, q] = [door + 0.06 + (0.74 * i) / (light ? 1 : 5), door + 0.06 + (0.74 * (i + 1)) / (light ? 1 : 5) - (light ? 0 : 0.008)];
+    ...list(boardsOfLeaf, (i) => {
+      const [p, q] = [door + 0.05 + (0.6 * i) / boardsOfLeaf, door + 0.05 + (0.6 * (i + 1)) / boardsOfLeaf - (light ? 0 : 0.006)];
       const tone = (y) => mix(shade(leaf, 0.86 + 0.28 * luck(seed + i, 656)), DUST, 0.5 * ramp(0.35, 0, y));
-      return [[0.04, 0.5], [0.5, 1.4], [1.4, 2.02]].flatMap(([y0, y1]) => tinted([F.at(p, out + 0.005, y0), F.at(q, out + 0.005, y0), F.at(q, out + 0.005, y1), F.at(p, out + 0.005, y1)], [tone(y0), tone(y0), tone(y1), tone(y1)], 'timber'));
+      return [[0.04, 0.5], [0.5, 1.4], [1.4, 2.25]].flatMap(([y0, y1]) => tinted([F.at(p, out + 0.005, y0), F.at(q, out + 0.005, y0), F.at(q, out + 0.005, y1), F.at(p, out + 0.005, y1)], [tone(y0), tone(y0), tone(y1), tone(y1)], 'timber'));
     }),
-    ...F.face(door, door + 0.86, out - 0.005, 0, 2.08, coat(shade(leaf, 0.35), 'plaster')),
-    ...[door, door + 0.8].flatMap((s) => F.block(s, s + 0.06, out - 0.02, out + 0.05, 0, 2.08, coat(shade(leaf, 0.7), 'timber'))),
-    ...F.block(door, door + 0.86, out - 0.02, out + 0.05, 2.02, 2.09, coat(shade(leaf, 0.7), 'timber')),
-    ...F.block(door - 0.05, door + 0.91, -0.02, out + 0.16, -0.08, 0.05, coat([0.55, 0.53, 0.49], 'plaster')),
-    ...(light ? [] : [...F.bar([[door + 0.17, out + 0.012, 1.02, 0.012], [door + 0.17, out + 0.06, 1.02, 0.012], [door + 0.26, out + 0.06, 1.02, 0.01]], 6, coat(STEEL, 'plaster')),
-      ...[0.35, 1.7].flatMap((y) => F.block(door + 0.7, door + 0.8, out + 0.005, out + 0.016, y, y + 0.09, coat(STEEL, 'plaster')))]),
+    ...F.face(door, door + DOOR, out - 0.005, 0, 2.3, coat(shade(leaf, 0.35), 'plaster')),
+    ...[door, door + DOOR - 0.05].flatMap((s) => F.block(s, s + 0.05, out - 0.02, out + 0.05, 0, 2.3, coat(shade(leaf, 0.7), 'timber'))),
+    ...F.block(door, door + DOOR, out - 0.02, out + 0.05, 2.25, 2.31, coat(shade(leaf, 0.7), 'timber')),
+    ...F.block(door - 0.05, door + DOOR + 0.05, -0.02, out + 0.16, -0.08, 0.05, coat([0.55, 0.53, 0.49], 'plaster')),
+    ...(light ? [] : [...F.bar([[door + 0.13, out + 0.012, 1.08, 0.012], [door + 0.13, out + 0.06, 1.08, 0.012], [door + 0.21, out + 0.06, 1.08, 0.01]], 6, coat(STEEL, 'plaster')),
+      ...[0.35, 1.9].flatMap((y) => F.block(door + 0.55, door + 0.64, out + 0.005, out + 0.016, y, y + 0.09, coat(STEEL, 'plaster')))]),
   ];
-  const paints = [[0.66, 0.16, 0.12], [0.85, 0.62, 0.14], [0.82, 0.8, 0.72], [0.14, 0.24, 0.52], [0.2, 0.44, 0.24], [0.72, 0.34, 0.5]];
-  const hung = light ? [] : plaques.flatMap(([s, y], i) => {
-    const [wide, tilt] = [0.22 + 0.16 * luck(seed + i, 651), 0.07 * (luck(seed + i, 652) - 0.5)];
-    const tall = 0.075 + 0.035 * luck(seed + i, 657);
-    const color = paints[i % paints.length];
-    const edge = (s0, up) => F.at(s0, out + 0.04, y + (up / 0.132) * tall + (tilt * (s0 - s)) / wide);
-    const tip = i % 2 ? 0.09 : 0;
-    const worn = [0, 1, 2, 3].map((k) => mix(color, [0.46, 0.36, 0.25], 0.55 * luck(seed + i * 11 + k, 653) ** 2));
-    const body = [
-      ...tinted([edge(s, 0), edge(s + wide - tip, 0.004), edge(s + wide - tip, 0.132), edge(s, 0.128)], worn, 'timber'),
-      ...tri(edge(s + wide - tip, 0.004), edge(s + wide, 0.066), edge(s + wide - tip, 0.132), coat(color, 'timber')),
-    ];
-    // A brushed wave in another coat, thin where the brush ran dry.
-    const other = paints[(i + 2) % paints.length];
-    const wave = list(10, (k) => {
-      const [p, q] = [k, k + 1].map((j) => s + 0.025 + (j * (wide - 0.1)) / 10);
-      const [u, v] = [k, k + 1].map((j) => tall * (0.38 + 0.18 * Math.sin(j * 1.7 + i)));
-      return quad(F.at(p, out + 0.043, y + u), F.at(q, out + 0.043, y + v), F.at(q, out + 0.043, y + v + 0.012), F.at(p, out + 0.043, y + u + 0.012), coat(other, 'paint'));
-    });
-    return [...body, ...wave, ...F.block(s + wide / 2 - 0.008, s + wide / 2 + 0.008, out + 0.04, out + 0.05, y + tall - 0.01, y + tall + 0.06, coat(STEEL, 'plaster'))];
-  });
-  return [...wall, ...posts, ...glazed, ...entry, ...laths, ...(motif === undefined ? [] : rosette(F, motif, 1.65, 0.48, out + 0.045, light)), ...hung];
+  // The thin post with its arrow boards stacked one over another, a pink thing at its foot and a white slip up beside it.
+  const arrows = post === undefined ? [] : [
+    ...F.block(post - 0.022, post + 0.022, out + 0.02, out + 0.064, -0.05, 2.05, coat([0.16, 0.12, 0.09], 'timber')),
+    ...(light ? [] : [
+      ...[[-0.16, 1.82, 0.36, 0.11, 'blue', -1], [-0.24, 1.6, 0.46, 0.12, 'pink', 1], [-0.17, 1.4, 0.34, 0.1, 'pale', -1], [-0.32, 1.17, 0.64, 0.13, 'dark', 1], [-0.13, 0.94, 0.28, 0.11, 'yellow', -1]]
+        .flatMap(([d, y, ...more], i) => plank(F, [post + d, y, ...more], out + 0.07 + 0.002 * i, seed + i)),
+      ...rod([[...F.at(post, out + 0.13, 0.2), 0.08], [...F.at(post, out + 0.13, 0.46), 0.055], [...F.at(post, out + 0.13, 0.58), 0.022]], 12, coat([0.82, 0.18, 0.38], 'plaster')),
+      ...F.block(post - 0.72, post - 0.52, out + 0.028, out + 0.036, 1.9, 2.14, white),
+    ]),
+  ];
+  const small = light ? [] : cards.flatMap(([s, y, name], i) => plank(F, [s, y, 0.34, 0.13, name], out + 0.04, seed + 20 + i));
+  const brown = coat(PAINTS.brown, 'timber');
+  const box = crate === undefined || light ? [] : [
+    ...F.block(crate, crate + 0.28, out + 0.022, out + 0.04, 1.55, 1.92, coat(shade(PAINTS.brown, 0.6), 'timber')),
+    ...[[0, 0.035, 1.55, 1.92], [0.245, 0.28, 1.55, 1.92], [0, 0.28, 1.55, 1.585], [0, 0.28, 1.885, 1.92]].flatMap(([d0, d1, y0, y1]) => F.block(crate + d0, crate + d1, out + 0.04, out + 0.11, y0, y1, brown)),
+  ];
+  const drawing = sheet === undefined || light ? [] : [
+    ...F.block(sheet, sheet + 0.3, out + 0.026, out + 0.034, 1.02, 1.42, white),
+    // Loose strokes round a ring: a drawing, not writing.
+    ...list(14, (i) => {
+      const ring = (k) => {
+        const [turn, r] = [(k / 14) * Math.PI * 2, 0.07 + 0.035 * luck(seed + (k % 14), 721)];
+        return [sheet + 0.15 + r * Math.cos(turn), 1.22 + r * Math.sin(turn)];
+      };
+      const [[s0, y0], [s1, y1]] = [ring(i), ring(i + 1)];
+      return quad(F.at(s0, out + 0.036, y0), F.at(s1, out + 0.036, y1), F.at(s1, out + 0.036, y1 + 0.009), F.at(s0, out + 0.036, y0 + 0.009), coat([0.2, 0.22, 0.24], 'paint'));
+    }),
+    ...list(9, (i) => {
+      const [s0, y0, s1, y1] = [0, 1].flatMap((k) => [sheet + 0.15 + 0.09 * (luck(seed + i * 2 + k, 722) - 0.5), 1.22 + 0.09 * (luck(seed + i * 2 + k, 723) - 0.5)]);
+      return quad(F.at(s0, out + 0.036, y0), F.at(s1, out + 0.036, y1), F.at(s1, out + 0.036, y1 + 0.007), F.at(s0, out + 0.036, y0 + 0.007), coat([0.3, 0.42, 0.55], 'paint'));
+    }),
+  ];
+  const metering = meter === undefined ? [] : [
+    ...F.block(meter, meter + 0.46, out + 0.022, out + 0.05, 1.05, 1.95, coat([0.42, 0.33, 0.22], 'timber')),
+    ...F.block(meter + 0.08, meter + 0.38, out + 0.05, out + 0.17, 1.3, 1.82, coat([0.8, 0.79, 0.74], 'plaster')),
+    ...F.block(meter + 0.15, meter + 0.31, out + 0.17, out + 0.176, 1.52, 1.68, coat([0.18, 0.22, 0.26], 'glass')),
+    ...(light ? [] : F.bar([[meter + 0.23, out + 0.09, 1.3, 0.018], [meter + 0.23, out + 0.06, 0.6, 0.018], [meter + 0.23, out + 0.05, 0, 0.018]], 6, coat([0.4, 0.4, 0.4], 'plaster'))),
+  ];
+  const opening = hatch === undefined ? [] : [
+    ...F.face(hatch, hatch + 0.85, out + 0.028, 0.06, 0.82, coat([0.05, 0.05, 0.05], 'plaster')),
+    ...[[-0.06, 0, 0, 0.9], [0.85, 0.91, 0, 0.9], [0, 0.85, 0.82, 0.9], [0, 0.85, 0, 0.07]].flatMap(([d0, d1, y0, y1]) => F.block(hatch + d0, hatch + d1, out + 0.02, out + 0.08, y0, y1, coat(shade(color, 0.6), 'timber'))),
+  ];
+  const drum = pot === undefined ? [] : rod([[...F.at(pot, out + 0.26, -0.03), 0.15], [...F.at(pot, out + 0.26, 0.42), 0.21], [...F.at(pot, out + 0.26, 0.6), 0.18], [...F.at(pot, out + 0.26, 0.66), 0.1]], light ? 6 : 18, coat([0.36, 0.07, 0.06], 'plaster'));
+  const tails = brackets.flatMap((s) => [
+    ...F.block(s - 0.04, s + 0.04, 0.03, 0.5, high - 0.12, high - 0.02, white),
+    ...(light ? [] : F.bar([[s, out + 0.03, high - 0.36, 0.022], [s, 0.4, high - 0.11, 0.022]], 4, white)),
+  ]);
+  return [...wall, ...posts, ...glazed, ...entry, ...(rack === undefined ? [] : ladder(F, rack, out, seed, light)), ...arrows, ...small, ...box, ...drawing, ...metering, ...opening, ...drum, ...tails,
+    ...(motif === undefined ? [] : rosette(F, motif, 1.65, 0.5, out + 0.045, light))];
 };
 
 // The eave of the gable of thin corrugated sheet that already roofs the hut: the sheet ends in waves over its edge, and
@@ -327,9 +409,20 @@ const lyingTire = ([x, y, z], color, light) => {
   }));
 };
 
+// A pointed leaf from base, folded along its midrib: turn is the way it grows and lift what it climbs or hangs.
+export const blade = ([x, y, z], turn, long, lift, green) => {
+  const way = (t, side, up) => [x + long * t * Math.cos(turn) - side * Math.sin(turn), y + up, z + long * t * Math.sin(turn) + side * Math.cos(turn)];
+  const [foot, mid, tip] = [way(0, 0, 0), way(0.5, 0, lift * 0.6), way(1, 0, lift * 0.7)];
+  return [-1, 1].flatMap((side) => {
+    const coat = plain(shade(green, side < 0 ? 0.88 : 1.08));
+    const [low, high] = [way(0.28, side * long * 0.2, lift * 0.5 + 0.012), way(0.65, side * long * 0.19, lift * 0.8 + 0.014)];
+    return [...tri(foot, low, mid, coat), ...tri(mid, low, high, coat), ...tri(mid, high, tip, coat)];
+  });
+};
+
 // The raised edge of the hut's ground along the walk: short lengths of cast curb, grass behind them and painted tires
 // planted up.
-const edging = ({ path: [a, b], tires = [], seed = 5, light = false }) => {
+const edging = ({ path: [a, b], tires = [], stack, bushes = [], seed = 5, light = false }) => {
   const F = front(a, b);
   const n = Math.max(1, Math.round(F.long / 1.2));
   const curb = list(n, (i) => F.block((i * F.long) / n + 0.008, ((i + 1) * F.long) / n - 0.008, -0.09, 0.07 + 0.012 * luck(seed + i, 671), -0.05, 0.3 + 0.03 * luck(seed + i, 672), coat(shade([0.62, 0.6, 0.55], 0.85 + 0.25 * luck(seed + i, 673)), 'concrete')));
@@ -342,25 +435,29 @@ const edging = ({ path: [a, b], tires = [], seed = 5, light = false }) => {
     const leaves = list(light ? 8 : 110, (k) => {
       const turn = luck(seed + k, 674 + i) * Math.PI * 2;
       const near = 0.17 * Math.sqrt(luck(seed + k, 675));
-      const y = 0.5 + 0.3 * luck(seed + k, 676 + i);
-      const long = 0.09 + 0.07 * luck(seed + k, 679);
-      const lift = 0.07 - 0.11 * luck(seed + k, 680);
-      const way = (t, side, up) => [x + (near + long * t) * Math.cos(turn) - side * Math.sin(turn), y + up, z + (near + long * t) * Math.sin(turn) + side * Math.cos(turn)];
+      const base = [x + near * Math.cos(turn), 0.5 + 0.3 * luck(seed + k, 676 + i), z + near * Math.sin(turn)];
       const green = shade([0.16, 0.33, 0.1], 0.7 + 0.8 * luck(seed + k, 677));
-      const [foot, mid, tip] = [way(0, 0, 0), way(0.5, 0, lift * 0.6), way(1, 0, lift * 0.7)];
-      return [-1, 1].flatMap((side) => {
-        const blade = plain(shade(green, side < 0 ? 0.88 : 1.08));
-        const [low, high] = [way(0.28, side * long * 0.2, lift * 0.5 + 0.012), way(0.65, side * long * 0.19, lift * 0.8 + 0.014)];
-        return [...tri(foot, low, mid, blade), ...tri(mid, low, high, blade), ...tri(mid, high, tip, blade)];
-      });
+      return blade(base, turn, 0.09 + 0.07 * luck(seed + k, 679), 0.07 - 0.11 * luck(seed + k, 680), green);
     });
     return [...stack, ...leaves];
   });
-  return [...curb, ...soil, ...grass, ...planters];
+  const pile = stack === undefined ? [] : (() => {
+    const [x, , z] = F.at(stack, -0.45, 0);
+    return [0, 1, 2].flatMap((k) => lyingTire([x, 0.34 + k * 0.17, z], k === 1 ? paints[1] : paints[2], light));
+  })();
+  const shrubs = bushes.flatMap((s, i) => {
+    const [x, , z] = F.at(s, -0.5, 0);
+    return list(light ? 14 : 240, (k) => {
+      const turn = luck(seed + k, 731 + i) * Math.PI * 2;
+      const up = luck(seed + k, 732 + i);
+      const near = (0.08 + 0.2 * Math.sin(up * Math.PI * 0.9)) * Math.sqrt(luck(seed + k, 733));
+      return blade([x + near * Math.cos(turn), 0.26 + 0.7 * up, z + near * Math.sin(turn)], turn, 0.08 + 0.08 * luck(seed + k, 734), 0.06 - 0.1 * luck(seed + k, 735), shade([0.15, 0.31, 0.1], 0.65 + 0.8 * luck(seed + k, 736)));
+    });
+  });
+  return [...curb, ...soil, ...grass, ...planters, ...pile, ...shrubs];
 };
 
-// The porch at the end of the hut, under the same roof: posts and a rail along the street, across its end and along the
-// sea side. deep is from the street's line to the sea's, toward the right of the walk from a to b.
+// The porch at the end of the hut: posts along the street, across its end and along the sea side, a rail on the last two. deep is from the street's line to the sea's, toward the right of the walk from a to b.
 const hutporch = ({ path: [a, b], deep = 4.6, tall = 2.55, seed = 1, light = false }) => {
   const F = front(a, b);
   const L = F.long;
@@ -372,14 +469,41 @@ const hutporch = ({ path: [a, b], deep = 4.6, tall = 2.55, seed = 1, light = fal
   ]);
   const beam = coat(shade(white, 0.86), 'timber');
   const beams = [F.block(0, L, -0.12, -0.04, tall - 0.02, tall + 0.1, beam), F.block(0, L, -deep + 0.04, -deep + 0.12, tall - 0.02, tall + 0.1, beam), F.block(L - 0.12, L - 0.04, -deep + 0.08, -0.08, tall - 0.02, tall + 0.1, beam)].flat();
-  const wood = coat([0.3, 0.22, 0.15], 'timber');
-  // The rail leaves the street side open by the hut, where one steps in.
+  const wood = coat(shade(white, 0.8), 'timber');
+  // The street side stays open, where one steps in.
   const rails = light ? [] : [
-    ...F.block(L / 2, L - 0.08, -0.11, -0.05, 0.86, 0.93, wood), ...F.block(L - 0.11, L - 0.05, -deep + 0.08, -0.08, 0.86, 0.93, wood), ...F.block(0.08, L - 0.08, -deep + 0.05, -deep + 0.11, 0.86, 0.93, wood),
-    ...list(5, (i) => F.block(L / 2 + ((i + 1) * (L / 2)) / 6 - 0.02, L / 2 + ((i + 1) * (L / 2)) / 6 + 0.02, -0.1, -0.06, 0, 0.86, wood)),
+    ...F.block(L - 0.11, L - 0.05, -deep + 0.08, -0.08, 0.86, 0.93, wood), ...F.block(0.08, L - 0.08, -deep + 0.05, -deep + 0.11, 0.86, 0.93, wood),
     ...list(8, (i) => F.block(((i + 1) * L) / 9 - 0.02, ((i + 1) * L) / 9 + 0.02, -deep + 0.06, -deep + 0.1, 0, 0.86, wood)),
   ];
   return [...posts, ...beams, ...rails];
+};
+
+// A round table of the kind set out under a porch, on a foot.
+const cafetable = ({ path: [[x, z]], color = [0.68, 0.08, 0.06], light = false }) => {
+  const paint = coat(color, 'timber');
+  const sides = light ? 6 : 24;
+  return [
+    ...rod([[x, 0.69, z, 0.42], [x, 0.73, z, 0.42]], sides, paint),
+    ...list(sides, (k) => {
+      const rim = (j) => [x + 0.42 * Math.cos((j / sides) * Math.PI * 2), 0.73, z + 0.42 * Math.sin((j / sides) * Math.PI * 2)];
+      return tri([x, 0.73, z], rim(k), rim(k + 1), paint);
+    }),
+    ...rod([[x, 0, z, 0.035], [x, 0.69, z, 0.035]], light ? 4 : 10, paint),
+    ...rod([[x, -0.05, z, 0.24], [x, 0.04, z, 0.2]], sides, paint),
+  ];
+};
+
+// A low bench of painted boards on two feet.
+const lowbench = ({ path: [a, b], color = [0.12, 0.4, 0.46], light = false }) => {
+  const F = front(a, b);
+  const paint = coat(color, 'timber');
+  return [
+    ...list(light ? 1 : 3, (i) => {
+      const wide = 0.36 / (light ? 1 : 3);
+      return F.block(0, F.long, -0.18 + i * wide + 0.004, -0.18 + (i + 1) * wide - 0.004, 0.4, 0.45, paint);
+    }),
+    ...[0.1, F.long - 0.18].flatMap((s) => F.block(s, s + 0.08, -0.15, 0.15, -0.05, 0.4, coat(shade(color, 0.75), 'timber'))),
+  ];
 };
 
 // The street's poles and their wires as detail.js makes them; from afar a pole is its shaft and two arms, and of the
@@ -400,5 +524,5 @@ const yardpole = (item) => {
 };
 const lines = (item) => DETAIL.wiring(item.light ? { ...item, strands: 8 } : item);
 
-export const BOATYARD = { tinwall, plasterwall, leanto, benches, boardwall, fringe, edging, hutporch, yardpole, lines };
+export const BOATYARD = { tinwall, plasterwall, leanto, benches, boardwall, fringe, edging, hutporch, cafetable, lowbench, yardpole, lines };
 export const BOATYARD_LIGHTENS = Object.keys(BOATYARD);
