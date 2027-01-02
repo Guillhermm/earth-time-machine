@@ -13,7 +13,7 @@ const RUST = [0.4, 0.24, 0.13];
 const GRIME = [0.33, 0.3, 0.26];
 
 // Gives a quad's corners the normals of the surface it stands for, so that it is lit as that and not as two flat pieces.
-const rounded = (made, normals) => {
+export const rounded = (made, normals) => {
   [0, 1, 2, 0, 2, 3].forEach((corner, v) => {
     const at = v * 10 + 3;
     const way = Math.sign(made[at] * normals[corner][0] + made[at + 1] * normals[corner][1] + made[at + 2] * normals[corner][2]) || 1;
@@ -21,7 +21,7 @@ const rounded = (made, normals) => {
   });
   return made;
 };
-const unit = (v) => {
+export const unit = (v) => {
   const long = Math.hypot(...v) || 1;
   return v.map((k) => k / long);
 };
@@ -230,8 +230,18 @@ const rear = ({ path: [a, b], color = [0.72, 0.62, 0.55], seed = 1, light = fals
       ...[0.6, 1.7, 2.8].flatMap((y) => F.block(s - 0.07, s + 0.07, 0.03, 0.155, y, y + 0.035, coat([0.25, 0.25, 0.26], 'concrete'))),
     ];
   }).flat();
-  // Roofed to the eave, so the top of the wall is its full height under the sheets.
-  return [...render(F, 3.16, 0.04, color, seed, light), ...windows, ...pipes];
+  // A coping cast in lengths, standing out past the render, with the drip under its lip in shadow.
+  const run = light ? F.long : 1.2;
+  const coping = Array.from({ length: Math.ceil(F.long / run) }, (_, i) => {
+    const [s0, s1] = [i * run, Math.min(F.long, (i + 1) * run) - (light ? 0 : 0.007)];
+    const sit = 0.008 * luck(seed + i, 523);
+    const cast = coat(shade([0.6, 0.57, 0.52], 0.86 + 0.22 * luck(seed + i, 524)), 'plaster');
+    return [
+      ...F.block(s0, s1, -0.04, 0.125, 3.15 + sit, 3.23 + sit, cast),
+      ...(light ? [] : F.block(s0, s1, 0.095, 0.11, 3.132 + sit, 3.15 + sit, coat([0.3, 0.28, 0.25], 'plaster'))),
+    ];
+  }).flat();
+  return [...render(F, 3.16, 0.04, color, seed, light), ...coping, ...windows, ...pipes];
 };
 
 // One stone standing proud of a pillar, knocked out of round and lit as a round thing.
@@ -297,7 +307,8 @@ const gateway = ({ path: [a, b], seed = 3, light = false }) => {
     ...F.bar([[0.18, 0.25, 1.6, 0.032], [0.18, 0.25, 1.66, 0.028]], 10, coat([0.22, 0.22, 0.23], 'plaster')),
     ...[2.2, 2.9].flatMap((y) => F.block(0.15, 0.21, 0.2, 0.275, y, y + 0.03, coat([0.25, 0.25, 0.26], 'plaster'))),
   ];
-  const pillars = [...column(F, 0.45, 1.05, -0.2, 0.2, 4.5, seed, light), ...column(F, 3.05, 3.55, -0.2, 0.2, 3.6, seed + 9, light)];
+  // The near one starts against the post, so that no sliver of sky shows between them.
+  const pillars = [...column(F, 0.29, 1.05, -0.2, 0.2, 4.5, seed, light), ...column(F, 3.05, 3.55, -0.2, 0.2, 3.6, seed + 9, light)];
   const planks = Array.from({ length: light ? 1 : 13 }, (_, i) => {
     const wide = 2 / (light ? 1 : 13);
     const [p, top] = [1.05 + i * wide, 1.8 + 0.12 * luck(seed + i, 541)];

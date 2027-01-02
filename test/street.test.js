@@ -482,7 +482,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
 });
 
 test('no tree, palm or pole of any street stands on the asphalt of a road of the map', () => {
-  const planted = ['almonds', 'bowers', 'coconut', 'slim', 'palms', 'poles'];
+  const planted = ['almonds', 'bowers', 'coconut', 'slim', 'palms', 'poles', 'mast'];
   const on = streets.flatMap((s) => s.items.filter((i) => planted.includes(i.kind)).flatMap((i) => i.path
     .filter(([a, b]) => onto([s.x + a, 0, s.z + b], 0)).map(([a, b]) => `${s.id} ${i.kind} ${a.toFixed(1)},${b.toFixed(1)} at ${(s.x + a).toFixed(1)},${(s.z + b).toFixed(1)}`)));
   assert.deepEqual(on, []);
