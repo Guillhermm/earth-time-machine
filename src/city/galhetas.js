@@ -325,7 +325,7 @@ const folded = (foot, way, side, long, wide, fold, paint) => {
   const mid = at(0.45, 0);
   return [...tri(foot, at(0.4, 1), mid, paint), ...tri(mid, at(0.4, 1), tip, paint), ...tri(foot, mid, at(0.4, -1), shade(paint.slice(0, 3), 0.82).concat(0)), ...tri(mid, tip, at(0.4, -1), shade(paint.slice(0, 3), 0.82).concat(0))];
 };
-const aim = (turn, rise) => [Math.cos(turn) * Math.cos(rise), Math.sin(rise), Math.sin(turn) * Math.cos(rise)];
+export const aim = (turn, rise) => [Math.cos(turn) * Math.cos(rise), Math.sin(rise), Math.sin(turn) * Math.cos(rise)];
 
 // A clump of red cordylines: ringed canes, each under a head of long folded leaves, the young ones upright and red, the
 // old ones hanging and going to green and brown.
@@ -360,7 +360,7 @@ const cordyline = ({ path: [[x, z]], tall = 4.2, seed = 12, light = false }) => 
 });
 
 // A leaf with a rounded outline, cupped along its midrib and turned to face a way of its own.
-const leaflet = (foot, way, side, long, wide, paint) => {
+export const leaflet = (foot, way, side, long, wide, paint) => {
   const at = (t, out) => [0, 1, 2].map((k) => foot[k] + way[k] * long * t + side[k] * wide * out - (k === 1 ? 0.22 * wide * Math.abs(out) : 0));
   const half = shade(paint.slice(0, 3), 0.86).concat(0);
   const tip = at(1, 0);

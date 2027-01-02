@@ -318,7 +318,8 @@ export const steelLeaf = (F, s0, s1, out, low, high, color, seed, light = false,
   // Across one rib: the pan, the slope up, the flat crest and the slope down.
   const profile = [[0, 0], [0.34, 0], [0.48, 0.05], [0.8, 0.05], [0.94, 0]];
   const across = light ? [[s0, 0.02], [s1, 0.02]] : [...many(ribs, (i) => profile.map(([at, up]) => [s0 + (i + at) * wide, up])), [s1, 0]];
-  const up = light ? [low, high] : [...steps(low, 2, 0.18, [low + 0.07]), ...steps(2.4, high, 0.45)];
+  // The rows at 2 m and 2.4 m are for tall leaves: a lower one ends at its own top.
+  const up = light ? [low, high] : [...new Set([...steps(low, 2, 0.18, [low + 0.07]), ...steps(2.4, high, 0.45)].map((y) => Math.min(y, high)))];
   const knocks = Array.from({ length: 5 }, (_, k) => [s0 + luck(seed + k, 101) * (s1 - s0), low + 0.3 + 1.3 * luck(seed + k, 102), 0.11 + 0.2 * luck(seed + k, 103), 0.02 + 0.03 * luck(seed + k, 104)]);
   const dent = (s, y) => (light ? 0 : knocks.reduce((sum, [ks, ky, r, deep]) => sum + deep * Math.max(0, 1 - Math.hypot(s - ks, (y - ky) * 1.4) / r) ** 2, 0));
   const tone = (s, y, proud) => {

@@ -179,18 +179,22 @@ const garages = ({ path: [a, b], color = [0.3, 0.2, 0.18], bays = ['roll'], seed
 
 // An old rendered wall of blocks: its tone wanders over meters, the courses of the blocks show faintly through and damp
 // climbs from the foot. Its role is that of plaster under an eave, so the shader draws the runs down from its top.
-export const render = (F, high, out, color, seed, light) => {
+// from is how far along a longer wall this length begins, so that its courses and weather run on from the one before.
+export const render = (F, high, out, color, seed, light, { from = 0, ends: closed = true } = {}) => {
   const course = 0.2;
   const levels = light ? [-0.1, 0.5, 1.4, high] : [-0.1, ...Array.from({ length: Math.floor(high / course) }, (_, j) => [0.014, 0.045, 0.184].map((d) => j * course + d)).flat(), high];
-  const stops = light ? Array.from({ length: Math.ceil(F.long / 1.4) }, (_, i) => i * 1.4) : Array.from({ length: Math.ceil(F.long / 0.2) }, (_, i) => [0, 0.03, 0.17].map((d) => i * 0.2 + d)).flat();
-  const along = [...stops.filter((s) => s < F.long - 0.001), F.long];
+  const step = light ? 1.4 : 0.2;
+  const first = Math.floor(from / step);
+  const stops = Array.from({ length: Math.ceil((from + F.long) / step) - first }, (_, i) => (light ? [0] : [0, 0.03, 0.17]).map((d) => (first + i) * step + d - from)).flat();
+  const along = [0, ...stops.filter((s) => s > 0.001 && s < F.long - 0.001), F.long];
   const joint = (s, y) => {
     const row = Math.floor(y / course + 1e-6);
     const bed = ramp(0.026, 0.008, Math.abs(y - row * course - 0.014));
     const head = ramp(0.03, 0.005, Math.abs(((s + (row % 2) * 0.2) % 0.4) - 0.2));
     return Math.max(bed, head);
   };
-  const tone = ([s, y]) => {
+  const tone = ([at, y]) => {
+    const s = at + from;
     const seam = light ? 0 : joint(s, y) * ramp(0.38, 0.75, drift(s * 1.1, y * 1.4 + seed));
     const wander = 0.84 + 0.2 * drift(s * 0.45 + seed, y * 0.6) + 0.12 * drift(s * 2.1, y * 2.4 + seed) + 0.1 * drift(s * 9, y * 9);
     const damp = ramp(0.35 + 0.75 * drift(s * 0.8, seed + 2) ** 2 + 0.2 * drift(s * 4, y * 3), 0, y);
@@ -207,7 +211,7 @@ export const render = (F, high, out, color, seed, light) => {
     return made;
   };
   const face = along.slice(1).flatMap((s1, i) => levels.slice(1).flatMap((y1, j) => panel([[along[i], levels[j]], [s1, levels[j]], [s1, y1], [along[i], y1]])));
-  const ends = [0, F.long].flatMap((e) => quad(F.at(e, out - 0.035, -0.1), F.at(e, out + 0.006, -0.1), F.at(e, out + 0.006, high), F.at(e, out - 0.035, high), coat(shade(color, 0.85), 'plaster')));
+  const ends = (closed ? [0, F.long] : []).flatMap((e) => quad(F.at(e, out - 0.035, -0.1), F.at(e, out + 0.006, -0.1), F.at(e, out + 0.006, high), F.at(e, out - 0.035, high), coat(shade(color, 0.85), 'plaster')));
   return [...face, ...ends];
 };
 

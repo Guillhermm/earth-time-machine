@@ -1,10 +1,11 @@
 // The fences and garden walls along the seafront road. Every piece is made on both faces and closed at its ends, since a
 // passer sees it from either side. path runs along the middle of the fence.
 import { coat, front, luck, shade, tinted } from './detail.js';
+import { aim, leaflet } from './galhetas.js';
 import { drift, mix, ramp, steelLeaf, toneOf, washed } from './lane.js';
 import { blade, script } from './boatyard.js';
 import { coping, render } from './seafront.js';
-import { quad, rod } from './shapes.js';
+import { plain, quad, rod } from './shapes.js';
 
 const DUST = [0.47, 0.42, 0.33];
 const list = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
@@ -12,25 +13,56 @@ const list = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 // The two faces of a line: each is a front whose out is its own side.
 const faces = (a, b) => [front(a, b), front(b, a)];
 
-// A creeper that has come over the top in places: woody stems and leaves hanging down either face.
+// A creeper come over the top from behind, in clumps with bare wall between them: a mound of leaves on the crest and
+// bent stems of uneven length that hang down either face, their leaves hanging with them.
 const creeper = (F, high, thick, seed, light) => {
   if (light) return [];
-  return list(Math.floor(F.long / 0.22), (i) => {
-    const s = i * 0.22 + 0.2 * luck(seed + i, 701);
-    const lush = ramp(0.45, 0.8, drift(s * 0.55 + seed, seed));
-    // A thin patch reads as bare sticks on the wall, so it is left out.
-    if (lush <= 0.3) return [];
-    const hang = 0.15 + 0.75 * lush * luck(seed + i, 702);
-    const side = luck(seed + i, 703) < 0.5 ? -1 : 1;
-    const stem = F.bar([[s, 0, high + 0.06, 0.012], [s + 0.06, side * (thick / 2 + 0.04), high - 0.05, 0.008], [s + 0.1 * (luck(seed + i, 704) - 0.5), side * (thick / 2 + 0.035), high - hang, 0.004]], 4, coat([0.22, 0.18, 0.12], 'timber'));
-    const leaves = list(Math.round(34 + 60 * lush), (k) => {
-      const t = luck(seed + i * 53 + k, 705);
-      const across = (t < 0.3 ? (luck(seed + i + k, 706) - 0.5) * (thick + 0.2) : side * (thick / 2 + 0.03 + 0.1 * luck(seed + i + k, 707)));
-      const y = t < 0.3 ? high + 0.04 + 0.22 * lush * luck(seed + i + k, 708) : high - hang * (t - 0.3) / 0.7;
-      const green = shade([0.17, 0.32, 0.1], 0.65 + 0.85 * luck(seed + i + k, 709));
-      return blade(F.at(s + 0.3 * (luck(seed + i * 7 + k, 710) - 0.5), across, y), luck(seed + i + k, 711) * Math.PI * 2, 0.07 + 0.07 * luck(seed + k, 712), -0.06 * luck(seed + i + k, 713), green);
+  const [x0, , z0] = F.at(0, 0, 0);
+  const [x1, , z1] = F.at(1, 0, 0);
+  const along = [x1 - x0, z1 - z0];
+  const normal = [along[1], -along[0]];
+  const turned = (a, n) => Math.atan2(along[1] * a + normal[1] * n, along[0] * a + normal[0] * n);
+  const leaf = (foot, n, rise, turn) => {
+    const size = 0.05 + 0.08 * luck(n, 716);
+    const green = shade([0.17, 0.32, 0.1], 0.65 + 0.85 * luck(n, 709));
+    return leaflet(foot, aim(turn, rise), aim(turn + Math.PI / 2, (luck(n, 718) - 0.5) * 1.1), size, size * 0.44, plain(green));
+  };
+  return list(Math.ceil(F.long / 0.8), (i) => {
+    const lush = ramp(0.35, 0.72, drift((i * 0.8) * 0.6 + seed, seed));
+    if (lush <= 0.05) return [];
+    const n = seed * 131 + i * 997;
+    const middle = Math.min(F.long - 0.2, Math.max(0.2, i * 0.8 + 0.6 * luck(n, 1)));
+    const within = (s) => Math.min(F.long, Math.max(0, s));
+    const mound = list(Math.round(50 + 90 * lush), (k) => {
+      const m = n + k * 7;
+      const off = luck(m, 2) + luck(m, 3) - 1;
+      const foot = F.at(within(middle + 0.55 * off), (luck(m, 4) - 0.5) * (thick + 0.22), high + 0.03 + 0.24 * lush * (1 - Math.abs(off)) * luck(m, 5));
+      return leaf(foot, m, -0.7 + 1.1 * luck(m, 6), luck(m, 7) * Math.PI * 2);
     });
-    return [...stem, ...leaves];
+    const trails = list(Math.round(3 + 7 * lush), (t) => {
+      const m = n + t * 53;
+      const side = luck(m, 8) < 0.5 ? -1 : 1;
+      const drop = 0.14 + 0.85 * lush * luck(m, 9) ** 1.6;
+      let s = middle + 0.75 * (luck(m, 10) - 0.5);
+      const points = [[within(s), 0, high + 0.06], [within(s), side * (thick / 2 + 0.05), high + 0.01]];
+      for (let k = 1; k <= 4; k++) {
+        s += 0.15 * (luck(m + k, 11) - 0.5);
+        points.push([within(s), side * (thick / 2 + 0.035 + 0.06 * luck(m + k, 12)), high - (drop * (k + 0.5 * (luck(m + k, 13) - 0.5))) / 4]);
+      }
+      const stem = F.bar(points.map(([a, out, up], k) => [a, out, up, 0.006 - 0.0007 * k]), 4, coat([0.22, 0.18, 0.12], 'timber'));
+      const count = Math.round(5 + drop * 26);
+      const leaves = list(count, (k) => {
+        const l = m * 3 + k;
+        const at = ((k + luck(l, 14)) / count) * (points.length - 1);
+        const p = Math.min(points.length - 2, Math.floor(at));
+        const [a, out, up] = points[p].map((v, q) => v + (points[p + 1][q] - v) * (at - p));
+        // Each leaf stands off its stem on a stalk of its own, so that no trail reads as beads on a string.
+        const foot = F.at(a + 0.1 * (luck(l, 17) - 0.5), out + side * 0.05 * luck(l, 19), up + 0.07 * (luck(l, 20) - 0.5));
+        return leaf(foot, l, -1.35 + 1.3 * luck(l, 15), turned((luck(l, 16) - 0.5) * 2.6, side * 0.5));
+      });
+      return [...stem, ...leaves];
+    });
+    return [...mound, ...trails];
   });
 };
 
@@ -79,9 +111,8 @@ const paling = ({ path: [a, b], high = 1.9, color = [0.52, 0.5, 0.46], seed = 1,
 // coping caps it, unless cap is false: then the paint goes over a top that is not quite level. pale is a stretch painted
 // another color, [from, to, color], which the shader marks with upright grime; runs are pale ones near the foot of the whole
 // wall; piers stiffens it every few meters.
-const gardenwall = ({ path: [a, b], high = 2.1, color, pale, cap = true, runs = false, piers = false, seed = 1, light = false }) => {
+const gardenwall = ({ path: [a, b], high = 2.1, thick = 0.17, color, pale, cap = true, runs = false, piers = false, seed = 1, light = false }) => {
   const [F, back] = faces(a, b);
-  const thick = 0.17;
   const top = (s) => (cap || light ? high : high + 0.03 * (drift(s * 1.4 + seed, seed) - 0.5) + 0.008 * (drift(s * 6, seed + 3) - 0.5));
   const side = (G, n, turned) => {
     const own = toneOf(color, { high: () => high, seed: seed + n, foot: 0.8, top: 0.5 });
@@ -142,7 +173,7 @@ const banner = ({ path: [a, b], low = 0.95, high = 1.85, out = 0.1, seed = 1, li
     return tinted(corners.map(([s, y]) => F.at(s, billow(s, y), y)), corners.map(([s, y]) => shade([0.84, 0.85, 0.83], 0.92 + 0.12 * drift(s * 3 + seed, y * 4))), 'plaster');
   }));
   if (light) return cloth;
-  const on = (s, y, lift = 0) => F.at(s, billow(s, y) + 0.003 + lift, y);
+  const on = (s, y, lift = 0) => F.at(s, billow(s, y) + 0.008 + lift, y);
   // In small pieces, so that it bends with the cloth and the ripple never comes through it.
   const patch = (s0, s1, y0, y1, color, lift = 0) => {
     const [nx, ny] = [Math.ceil((s1 - s0) / 0.07), Math.ceil((y1 - y0) / 0.07)];
@@ -164,28 +195,28 @@ const banner = ({ path: [a, b], low = 0.95, high = 1.85, out = 0.1, seed = 1, li
       const rim = (n) => {
         const turn = (n / 18) * Math.PI * 2;
         const reach = r * (h ? 0.65 : 1) * (0.85 + 0.3 * luck(seed * 31 + i * 19 + h * 7 + (n % 18), 741));
-        return on(x + reach * Math.cos(turn), y + reach * 0.7 * Math.sin(turn), 0.002 + 0.0005 * h);
+        return on(x + reach * Math.cos(turn), y + reach * 0.7 * Math.sin(turn), 0.006 + 0.004 * h);
       };
-      const center = on(x, y, 0.004 + 0.0005 * h);
+      const center = on(x, y, 0.008 + 0.004 * h);
       return list(18, (k) => tinted([center, rim(k), rim(k + 1), center], [lit, ground, ground, lit], 'paint'));
     });
     return [...patch(s + 0.012, s + wide - 0.012, low + tall * 0.07, low + tall * 0.5, ground), ...heap];
   });
-  const heading = script((d, y) => on(d, low + tall * 0.54 + y, 0.002), 0.14, long - 0.14, tall * 0.34, seed, coat([0.14, 0.3, 0.52], 'paint'));
+  const heading = script((d, y) => on(d, low + tall * 0.54 + y, 0.006), 0.14, long - 0.14, tall * 0.34, seed, coat([0.14, 0.3, 0.52], 'paint'));
   const rule = patch(0.06, long - 0.06, low + tall * 0.53, low + tall * 0.555, [0.2, 0.42, 0.62]);
-  const ties = [[0.025, low + 0.03], [long - 0.045, low + 0.03], [0.025, high - 0.05], [long - 0.045, high - 0.05]].flatMap(([s, y]) => patch(s, s + 0.02, y, y + 0.02, [0.3, 0.3, 0.3], 0.004));
+  const ties = [[0.025, low + 0.03], [long - 0.045, low + 0.03], [0.025, high - 0.05], [long - 0.045, high - 0.05]].flatMap(([s, y]) => patch(s, s + 0.02, y, y + 0.02, [0.3, 0.3, 0.3], 0.02));
   return [...cloth, ...pictures.flat(), ...heading, ...rule, ...ties];
 };
 
 // A board on two leaning leaves, hinged at the top, set out on the walk: painted with rounds and brushwork that say nothing.
-const standee = ({ path: [a, b], seed = 1, light = false }) => {
+const standee = ({ path: [a, b], floor = 0, seed = 1, light = false }) => {
   const F = front(a, b);
   const [wide, tall, spread] = [F.long, 1.05, 0.26];
   const leaf = (way) => {
-    const at = (s, y, lift = 0) => F.at(s, way * (spread * (1 - y / tall) + lift), y);
+    const at = (s, y, lift = 0) => F.at(s, way * (spread * (1 - y / tall) + lift), floor + y);
     const patch = (s0, s1, y0, y1, color, lift = 0) => quad(at(s0, y0, lift), at(s1, y0, lift), at(s1, y1, lift), at(s0, y1, lift), coat(color, 'paint'));
     const frame = coat([0.2, 0.18, 0.16], 'timber');
-    const legs = [0, wide - 0.035].flatMap((s) => F.bar([[s + 0.017, way * spread, 0, 0.016], [s + 0.017, 0, tall, 0.016]], 6, frame));
+    const legs = [0, wide - 0.035].flatMap((s) => F.bar([[s + 0.017, way * spread, floor, 0.016], [s + 0.017, 0, floor + tall, 0.016]], 6, frame));
     const sheet = [...patch(0.035, wide - 0.035, 0.18, 0.56, [0.88, 0.72, 0.16]), ...patch(0.035, wide - 0.035, 0.56, tall - 0.02, [0.86, 0.85, 0.8])];
     if (light) return [...sheet, ...legs];
     const round = (s, y, r, color) => list(14, (k) => {
@@ -199,38 +230,49 @@ const standee = ({ path: [a, b], seed = 1, light = false }) => {
       ...round(wide * 0.3, 0.3, 0.085, [0.6, 0.3, 0.12]), ...round(wide * 0.68, 0.66, 0.08, [0.7, 0.42, 0.14]),
     ];
   };
-  return [...leaf(1), ...leaf(-1), ...F.block(0, wide, -0.02, 0.02, tall - 0.02, tall + 0.015, coat([0.2, 0.18, 0.16], 'timber'))];
+  return [...leaf(1), ...leaf(-1), ...F.block(0, wide, -0.02, 0.02, floor + tall - 0.02, floor + tall + 0.015, coat([0.2, 0.18, 0.16], 'timber'))];
 };
 
 // The way in between two lengths of wall: a white faced post, a low step, a potted plant and the painted front set back
 // behind them with its door.
-const entrance = ({ path: [a, b], color, high = 2.6, deep = 1.5, seed = 1, light = false }) => {
+const entrance = ({ path: [a, b], color, high = 2.6, deep = 1.5, floor = 0, seed = 1, light = false }) => {
   const F = front(a, b);
   const L = F.long;
   const paint = coat(color, 'plaster');
   const door = [L * 0.25, L * 0.25 + 0.95];
-  const rear = front(...[0, L].map((s) => { const [x, , z] = F.at(s, -deep, 0); return [x, z]; }));
+  const line = (out) => [0, L].map((s) => { const [x, , z] = F.at(s, out, 0); return [x, z]; });
+  const thick = 0.17;
+  const rear = front(...line(-deep));
+  // The same wall seen from the yard, where distances run the other way.
+  const yard = front(...line(-deep - thick).reverse());
   const tone = toneOf(color, { high: () => high, seed, foot: 0.8, top: 0.5 });
-  const behind = washed(rear, 0, () => high, tone, { holes: [{ s: door[0], wide: door[1] - door[0], low: 0.15, high: 2.25 }], step: light ? 2 : 0.25, rise: light ? 1.2 : 0.2, low: -0.1, kind: 'plaster' });
-  const sides = [0.01, L - 0.01].flatMap((s) => quad(F.at(s, -deep, -0.1), F.at(s, -0.08, -0.1), F.at(s, -0.08, high - 0.3), F.at(s, -deep, high - 0.3), coat(shade(color, 0.8), 'plaster')));
-  const dark = quad(F.at(door[0], -deep - 0.12, 0.15), F.at(door[1], -deep - 0.12, 0.15), F.at(door[1], -deep - 0.12, 2.25), F.at(door[0], -deep - 0.12, 2.25), coat([0.08, 0.06, 0.05], 'plaster'));
+  const [sill, head] = [floor + 0.15, floor + 2.25];
+  const pierced = (G, s) => washed(G, 0, () => high, tone, { holes: [{ s, wide: door[1] - door[0], low: sill, high: head }], step: light ? 2 : 0.25, rise: light ? 1.2 : 0.2, low: -0.1, kind: 'plaster' });
+  const cap = coat(shade(color, 0.96), 'plaster');
+  const behind = [
+    ...pierced(rear, door[0]), ...pierced(yard, L - door[1]),
+    ...quad(F.at(0, -deep - thick, high), F.at(L, -deep - thick, high), F.at(L, -deep, high), F.at(0, -deep, high), cap),
+    ...[0, L].flatMap((s) => quad(F.at(s, -deep - thick, -0.1), F.at(s, -deep, -0.1), F.at(s, -deep, high), F.at(s, -deep - thick, high), coat(shade(color, 0.85), 'plaster'))),
+  ];
+  const sides = [0.005, L - 0.125].flatMap((s) => F.block(s, s + 0.12, -deep, -0.09, -0.1, high - 0.3, coat(shade(color, 0.8), 'plaster')));
+  const dark = quad(F.at(door[0], -deep - 0.12, sill), F.at(door[1], -deep - 0.12, sill), F.at(door[1], -deep - 0.12, head), F.at(door[0], -deep - 0.12, head), coat([0.08, 0.06, 0.05], 'plaster'));
   const wood = coat([0.3, 0.17, 0.1], 'timber');
-  const jambs = [[door[0] - 0.06, door[0], 0.15, 2.3], [door[1], door[1] + 0.06, 0.15, 2.3], [door[0], door[1], 2.25, 2.31]].flatMap(([s0, s1, y0, y1]) => F.block(s0, s1, -deep - 0.12, -deep + 0.04, y0, y1, wood));
+  const jambs = [[door[0] - 0.06, door[0], sill, head + 0.05], [door[1], door[1] + 0.06, sill, head + 0.05], [door[0], door[1], head, head + 0.06]].flatMap(([s0, s1, y0, y1]) => F.block(s0, s1, -deep - 0.12, -deep + 0.04, y0, y1, wood));
   const post = [
     ...F.block(L - 0.3, L, -0.16, 0.1, -0.05, 2.02, paint),
     ...F.block(L - 0.25, L - 0.05, 0.1, 0.114, 0.08, 1.9, coat([0.84, 0.83, 0.79], 'plaster')),
   ];
   const step = [
-    ...F.block(0, L - 0.3, -0.55, 0.14, -0.05, 0.15, coat(shade(color, 0.72), 'concrete')),
-    ...F.block(0, L, -deep, -0.55, -0.05, 0.16, coat([0.56, 0.53, 0.48], 'concrete')),
+    ...F.block(0, L - 0.3, -0.55, 0.14, -0.05, sill, coat(shade(color, 0.72), 'concrete')),
+    ...F.block(0, L, -deep, -0.55, -0.05, sill + 0.01, coat([0.56, 0.53, 0.48], 'concrete')),
   ];
   if (light) return [...behind, ...sides, ...dark, ...post, ...step];
   const [x, , z] = F.at(L - 0.65, -0.35, 0);
-  const pot = rod([[x, 0.15, z, 0.12], [x, 0.43, z, 0.17]], 14, coat([0.24, 0.24, 0.26], 'plaster'));
+  const pot = rod([[x, sill, z, 0.12], [x, floor + 0.43, z, 0.17]], 14, coat([0.24, 0.24, 0.26], 'plaster'));
   const plant = list(90, (k) => {
     const turn = luck(seed + k, 751) * Math.PI * 2;
     const near = 0.12 * Math.sqrt(luck(seed + k, 752));
-    return blade([x + near * Math.cos(turn), 0.42 + 0.38 * luck(seed + k, 753), z + near * Math.sin(turn)], turn, 0.09 + 0.1 * luck(seed + k, 754), 0.08 - 0.12 * luck(seed + k, 755), shade([0.17, 0.34, 0.11], 0.65 + 0.8 * luck(seed + k, 756)));
+    return blade([x + near * Math.cos(turn), floor + 0.42 + 0.38 * luck(seed + k, 753), z + near * Math.sin(turn)], turn, 0.09 + 0.1 * luck(seed + k, 754), 0.08 - 0.12 * luck(seed + k, 755), shade([0.17, 0.34, 0.11], 0.65 + 0.8 * luck(seed + k, 756)));
   });
   return [...behind, ...sides, ...dark, ...jambs, ...post, ...step, ...pot, ...plant];
 };
@@ -251,13 +293,71 @@ const wallbox = ({ path: [a, b], out = 0.085, light = false }) => {
   ];
 };
 
-// A wall of old rendered block, gray with weather, under the same coping, the creeper over it.
-const blockwall = ({ path: [a, b], high = 2.1, color = [0.6, 0.58, 0.54], seed = 1, light = false }) => {
-  const [F, back] = faces(a, b);
+// A wall of old rendered block, gray with weather, under the same coping, the creeper over it. Its path may bend: the
+// faces and the coping are mitered there and run on, with no end shown.
+const blockwall = ({ path, high = 2.1, color = [0.6, 0.58, 0.54], seed = 1, light = false }) => {
   const thick = 0.17;
-  const ends = [0, F.long].flatMap((s) => quad(F.at(s, -thick / 2, -0.1), F.at(s, thick / 2, -0.1), F.at(s, thick / 2, high), F.at(s, -thick / 2, high), coat(shade(color, 0.85), 'plaster')));
-  return [...render(F, high, thick / 2, color, seed, light), ...render(back, high, thick / 2, color, seed + 11, light), ...ends,
-    ...coping(F, high - 0.01, -thick / 2 - 0.035, thick / 2 + 0.035, seed, light), ...creeper(F, high + 0.07, thick, seed + 3, light)];
+  const runs = path.slice(1).map((b, i) => front(path[i], b));
+  // A front's street side, as a step in the ground plane.
+  const normal = (F) => { const [x0, , z0] = F.at(0, 0, 0); const [x1, , z1] = F.at(0, 1, 0); return [x1 - x0, z1 - z0]; };
+  const miters = path.map((_, i) => {
+    const [p, q] = [normal(runs[Math.max(0, i - 1)]), normal(runs[Math.min(runs.length - 1, i)])];
+    const k = 1 + p[0] * q[0] + p[1] * q[1];
+    return [(p[0] + q[0]) / k, (p[1] + q[1]) / k];
+  });
+  const beside = (i, out) => [path[i][0] + miters[i][0] * out, path[i][1] + miters[i][1] * out];
+  const reached = runs.reduce((sums, F) => [...sums, sums.at(-1) + F.long], [0]);
+  const total = reached.at(-1);
+  const faced = (out, turned, own) => {
+    let from = 0;
+    const order = runs.map((_, i) => i);
+    return (turned ? order.reverse() : order).flatMap((i) => {
+      const [a, b] = [beside(i, out), beside(i + 1, out)];
+      const F = turned ? front(b, a) : front(a, b);
+      const made = render(F, high, 0, color, own, light, { from, ends: false });
+      from += F.long;
+      return made;
+    });
+  };
+  const ends = [0, path.length - 1].flatMap((i) => {
+    const [[x0, z0], [x1, z1]] = [beside(i, -thick / 2), beside(i, thick / 2)];
+    return quad([x0, -0.1, z0], [x1, -0.1, z1], [x1, high, z1], [x0, high, z0], coat(shade(color, 0.85), 'plaster'));
+  });
+  // The cross section of the wall at a distance along it, out to one side.
+  const section = (t, out) => {
+    const at = reached.findIndex((r) => Math.abs(r - t) < 1e-6);
+    if (at >= 0) return beside(at, out);
+    const i = reached.findIndex((r) => r > t) - 1;
+    const [x, , z] = runs[i].at(t - reached[i], out, 0);
+    return [x, z];
+  };
+  // A length of anything laid along the wall, cut where the wall bends.
+  const laid = (t0, t1, o0, o1, y0, y1, paint) => {
+    const cuts = [t0, ...reached.filter((r) => r > t0 + 1e-6 && r < t1 - 1e-6), t1];
+    return cuts.slice(1).flatMap((q, i) => {
+      const [a, b, c, d] = [section(cuts[i], o0), section(cuts[i], o1), section(q, o0), section(q, o1)];
+      const v = ([x, z], y) => [x, y, z];
+      return [
+        ...quad(v(a, y1), v(b, y1), v(d, y1), v(c, y1), paint), ...quad(v(a, y0), v(c, y0), v(d, y0), v(b, y0), paint),
+        ...quad(v(b, y0), v(d, y0), v(d, y1), v(b, y1), paint), ...quad(v(a, y0), v(a, y1), v(c, y1), v(c, y0), paint),
+        ...(cuts[i] === t0 ? quad(v(a, y0), v(b, y0), v(b, y1), v(a, y1), paint) : []),
+        ...(q === t1 ? quad(v(c, y0), v(c, y1), v(d, y1), v(d, y0), paint) : []),
+      ];
+    });
+  };
+  const run = light ? total : 1.2;
+  const half = thick / 2 + 0.035;
+  const coped = list(Math.ceil(total / run), (i) => {
+    const [t0, t1] = [i * run, Math.min(total, (i + 1) * run) - (light ? 0 : 0.007)];
+    const sit = high - 0.01 + 0.008 * luck(seed + i, 523);
+    const cast = coat(shade([0.6, 0.57, 0.52], 0.86 + 0.22 * luck(seed + i, 524)), 'plaster');
+    const lip = coat([0.3, 0.28, 0.25], 'plaster');
+    const drips = light ? [] : [...laid(t0, t1, half - 0.03, half - 0.015, sit - 0.018, sit, lip), ...laid(t0, t1, -half + 0.015, -half + 0.03, sit - 0.018, sit, lip)];
+    const joint = light || t1 > total - 0.008 ? [] : laid(t1, t1 + 0.007, -half + 0.002, half - 0.004, sit, sit + 0.08, coat([0.36, 0.33, 0.29], 'plaster'));
+    return [...laid(t0, t1, -half, half, sit, sit + 0.08, cast), ...drips, ...joint];
+  });
+  const grown = runs.flatMap((F, i) => creeper(F, high + 0.07, thick, seed + 3 + i * 17, light));
+  return [...faced(thick / 2, false, seed), ...faced(-thick / 2, true, seed + 11), ...ends, ...coped, ...grown];
 };
 
 // A gate of ribbed steel between two walls, in its frame, seen from both sides.
