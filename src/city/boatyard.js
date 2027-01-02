@@ -220,26 +220,34 @@ const DOOR = 0.7;
 const PAINTS = { blue: [0.14, 0.24, 0.55], pink: [0.75, 0.2, 0.3], pale: [0.82, 0.8, 0.72], dark: [0.16, 0.14, 0.13], yellow: [0.85, 0.64, 0.14], red: [0.66, 0.1, 0.09], brown: [0.42, 0.25, 0.12], sand: [0.74, 0.6, 0.3], olive: [0.38, 0.4, 0.18] };
 
 // Joined-up brushwork that spells nothing: two or three words of loops, some reaching up or down, leaning as a hand leans.
-const script = (at, from, to, tall, seed, ink) => {
+export const script = (place, from, to, tall, seed, ink) => {
+  // Along a front one who faces it sees the distances grow leftward, so the hand is laid from the far end.
+  const at = (d, up) => place(from + to - d, up);
   const high = tall * 0.24;
   const lines = [[]];
+  // Width, reach and loop of the shapes a running hand makes: a hump, a round, a tall loop, a tail below and a narrow one
+  // under its dot. Reach and width are in the height of a small letter.
+  const hand = [[1, 0.9, 0.04], [1.25, 1, 0.3], [0.9, 2.1, 0.2], [1, -1.1, 0.22], [0.55, 1.1, 0]];
+  const dots = [];
   for (let d = from, k = 0; d < to - high * 0.8; k++) {
-    const wide = high * (0.75 + 0.5 * luck(seed + k, 655));
-    const reach = luck(seed + k, 658);
-    const rise = high * (reach > 0.82 ? 1.9 : reach < 0.1 ? -0.8 : 0.75 + 0.35 * luck(seed + k, 659));
-    const loop = 0.06 + 0.16 * luck(seed + k, 660);
+    const shape = Math.floor(luck(seed * 37 + k, 658) * hand.length);
+    const [across, reach, loop] = hand[shape];
+    const wide = high * across * (0.85 + 0.3 * luck(seed * 37 + k, 655));
+    const rise = high * reach * (0.85 + 0.3 * luck(seed * 37 + k, 659));
     for (let i = 0; i < 9; i++) {
       const t = i / 9;
       const up = (rise * (1 - Math.cos(t * Math.PI * 2))) / 2;
       lines.at(-1).push([d + wide * (t - loop * Math.sin(t * Math.PI * 2)) + 0.3 * up, tall * 0.36 + up]);
     }
+    if (shape === 4) dots.push([d + wide * 0.5 + 0.45 * rise, tall * 0.36 + rise * 1.5]);
     d += wide;
-    if (luck(seed + k, 661) > 0.76 && lines.at(-1).length > 18) {
+    if (luck(seed * 37 + k, 661) > 0.76 && lines.at(-1).length > 18) {
       lines.push([]);
       d += high * 0.8;
     }
   }
-  return lines.flatMap((points) => {
+  const marks = dots.flatMap(([x, y]) => quad(at(x, y + high * 0.09), at(x + high * 0.09, y), at(x, y - high * 0.09), at(x - high * 0.09, y), ink));
+  return marks.concat(lines.flatMap((points) => {
     // Each corner is shared by the pieces on both its sides, so the stroke stays whole; the brush presses and lifts.
     const edges = points.map(([x, y], i) => {
       const [[x0, y0], [x1, y1]] = [points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]];
@@ -248,8 +256,8 @@ const script = (at, from, to, tall, seed, ink) => {
       const [u, v] = [(-(y1 - y0) / long) * half, ((x1 - x0) / long) * half];
       return [at(x - u, y - v), at(x + u, y + v)];
     });
-    return edges.slice(1).flatMap(([low, over], i) => quad(edges[i][0], low, over, edges[i][1], ink));
-  });
+    return edges.slice(1).flatMap(([low, over], i) => quad(edges[i][1], over, low, edges[i][0], ink));
+  }));
 };
 
 // A small painted board: pointed toward tip (-1 back along the walk, 1 onward, 0 square), a few brushed strokes on it that
