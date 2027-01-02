@@ -1,7 +1,7 @@
 // The pieces of a back lane seen from arm's length: walls with their thickness, holes, cracks and dirt, ribbed sheet, a tin
 // shed with its sliding door, a low house under one slope of tiles, and what lies about. Set out along fronts as detail.js does.
-import { DETAIL_ROLE, STREWN, blackened, capping, coat, front, luck, pierced, shade, tiles, tinted } from './detail.js';
-import { lobed, plain, quad, rod, tri } from './shapes.js';
+import { STREWN, blackened, capping, coat, front, luck, pierced, shade, tiles, tinted } from './detail.js';
+import { lip, lobed, plain, quad, rod, tri } from './shapes.js';
 
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
 
@@ -93,23 +93,27 @@ const peel = (F, out, side, [s, up], radius, tone, seed, kind) => {
   const ring = (k, lift) => Array.from({ length: around }, (_, i) => {
     const a = (i / around) * Math.PI * 2;
     const r = radius * k * lobed(a, seed);
-    return [s + Math.cos(a) * r * 1.5, Math.max(0.02, up + Math.sin(a) * r * 0.75), out + side * lift];
+    // A patch low on the wall runs on into the soil, which cuts it.
+    return [s + Math.cos(a) * r * 1.5, Math.max(-0.05, up + Math.sin(a) * r * 0.75), out + side * lift];
   });
-  const [skirt, rim, inner, core] = [ring(1.16, 0.004), ring(1, 0.009), ring(0.9, 0.006), ring(0.45, 0.007)];
-  const old = (p) => mix(tone(p[0], p[1]), [0.55, 0.63, 0.61], 0.22 + 0.2 * drift(p[0] * 9, p[1] * 9));
-  const bare = (p) => mix(old(p), [0.56, 0.54, 0.48], luck(seed, 61) > 0.5 ? 0.35 : 0.1);
+  const [skirt, rim, inner, core] = [ring(1.08, 0.004), ring(1, 0.008), ring(0.9, 0.006), ring(0.45, 0.007)];
+  // The paint of years before, close to the wall's own where the two meet.
+  const old = (p, much) => mix(tone(p[0], p[1]), [0.55, 0.63, 0.61], much * (0.8 + 0.4 * drift(p[0] * 9, p[1] * 9)));
+  const bare = (p) => mix(old(p, 0.3), [0.56, 0.54, 0.48], luck(seed, 61) > 0.5 ? 0.35 : 0.1);
+  const at_ = (i) => (i / around) * Math.PI * 2;
   // The edge is of the same stuff as the wall round it, and gathers the same dirt.
   const band = (a, b, ca, cb) => many(around, (i) => {
     const j = (i + 1) % around;
     const at = [a[i], a[j], b[j], b[i]];
-    return tinted(at.map((p) => F.at(p[0], p[2], p[1])), [ca(a[i]), ca(a[j]), cb(b[j]), cb(b[i])], kind);
+    return tinted(at.map((p) => F.at(p[0], p[2], p[1])), [ca(a[i], i), ca(a[j], j), cb(b[j], j), cb(b[i], i)], kind);
   });
-  const lit = (p) => shade(tone(p[0], p[1]), 1.01);
-  const under = (p) => shade(old(p), 0.92);
-  return [...band(skirt, rim, (p) => tone(p[0], p[1]), lit), ...band(rim, inner, lit, under), ...band(inner, core, under, old),
+  const wall = (p) => tone(p[0], p[1]);
+  const edge = (p, i) => shade(wall(p), lip(at_(i), seed));
+  const inside_ = (p) => old(p, 0.08);
+  return [...band(skirt, rim, wall, edge), ...band(rim, inner, edge, inside_), ...band(inner, core, inside_, (p) => old(p, 0.22)),
     ...many(around, (i) => {
-      const at = [core[i], core[(i + 1) % around], [s, Math.max(0.02, up), out + side * 0.007]];
-      return tinted(at.map((p) => F.at(p[0], p[2], p[1])), at.map(bare), 'concrete');
+      const at = [core[i], core[(i + 1) % around], [s, Math.max(-0.05, up), out + side * 0.007]];
+      return tinted(at.map((p) => F.at(p[0], p[2], p[1])), at.map(bare), kind);
     }),
     // Crumbs that came away just outside the edge.
     ...many(9, (i) => {
@@ -254,8 +258,6 @@ const limewall = ({ path: [a, b], high, color, holes: band, thick = band ? 0.32 
   const front_ = old ? aged(F, half, high, color, seed, moldy) : !blocks ? washed(F, half, () => high, tone, { holes, kind })
     : [...coursed(F, half, 1, 0, F.long, -0.3, low, tone, seed), ...(band ? [...washed(F, half, () => top, tone, { holes, low, step: 0.6 }), ...coursed(F, half, 1, 0, F.long, top, high, tone, seed + 7)] : [])];
   const faces = [...front_, ...washed(F, -half, () => high, tone, { holes: holes.filter((h, i) => open(i, seed)), step: 0.5, rise: 0.4, kind })];
-  // Runs are drawn by the plaster, so a wall that has them is laid as plaster.
-  if (runs) for (let at = 9; at < faces.length; at += 10) if (faces[at] === DETAIL_ROLE.paint) faces[at] = DETAIL_ROLE.plaster;
   return [
     ...(runs ? blackened(faces, () => high) : faces),
     ...holes.flatMap((hole, i) => [

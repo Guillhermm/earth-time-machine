@@ -85,7 +85,7 @@ test('the ground of a street lies flat just over the terrain, and every surface 
   streets.forEach((s) => s.items.forEach((item) => {
     const { floor, body } = shaped(item);
     corners(floor).forEach((c) => assert.ok(c[1] > 0 && c[1] < 0.3 && c[4] === 1, s.id));
-    [...corners(floor), ...corners(body)].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || c[9] === DETAIL_ROLE.tile + 0.25 || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
+    [...corners(floor), ...corners(body)].forEach((c) => assert.ok(c[9] === 0 || c[9] === WIRE[3] || c[9] === LAWN_ROLE || Object.values(SURFACE).includes(Math.floor(c[9])) || Object.values(DETAIL_ROLE).includes(c[9]) || c[9] === DETAIL_ROLE.tile + 0.25 || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || (c[9] >= DETAIL_ROLE.rained && c[9] < DETAIL_ROLE.rained + 0.25) || Object.values(STREWN).some((set) => c[9] >= set && c[9] <= set + 1) || (c[9] >= LEAF_CARD && c[9] < LEAF_CARD + SPRIG_LAYERS) || Math.floor(c[9]) === LOOSE, `${s.id} ${c[9]}`));
   }));
   assert.ok(Object.values(SURFACE).every((n) => n > 8.5), 'past the lawn of the landmark shader');
 });
@@ -1361,7 +1361,7 @@ test('an old wall is a coat of render broken here and there onto blocks set back
   const wall = { kind: 'blockwork', path: [[0, 0], [8, 0]], high: 2.4, color: [0.55, 0.54, 0.51], worn: true, rendering: true };
   const old = detail(wall);
   // The damp under its top turns the plaster role into the eaved one.
-  const painted = (c) => c[9] === DETAIL_ROLE.plaster || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16);
+  const painted = (c) => c[9] === DETAIL_ROLE.plaster || (c[9] >= DETAIL_ROLE.eaved && c[9] < 16) || (c[9] >= DETAIL_ROLE.rained && c[9] < DETAIL_ROLE.rained + 0.25);
   // Along +x the face of a wall looks to -z.
   const proud = (c) => -c[2];
   const coat = old.filter(painted);

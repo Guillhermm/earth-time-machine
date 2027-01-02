@@ -54,3 +54,8 @@ test('no wall is streaked with polygons, and the trees of a row of 2021 are born
   const trees = items.filter(({ row, item }) => row.from >= 2021 && ['coconut', 'almonds', 'bowers'].includes(item.kind));
   assert.deepEqual(trees.filter(({ item }) => !item.dated).map((i) => i.name), []);
 });
+
+test('no wall that the rain runs down is taller than the shader can measure', () => {
+  // The height of the top travels in the fraction of the surface number, which holds it up to 7.9 m.
+  assert.deepEqual(items.filter(({ item }) => (item.runs || item.rough) && item.high > 7.9).map((i) => i.name), []);
+});

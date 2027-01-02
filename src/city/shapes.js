@@ -121,3 +121,11 @@ export const WIRE = [0.07, 0.07, 0.08, 0.25];
 
 // How far a patch of wear reaches at a turn: a few broad swells and no corner of its own, or it reads as a star.
 export const lobed = (turn, seed) => 1 + 0.16 * Math.sin(turn * 2 + seed * 1.7) + 0.13 * Math.sin(turn * 3 + seed * 4.3) + 0.08 * Math.sin(turn * 5 + seed * 2.9) + 0.035 * Math.sin(turn * 9 + seed * 5.3);
+
+// The light on the broken edge of a patch, by the turn round it: caught along the bottom, shaded under the top, and in
+// stretches nothing, so that no line goes all the way round.
+export const lip = (turn, seed) => {
+  const here = Math.sin(turn * 4 + seed * 2.3) + Math.sin(turn * 7 + seed * 0.9);
+  const facing = Math.sin(turn);
+  return here < 0 ? 1 : facing < -0.3 ? 1.1 : facing > 0.4 ? 0.9 : 1;
+};

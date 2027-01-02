@@ -13,6 +13,8 @@ export const DETAIL_ROLE = { blocks: 15, plaster: 16, timber: 17, tile: 18, conc
   // Ribbed sheet whose ribs the shader draws at any distance; and plaster blackened in runs under its top, which is added
   // to the role as meters / 32.
   ribbed: 15.625, eaved: 15.75,
+  // The same runs on a wall of lane.js, over its own grain and dirt, the height added the same way.
+  rained: 16.5,
   // Field stone laid in mortar, the shader cutting the joints; and one loose stone of the same wall, with none across it.
   stone: 17.375, boulder: 17.625,
   // Plaster thrown on rough and left in its lumps: the shader raises them, so they cost no triangles.
@@ -1279,7 +1281,7 @@ const villaShell = (item) => {
 
 // A wall of plaster with its plinth, uneven top and coping of clay tiles. A rough one was thrown on by hand, and has
 // blackened in runs under its top.
-const rendered = ({ path: [a, b], high, color, level = false, rough = false, runs = false, light = false }) => {
+const rendered = ({ path: [a, b], high, color, level = false, rough = false, runs = false, aged = false, light = false }) => {
   const F = front(a, b);
   const paint = coat(color, 'plaster');
   const n = Math.max(1, Math.round(F.long / 0.5));
@@ -1331,12 +1333,20 @@ const rendered = ({ path: [a, b], high, color, level = false, rough = false, run
     ]),
   ];
   if (!light && !rough) wall.push(...[0.108, -0.108].flatMap((out) => cracks(F, out, { foot: 0.3, top: high - 0.02, tone: color })));
+  // A tall front under an eave gathers no runs: its age is a tone of its own at each corner, dimmer under the top.
+  if (aged) for (let at = 0; at < wall.length; at += 10) {
+    if (wall[at + 9] !== DETAIL_ROLE.plaster) continue;
+    const own = luck(Math.round(wall[at] * 7) + Math.round(wall[at + 2] * 11), 88);
+    const dim = wall[at + 1] > high - 0.5 ? 0.8 + 0.12 * own : 0.93 + 0.1 * own;
+    for (let c = 6; c < 9; c++) wall[at + c] *= dim;
+  }
   return rough || runs ? blackened(wall, () => high) : wall;
 };
 
 // Plaster blackens in runs under its top, which the shader draws: each corner says how high the top is above it.
 export const blackened = (wall, under) => {
-  for (let at = 0; at < wall.length; at += 10) if (wall[at + 9] === DETAIL_ROLE.plaster) wall[at + 9] = DETAIL_ROLE.eaved + Math.min(7.9, under(wall[at], wall[at + 2])) / 32;
+  const rains = { [DETAIL_ROLE.plaster]: DETAIL_ROLE.eaved, [DETAIL_ROLE.paint]: DETAIL_ROLE.rained };
+  for (let at = 0; at < wall.length; at += 10) if (rains[wall[at + 9]]) wall[at + 9] = rains[wall[at + 9]] + Math.min(7.9, under(wall[at], wall[at + 2])) / 32;
   return wall;
 };
 

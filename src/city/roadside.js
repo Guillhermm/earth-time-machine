@@ -1,5 +1,5 @@
 import { STREWN, tufts, blackened, capping, coat, conditioner, cracks, front, luck, pierced, shade, tiles, windowIn } from './detail.js';
-import { WIRE, blob, lobed, plain, quad, rod, tri } from './shapes.js';
+import { WIRE, blob, lip, lobed, plain, quad, rod, tri } from './shapes.js';
 
 const TRIM = [0.84, 0.83, 0.77];
 const RAIL = [0.88, 0.88, 0.85];
@@ -284,17 +284,20 @@ const weathered = ({ path: [a, b], out = 0.118, top = 2.5, color = [0.8, 0.8, 0.
 
 // Patches where the whitewash has fallen and the bricks show in their mortar.
 // With bare, only the coat under the whitewash shows, in that tone, and no brick.
-const spalls = ({ path: [a, b], out = 0.126, seed = 1, bare, color, top = 2.5, light = false }) => {
+const spalls = ({ path: [a, b], out = 0.126, seed = 1, bare, color, top = 2.5, runs: rained = false, light = false }) => {
   const F = front(a, b);
   const under = bare ?? [0.56, 0.52, 0.46];
   const coatOf = color && !bare ? color.map((c, i) => c * 0.35 + under[i] * 0.65) : under;
-  // The edge of the break shades from the wall's own color into what lies under it.
-  const rim = color ?? coatOf;
+  const wall = color ?? coatOf;
+  // Where the break meets the wall it is nearly the wall's own tone, and takes what lies under it toward its middle.
+  const edge = wall.map((c, i) => c * 0.75 + coatOf[i] * 0.25);
+  const halfway = wall.map((c, i) => c * 0.3 + coatOf[i] * 0.7);
   return Array.from({ length: Math.floor(F.long / 2.3) }, (_, k) => {
     const n = seed * 31 + k * 7;
     const [wide, tall] = [0.5 + 1.1 * luck(n, 341), 0.3 + 0.7 * luck(n, 342)];
     const s = k * 2.3 + 0.9;
-    const up = Math.min(luck(n, 343) < 0.6 ? tall * 0.45 : 1 + 1.4 * luck(n, 344), top - 0.08 - 0.75 * tall);
+    // Most are low, where knocks and damp break the coat, and those run on into the soil.
+    const up = Math.min(luck(n, 343) < 0.6 ? tall * 0.2 : 1 + 1.4 * luck(n, 344), top - 0.08 - 0.75 * tall);
     const rows = light || bare ? 0 : Math.floor((tall * 0.8) / 0.075);
     // A patch that would pass an end of the wall is left out.
     if (s - 0.75 * wide < 0 || s + 0.75 * wide > F.long) return [];
@@ -302,21 +305,31 @@ const spalls = ({ path: [a, b], out = 0.126, seed = 1, bare, color, top = 2.5, l
     const at = (i, reach, lift) => {
       const turn = ((i % sides) / sides) * Math.PI * 2;
       const r = reach * lobed(turn, n);
-      return F.at(s + (wide / 2) * r * Math.cos(turn), lift, Math.min(top - 0.02, up + (tall / 2) * r * Math.sin(turn)));
+      return F.at(s + (wide / 2) * r * Math.cos(turn), lift, Math.max(-0.05, Math.min(top - 0.02, up + (tall / 2) * r * Math.sin(turn))));
     };
     const middle = F.at(s, out, up);
-    return [
+    const band = (from, to, i, inner, outer) => [
+      ...shaded([at(i, from, out), at(i, to, out), at(i + 1, to, out)], [inner(i), outer(i), outer(i + 1)], 'paint'),
+      ...shaded([at(i, from, out), at(i + 1, to, out), at(i + 1, from, out)], [inner(i), outer(i + 1), inner(i + 1)], 'paint'),
+    ];
+    const lit = (i) => shade(edge, lip(((i % sides) / sides) * Math.PI * 2, n));
+    const made = [
       ...Array.from({ length: sides }, (_, i) => [
-        ...shaded([middle, at(i, 0.94, out), at(i + 1, 0.94, out)], [coatOf, coatOf, coatOf], 'concrete'),
-        ...shaded([at(i, 0.94, out), at(i, 1.12, out), at(i + 1, 1.12, out)], [coatOf, rim, rim], 'paint'),
-        ...shaded([at(i, 0.94, out), at(i + 1, 1.12, out), at(i + 1, 0.94, out)], [coatOf, rim, coatOf], 'paint'),
+        ...shaded([middle, at(i, 0.6, out), at(i + 1, 0.6, out)], [coatOf, coatOf, coatOf], 'paint'),
+        ...band(0.6, 0.93, i, () => coatOf, () => halfway),
+        ...band(0.93, 1, i, () => halfway, lit),
+        ...band(1, 1.07, i, lit, () => wall),
       ]).flat(),
+    ];
+    return [
+      // The runs of the rain go on across the break.
+      ...(rained ? blackened(made, () => top) : made),
       ...(light ? [] : Array.from({ length: 11 }, (_, i) => {
         const turn = (i + luck(n + i, 346)) * 0.57;
         const r = lobed(turn, n) * (1.17 + 0.14 * luck(n + i, 347));
         const size = 0.008 + 0.012 * luck(n + i, 348);
         const y = up + (tall / 2) * r * Math.sin(turn);
-        return y > top - 0.04 ? [] : blot(F, s + (wide / 2) * r * Math.cos(turn), Math.max(0.03, y), size * 2, size * 1.4, out, n + i, coat(rim, 'concrete'), 8, 0.25);
+        return y > top - 0.04 ? [] : blot(F, s + (wide / 2) * r * Math.cos(turn), Math.max(0.03, y), size * 2, size * 1.4, out, n + i, coat(edge, 'concrete'), 8, 0.25);
       }).flat()),
       ...Array.from({ length: rows }, (_, r) => {
         const y = up - (rows * 0.075) / 2 + r * 0.075;
@@ -441,7 +454,6 @@ const mast = ({ path: [[x, z]], tall = 22, wide = 0.42, light = false }) => {
   ];
 };
 
-// Dark runs of rain under the top of a painted front.
 // One frond: the rib leaves its foot rising by lift and falls away, with leaflets hanging to both sides of it.
 const pinnate = ([px, py, pz], turn, long, lift, fall, reach, count, color, seed) => {
   const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
