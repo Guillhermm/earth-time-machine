@@ -49,8 +49,8 @@ const ON_ROAD = 0.262;
 // Where the ground of a bedded approach is read: along it as shares of its length, and this far past its edges.
 const BED = [0, 0.25, 0.5, 0.75, 1];
 const BEDDED_OUT = 0.8;
-// How far its end goes under the road.
-const SUNK = 0.1;
+// Over the ground, above the road and the highest paving laid on it.
+const ON_BED = 0.29;
 // Just over the paving of a street, which lies at 0.255.
 const ON_PAVING = 0.259;
 const FORM = {
@@ -231,11 +231,11 @@ const slope = (one, side, deck) => {
   return (f, o = 0) => {
     const s = side * (one.long / 2 + f * long);
     if (one.bed) {
-      // Down from the deck to the road on the ground, and on under it and the paving, so that no edge of it stands
-      // above either.
+      // Down from the deck to lie a finger over the road and the paving, all of which lie on the ground: lower, it would
+      // cross them and flicker.
       const ground = beneath(f, o);
-      const rise = Math.max(0, deck - beneath(0, o) - ON_ROAD);
-      return { s, ground, long, top: ground + ON_ROAD + rise * (1 - smooth(0, 0.8, f)) - SUNK * smooth(0.5, 1, f) };
+      const rise = Math.max(0, deck - beneath(0, o) - ON_BED);
+      return { s, ground, long, top: ground + ON_BED + rise * (1 - smooth(0, 0.6, f)) };
     }
     const k = f < 0.5 ? 0 : 1;
     const ground = heights[k] + (heights[k + 1] - heights[k]) * (f * 2 - k);
@@ -279,7 +279,9 @@ const EARTH_ROLE = coat(EARTH, 'earth')[3];
 // Two rows of corners, each a list of place and color, sewn into faces of one role.
 const sewn = (near, far, role, turned) => near.slice(1).flatMap((_, i) => {
   const [a, b, c, d] = [near[i], near[i + 1], far[i], far[i + 1]];
-  return (turned ? [d, b, a, c, d, a] : [a, b, d, a, d, c]).flatMap(([place, color]) => vertex(place, color, role));
+  // Two roles are one for each side of the strip, so that a cover can thin out across it.
+  const of = (corner) => (Array.isArray(role) ? role[corner === b || corner === d ? 1 : 0] : role);
+  return (turned ? [d, b, a, c, d, a] : [a, b, d, a, d, c]).flatMap((corner) => vertex(corner[0], corner[1], of(corner)));
 });
 
 // The wearing course over the slab, the joint at each end of it and the middle line, so that the road runs on over the
@@ -365,7 +367,8 @@ const ramp = (one, F, side, deck, light) => {
         const soil = mix(shade(SAND, 0.9 + 0.2 * luck(seed + r, k + 3)), shade(EARTH, 0.85 + 0.3 * luck(seed + r * 3, k)), smooth(0.68, 0.85, ragged));
         color = mix(mix(color, soil, smooth(0.5, 0.7, ragged)), GRASS, smooth(0.85, 1.05, ragged));
       }
-      return [F.at(s, o, top + (light ? 0.03 : turned ? 0.035 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
+      // A bedded approach stands over the paving as it is, with no need of the lift.
+      return [F.at(s, o, top + (!one.bed && light ? 0.03 : !one.bed && turned ? 0.035 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
     });
     const bank = (edge, k) => [F.at(p.s + jitter(30 + k, 0.4), edge * (wide + spread), at(f, edge * (wide + spread)).ground - 0.12), shade(GRASS, 0.88 + 0.22 * luck(seed + r * 7, k + 20))];
     return [bank(-1, 0), ...surface, bank(1, 1)];
@@ -386,10 +389,14 @@ const ramp = (one, F, side, deck, light) => {
     // Where the road turns away the asphalt gives out column by column, so that no line across it ends it.
     const broken = () => Array.from({ length: last - 2 }, (_, k) => {
       const reach = f - 0.3 * (luck(seed + k * 7, 3) - 0.5);
-      const role = reach <= end && !one.look?.earth ? ASPHALT_ROLE : loose(0.98 * (1 - smooth(0.68, 1.02, reach)));
+      const held = reach <= end && !one.look?.earth ? ASPHALT_ROLE : loose(0.98 * (1 - smooth(0.68, 1.02, reach)));
+      // A bedded approach lies over other floors, and its outer strips give out in grains: solid, its sides were ruled lines.
+      const beside = one.lip && one.look.lip.end === side && one.look.lip.edge === (k ? 1 : -1);
+      const thinning = one.bed && !beside && (k === 0 ? [0.05, 0.98] : k === last - 3 && [0.98, 0.05]);
+      const role = thinning ? thinning.map(loose) : held;
       return sewn(a.slice(k + 1, k + 3), b.slice(k + 1, k + 3), role, side < 0);
     }).flat();
-    const walked = foot ? sewn(a.slice(2, last - 1), b.slice(2, last - 1), middle, side < 0) : turned ? broken() : sewn(a.slice(1, last), b.slice(1, last), middle, side < 0);
+    const walked = foot ? sewn(a.slice(2, last - 1), b.slice(2, last - 1), middle, side < 0) : turned || one.bed ? broken() : sewn(a.slice(1, last), b.slice(1, last), middle, side < 0);
     return [...sewn(a.slice(0, 2), b.slice(0, 2), shoulder, side < 0), ...edges, ...walked, ...sewn(a.slice(last - 1), b.slice(last - 1), shoulder, side < 0)];
   });
   return one.lip && one.look.lip.end === side ? faces.concat(lipped(one, F, side, deck, rows)) : faces;
@@ -413,10 +420,16 @@ const lipped = (one, F, side, deck, rows) => {
     return [out(0, 0, worn(one, p.s, edge * one.wide / 2)), out(0.35, 0.3, mix(worn(one, p.s, edge * one.wide / 2), grit, 0.35)),
       out(0.65, 0.75, grit), out(1, 1, shade(EARTH, 0.95 + 0.3 * luck(seed + r * 3, 75)))];
   });
-  const roles = [ASPHALT_ROLE, LOOSE + 0.97, LOOSE + 0.6];
-  return lines.slice(1).flatMap((next, r) => roles.flatMap((role, j) => sewn(
-    edge < 0 ? [lines[r][j + 1], lines[r][j]] : [lines[r][j], lines[r][j + 1]],
-    edge < 0 ? [next[j + 1], next[j]] : [next[j], next[j + 1]], role, side < 0)));
+  // The asphalt of the edge goes on as far as that of the approach. Past it the whole edge thins out with the rest, or a
+  // strip of it ran on alone, ruled straight along its inner side.
+  return lines.slice(1).flatMap((next, r) => {
+    const f = (r + 0.5) / rows;
+    const left = 0.98 * (1 - smooth(0.68, 1.02, f));
+    const roles = f <= 0.64 ? [ASPHALT_ROLE, LOOSE + 0.97, LOOSE + 0.6] : [LOOSE + left, LOOSE + 0.9 * left, LOOSE + 0.6 * left];
+    return roles.flatMap((role, j) => sewn(
+      edge < 0 ? [lines[r][j + 1], lines[r][j]] : [lines[r][j], lines[r][j + 1]],
+      edge < 0 ? [next[j + 1], next[j]] : [next[j], next[j + 1]], role, side < 0));
+  });
 };
 
 // Weeds and pebbles on the shoulders of an approach.

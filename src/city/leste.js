@@ -180,7 +180,9 @@ const brim = ({ path: [a, b], y = 0.27, low, color = [0.42, 0.34, 0.24], seed = 
       ? [[-0.46 + 0.26 * wave, 0, y], [-0.16 + 0.26 * wave, 0.98, y], [0.1 + 0.2 * wave, 0.98, y], [0.36 + 0.2 * wave, 0, y]]
       : [[-0.35 + 0.12 * wave, 0, y], ...[-0.04 + 0.12 * wave, 0.28 + 0.16 * wave, 0.55 + 0.28 * wave].map((out, k) => [out, BANK[k].cover, low + (y - low) * BANK[k].up])];
     const tone = shade(color, 0.9 + 0.2 * luck(seed + i, 42));
-    return across.map(([out, cover, up]) => [...F.at(s, out * wide, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover]);
+    // Thin at its two ends too, or it stops there on a square cut.
+    const end = i && i < n ? 1 : 0.3;
+    return across.map(([out, cover, up]) => [...F.at(s, out * wide, up + 0.004), 0, 1, 0, ...tone, STREWN.soil + cover * end]);
   });
   const earth = rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((d, j) => {
     const [p, q, r] = [rows[i][j], row[j], rows[i][j + 1]];

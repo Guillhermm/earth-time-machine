@@ -284,7 +284,7 @@ const CELL = 8;
 // Cells of a mapped forest hold WOODS, below anything else, so a road or a house in it still keeps its trees off.
 export const WOODS = 40;
 // Where the tree of a cell of the planting grid stands.
-const planting = (i, j) => [(i + 0.15 + 0.7 * hash(i, j, 1)) * CELL, (j + 0.15 + 0.7 * hash(i, j, 2)) * CELL];
+export const planting = (i, j) => [(i + 0.15 + 0.7 * hash(i, j, 1)) * CELL, (j + 0.15 + 0.7 * hash(i, j, 2)) * CELL];
 export const takenCells = ({ width, depth, buildings, roads, streams, clear = [], woods = [] }) => {
   const [cols, rows] = [Math.ceil(width / CELL), Math.ceil(depth / CELL)];
   const cells = new Uint8Array(cols * rows);

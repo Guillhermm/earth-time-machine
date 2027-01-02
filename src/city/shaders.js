@@ -3401,7 +3401,8 @@ void main() {
     vec2 q = mod(spot.xz, 512.0);
     float cover = fract(dye.a), crumb = noise(q * 9.0) * 0.6 + noise(q * 27.0) * 0.4;
     if (cover < 0.95 && cover < crumb * 1.1 - 0.05 + 0.12 * (hash(floor(q * 80.0)) - 0.5)) discard;
-    if (thrown > 0.0) { color = vec4(0.0); return; }
+    // A skin thinning out over what lies under it throws no shadow: seen through its holes, that was near black.
+    if (thrown > 0.0) { if (dye.a < ${(LOOSE + 0.985).toFixed(3)}) discard; color = vec4(0.0); return; }
     float near = smoothstep(0.08, 0.015, max(fwidth(q.x), fwidth(q.y)));
     vec3 c = trodden(dye.rgb, q, near);
     if (dye.g > dye.r) {

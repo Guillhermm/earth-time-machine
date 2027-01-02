@@ -314,7 +314,7 @@ test('the approach beside the paving comes down into it with a lip of uneven wid
   assert.ok(Math.max(...reaches) - Math.min(...reaches) > 0.25, `${Math.min(...reaches)} ${Math.max(...reaches)}`);
 });
 
-test('the approach beside the paving ends under the road and the paving all across a slope, in every year', () => {
+test('the approach beside the paving ends flush over the road and the paving all across a slope, in every year', () => {
   const [flatly] = crossings.filter((b) => b.look);
   // Ground that rises a tenth to each side of the way, whichever way the bridge turns.
   const across = (x, z) => Math.abs((x - flatly.x) * Math.sin(flatly.turn) - (z - flatly.z) * Math.cos(flatly.turn));
@@ -325,8 +325,24 @@ test('the approach beside the paving ends under the road and the paving all acro
     // The walked face, asphalt or loose, and none of the banks beside it.
     const ends = corners(bridge(made).body).filter(([x, , z]) => Math.abs(x - tip) < 0.05 && Math.abs(z) < made.wide / 2 - 0.35);
     assert.ok(ends.length > 6, `${ends.length}`);
-    ends.forEach(([, y, z]) => assert.ok(y - 0.1 * Math.abs(z) < 0.22 && y - 0.1 * Math.abs(z) > 0.05, `${y} at ${z}`));
+    // Over the paving, whose highest lies at .274, and by no more than a finger or two.
+    ends.forEach(([, y, z]) => assert.ok(y - 0.1 * Math.abs(z) > 0.276 && y - 0.1 * Math.abs(z) < 0.31, `${y} at ${z}`));
   }));
+});
+
+test('the sides of the approach beside the paving give out in grains, with no solid edge to rule a line', () => {
+  const asphalt = coat([0, 0, 0], 'asphalt')[3];
+  crossings.filter((b) => b.look).forEach((made) => {
+    const points = corners(bridge(made).body);
+    [-1, 1].forEach((side) => {
+      // Past the deck and its joint, the corners farthest out that are solid asphalt stay inside the width of the surface.
+      const past = points.filter(([x]) => x * side > made.long / 2 + 0.6);
+      // The lipped side has an edge of its own, wavering.
+      const edge = made.look.lip?.edge ?? 1;
+      const solid = past.filter(([, , z, , , , , , , role]) => role === asphalt && !(side === made.look.lip?.end && z * edge < 0)).map(([, , z]) => Math.abs(z));
+      assert.ok(Math.max(0, ...solid) < made.wide / 2 - 0.25, `${Math.max(...solid)} of ${made.wide / 2}`);
+    });
+  });
 });
 
 test('the roads the frames show in earth are marked so and lose the sidewalk of the map', () => {

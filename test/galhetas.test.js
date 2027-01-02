@@ -5,6 +5,8 @@ import { GALHETAS, GALHETAS_FLOOR, profile } from '../src/city/galhetas.js';
 import { keptClear, landmarkMesh, landmarkShapes, palmFree, palmsOf, placeLandmarks, shrubsOf, treesOf, yardsOf } from '../src/city/landmarks.js';
 import { plantPalms } from '../src/city/palms.js';
 import { coverOf, offRock } from '../src/city/rocks.js';
+import { planting } from '../src/city/trees.js';
+import { LESTE } from '../src/city/leste.js';
 import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
 import { STREWN, front, tufts } from '../src/city/detail.js';
@@ -359,4 +361,43 @@ test('the ground about every puddle is wet: darker than the road it lies on and 
     assert.ok(light(rim) < light(under) * 0.92, `puddle ${k}: rim ${light(rim).toFixed(2)} on ${light(under).toFixed(2)}`);
     assert.ok(Math.abs(rim[0] / rim[2] - under[0] / under[2]) < 0.45, `puddle ${k}: ${(rim[0] / rim[2]).toFixed(2)} on ${(under[0] / under[2]).toFixed(2)}`);
   }));
+});
+
+test('no tree of the forest stands so near a wall of the road that its crown comes through it', () => {
+  const circles = keptClear(placeLandmarks(data('landmarks.json'), data('city.json')));
+  const walls = street.flatMap((e) => e.items.filter((i) => i.kind === 'limewall')
+    .flatMap((i) => i.path.slice(1).map((b, k) => [i.path[k], b].map(([x, z]) => [x + e.x, z + e.z]))));
+  assert.ok(walls.length > 4);
+  walls.forEach(([[ax, az], [bx, bz]]) => {
+    const long = Math.hypot(bx - ax, bz - az);
+    // The cells of the planting grid are 8 m, each with one place for its tree.
+    for (let i = Math.floor(Math.min(ax, bx) / 8) - 1; i <= Math.floor(Math.max(ax, bx) / 8) + 1; i++) {
+      for (let j = Math.floor(Math.min(az, bz) / 8) - 1; j <= Math.floor(Math.max(az, bz) / 8) + 1; j++) {
+        const [x, z] = planting(i, j);
+        const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / long ** 2));
+        if (Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t) > 2.5) continue;
+        assert.ok(circles.some((c) => c.from <= 2027 && Math.hypot(x - c.x, z - c.z) < c.clear), `a tree at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      }
+    }
+  });
+});
+
+test('a seam of crept earth thins at its two ends, and the verges of the join have one across theirs', () => {
+  const seam = corners(LESTE.brim({ path: [[0, 0], [6, 0]], light: true }));
+  const held = (test_) => Math.max(...seam.filter(([x]) => test_(x)).map((c) => c[9] % 1));
+  assert.ok(held((x) => x < 0.1) < 0.4 && held((x) => x > 5.9) < 0.4, `${held((x) => x < 0.1)}`);
+  assert.ok(held((x) => x > 2 && x < 4) > 0.9);
+  const bridge = data('landmarks.json').find((e) => e.id === 'tabatingaLestePonte').items;
+  const soft = bridge.filter((i) => i.kind === 'brim' && i.low === undefined);
+  const covered = ([x, z]) => soft.some(({ path: [a, b] }) => {
+    const [ux, uz] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz)));
+    return Math.hypot(x - a[0] - ux * t, z - a[1] - uz * t) < 0.000006;
+  });
+  // The corners of the four verges where the join meets them, which ended square on the ground of the map.
+  // Four of the corners are on the east side of the join and four on the west, all within some meters of it.
+  const ends = bridge.filter((i) => i.kind === 'ground' && i.carriageway).flatMap((i) => i.path)
+    .filter(([x, z]) => Math.hypot(x + 45.2729722, z + 23.5774767) < 0.00008);
+  assert.ok(ends.length >= 4, `${ends.length}`);
+  ends.filter(([x, z]) => Math.hypot(x + 45.2729722, z + 23.5774767) < 0.00006).forEach((p) => assert.ok(covered(p), `${p}`));
 });
