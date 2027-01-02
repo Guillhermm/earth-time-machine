@@ -310,3 +310,10 @@ test('a cell is taken where its byte says so in that year, on a measured city an
   assert.deepEqual(cells(true, 1900), [false, true, false, true, false, false, false]);
   assert.deepEqual(cells(false, 2000), [false, false, false, false, false, false, false]);
 });
+
+test('a furrow in bark is only a little darker than the plate beside it, or a trunk reads as painted in stripes', () => {
+  const line = LEAFY_FRAGMENT.match(/vec3 c = mix\(vec3\(0\.\d+, [^\n]*fine\)\);/)[0];
+  const tone = (furrow) => compile(LEAFY_FRAGMENT, [], {}).run(line, { furrow, flake: 0.5, fine: 1 }, ['c']).c.reduce((a, b) => a + b);
+  const ratio = tone(1) / tone(0);
+  assert.ok(ratio > 1.15 && ratio < 1.45, `${ratio}`);
+});

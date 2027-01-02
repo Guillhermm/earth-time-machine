@@ -2047,11 +2047,13 @@ float noise3(vec3 p) {
   return mix(noise(p.xy + step_ * low), noise(p.xy + step_ * (low + 1.0)), t * t * (3.0 - 2.0 * t));
 }
 vec3 barkColor(vec2 q, float fine, out float furrow, out float flake) {
-  float wander = noise(q * vec2(5.0, 1.7)) - 0.5;
-  furrow = abs(noise(vec2(q.x * 26.0 + wander * 3.0, q.y * 4.5)) * 2.0 - 1.0);
+  float wander = noise(q * vec2(9.0, 6.0)) - 0.5;
+  furrow = abs(noise(vec2(q.x * 34.0 + wander * 1.5, q.y * 9.0 + wander * 2.0)) * 2.0 - 1.0);
+  // Fissures are short: plates close them here and there, or they read as stripes painted up the trunk.
+  furrow = max(furrow, smoothstep(0.55, 0.8, noise(q * vec2(11.0, 17.0) + 3.0)));
   flake = noise(q * vec2(60.0, 34.0));
   float patch_ = noise(q * vec2(7.0, 2.6) + 11.0);
-  vec3 c = mix(vec3(0.23, 0.185, 0.145), vec3(0.43, 0.39, 0.32), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
+  vec3 c = mix(vec3(0.27, 0.23, 0.19), vec3(0.41, 0.37, 0.31), mix(0.6, smoothstep(0.05, 0.75, furrow) * 0.75 + 0.25 * flake, fine));
   // Lichen lies pale in patches and moss dark green near the ground.
   c = mix(c, vec3(0.52, 0.53, 0.45), 0.35 * smoothstep(0.62, 0.85, patch_));
   return mix(c, vec3(0.16, 0.20, 0.09), 0.5 * smoothstep(0.55, 0.3, patch_) * (1.0 - smoothstep(0.2, 1.4, q.y)));
@@ -2224,7 +2226,7 @@ void main() {
     float fine = 1.0 - smoothstep(0.015, 0.09, fwidth(at_.x) + fwidth(at_.y));
     float furrow, flake;
     vec3 wood = barkColor(at_, fine, furrow, flake);
-    float height = (smoothstep(0.0, 0.55, furrow) * 0.012 + flake * 0.003) * fine * smoothstep(0.02, 0.12, bark.z);
+    float height = (smoothstep(0.0, 0.55, furrow) * 0.006 + flake * 0.003) * fine * smoothstep(0.02, 0.12, bark.z);
     vec3 dx = dFdx(spot), dy = dFdy(spot);
     vec3 r1 = cross(dy, own), r2 = cross(own, dx);
     float det = dot(dx, r1);
