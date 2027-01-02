@@ -284,7 +284,13 @@ const STEP = 0.35;
 const between = (a, b, t) => (t === 0 ? a : t === 1 ? b
   : { at: mix(a.at, b.at, t), color: mix(a.color, b.color, t), ...(a.share !== undefined && { share: a.share + (b.share - a.share) * t }) });
 const radiusOf = (size, n) => size * (0.5 + 0.7 * luck(n, 2));
-const puddles = ({ path, size = 0.7, seed = 8, y = GROUND }) => path.flatMap(([x, z], k) => {
+// Wet ground around the water, from the outer edge in: darker than what it lies on, over the worn road or over bare
+// brown earth (the ones listed in brown).
+const WET = {
+  worn: [[0.36, 0.32, 0.24], [0.3, 0.27, 0.2], [0.26, 0.23, 0.17]],
+  brown: [[0.33, 0.24, 0.14], [0.26, 0.18, 0.1], [0.21, 0.15, 0.09]],
+};
+const puddles = ({ path, size = 0.7, seed = 8, y = GROUND, brown = [] }) => path.flatMap(([x, z], k) => {
   const n = 40;
   const turn = luck(seed + k, 1) * Math.PI;
   const r = radiusOf(size, seed + k);
@@ -304,8 +310,9 @@ const puddles = ({ path, size = 0.7, seed = 8, y = GROUND }) => path.flatMap(([x
     return rows.slice(1).flatMap((next, k) => many(n, (i) => [...lying([rows[k][i], rows[k][(i + 1) % n], next[(i + 1) % n]]), ...(next[i].at === next[(i + 1) % n].at ? [] : lying([rows[k][i], next[(i + 1) % n], next[i]]))]));
   };
   // The wet rim takes the tone of the road as it goes out, so that no line shows where it ends.
-  const [outer, halo, damp] = [ring(2.5, 0.019, [0.49, 0.45, 0.37], 0), ring(1.75, 0.02, [0.43, 0.39, 0.31], 0.6), ring(1.2, 0.021, [0.34, 0.3, 0.23], 1)];
-  const [mud, shore, middle] = [ring(1.2, 0.021, [0.34, 0.3, 0.23]), ring(0.9, 0.023, [0.25, 0.23, 0.18]), ring(0.45, 0.024, [0.24, 0.26, 0.24])];
+  const wet = WET[brown.includes(k) ? 'brown' : 'worn'];
+  const [outer, halo, damp] = [ring(2.5, 0.019, wet[0], 0), ring(1.75, 0.02, wet[1], 0.6), ring(1.2, 0.021, wet[2], 1)];
+  const [mud, shore, middle] = [ring(1.2, 0.021, wet[2]), ring(0.9, 0.023, brown.includes(k) ? [0.18, 0.14, 0.09] : [0.22, 0.2, 0.16]), ring(0.45, 0.024, [0.24, 0.26, 0.24])];
   const heart = Array(n).fill({ at: [x, y + 0.025, z], color: [0.27, 0.3, 0.29] });
   return [...band(outer, halo), ...band(halo, damp), ...band(mud, shore), ...band(shore, middle), ...band(middle, heart)];
 });

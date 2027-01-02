@@ -46,6 +46,11 @@ export const LONG_BRIDGE = 60;
 const TRACK = 14;
 // A road on the ground is painted this high over it.
 const ON_ROAD = 0.262;
+// Where the ground of a bedded approach is read: along it as shares of its length, and this far past its edges.
+const BED = [0, 0.25, 0.5, 0.75, 1];
+const BEDDED_OUT = 0.8;
+// How far its end goes under the road.
+const SUNK = 0.1;
 // Just over the paving of a street, which lies at 0.255.
 const ON_PAVING = 0.259;
 const FORM = {
@@ -175,8 +180,13 @@ export const readBridges = (data, city, heightAt, roads = new Uint16Array(0)) =>
     const [s, o] = [look.lip.end * (half + f * ramps[(look.lip.end + 1) / 2]), look.lip.edge * (wide / 2 + 0.7)];
     return heightAt(x + cos * s + sin * o, z + sin * s - cos * o) - base;
   });
+  // Beside that paving the approach is bedded on the ground at every corner, and needs it on both its sides.
+  const bed = look && [-1, 1].map((side, e) => BED.map((f) => [-1, 0, 1].map((k) => {
+    const [s, o] = [side * (half + f * ramps[e]), k * (wide / 2 + BEDDED_OUT)];
+    return heightAt(x + cos * s + sin * o, z + sin * s - cos * o) - base;
+  })));
   // The look as seen comes first: whoever asks for the bridge at a place means that one.
-  return look ? [{ ...made, lip, from: look.since }, { ...made, from: made.from, to: look.since, look: { ...look, ...PLAIN } }] : [made];
+  return look ? [{ ...made, bed, lip, from: look.since }, { ...made, bed, from: made.from, to: look.since, look: { ...look, ...PLAIN } }] : [made];
   });
 };
 
@@ -210,12 +220,28 @@ const slope = (one, side, deck) => {
   const long = one.ramps?.[e] ?? FORM[one.wide <= FOOT_WIDE ? 'foot' : 'road'].ramp;
   // A road comes level with the road on the ground; a path and a track come down to the ground itself.
   const lifted = one.wide > FOOT_WIDE && !one.dead?.[e];
-  return (f) => {
+  const beneath = (f, o) => {
+    const j = Math.min(BED.length - 2, Math.floor(f * (BED.length - 1)));
+    const t = f * (BED.length - 1) - j;
+    const v = Math.max(-1, Math.min(1, o / (one.wide / 2 + BEDDED_OUT)));
+    const k = v < 0 ? 0 : 1;
+    const at = (row) => row[k] + (row[k + 1] - row[k]) * (v - k + 1);
+    return at(one.bed[e][j]) + (at(one.bed[e][j + 1]) - at(one.bed[e][j])) * t;
+  };
+  return (f, o = 0) => {
+    const s = side * (one.long / 2 + f * long);
+    if (one.bed) {
+      // Down from the deck to the road on the ground, and on under it and the paving, so that no edge of it stands
+      // above either.
+      const ground = beneath(f, o);
+      const rise = Math.max(0, deck - beneath(0, o) - ON_ROAD);
+      return { s, ground, long, top: ground + ON_ROAD + rise * (1 - smooth(0, 0.8, f)) - SUNK * smooth(0.5, 1, f) };
+    }
     const k = f < 0.5 ? 0 : 1;
     const ground = heights[k] + (heights[k + 1] - heights[k]) * (f * 2 - k);
     const end = heights[2] + (lifted ? ON_ROAD : 0.03);
     const slant = deck + (end - deck) * f;
-    return { s: side * (one.long / 2 + f * long), ground, long, top: lifted ? Math.max(slant, ground + ON_ROAD) : slant };
+    return { s, ground, long, top: lifted ? Math.max(slant, ground + ON_ROAD) : slant };
   };
 };
 
@@ -327,6 +353,7 @@ const ramp = (one, F, side, deck, light) => {
       const lump = foot ? jitter(k + 16, 0.05) : 0;
       const green = (k === 0 || k === across.length - 1) && luck(seed + r, k * 3 + 1) > 0.35;
       if (foot) return [F.at(s, o, p.top + lump), green ? GRASS : shade(EARTH, (k === 0 || k === across.length - 1 ? 1 : 1.14) * (0.88 + 0.22 * luck(seed + r * 7, k)))];
+      const { top } = at(f, o);
       let color = worn(one, p.s, o);
       if (dead) {
         const earth = shade(EARTH, 0.85 + 0.3 * luck(seed + r * 3, k));
@@ -338,9 +365,9 @@ const ramp = (one, F, side, deck, light) => {
         const soil = mix(shade(SAND, 0.9 + 0.2 * luck(seed + r, k + 3)), shade(EARTH, 0.85 + 0.3 * luck(seed + r * 3, k)), smooth(0.68, 0.85, ragged));
         color = mix(mix(color, soil, smooth(0.5, 0.7, ragged)), GRASS, smooth(0.85, 1.05, ragged));
       }
-      return [F.at(s, o, p.top + (light ? 0.03 : turned ? 0.035 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
+      return [F.at(s, o, top + (light ? 0.03 : turned ? 0.035 : 0.012 * (1 - smooth(0.6, 1, f)))), color];
     });
-    const bank = (edge, k) => [F.at(p.s + jitter(30 + k, 0.4), edge * (wide + spread), p.ground - 0.12), shade(GRASS, 0.88 + 0.22 * luck(seed + r * 7, k + 20))];
+    const bank = (edge, k) => [F.at(p.s + jitter(30 + k, 0.4), edge * (wide + spread), at(f, edge * (wide + spread)).ground - 0.12), shade(GRASS, 0.88 + 0.22 * luck(seed + r * 7, k + 20))];
     return [bank(-1, 0), ...surface, bank(1, 1)];
   });
   const loose = (cover) => LOOSE + cover;
@@ -376,9 +403,9 @@ const lipped = (one, F, side, deck, rows) => {
   const seed = one.seed * 13 + side * 5 + 9;
   const lines = Array.from({ length: rows + 1 }, (_, r) => {
     const f = r / rows;
-    const p = at(f);
+    const p = at(f, edge * one.wide / 2);
     const k = f < 0.5 ? 0 : 1;
-    const foot = one.lip[k] + (one.lip[k + 1] - one.lip[k]) * (f * 2 - k) + ON_PAVING;
+    const foot = Math.min(p.top, one.lip[k] + (one.lip[k + 1] - one.lip[k]) * (f * 2 - k) + ON_PAVING);
     const reach = 0.5 + 0.7 * drift(Math.abs(p.s) / 0.8, seed + 71) + 0.25 * (luck(seed + r, 72) - 0.5);
     const out = (share, fall, color) => [F.at(p.s + (r && share ? 0.2 * (luck(seed + r * 7, 73 + Math.round(share * 4)) - 0.5) : 0),
       edge * (one.wide / 2 - 0.02 + share * reach), p.top + 0.012 * (1 - share) + (foot - p.top) * fall), color];
@@ -406,14 +433,15 @@ const overgrown = (one, put, side, deck) => {
     const p = along(u);
     const spread = 0.35 + 0.8 * Math.max(0, p.top - p.ground);
     const o = edge * (half - 0.04 + v * spread);
-    if (clear(p.s, o)) put.weed(p.s, o, p.top + (p.ground - p.top) * v - 0.05, (foot ? 1.2 : 1.6) * (0.7 + 0.8 * luck(n, 63)), n);
+    const here = along(u, o);
+    if (clear(p.s, o)) put.weed(p.s, o, here.top + (here.ground - here.top) * v - 0.05, (foot ? 1.2 : 1.6) * (0.7 + 0.8 * luck(n, 63)), n);
   }));
   Array.from({ length: Math.round(form.ramp * Math.min(one.wide, 5)) }, (_, i) => {
     const p = along(luck(seed, i + 300));
     // Pebbles lie at the sides: the wheels throw them off the middle.
     const off = (luck(seed, i + 302) - 0.5) * 2;
     const o = Math.sign(off) * half * (0.88 + 0.2 * Math.abs(off));
-    if (clear(p.s, o)) put.stone(p.s, o, p.top - 0.01, 0.04 + 0.07 * luck(seed, i + 301) ** 2, seed * 71 + i);
+    if (clear(p.s, o)) put.stone(p.s, o, along(luck(seed, i + 300), o).top - 0.01, 0.04 + 0.07 * luck(seed, i + 301) ** 2, seed * 71 + i);
   });
 };
 

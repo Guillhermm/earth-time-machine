@@ -344,3 +344,19 @@ test('a floor that climbs above the eye keeps its normal up, and turns it only w
   assert.equal(turned(true, 0, -0.2, 0.9), true, 'the side of a paving seen from behind');
   assert.equal(turned(false, 1, -0.2, 0.9), true, 'the other programs are as they were');
 });
+
+test('the ground about every puddle is wet: darker than the road it lies on and of the same earth', () => {
+  const e = street.find((one) => one.items.some((i) => i.kind === 'puddles'));
+  const floorOf = (items) => corners(items.flatMap((item) => streetscape({ items: [item], sown: e.sown, x: e.x, z: e.z }).floor));
+  const road = floorOf(e.items.filter((i) => i.kind === 'track'));
+  const mean = (list) => [6, 7, 8].map((k) => list.reduce((sum, c) => sum + c[k], 0) / list.length);
+  const light = (c) => c[0] + c[1] + c[2];
+  e.items.filter((i) => i.kind === 'puddles').forEach((item) => item.path.forEach(([x, z], k) => {
+    const under = mean(road.filter((c) => Math.abs(Math.hypot(c[0] - x, c[2] - z) - 1.25) < 0.75));
+    const water = floorOf([{ ...item, path: [[x, z]], seed: (item.seed ?? 8) + k, brown: item.brown?.includes(k) ? [0] : [] }]);
+    const far = Math.max(...water.map((c) => Math.hypot(c[0] - x, c[2] - z)));
+    const rim = mean(water.filter((c) => Math.hypot(c[0] - x, c[2] - z) > far * 0.5));
+    assert.ok(light(rim) < light(under) * 0.92, `puddle ${k}: rim ${light(rim).toFixed(2)} on ${light(under).toFixed(2)}`);
+    assert.ok(Math.abs(rim[0] / rim[2] - under[0] / under[2]) < 0.45, `puddle ${k}: ${(rim[0] / rim[2]).toFixed(2)} on ${(under[0] / under[2]).toFixed(2)}`);
+  }));
+});

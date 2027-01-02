@@ -314,6 +314,21 @@ test('the approach beside the paving comes down into it with a lip of uneven wid
   assert.ok(Math.max(...reaches) - Math.min(...reaches) > 0.25, `${Math.min(...reaches)} ${Math.max(...reaches)}`);
 });
 
+test('the approach beside the paving ends under the road and the paving all across a slope, in every year', () => {
+  const [flatly] = crossings.filter((b) => b.look);
+  // Ground that rises a tenth to each side of the way, whichever way the bridge turns.
+  const across = (x, z) => Math.abs((x - flatly.x) * Math.sin(flatly.turn) - (z - flatly.z) * Math.cos(flatly.turn));
+  const looks = readBridges(data, city, (x, z) => 2 + 0.1 * across(x, z), roads).filter((b) => b.look);
+  assert.equal(looks.length, 2);
+  looks.forEach((made) => [-1, 1].forEach((side, e) => {
+    const tip = side * (made.long / 2 + made.ramps[e]);
+    // The walked face, asphalt or loose, and none of the banks beside it.
+    const ends = corners(bridge(made).body).filter(([x, , z]) => Math.abs(x - tip) < 0.05 && Math.abs(z) < made.wide / 2 - 0.35);
+    assert.ok(ends.length > 6, `${ends.length}`);
+    ends.forEach(([, y, z]) => assert.ok(y - 0.1 * Math.abs(z) < 0.22 && y - 0.1 * Math.abs(z) > 0.05, `${y} at ${z}`));
+  }));
+});
+
 test('the roads the frames show in earth are marked so and lose the sidewalk of the map', () => {
   const marks = JSON.parse(readFileSync(at('landmarks.json')));
   const unpaved = marks.flatMap((one) => (one.items ?? []).flatMap((item) => (item.unpaved ? [item.unpaved] : [])));
