@@ -401,3 +401,25 @@ test('a seam of crept earth thins at its two ends, and the verges of the join ha
   assert.ok(ends.length >= 4, `${ends.length}`);
   ends.filter(([x, z]) => Math.hypot(x + 45.2729722, z + 23.5774767) < 0.00006).forEach((p) => assert.ok(covered(p), `${p}`));
 });
+
+test('a seam keeps full cover where another goes on from it, and thins where it ends alone', () => {
+  const seams = placeLandmarks(data('landmarks.json'), data('city.json'))
+    .flatMap(({ x, z, items = [] }) => items.filter((i) => i.kind === 'brim').map((item) => ({ item, ends: item.path.map(([a, b]) => [a + x, b + z]) })));
+  let [joined, free] = [0, 0];
+  seams.forEach(({ item, ends }) => {
+    const mesh = corners(LESTE.brim({ ...item, light: true }));
+    const [[ax, az], [bx, bz]] = item.path;
+    const long = Math.hypot(bx - ax, bz - az);
+    const along = ([x, , z]) => ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / long;
+    const held = (list) => Math.max(...list.map((c) => c[9] % 1));
+    ends.forEach((end, k) => {
+      // The corners of the end row lie across the path at that end, as far out as the seam is wide.
+      const row = mesh.filter((c) => Math.abs(along(c) - k * long) < 0.01);
+      assert.ok(row.length > 0, `${end}`);
+      const alone = !seams.some((other) => other.item !== item && other.ends.some((e) => Math.hypot(e[0] - end[0], e[1] - end[1]) < 0.3));
+      if (alone) free++; else joined++;
+      assert.ok(alone ? held(row) < 0.4 * held(mesh) : held(row) > 0.9 * held(mesh), `${alone ? 'free' : 'joined'} end at ${end}: ${held(row)} of ${held(mesh)}`);
+    });
+  });
+  assert.ok(joined > 100 && free > 10, `${joined} joined, ${free} free`);
+});

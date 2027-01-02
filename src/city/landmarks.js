@@ -1267,7 +1267,21 @@ export const placeLandmarks = (list, { west, east, north, south, width, depth })
     const items = one.items?.map((item) => ({ ...item, path: own(item.path), ...(item.way && { way: own(item.way) }), ...(item.walls && { walls: item.walls.map(own) }) }));
     return { from: -Infinity, to: Infinity, ...one, x, z, turn: ((one.turn ?? 0) * PI) / 180, path: own(one.path), items, rings: one.rings?.map((ring) => ring.map(at)) };
   });
-  return bared(placed);
+  return bared(seamed(placed));
+};
+// Which ends of each seam of crept earth another seam starts or ends at, whichever street that one is listed with. Seams
+// that meet at a corner are laid up to a hand and a half apart.
+const JOINED = 0.3;
+const seamed = (placed) => {
+  const ends = placed.flatMap(({ x, z, items = [] }) => items.filter((i) => i.kind === 'brim')
+    .flatMap((item) => item.path.map(([a, b]) => ({ item, at: [a + x, b + z] }))));
+  return placed.map((one) => (!one.items?.some((i) => i.kind === 'brim') ? one : {
+    ...one,
+    items: one.items.map((item) => (item.kind !== 'brim' ? item : {
+      ...item,
+      joined: item.path.map(([a, b]) => ends.some((e) => e.item.path !== item.path && Math.hypot(e.at[0] - a - one.x, e.at[1] - b - one.z) < JOINED)),
+    })),
+  }));
 };
 // How far past its own path an item may grow: the yards of a row go back much farther than a strip of grass is wide.
 const BESIDE = 30;

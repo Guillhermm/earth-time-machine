@@ -2070,8 +2070,18 @@ test('loose and strewn ground are each drawn by their own branch of the shader',
 test('loose ground takes the light of the sun maps, once, and casts no painted shadow of its own', () => {
   const block = LANDMARK_FRAGMENT.slice(LANDMARK_FRAGMENT.indexOf(`if (dye.a > ${LOOSE - 0.5}) {`), LANDMARK_FRAGMENT.indexOf('if (dye.a > 21.5) {'));
   assert.equal(block.match(/daylight\(/g).length, 1);
-  assert.match(block, /if \(thrown > 0\.0\) \{ color = vec4\(0\.0\); return; \}/);
   assert.ok(!block.includes('dot(n, sun)'), 'no sun of its own on top of daylight');
+});
+
+test('in the sun map full loose cover casts its shadow, and where it breaks into grains it casts none', () => {
+  const from = LANDMARK_FRAGMENT.indexOf('if (thrown > 0.0)', LANDMARK_FRAGMENT.indexOf(`if (dye.a > ${LOOSE - 0.5}) {`));
+  const line = LANDMARK_FRAGMENT.slice(from, LANDMARK_FRAGMENT.indexOf('\n', from));
+  assert.match(line, /discard;/);
+  const { run } = compile('', []);
+  // The line as it runs in the map, a discard noted where the card would drop the pixel.
+  const casts = (cover) => run(line.replace('discard;', 'dropped = 1.0;').replace('return;', ''), { thrown: 1, cover, dropped: 0, color: null }, ['dropped']).dropped === 0;
+  [0.98, 0.97, 0.96].forEach((cover) => assert.ok(casts(cover), `${cover}`));
+  [0.9, 0.6, 0.05].forEach((cover) => assert.ok(!casts(cover), `${cover}`));
 });
 
 test('a street that is not yet shaped is not swapped in, so its estimated houses stand', () => {
