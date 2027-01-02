@@ -21,7 +21,7 @@ test('every fence is made on both faces, keeps to its line and weighs less from 
 test('the paler stretch of a painted wall is painted on it, not set before it', () => {
   const wall = { path, high: 2, color: [0.72, 0.17, 0.2], seed: 2 };
   const [plain, patched] = [FENCES.gardenwall(wall), FENCES.gardenwall({ ...wall, pale: [0, 1.8, [0.78, 0.76, 0.72]] })].map(corners);
-  assert.equal(plain.length, patched.length);
-  const green = (made) => made.filter((c) => c.s < 1.5 && c.y > 0.8 && c.y < 1.5 && Math.abs(Math.abs(c.out) - 0.085) < 0.02).map((c) => c.tone[1]);
+  assert.ok(patched.every((c) => Math.abs(c.out) < 0.13));
+  const green = (made) => made.filter((c) => c.s < 1.79 && c.y > 0.8 && c.y < 1.5 && Math.abs(Math.abs(c.out) - 0.085) < 0.02).map((c) => c.tone[1]);
   assert.ok(Math.min(...green(patched)) > Math.max(...green(plain)));
 });

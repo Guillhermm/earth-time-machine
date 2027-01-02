@@ -81,3 +81,24 @@ test('no corner of the porch stands above the gable that roofs it', () => {
     assert.ok(across <= roof.half && y < roof.tall + roof.rise * (1 - across / roof.half), `${y.toFixed(2)} at ${across.toFixed(2)} from the ridge`);
   }
 });
+
+test('the wires pass through the head of each pole they hang from, leaning ones too', () => {
+  const items = entry('tabatingaOrla').items;
+  const poles = items.filter((i) => i.kind === 'yardpole');
+  for (const lines of items.filter((i) => i.kind === 'lines')) {
+    for (const [lon, lat, dx = 0, dz = 0] of lines.path) {
+      const pole = poles.find((p) => p.path[0][0] === lon && p.path[0][1] === lat);
+      const [tx, tz] = pole.tilt ?? [0, 0];
+      assert.ok(Math.hypot(dx - tx * lines.tall, dz - tz * lines.tall) < 0.01, `${lon} ${lat}`);
+    }
+  }
+});
+
+test('a pole that carries no wire has no crossarms', () => {
+  const pole = { path: [[0, 0]], tall: 8, wood: true, transformer: false };
+  for (const light of [false, true]) {
+    const wide = (more) => Math.max(...corners(BOATYARD.yardpole({ ...pole, ...more, light })).filter((c) => c.y > 6.4).map((c) => Math.abs(c.s)));
+    assert.ok(wide({}) > 0.7);
+    assert.ok(wide({ crossarms: false }) < 0.4);
+  }
+});

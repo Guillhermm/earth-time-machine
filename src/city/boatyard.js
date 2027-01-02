@@ -219,6 +219,39 @@ const rosette = (F, s, y, r, out, light) => {
 const DOOR = 0.7;
 const PAINTS = { blue: [0.14, 0.24, 0.55], pink: [0.75, 0.2, 0.3], pale: [0.82, 0.8, 0.72], dark: [0.16, 0.14, 0.13], yellow: [0.85, 0.64, 0.14], red: [0.66, 0.1, 0.09], brown: [0.42, 0.25, 0.12], sand: [0.74, 0.6, 0.3], olive: [0.38, 0.4, 0.18] };
 
+// Joined-up brushwork that spells nothing: two or three words of loops, some reaching up or down, leaning as a hand leans.
+const script = (at, from, to, tall, seed, ink) => {
+  const high = tall * 0.24;
+  const lines = [[]];
+  for (let d = from, k = 0; d < to - high * 0.8; k++) {
+    const wide = high * (0.75 + 0.5 * luck(seed + k, 655));
+    const reach = luck(seed + k, 658);
+    const rise = high * (reach > 0.82 ? 1.9 : reach < 0.1 ? -0.8 : 0.75 + 0.35 * luck(seed + k, 659));
+    const loop = 0.06 + 0.16 * luck(seed + k, 660);
+    for (let i = 0; i < 9; i++) {
+      const t = i / 9;
+      const up = (rise * (1 - Math.cos(t * Math.PI * 2))) / 2;
+      lines.at(-1).push([d + wide * (t - loop * Math.sin(t * Math.PI * 2)) + 0.3 * up, tall * 0.36 + up]);
+    }
+    d += wide;
+    if (luck(seed + k, 661) > 0.76 && lines.at(-1).length > 18) {
+      lines.push([]);
+      d += high * 0.8;
+    }
+  }
+  return lines.flatMap((points) => {
+    // Each corner is shared by the pieces on both its sides, so the stroke stays whole; the brush presses and lifts.
+    const edges = points.map(([x, y], i) => {
+      const [[x0, y0], [x1, y1]] = [points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]];
+      const long = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const half = high * (0.07 + 0.05 * Math.abs(y1 - y0) / long) * Math.min(1, 0.35 + i / 3, 0.35 + (points.length - 1 - i) / 3);
+      const [u, v] = [(-(y1 - y0) / long) * half, ((x1 - x0) / long) * half];
+      return [at(x - u, y - v), at(x + u, y + v)];
+    });
+    return edges.slice(1).flatMap(([low, over], i) => quad(edges[i][0], low, over, edges[i][1], ink));
+  });
+};
+
 // A small painted board: pointed toward tip (-1 back along the walk, 1 onward, 0 square), a few brushed strokes on it that
 // spell nothing, and the nail it hangs from.
 const plank = (F, [s, y, wide, tall, name, tip = 0], out, seed) => {
@@ -231,11 +264,7 @@ const plank = (F, [s, y, wide, tall, name, tip = 0], out, seed) => {
   return [
     ...tinted([at(from, 0), at(to, 0.004), at(to, tall), at(from, tall - 0.004)], worn, 'timber'),
     ...(tip ? tri(...(tip > 0 ? [at(to, 0.004), at(wide, tall / 2), at(to, tall)] : [at(from, tall - 0.004), at(0, tall / 2), at(from, 0)]), coat(color, 'timber')) : []),
-    ...list(6, (k) => {
-      const d = from + 0.02 + (k * (to - from - 0.06)) / 6;
-      const [u, v] = [luck(seed + k, 655), luck(seed + k, 658)].map((n) => tall * (0.28 + 0.4 * n));
-      return quad(at(d, u, 0.003), at(d + 0.022, v, 0.003), at(d + 0.022, v + 0.01, 0.003), at(d, u + 0.01, 0.003), ink);
-    }),
+    ...script((d, up) => at(d, up, 0.003), from + 0.025, to - 0.025, tall, seed, ink),
     ...F.block(s + wide / 2 - 0.007, s + wide / 2 + 0.007, out, out + 0.012, y + tall - 0.012, y + tall + 0.02, coat(STEEL, 'plaster')),
   ];
 };
@@ -390,7 +419,7 @@ const boardwall = ({ path: [a, b], high = 2.55, color = TURQUOISE, tail, windows
 
 // The eave of the gable of thin corrugated sheet that already roofs the hut: the sheet ends in waves over its edge, and
 // the purlin and rafter tails under it. eave is how far it reaches past the wall, on a fall of one third of that.
-const fringe = ({ path: [a, b], tall = 2.55, eave = 0.7, seed = 1, light = false }) => {
+const fringe = ({ path: [a, b], tall = 2.55, eave = 0.7, seed = 1, bare = false, light = false }) => {
   if (light) return [];
   const F = front(a, b);
   const roof = (out) => tall + ((eave - out) * 0.7) / 3;
@@ -416,7 +445,8 @@ const fringe = ({ path: [a, b], tall = 2.55, eave = 0.7, seed = 1, light = false
     const s = Math.min(F.long - 0.05, 0.05 + i * 0.8);
     return F.bar([[s, 0, roof(0) - 0.05, 0.032], [s, eave - 0.1, roof(eave - 0.1) - 0.04, 0.028]], 4, wood);
   });
-  return [...sheets, ...tails, ...F.block(0, F.long, 0.02, 0.09, roof(0.09) - 0.1, roof(0.09) - 0.015, wood)];
+  // bare is the sheet's edge alone, where no wall stands under it to carry timber.
+  return bare ? sheets : [...sheets, ...tails, ...F.block(0, F.long, 0.02, 0.09, roof(0.09) - 0.1, roof(0.09) - 0.015, wood)];
 };
 
 // A tire laid flat and painted, as a ring of rounded section.
@@ -544,14 +574,14 @@ const lowbench = ({ path: [a, b], color = [0.12, 0.4, 0.46], light = false }) =>
 // The street's poles and their wires as detail.js makes them; from afar a pole is its shaft and two arms, and of the
 // wires only the bare conductors are left.
 const yardpole = (item) => {
-  const { path: [[x, z]], tilt: [dx, dz] = [0, 0], tall = 9.4, turn = 0, wood, foot = 0, footTone, tone = wood ? [0.4, 0.34, 0.26] : [0.72, 0.7, 0.64] } = item;
+  const { path: [[x, z]], tilt: [dx, dz] = [0, 0], tall = 9.4, turn = 0, wood, crossarms = true, foot = 0, footTone, tone = wood ? [0.4, 0.34, 0.26] : [0.72, 0.7, 0.64] } = item;
   if (!item.light) return DETAIL.pylon(item);
   const at = (y) => [x + dx * Math.max(0, y), y, z + dz * Math.max(0, y)];
   const [u, v] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
   return [
     ...(foot ? rod([[...at(-0.4), 0.19], [...at(foot), 0.17]], 5, coat(footTone, 'timber')) : []),
     ...rod([[...at(foot || -0.4), 0.17], [...at(tall), 0.11]], 5, coat(tone, 'timber')),
-    ...[tall - 0.25, tall - 1.4].flatMap((y) => {
+    ...(crossarms ? [tall - 0.25, tall - 1.4] : []).flatMap((y) => {
       const [px, , pz] = at(y);
       return rod([[px - u * 0.85, y, pz - v * 0.85, 0.06], [px + u * 0.85, y, pz + v * 0.85, 0.06]], 4, coat([0.4, 0.35, 0.27], 'timber'));
     }),

@@ -18,11 +18,12 @@ const creeper = (F, high, thick, seed, light) => {
   return list(Math.floor(F.long / 0.22), (i) => {
     const s = i * 0.22 + 0.2 * luck(seed + i, 701);
     const lush = ramp(0.45, 0.8, drift(s * 0.55 + seed, seed));
-    if (lush <= 0) return [];
+    // A thin patch reads as bare sticks on the wall, so it is left out.
+    if (lush <= 0.3) return [];
     const hang = 0.15 + 0.75 * lush * luck(seed + i, 702);
     const side = luck(seed + i, 703) < 0.5 ? -1 : 1;
     const stem = F.bar([[s, 0, high + 0.06, 0.012], [s + 0.06, side * (thick / 2 + 0.04), high - 0.05, 0.008], [s + 0.1 * (luck(seed + i, 704) - 0.5), side * (thick / 2 + 0.035), high - hang, 0.004]], 4, coat([0.22, 0.18, 0.12], 'timber'));
-    const leaves = list(Math.round(46 * lush), (k) => {
+    const leaves = list(Math.round(34 + 60 * lush), (k) => {
       const t = luck(seed + i * 53 + k, 705);
       const across = (t < 0.3 ? (luck(seed + i + k, 706) - 0.5) * (thick + 0.2) : side * (thick / 2 + 0.03 + 0.1 * luck(seed + i + k, 707)));
       const y = t < 0.3 ? high + 0.04 + 0.22 * lush * luck(seed + i + k, 708) : high - hang * (t - 0.3) / 0.7;
@@ -75,8 +76,8 @@ const paling = ({ path: [a, b], high = 1.9, color = [0.52, 0.5, 0.46], seed = 1,
 };
 
 // A masonry wall painted on both faces: the sun has faded it unevenly, the foot is darker where it is splashed, and a cast
-// coping caps it. pale is a stretch painted another color, [from, to, color].
-const gardenwall = ({ path: [a, b], high = 2.1, color, pale, seed = 1, light = false }) => {
+// coping caps it. pale is a stretch painted another color, [from, to, color]; piers stiffens it every few meters.
+const gardenwall = ({ path: [a, b], high = 2.1, color, pale, piers = false, seed = 1, light = false }) => {
   const [F, back] = faces(a, b);
   const thick = 0.17;
   const side = (G, n, turned) => {
@@ -89,7 +90,22 @@ const gardenwall = ({ path: [a, b], high = 2.1, color, pale, seed = 1, light = f
       const footed = mix(faded, shade(color, 0.55), 0.75 * ramp(edge + 0.07, edge - 0.07, y));
       return mix(footed, DUST, 0.6 * ramp(0.16, 0, y));
     };
-    return washed(G, thick / 2, () => high, tone, { step: light ? 2.5 : 0.22, rise: light ? 1.2 : 0.14, low: -0.1, kind: 'plaster' });
+    // Laid along G from one distance to another, so that a change of paint is a clean edge and a pier is its own face.
+    const length = (from, to, out) => {
+      const [[x0, , z0], [x1, , z1]] = [G.at(from, 0, 0), G.at(to, 0, 0)];
+      return washed(front([x0, z0], [x1, z1]), out, () => high, (along, y) => tone(from + along, y), { step: light ? 2.5 : 0.22, rise: light ? 1.2 : 0.14, low: -0.1, kind: 'plaster' });
+    };
+    const cuts = [0, ...(pale ? pale.slice(0, 2).map((s) => (turned ? F.long - s : s)) : []).sort((p, q) => p - q), F.long].filter((s, i, all) => s >= 0 && s <= F.long && (!i || s - all[i - 1] > 0.05));
+    const face = cuts.slice(1).flatMap((to, i) => length(cuts[i], to, thick / 2));
+    if (light || !piers) return face;
+    const bays = Math.max(1, Math.round(F.long / 2.6));
+    return [...face, ...list(bays + 1, (i) => {
+      const s = Math.min(F.long - 0.25, Math.max(0, (i * F.long) / bays - 0.12));
+      return [
+        ...length(s, s + 0.25, thick / 2 + 0.03),
+        ...[s, s + 0.25].flatMap((edge) => quad(G.at(edge, thick / 2, -0.1), G.at(edge, thick / 2 + 0.03, -0.1), G.at(edge, thick / 2 + 0.03, high - 0.01), G.at(edge, thick / 2, high - 0.01), coat(shade(color, 0.86), 'plaster'))),
+      ];
+    })];
   };
   const ends = [0, F.long].flatMap((s) => quad(F.at(s, -thick / 2, -0.1), F.at(s, thick / 2, -0.1), F.at(s, thick / 2, high), F.at(s, -thick / 2, high), coat(shade(color, 0.85), 'plaster')));
   return [...side(F, 0, false), ...side(back, 1, true), ...ends, ...coping(F, high - 0.01, -thick / 2 - 0.035, thick / 2 + 0.035, seed, light)];
@@ -105,7 +121,7 @@ const blockwall = ({ path: [a, b], high = 2.1, color = [0.6, 0.58, 0.54], seed =
 };
 
 // A gate of ribbed steel between two walls, in its frame, seen from both sides.
-const steelgate = ({ path: [a, b], high = 2.1, color = [0.55, 0.57, 0.58], seed = 1, light = false }) => {
+const ribgate = ({ path: [a, b], high = 2.1, color = [0.55, 0.57, 0.58], seed = 1, light = false }) => {
   const [F, back] = faces(a, b);
   const frame = coat(shade(color, 0.6), 'plaster');
   return [
@@ -115,5 +131,5 @@ const steelgate = ({ path: [a, b], high = 2.1, color = [0.55, 0.57, 0.58], seed 
   ];
 };
 
-export const FENCES = { paling, gardenwall, blockwall, steelgate };
+export const FENCES = { paling, gardenwall, blockwall, ribgate };
 export const FENCES_LIGHTENS = Object.keys(FENCES);

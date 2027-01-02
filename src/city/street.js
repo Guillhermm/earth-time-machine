@@ -239,15 +239,35 @@ const mended = (F, { s, wide, low, high }, k) => {
   ];
 };
 
+// A ridge closed with bent sheet in lengths, each lapping the last, lying on both slopes and no two weathered alike.
+const ridge = (a, b, at, half, top, fall, color) => {
+  const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.1));
+  const along = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  return Array.from({ length: n }, (_, i) => {
+    const [p, q] = [along(i / n), along(Math.min(1, (i + 1.06) / n))];
+    const lift = 0.014 + 0.006 * (i % 2);
+    const tone = shade(color, 0.86 + 0.24 * luck(i + Math.round(a[0] * 7), 655));
+    return [-1, 1].flatMap((side) => {
+      const reach = (0.17 + 0.012 * luck(i * 2 + side, 656)) / half;
+      const edge = (end, out, y) => at(end, side * out, y);
+      const low = top - reach * half * fall + lift;
+      return [
+        ...quad(edge(p, reach, low), edge(q, reach, low), edge(q, 0, top + lift + 0.012), edge(p, 0, top + lift + 0.012), coat(tone, 'concrete')),
+        ...quad(edge(p, reach, low - 0.012), edge(q, reach, low - 0.012), edge(q, reach, low), edge(p, reach, low), coat(shade(tone, 0.6), 'concrete')),
+      ];
+    });
+  }).flat();
+};
+
 // The two slopes of a roof over the flat top of a shed, from one end of the ridge to the other, with its gable ends.
-const gable = ({ path: [a, b], half, tall, rise, color }) => {
+const gable = ({ path: [a, b], half, tall, rise, color, cap }) => {
   const { dir } = along(a, b);
   const coat = paint(color, 'corrugated', tall + rise);
   const at = ([x, z], side, y) => [x - dir[1] * half * side, y, z + dir[0] * half * side];
   return [-1, 1].flatMap((side) => [
     ...quad(at(a, side, tall), at(b, side, tall), at(b, 0, tall + rise), at(a, 0, tall + rise), coat),
     ...[a, b].flatMap((end) => tri(at(end, side, tall), at(end, 0, tall), at(end, 0, tall + rise), coat)),
-  ]).concat(rod([[a[0], tall + rise, a[1], 0.16], [b[0], tall + rise, b[1], 0.16]], 4, plain([0.72, 0.72, 0.70])));
+  ]).concat(cap === 'sheet' ? ridge(a, b, at, half, tall + rise, rise / half, color) : rod([[a[0], tall + rise, a[1], 0.16], [b[0], tall + rise, b[1], 0.16]], 4, plain([0.72, 0.72, 0.70])));
 };
 
 const panel = ({ path: [a, b], low = 0, high, thick = 0.36, color, surface }) => slice(a, b, 0, along(a, b).long, thick / 2, thick / 2, low, high, paint(color, surface, high));

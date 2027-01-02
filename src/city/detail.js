@@ -1606,7 +1606,7 @@ export const tinted = (corners, colors, kind) => {
 // insulators, a transformer with its fins and bushings, coils of spare cable, the conduit down its side and its meter.
 // tone stains the timber another color, and it is painted footTone up to the height of foot; arm carries the lamp high
 // and far on a long curve toward turn.
-const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, footTone = [0.66, 0.64, 0.58], arm, tilt = [0, 0], sleeve, box }) => {
+const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood = false, lamp = false, girth = 1, tone, foot = 0, footTone = [0.66, 0.64, 0.58], arm, tilt = [0, 0], sleeve, box, crossarms = true }) => {
   const [x, z] = point;
   const a = (turn * Math.PI) / 180;
   const F = front([x, z], [x + Math.cos(a), z + Math.sin(a)]);
@@ -1683,7 +1683,7 @@ const pylon = ({ path: [point], tall = 9.6, turn = 0, transformer = true, wood =
     ...shaft(),
     // A band of paint round the foot, where drivers must see it.
     ...(sleeve ? painted() : []),
-    ...[tall - 0.3, tall - 1.45].flatMap((y) => [
+    ...(crossarms ? [tall - 0.3, tall - 1.45] : []).flatMap((y) => [
       ...F.block(-0.85, 0.85, 0.12, 0.21, y, y + 0.1, timber),
       ...[-0.76, -0.42, 0.42, 0.76].flatMap((s) => insulator(s, 0.165, y + 0.1)),
       ...[-0.5, 0.5].flatMap((s) => F.bar([[s, 0.165, y, 0.014], [0, 0.14, y - 0.42, 0.014]], 4, iron)),
