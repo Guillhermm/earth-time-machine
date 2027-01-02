@@ -1250,7 +1250,15 @@ export const LAID = new Set(['churchSquare', 'fountainSquare', 'promenade', 'wav
 // Those that stand on the sea take their heights from the water, not from the sea floor under them.
 export const AT_SEA = new Set(['jetty', 'lighthouse']);
 
+// The kinds whose points keep a circle clear of the rest of the city. One with no radius would keep the whole city clear of
+// its plants, and say nothing.
+const CIRCLES = { clearing: 3, yard: 3, coconut: 2 };
+const checkCircles = (list) => list.forEach(({ id, items = [] }) => items.forEach(({ kind, path }) => {
+  const size = CIRCLES[kind];
+  if (size && !path.every((p) => p.length >= size && p.slice(0, size).every(Number.isFinite))) throw new Error(`${id}: a point of a ${kind} has no finite place${size > 2 ? ' and radius' : ''}`);
+}));
 export const placeLandmarks = (list, { west, east, north, south, width, depth }) => {
+  checkCircles(list);
   const at = ([lon, lat, ...rest]) => [((lon - west) / (east - west)) * width, ((north - lat) / (north - south)) * depth, ...rest];
   const placed = list.map((one) => {
     const path = one.path?.map(at);

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GALHETAS, GALHETAS_FLOOR, profile } from '../src/city/galhetas.js';
-import { keptClear, landmarkMesh, landmarkShapes, palmFree, placeLandmarks } from '../src/city/landmarks.js';
+import { keptClear, landmarkMesh, landmarkShapes, palmFree, palmsOf, placeLandmarks, shrubsOf, treesOf, yardsOf } from '../src/city/landmarks.js';
+import { plantPalms } from '../src/city/palms.js';
+import { coverOf, offRock } from '../src/city/rocks.js';
 import { shareCorners } from '../src/city/cull.js';
 import { shapeOf, sow } from '../src/city/sward.js';
 import { STREWN, front, tufts } from '../src/city/detail.js';
@@ -275,9 +277,51 @@ test('where the smooth ground stands high over the terrain, the road is laid on 
   assert.ok(sow(street.filter((e) => e.laid)).every((plant) => plant.row[7] === -1));
 });
 
-test('every circle kept clear has a place and a radius, since one with none would take every palm of the city', () => {
-  const placed = placeLandmarks(data('landmarks.json'), data('city.json'));
+const all = ['landmarks.json', 'gates.json', 'pools.json', 'courts.json'].flatMap(data);
+const city = data('city.json');
+
+test('every clearing, yard and circle of the city has a finite place and radius, and one without is refused by name', () => {
+  const placed = placeLandmarks(all, city);
   const circles = [...keptClear(placed), ...palmFree(placed)];
   assert.ok(circles.length > 1000);
   assert.deepEqual(circles.filter((c) => ![c.x, c.z, c.clear].every(Number.isFinite)), []);
+  assert.deepEqual(yardsOf(placed).filter((c) => ![c.x, c.z, c.r].every(Number.isFinite)), []);
+  ['clearing', 'yard'].forEach((kind) => {
+    const bad = [{ id: 'someStreet', model: 'street', items: [{ kind, path: [[-45.27, -23.57, 3], [-45.27, -23.571]] }] }];
+    assert.throws(() => placeLandmarks(bad, city), /someStreet/);
+  });
+});
+
+test('the only plants of the city that the road takes away stand inside the circles it keeps clear', () => {
+  const words = (name) => {
+    const bytes = readFileSync(new URL(`../data/city/caraguatatuba/${name}`, import.meta.url));
+    return new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2);
+  };
+  const raw = readFileSync(new URL('../data/city/caraguatatuba/ground.bin', import.meta.url));
+  const ground = Float32Array.from(new Int16Array(raw.buffer, raw.byteOffset, raw.length / 2), (v) => v / 10);
+  const [shore, buildings, roads, streams, garden] = ['shore.bin', 'buildings.bin', 'roads.bin', 'streams.bin', 'palms.bin'].map(words);
+  const covers = coverOf(data('rocky.json'), shore, city);
+  const planted = (list) => {
+    const placed = placeLandmarks(list, city);
+    return plantPalms({ ground, cols: city.ground.cols, rows: city.ground.rows, width: city.width, depth: city.depth, buildings, roads, shore, streams, shading: [...treesOf(placed), ...shrubsOf(placed)], garden, lined: palmsOf(placed), cleared: [...placed.filter((l) => l.model === 'pool'), ...keptClear(placed), ...palmFree(placed), ...offRock({ shore, width: city.width, depth: city.depth, covers })] });
+  };
+  // Each block lists those that stand for good first, and then those that leave, with the years they do.
+  const standing = ({ list, blocks }, year) => new Set(blocks.flatMap(({ first, count, born, leaves }) => (born > year ? [] : Array.from({ length: count }, (_, k) => {
+    const going = leaves[k - (count - leaves.length)];
+    return going <= year ? null : `${list[(first + k) * 4].toFixed(2)} ${list[(first + k) * 4 + 1].toFixed(2)}`;
+  }).filter(Boolean))));
+  const ours = (one) => one.id?.startsWith('tabatingaGalhetas');
+  const [without, made] = [planted(all.filter((one) => !ours(one))), planted(all)];
+  const circles = keptClear(placeLandmarks(all.filter(ours), city));
+  [2021.5, 2027].forEach((year) => {
+    [['palms', (p) => ({ list: p.palms, blocks: p.blocks })], ['trees and shrubs', (p) => p.shade]].forEach(([name, pick]) => {
+      const [before, after] = [without, made].map((p) => standing(pick(p), year));
+      assert.ok(before.size > 500, name);
+      const far = [...before].filter((key) => !after.has(key)).filter((key) => {
+        const [x, z] = key.split(' ').map(Number);
+        return !circles.some((c) => Math.hypot(c.x - x, c.z - z) <= c.clear + 1.51);
+      });
+      assert.deepEqual(far, [], `${name} in ${year}`);
+    });
+  });
 });
