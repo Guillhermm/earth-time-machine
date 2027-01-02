@@ -116,3 +116,19 @@ test('a block wall that bends has no strip at the bend and its coping runs on', 
   const crest = (x) => made.filter((c) => Math.abs(c.s - x) < 0.3 && c.y > 2.25 && c.y < 2.29);
   assert.ok(crest(2).length);
 });
+
+test('each banner lies within the wall it hangs on', () => {
+  const items = street('tabatingaSulMeio');
+  const walls = items.filter((i) => i.kind === 'gardenwall').map((i) => [meters(i.path[0]), meters(i.path[1])]);
+  for (const banner of items.filter((i) => i.kind === 'banner')) {
+    const ends = banner.path.map(meters);
+    assert.ok(walls.some(([a, b]) => {
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [x, z] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+      return ends.every((p) => {
+        const s = (p[0] - a[0]) * x + (p[1] - a[1]) * z;
+        return s >= 0 && s <= long && Math.abs((p[0] - a[0]) * z - (p[1] - a[1]) * x) < 0.1;
+      });
+    }), `banner ${banner.seed}`);
+  }
+});
