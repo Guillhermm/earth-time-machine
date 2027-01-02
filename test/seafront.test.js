@@ -99,7 +99,19 @@ test('no two faces of the front that look out share a plane in different tones',
     const side = (q) => dot(cross(edge, minus(q, p)), f.normal);
     return side(point) * side(f.at[(i + 2) % 3]) > 1e-9 * Math.hypot(...edge);
   });
-  const shared = faces.filter((f) => faces.some((g) => g !== f && g.area >= f.area && dot(f.normal, g.normal) > 0.999
+  // Filed by where each one lies, so that a middle is only held against the faces that reach its cell.
+  const cell = (p) => p.map((v) => Math.floor(v / 0.25));
+  const filed = new Map();
+  for (const g of faces) {
+    const [low, high] = [Math.min, Math.max].map((pick) => cell([0, 1, 2].map((i) => pick(...g.at.map((p) => p[i])))));
+    for (let x = low[0]; x <= high[0]; x++) {
+      for (let y = low[1]; y <= high[1]; y++) {
+        for (let z = low[2]; z <= high[2]; z++) filed.set(`${x} ${y} ${z}`, [...(filed.get(`${x} ${y} ${z}`) ?? []), g]);
+      }
+    }
+  }
+  const near = (f) => filed.get(cell(f.middle).join(' ')) ?? [];
+  const shared = faces.filter((f) => near(f).some((g) => g !== f && g.area >= f.area && dot(f.normal, g.normal) > 0.999
     && Math.abs(dot(g.normal, minus(f.middle, g.at[0]))) < 0.0015 && f.tone.some((v, i) => Math.abs(v - g.tone[i]) > 0.08) && holds(g, f.middle)));
   assert.deepEqual(shared.map((f) => f.middle.map((v) => +v.toFixed(2))), []);
 });
