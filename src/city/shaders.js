@@ -1175,7 +1175,8 @@ layout(location = 3) in vec2 sunk;
 layout(location = 4) in vec4 joint;
 // 1 at an end the highway reaches (onDrawnGround).
 layout(location = 5) in vec2 drawn;
-// 1 on a road under a deck too narrow to carry one (bridges.js).
+// 1 on a road under a deck too narrow to carry one, 2 on a road of earth, and a year on one that a street's own floor
+// covers from then (bridges.js).
 layout(location = 6) in float noSidewalk;
 uniform float walk;
 out vec3 spot;
@@ -1200,15 +1201,16 @@ void main() {
   float highway = step(1.5, mod(code, 4.0));
   // In meters, without the highway's mark: it is as wide as it was before there was one.
   float broad = (code - 2.0 * highway) / 100.0;
-  earth = 1.0 - surfaced(highway, fromCenter, moment.x);
+  earth = max(step(1.5, noSidewalk), 1.0 - surfaced(highway, fromCenter, moment.x));
   // Out of the center the past has no sidewalk, and there its pass draws nothing.
   float curbed = surfaced(0.0, fromCenter, moment.x);
   vec2 d = b - a;
   vec2 along = d / max(length(d), 0.01);
   past = step(moment.x, ${PAST}.0);
   // An earth road carries its worn verges on the same quad.
-  float wide = (broad + walk * 3.6 + earth * 2.4) * (walk > 0.5 ? curbed * (1.0 - noSidewalk) : 1.0);
+  float wide = (broad + walk * 3.6 + earth * 2.4) * (walk > 0.5 ? curbed * (1.0 - min(noSidewalk, 1.0)) : 1.0);
   if (lay > 0.5 && (lay < 1.5) != (earth > 0.5)) wide = 0.0;
+  if (noSidewalk > 3.5 && moment.x >= noSidewalk) wide = 0.0;
   vec2 freed = step(vec2(length(joint.xy), length(joint.zw)), vec2(0.5));
   loose = vec3(freed, length(d));
   vec2 from = joint.xy * (1.0 + 15.0 * freed.x), to = joint.zw * (1.0 + 15.0 * freed.y);
@@ -2739,7 +2741,9 @@ void main() {
   facing = vec3(spin * normal.xz, normal.y).xzy;
   // What lies on the ground keeps above both the smooth ground and the triangles the terrain is drawn with, which on a slope
   // can stand higher inside a square.
-  spot = vec3(p.x, (lies > 1.5 ? moment.z : lies > 0.5 ? max(heightAt(p), surfaceOver(p, -1e4)) : heightAt(place.xy)) + corner.y, p.y);
+  // 3 is a street laid on the terrain's triangles alone, where the smooth ground stands far over them and the camera,
+  // which walks the triangles, would go under a floor kept over both.
+  spot = vec3(p.x, (lies > 2.5 ? surfaceOver(p, -1e4) : lies > 1.5 ? moment.z : lies > 0.5 ? max(heightAt(p), surfaceOver(p, -1e4)) : heightAt(place.xy)) + corner.y, p.y);
   bool bank = paint.a > 5.5 && paint.a < 7.5;
   // Two meters under the ground, deeper than the nudge toward the eye below.
   if (bank) spot.y -= smoothstep(0.0, ${LEDGE_DROWNED.toFixed(1)}, moment.z) * (corner.y + 2.0);
@@ -2781,7 +2785,7 @@ void main() {
   // A leaf card keeps in its normal where each corner falls on the drawing: those are not to be turned.
   facing = paint.a > 21.5 ? normal : vec3(spin * normal.xz, normal.y).xzy;
   // A piece of a bridge carries its height over the sea; a plant stands on the ground.
-  spot = vec3(p.x, (grown.w > 0.5 ? 0.0 : max(heightAt(sown.xy), surfaceOver(sown.xy, -1e4))) + sown.z + local.y, p.y);
+  spot = vec3(p.x, (grown.w > 0.5 ? 0.0 : grown.w < -0.5 ? surfaceOver(sown.xy, -1e4) : max(heightAt(sown.xy), surfaceOver(sown.xy, -1e4))) + sown.z + local.y, p.y);
   ray = spot - eye;
   dye = paint;
   if (paint.a < 0.5 || paint.a > 21.5 || grown.w > 0.5) dye.rgb *= tint;
@@ -3411,7 +3415,8 @@ void main() {
     vec2 q = mod(spot.xz, 512.0);
     float cover = fract(dye.a), crumb = noise(q * 9.0) * 0.6 + noise(q * 27.0) * 0.4;
     if (cover < 0.95 && cover < crumb * 1.1 - 0.05 + 0.12 * (hash(floor(q * 80.0)) - 0.5)) discard;
-    if (thrown > 0.0) { color = vec4(0.0); return; }
+    // Where the cover breaks up it throws no shadow: seen through its holes, that was near black. The rest casts.
+    if (thrown > 0.0) { if (cover < 0.95) discard; color = vec4(0.0); return; }
     float near = smoothstep(0.08, 0.015, max(fwidth(q.x), fwidth(q.y)));
     vec3 c = trodden(dye.rgb, q, near);
     if (dye.g > dye.r) {
@@ -3463,7 +3468,15 @@ void main() {
     return;
   }
   vec3 n = normalize(facing);
+#ifdef FLOOR
+  // A floor carries an upward normal whatever its slope, so one that climbs above the eye would be turned over and go unlit
+  // from the horizon up. Only its triangle tells whether it is seen from beneath.
+  vec3 side = normalize(cross(dFdx(ray), dFdy(ray)));
+  bool beneath = dot(side, ray) > 0.0 ? side.y > 0.5 : side.y < -0.5;
+  if (n.y > 0.9 ? beneath : dot(n, eye - spot) < 0.0) n = -n;
+#else
   if (dot(n, eye - spot) < 0.0) n = -n;
+#endif
 #ifndef FLOOR
   if (dye.a > 21.1) {
     // A stem of a street plant, its color the angle round it, the meters up it and its radius. Going round a circle leaves no

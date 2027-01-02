@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readBridges } from '../src/city/bridges.js';
+import { STOPS } from '../src/city/timeline.js';
 import { EVIDENCE } from '../src/evidence.js';
 import { strings } from '../src/city/strings.js';
 import { TERRAIN_VERTEX as COMMON_SOURCE } from '../src/city/shaders.js';
@@ -85,4 +88,13 @@ test('the street along the creek is a reconstruction that gives it no name and c
     assert.ok(/along the creek.*unnamed in OpenStreetMap/.test(text.en));
     assert.ok(!/Victor Soares|Rio Tabatinga|river/i.test(`${text.pt} ${text.en}`));
   });
+});
+
+test('every year that draws a bridge says how its form is known', () => {
+  const raw = readFileSync(new URL('../data/city/caraguatatuba/bridges.bin', import.meta.url));
+  const city = JSON.parse(readFileSync(new URL('../data/city/caraguatatuba/city.json', import.meta.url)));
+  const crossings = readBridges(new Uint16Array(raw.buffer, raw.byteOffset, raw.length / 2), city, () => 2);
+  const drawn = STOPS.filter(({ year }) => crossings.some((c) => year >= c.from && year < c.to));
+  assert.deepEqual(drawn.map(({ id }) => id), ['y1975', 'y2000', 'today']);
+  drawn.forEach(({ id }) => assert.ok(EVIDENCE.city[id].some((c) => c.text.en.startsWith('The form of the bridges')), id));
 });

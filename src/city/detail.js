@@ -26,6 +26,9 @@ export const LOOSE = 40;
 // Beaten sand, which thins out in grains over what lies under it: the share of it left is added. Over pavers it lingers
 // in the joints.
 export const STREWN = { soil: 42, pavers: 44, asphalt: 46 };
+// How earth is banked from a floor down to lower ground, from the floor's edge outward: how much of the ground it covers
+// and what part of the step it still stands on. Street edges (brim, track) share it, so that they meet alike.
+export const BANK = [{ cover: 0.98, up: 1 }, { cover: 0.75, up: 0.5 }, { cover: 0.05, up: 0 }];
 export const isLeafCard = (points, at) => {
   const role = points[at + 9];
   return role >= LEAF_CARD && !(role > LOOSE + 0.95 && role < LOOSE + 1);
