@@ -482,7 +482,7 @@ test('no furniture of any street stands on the asphalt, and no sidewalk of its o
 });
 
 test('no tree, palm or pole of any street stands on the asphalt of a road of the map', () => {
-  const planted = ['almonds', 'bowers', 'coconut', 'slim', 'palms', 'poles', 'mast'];
+  const planted = ['almonds', 'bowers', 'coconut', 'slim', 'palms', 'poles', 'mast', 'yardpole'];
   const on = streets.flatMap((s) => s.items.filter((i) => planted.includes(i.kind)).flatMap((i) => i.path
     .filter(([a, b]) => onto([s.x + a, 0, s.z + b], 0)).map(([a, b]) => `${s.id} ${i.kind} ${a.toFixed(1)},${b.toFixed(1)} at ${(s.x + a).toFixed(1)},${(s.z + b).toFixed(1)}`)));
   assert.deepEqual(on, []);
@@ -3175,5 +3175,30 @@ test('no painted band of João Manoel runs across a gate, and no air unit hangs 
         }
       }
     }
+  }
+});
+
+// A spread silently replaces an earlier piece of the same name, so the tables are read from the source, not the objects.
+test('no kind of a street is named twice among the modules and inline pieces of its body and floor tables', async () => {
+  const source = readFileSync(new URL('../src/city/street.js', import.meta.url), 'utf8');
+  const imported = new Map([...source.matchAll(/^import \{([^}]+)\} from '([^']+)';/gm)]
+    .flatMap(([, names, file]) => names.split(',').map((name) => [name.trim(), file])));
+  for (const table of ['BODY', 'FLOOR']) {
+    const start = source.indexOf(`const ${table} = {`) + `const ${table} = {`.length;
+    const entries = [''];
+    for (let i = start, depth = 0; depth >= 0; i++) {
+      const c = source[i];
+      depth += '{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0;
+      if (c === ',' && depth === 0) entries.push('');
+      else if (depth >= 0) entries[entries.length - 1] += c;
+    }
+    const named = await Promise.all(entries.map((e) => e.trim()).filter(Boolean).map(async (entry) => {
+      if (!entry.startsWith('...')) return [entry.match(/^\w+/)[0]];
+      const name = entry.slice(3);
+      return Object.keys((await import(new URL(imported.get(name), new URL('../src/city/', import.meta.url))))[name]);
+    }));
+    const kinds = named.flat();
+    assert.ok(kinds.length > (table === 'BODY' ? 100 : 5), table);
+    assert.deepEqual(kinds.filter((k, i) => kinds.indexOf(k) !== i), [], table);
   }
 });

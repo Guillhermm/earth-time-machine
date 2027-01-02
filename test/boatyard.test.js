@@ -40,9 +40,9 @@ test('the walls of sheet and plaster stand on the corners of the sheds and panel
 test('no pole of the seafront is a bare post: each has its arms, and from afar a pole and its wires weigh little', () => {
   const items = [entry('tabatingaOrla'), entry('tabatingaSulNorteRua')].flatMap((e) => e.items);
   assert.ok(!items.some((i) => i.kind === 'poles'));
-  assert.equal(items.filter((i) => i.kind === 'mast').length, 15);
+  assert.equal(items.filter((i) => i.kind === 'yardpole').length, 16);
   const pole = { path: [[0, 0]], tall: 9.4, turn: 0, wood: true, transformer: false, foot: 2.4, footTone: [0.86, 0.66, 0.2] };
-  const [near, far] = [BOATYARD.mast(pole), BOATYARD.mast({ ...pole, light: true })];
+  const [near, far] = [BOATYARD.yardpole(pole), BOATYARD.yardpole({ ...pole, light: true })];
   assert.ok(far.length < near.length / 10);
   assert.ok(corners(far).some((c) => c.y > 9 && Math.abs(c.s) > 0.8), 'the arms stay');
   const wires = { path: [[0, 0], [30, 0]], tall: 9.4 };
@@ -58,7 +58,7 @@ test('the boards of the hut leave its windows open and the painted shape carries
 test('the planted edge keeps to the foot of the wall and every piece has a lighter form', () => {
   const made = corners(BOATYARD.edging({ path, tires: [2] }));
   assert.ok(made.every((c) => c.y < 1.1 && c.out > -1.2 && c.out < 0.6));
-  for (const kind of ['tinwall', 'plasterwall', 'leanto', 'boardwall', 'fringe', 'edging']) {
+  for (const kind of ['tinwall', 'plasterwall', 'leanto', 'boardwall', 'fringe', 'edging', 'hutporch']) {
     assert.ok(BOATYARD[kind]({ path, light: true }).length < BOATYARD[kind]({ path }).length, kind);
   }
   assert.ok(BOATYARD.benches({ path: [[0, 0], [2, 0]], light: true }).length < BOATYARD.benches({ path: [[0, 0], [2, 0]] }).length);
